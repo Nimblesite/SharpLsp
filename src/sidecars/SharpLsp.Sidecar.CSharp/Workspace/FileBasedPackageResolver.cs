@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Build.Construction;
@@ -110,25 +109,13 @@ internal static class FileBasedPackageResolver
         }
     }
 
-    private static async Task<FileStream> AcquireRestoreLockAsync(
-        string lockPath,
-        CancellationToken ct
-    )
+    private static Task<FileStream> AcquireRestoreLockAsync(string lockPath, CancellationToken ct)
     {
-        var elapsed = Stopwatch.StartNew();
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                return OpenExclusiveLock(lockPath);
-            }
-            catch (IOException exception)
-                when (IsLockContention(exception) && elapsed.Elapsed < RestoreLockTimeout)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(50), ct).ConfigureAwait(false);
-            }
-        }
+        return FileLocks.RetryWhileLockedAsync(
+            () => OpenExclusiveLock(lockPath),
+            RestoreLockTimeout,
+            ct
+        );
     }
 
     private static FileStream OpenExclusiveLock(string lockPath)
@@ -141,16 +128,6 @@ internal static class FileBasedPackageResolver
             bufferSize: 1,
             FileOptions.Asynchronous
         );
-    }
-
-    /// <summary>
-    /// Only a peer holding the lock is worth retrying. .NET exposes the relevant
-    /// POSIX errno or Win32 error in the low HResult word on each platform.
-    /// </summary>
-    private static bool IsLockContention(IOException exception)
-    {
-        var error = exception.HResult & 0xFFFF;
-        return error is 11 or 13 or 32 or 33 or 35;
     }
 
     private static string WorkDirectory(string rootPath)

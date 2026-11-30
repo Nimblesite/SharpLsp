@@ -1,4 +1,5 @@
 using MessagePack;
+using SharpLsp.Sidecar.Common;
 using ByteResult = Outcome.Result<byte[], string>;
 
 namespace SharpLsp.Sidecar.CSharp;
@@ -17,15 +18,19 @@ internal sealed partial class CSharpSidecar
     )
         where TRequest : class
     {
-        return (payload, ct) => Task.FromResult(EditProjectFile(payload, edit, ct));
+        return (payload, ct) => EditProjectFileAsync(payload, edit, ct);
     }
+
+    /// <summary>How long an edit waits for a peer (<c>dotnet list</c>, MSBuild) to release the file.</summary>
+    private static readonly TimeSpan EditLockTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Deserialize an edit request, run it, and serialize its result. Any failure
     /// (unreadable file, missing anchor, …) becomes a wire error for the host to
-    /// surface through its own <c>Result</c>.
+    /// surface through its own <c>Result</c>. A peer briefly holding the file
+    /// delays the edit instead of failing it.
     /// </summary>
-    private static ByteResult EditProjectFile<TRequest>(
+    private static async Task<ByteResult> EditProjectFileAsync<TRequest>(
         byte[] payload,
         Func<TRequest, PackageEditResult> edit,
         CancellationToken ct
@@ -38,7 +43,9 @@ internal sealed partial class CSharpSidecar
                 payload,
                 cancellationToken: ct
             );
-            var result = edit(request);
+            var result = await FileLocks
+                .RetryWhileLockedAsync(() => edit(request), EditLockTimeout, ct)
+                .ConfigureAwait(false);
             var bytes = MessagePackSerializer.Serialize(result, cancellationToken: ct);
             return new ByteResult.Ok<byte[], string>(bytes);
         }
