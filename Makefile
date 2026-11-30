@@ -267,7 +267,7 @@ _build-dotnet:
 	$(DOTNET) publish $(SIDECAR_CS)/SharpLsp.Sidecar.CSharp.csproj --configuration $(DOTNET_CFG) $(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) --no-self-contained -p:DebugType=none -p:DebugSymbols=false $(if $(VERSION),-p:Version=$(VERSION) -p:PackageVersion=$(VERSION),) --output $(SIDECAR_CS_OUT)
 	$(DOTNET) publish $(SIDECAR_FS)/SharpLsp.Sidecar.FSharp.fsproj --configuration $(DOTNET_CFG) $(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) --no-self-contained -p:DebugType=none -p:DebugSymbols=false $(if $(VERSION),-p:Version=$(VERSION) -p:PackageVersion=$(VERSION),) --output $(SIDECAR_FS_OUT)
 	rm -rf $(PROFILER_ENGINE_OUT)
-	$(DOTNET) publish $(PROFILER_ENGINE)/SharpLsp.Profiler.Engine.csproj --configuration $(DOTNET_CFG) --runtime $(ENGINE_RID) --self-contained false -p:DebugType=none -p:DebugSymbols=false -p:GenerateDocumentationFile=false --output $(PROFILER_ENGINE_OUT)
+	$(DOTNET) publish $(PROFILER_ENGINE)/SharpLsp.Profiler.Engine.csproj --configuration $(DOTNET_CFG) --runtime $(ENGINE_RID) --self-contained false -p:DebugType=none -p:DebugSymbols=false --output $(PROFILER_ENGINE_OUT)
 
 # [DIST-CI-ARTIFACT-TESTS] Compile product and tests together, once. Publishing
 # afterwards copies these exact Release assemblies; coverage retains their PDBs.
