@@ -177,26 +177,47 @@ fn fix_all_and_enforce_ide0007_fails_dotnet_build_on_new_explicit_type() {
         "build failure must cite IDE0007:\n{stdout}\n{stderr}"
     );
 
-    // Also verify `source.fixAll.sharplsp` on-save request returns document scope without enforce.
+    // `codeActionsOnSave` asks over the whole document, where every IDE0007
+    // site is its own diagnostic: the on-save request must still answer with
+    // exactly one document-scope, non-enforcing action per fix key, or the
+    // editor runs the same document-wide fix once per occurrence. [FIXALL-LSP]
+    let line_count = u32::try_from(FIXALL_INVENTORY_CS.lines().count()).expect("line count");
     let on_save = client.request(
         "textDocument/codeAction",
         json!({
             "textDocument": { "uri": inventory_uri },
             "range": {
-                "start": { "line": line, "character": start },
-                "end": { "line": line, "character": end }
+                "start": { "line": 0, "character": 0 },
+                "end": { "line": line_count, "character": 0 }
             },
-            "context": { "diagnostics": [], "only": ["source.fixAll.sharplsp"] }
+            "context": { "diagnostics": [], "only": ["source.fixAll"] }
         }),
     );
     let on_save_actions = on_save["result"].as_array().expect("on-save actions");
     assert!(
-        on_save_actions.iter().any(|a| {
-            a["kind"] == "source.fixAll.sharplsp"
-                && a["data"]["fixAll"]["scope"] == "document"
-                && a["data"]["fixAll"]["enforce"] == false
-        }),
-        "source.fixAll.sharplsp must offer document-scope non-enforcing fix: {on_save}"
+        !on_save_actions.is_empty()
+            && on_save_actions.iter().all(|a| {
+                a["kind"] == "source.fixAll.sharplsp"
+                    && a["data"]["fixAll"]["scope"] == "document"
+                    && a["data"]["fixAll"]["enforce"] == false
+            }),
+        "source.fixAll must offer only document-scope non-enforcing fixes: {on_save}"
+    );
+    let keys: Vec<&str> = on_save_actions
+        .iter()
+        .filter_map(|a| a["data"]["fixAll"]["fixKey"].as_str())
+        .collect();
+    let unique: std::collections::HashSet<&str> = keys.iter().copied().collect();
+    assert_eq!(
+        keys.len(),
+        unique.len(),
+        "one on-save action per fix key, never one per occurrence: {keys:?}"
+    );
+    assert!(
+        on_save_actions
+            .iter()
+            .any(|a| title_of(a).contains("var' instead of explicit type")),
+        "the IDE0007 fix is among the on-save actions: {on_save}"
     );
 
     client.shutdown_and_exit();

@@ -386,19 +386,21 @@ fn map_text_changes(edit: &SidecarWorkspaceEdit) -> anyhow::Result<WorkspaceEdit
 }
 
 /// `source.fixAll.sharplsp` actions for `codeActionsOnSave`: document scope,
-/// never writes rules (`enforce: false`). [FIXALL-LSP]
+/// never writes rules (`enforce: false`), one per fix key — the sidecars list a
+/// fix per occurrence, and each document-wide action would otherwise run once
+/// per occurrence on every save. [FIXALL-LSP]
 fn source_fix_all_actions(
     items: &[SidecarCodeActionItem],
     doc_uri: &Uri,
 ) -> Vec<CodeActionOrCommand> {
+    let mut seen = std::collections::HashSet::new();
     items
         .iter()
         .filter(|item| {
-            item.fix_key.is_some()
-                && item
-                    .fix_all_scopes
-                    .as_deref()
-                    .is_some_and(|s| s.iter().any(|scope| scope == "document"))
+            item.fix_all_scopes
+                .as_deref()
+                .is_some_and(|s| s.iter().any(|scope| scope == "document"))
+                && item.fix_key.as_deref().is_some_and(|key| seen.insert(key))
         })
         .map(|item| {
             let mut action = fix_all_action(item, "document", doc_uri);

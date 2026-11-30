@@ -175,7 +175,7 @@ fn append_editorconfig_ops(
     files.extend(editorconfig::find_overriding_files(solution_dir, &keys));
 
     for file in files {
-        let current = std::fs::read_to_string(&file).unwrap_or_default();
+        let current = read_existing(&file)?;
         let mut doc = EditorConfigDoc::parse(&current);
         if current.is_empty() {
             doc.ensure_root();
@@ -208,7 +208,7 @@ fn append_msbuild_ops(
         return Ok(());
     }
     let props_path = solution_dir.join("Directory.Build.props");
-    let current = std::fs::read_to_string(&props_path).unwrap_or_default();
+    let current = read_existing(&props_path)?;
     let mut updated = current.clone();
     for setting in ms_settings {
         let sep = match setting.key.as_str() {
@@ -248,7 +248,7 @@ fn append_toml_ops(
         return Ok(());
     }
     let toml_path = solution_dir.join("sharplsp.toml");
-    let current = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    let current = read_existing(&toml_path)?;
     let mut table: toml::Table = if current.trim().is_empty() {
         toml::Table::new()
     } else {
@@ -262,6 +262,20 @@ fn append_toml_ops(
         push_file_replace(&toml_path, &current, updated, annotation_id, ops)?;
     }
     Ok(())
+}
+
+/// The current text of a config file the enforcement rewrites: empty only when
+/// the file does not exist. A file that exists but cannot be read (permissions,
+/// not UTF-8) is refused — reading it as empty would replace it wholesale.
+fn read_existing(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(anyhow::Error::new(error).context(format!(
+            "cannot read {} to enforce the rule",
+            path.display()
+        ))),
+    }
 }
 
 /// Convert a string setting value into a TOML boolean or string scalar.
@@ -446,6 +460,29 @@ mod tests {
         assert!(rendered
             .unwrap()
             .contains("[*.{fs,fsi,fsx}]\ndotnet_diagnostic.SLSPF0102.severity = error"));
+    }
+
+    /// An existing config the host cannot read (here Latin-1, not UTF-8) is
+    /// refused, never read as empty and replaced wholesale. [FIXALL-ENFORCE]
+    #[test]
+    fn unreadable_existing_config_is_refused_never_overwritten() {
+        let assoc = find_association("UseImplicitType").unwrap();
+        for name in ["Directory.Build.props", ".editorconfig"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let original = b"<!-- caf\xE9 -->\n<Project><PropertyGroup><Nullable>enable</Nullable></PropertyGroup></Project>\n";
+            std::fs::write(tmp.path().join(name), original).unwrap();
+            let edit = build_enforcement_edit(tmp.path(), &assoc, None);
+            let error = edit.err().map_or_else(String::new, |e| format!("{e:#}"));
+            assert!(
+                error.contains(name),
+                "{name}: refusal names the file: {error:?}"
+            );
+            assert_eq!(
+                std::fs::read(tmp.path().join(name)).unwrap(),
+                original,
+                "{name}: the file is untouched"
+            );
+        }
     }
 
     #[test]
