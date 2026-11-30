@@ -3,7 +3,7 @@
 //! `[SIDECAR-IPC-FRAMING]`: 4-byte little-endian length + `MessagePack` payload.
 
 use anyhow::{Context, Result};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tracing::trace;
 
 use super::protocol::Envelope;
@@ -93,21 +93,13 @@ impl FramedTransport {
     /// Write one framed envelope.
     pub async fn write_envelope(&mut self, envelope: &Envelope) -> Result<()> {
         let payload = rmp_serde::to_vec_named(envelope).context("serialize envelope")?;
-        let len = u32::try_from(payload.len()).context("frame too large")?;
-        if payload.len() > MAX_FRAME_LEN {
+        let len = payload.len();
+        if len > MAX_FRAME_LEN {
             anyhow::bail!("outgoing frame length {len} exceeds maximum {MAX_FRAME_LEN} bytes");
         }
-
-        self.writer
-            .write_all(&len.to_le_bytes())
+        lspkit::sidecar::write_frame(&mut self.writer, &payload)
             .await
-            .context("write frame length")?;
-        self.writer
-            .write_all(&payload)
-            .await
-            .context("write frame payload")?;
-        self.writer.flush().await.context("flush")?;
-
+            .context("write frame")?;
         trace!(bytes = len, "sent frame");
         Ok(())
     }
@@ -134,6 +126,8 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use anyhow::Result;
+    #[cfg(unix)]
+    use tokio::io::AsyncWriteExt;
 
     /// Build a `FramedTransport` pair connected via an in-memory socket pair.
     #[cfg(unix)]

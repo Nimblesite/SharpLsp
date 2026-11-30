@@ -266,17 +266,9 @@ pub fn load_config(workspace_root: &Path, client: &serde_json::Value) -> Result<
     Ok(serde_json::from_value(value)?)
 }
 
-/// Walk up from `start` looking for `sharplsp.toml`.
+/// Walk up from `start` looking for `sharplsp.toml`, through lspkit's layered config.
 pub(crate) fn find_config_file(start: &Path) -> Option<PathBuf> {
-    let mut current = Some(start);
-    while let Some(dir) = current {
-        let candidate = dir.join(CONFIG_FILE_NAME);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        current = dir.parent();
-    }
-    None
+    lspkit::config::find_ancestor(start, CONFIG_FILE_NAME)
 }
 
 #[cfg(test)]
