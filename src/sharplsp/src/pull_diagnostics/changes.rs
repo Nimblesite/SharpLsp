@@ -52,7 +52,11 @@ pub fn watched(
     // Supersede pending diagnostic work before the reload is forwarded
     // ([DIAG-LSP-REFRESH]), then hand the reload itself to the background
     // worker so request handling is never blocked by a compiler-workspace load.
-    super::state::invalidate()?;
+    // A removed path that is no input (a vanished folder, or an editor's temp
+    // file) supersedes nothing until the worker finds it concerns a compiler.
+    if rescan || !params.changes.iter().all(removed_non_input) {
+        super::state::invalidate()?;
+    }
     if !rescan && params.changes.is_empty() {
         return Ok(());
     }
@@ -137,6 +141,11 @@ async fn apply_batch(
         reload(sidecars, concerned, vfs, batch.restore).await?;
     }
     let synced = sync_closed_sources(&batch.changes, sidecars, vfs).await?;
+    // Removed paths that are no inputs and concern no compiler (an editor's
+    // temp file, a lock file) change nothing a client was shown.
+    if !reloaded && !synced && batch.changes.iter().all(removed_non_input) {
+        return Ok(());
+    }
     republish_solution(sidecars, vfs, sender)?;
     if reloaded || synced {
         super::state::invalidate()?;
@@ -185,6 +194,13 @@ fn republish_solution(
         );
     }
     Ok(())
+}
+
+/// A removal of a path that is no compiler input itself. (#637)
+fn removed_non_input(change: &FileEvent) -> bool {
+    change.typ == FileChangeType::DELETED
+        && paths::uri_to_path(change.uri.as_str())
+            .is_ok_and(|path| !paths::is_diagnostic_input(path))
 }
 
 /// Restore outputs are consumed by this reload; only other inputs can request

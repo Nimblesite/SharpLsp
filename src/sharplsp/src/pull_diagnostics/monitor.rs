@@ -181,7 +181,7 @@ fn input_changes(trigger: Trigger, recursive: bool) -> Vec<Value> {
         .events
         .into_iter()
         .flat_map(changed_paths)
-        .filter(|(path, _)| paths::diagnostic_input_in_scope(path, recursive))
+        .flat_map(|(path, typ)| scoped_inputs(path, typ, recursive))
         .filter_map(|(path, typ)| {
             paths::native_path_to_uri(&path)
                 .ok()
@@ -190,11 +190,125 @@ fn input_changes(trigger: Trigger, recursive: bool) -> Vec<Value> {
         .collect()
 }
 
+/// How recently a reported directory must have been created to be walked.
+const ARRIVAL: Duration = Duration::from_secs(10);
+
+/// The compiler inputs one native change names. A folder moved or deleted in
+/// one rename names none of its sources: it is announced as removed so the
+/// compilers that loaded sources beneath it let them go (#637). A folder that
+/// arrives is walked for the sources Linux never named inside it.
+fn scoped_inputs(path: PathBuf, typ: i32, recursive: bool) -> Vec<(PathBuf, i32)> {
+    if paths::diagnostic_input_in_scope(&path, recursive) {
+        // A rename away arrives as a change of the old name: an input that is
+        // gone is removed, never read.
+        let typ = if path.exists() { typ } else { 3 };
+        vec![(path, typ)]
+    } else if !recursive {
+        Vec::new()
+    } else if paths::vanished_container(&path) {
+        vec![(path, 3)]
+    } else {
+        paths::arrived_inputs(&path, ARRIVAL)
+            .into_iter()
+            .map(|input| (PathBuf::from(input), 2))
+            .collect()
+    }
+}
+
 /// Preserve native create/modify/remove kinds before applying compiler input scope.
 fn changed_paths(event: ChangeEvent) -> Vec<(PathBuf, i32)> {
     match event {
         ChangeEvent::Touched(paths) => paths.into_iter().map(|path| (path, 2)).collect(),
         ChangeEvent::Removed(paths) => paths.into_iter().map(|path| (path, 3)).collect(),
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+mod tests {
+    use super::*;
+
+    /// Linux names only a new folder, never the sources written into it before
+    /// its watch existed; the sources must still reach the compilers, while
+    /// build output beneath it and a non-recursive scope stay silent. Moving
+    /// the folder away then announces it as removed. [DIAG-LSP-REFRESH] (#637)
+    #[test]
+    fn a_folder_named_alone_announces_the_sources_inside_it() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("Moved");
+        std::fs::create_dir_all(folder.join("Nested"))?;
+        std::fs::create_dir_all(folder.join("obj"))?;
+        std::fs::write(folder.join("Gone.cs"), "")?;
+        std::fs::write(folder.join("Nested").join("AlsoGone.fs"), "")?;
+        std::fs::write(folder.join("notes.txt"), "")?;
+        std::fs::write(folder.join("obj").join("Generated.cs"), "")?;
+
+        let mut arrived = scoped_inputs(folder.clone(), 2, true);
+        arrived.sort();
+        let names: Vec<_> = arrived
+            .iter()
+            .filter_map(|(path, _)| paths::file_name_of(path))
+            .collect();
+        assert_eq!(
+            names,
+            ["Gone.cs", "AlsoGone.fs"],
+            "only real sources: {arrived:?}"
+        );
+        assert!(
+            arrived.iter().all(|(_, typ)| *typ == 2),
+            "announced as changed"
+        );
+        assert!(
+            scoped_inputs(folder.clone(), 2, false).is_empty(),
+            "non-recursive scope"
+        );
+        assert!(
+            scoped_inputs(folder.join("obj"), 2, true).is_empty(),
+            "build output"
+        );
+        // Windows and macOS report an existing folder whenever a child changes:
+        // one created before the arrival window is never walked.
+        assert!(
+            paths::arrived_inputs(&folder, Duration::ZERO).is_empty(),
+            "an existing folder is never walked"
+        );
+
+        let packages = root.path().join("node_modules").join("left-pad");
+        std::fs::create_dir_all(&packages)?;
+        std::fs::write(packages.join("Vendored.cs"), "")?;
+        assert!(
+            scoped_inputs(packages, 2, true).is_empty(),
+            "a package folder arriving is never walked"
+        );
+        let lock = root.path().join(".git").join("index.lock");
+        assert!(
+            scoped_inputs(lock, 2, true).is_empty(),
+            "VCS churn is never announced as a removal"
+        );
+
+        let renamed = folder.join("Gone.cs");
+        assert_eq!(
+            scoped_inputs(renamed.clone(), 2, true),
+            [(renamed.clone(), 2)],
+            "a source still on disk changed"
+        );
+
+        let outside = tempfile::tempdir()?;
+        std::fs::rename(&folder, outside.path().join("Moved"))?;
+        assert_eq!(
+            scoped_inputs(renamed.clone(), 2, true),
+            [(renamed, 3)],
+            "a source renamed away is removed, never read"
+        );
+        assert_eq!(
+            scoped_inputs(folder.clone(), 2, true),
+            [(folder, 3)],
+            "a vanished folder is removed"
+        );
+        Ok(())
     }
 }

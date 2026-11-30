@@ -48,29 +48,33 @@ pub struct EditorConfigDoc {
     lines: Vec<Line>,
     /// Whether the original text ended with a trailing newline.
     trailing_newline: bool,
+    /// Whether the original text began with a UTF-8 BOM.
+    bom: bool,
+    /// The line ending the original text used: CRLF or LF.
+    newline: &'static str,
 }
 
 impl EditorConfigDoc {
     /// Parse an `.editorconfig` document without losing comments or whitespace.
     pub fn parse(text: &str) -> Self {
-        let trailing_newline = text.ends_with('\n');
-        let lines = text.lines().map(parse_line).collect();
+        let body = text.strip_prefix('\u{FEFF}');
+        let bom = body.is_some();
+        let body = body.unwrap_or(text);
         Self {
-            lines,
-            trailing_newline,
+            lines: body.lines().map(parse_line).collect(),
+            trailing_newline: body.ends_with('\n'),
+            bom,
+            newline: if body.contains("\r\n") { "\r\n" } else { "\n" },
         }
     }
 
     /// Render back to source text. Unmodified documents round-trip byte-for-byte.
     pub fn render(&self) -> String {
-        let mut out = self
-            .lines
-            .iter()
-            .map(Line::as_str)
-            .collect::<Vec<_>>()
-            .join("\n");
-        if self.trailing_newline && !out.is_empty() {
-            out.push('\n');
+        let lines = self.lines.iter().map(Line::as_str).collect::<Vec<_>>();
+        let mut out = String::from(if self.bom { "\u{FEFF}" } else { "" });
+        out.push_str(&lines.join(self.newline));
+        if self.trailing_newline && !lines.is_empty() {
+            out.push_str(self.newline);
         }
         out
     }
@@ -125,12 +129,13 @@ impl EditorConfigDoc {
         })
     }
 
-    /// Return `(first_body_idx, exclusive_end_idx)` for `[section]`, if present.
+    /// Return `(first_body_idx, exclusive_end_idx)` for the last `[section]`,
+    /// the one that takes effect, if present.
     fn section_range(&self, target: &str) -> Option<(usize, usize)> {
         let header_idx = self
             .lines
             .iter()
-            .position(|line| matches!(line, Line::Section { header, .. } if header == target))?;
+            .rposition(|line| matches!(line, Line::Section { header, .. } if header == target))?;
         let body_start = header_idx + 1;
         let body_end = self
             .lines
@@ -143,11 +148,12 @@ impl EditorConfigDoc {
         Some((body_start, body_end))
     }
 
-    /// Update `key` inside `start..end` or insert it before trailing blanks.
+    /// Update the last `key` inside `start..end` (the one that takes effect)
+    /// or insert it before trailing blanks.
     fn upsert_in_range(&mut self, start: usize, end: usize, key: &str, value: &str) -> bool {
         let rendered = format!("{key} = {value}");
         if let Some(slice) = self.lines.get_mut(start..end) {
-            for line in slice {
+            for line in slice.iter_mut().rev() {
                 if let Line::Entry {
                     raw,
                     key: existing_key,
@@ -252,35 +258,25 @@ pub fn resolve_target(solution_dir: &Path) -> PathBuf {
 /// Find nested `.editorconfig` files under `solution_dir` that override any of `keys`.
 /// [FIXALL-ENFORCE]
 pub fn find_overriding_files(solution_dir: &Path, keys: &[&str]) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    collect_overrides(solution_dir, solution_dir, keys, &mut found);
+    let mut files = Vec::new();
+    crate::source_walk::collect_files(solution_dir, is_editorconfig, &mut files);
+    let own = solution_dir.join(".editorconfig");
+    let mut found: Vec<PathBuf> = files
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|path| *path != own)
+        .filter(|path| {
+            std::fs::read_to_string(path)
+                .is_ok_and(|text| EditorConfigDoc::parse(&text).defines_any(keys))
+        })
+        .collect();
     found.sort();
     found
 }
 
-/// Recursively collect nested `.editorconfig` files that set any of `keys`.
-fn collect_overrides(root: &Path, dir: &Path, keys: &[&str], out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            let skip = entry
-                .file_name()
-                .to_str()
-                .is_some_and(|n| matches!(n, "bin" | "obj" | "target" | "node_modules" | ".git"));
-            if !skip {
-                collect_overrides(root, &path, keys, out);
-            }
-        } else if dir != root
-            && entry.file_name() == ".editorconfig"
-            && std::fs::read_to_string(&path)
-                .is_ok_and(|text| EditorConfigDoc::parse(&text).defines_any(keys))
-        {
-            out.push(path);
-        }
-    }
+/// Whether `path` names an `.editorconfig` file.
+fn is_editorconfig(path: &Path) -> bool {
+    crate::paths::file_name_of(path) == Some(".editorconfig")
 }
 
 #[cfg(test)]
@@ -307,6 +303,69 @@ mod tests {
         assert!(rendered.contains("csharp_style_var_elsewhere = true:error\n"));
         assert!(rendered.contains("indent_size = 4\n"));
         assert!(rendered.contains("dotnet_diagnostic.IDE0007.severity = error\n"));
+    }
+
+    /// A Visual Studio file starts with a BOM and ends lines with CRLF: the
+    /// BOM never hides `root = true`, and an edit keeps both byte-for-byte
+    /// (#640, #641).
+    #[test]
+    fn bom_and_crlf_survive_and_never_hide_root() {
+        let original = "\u{FEFF}root = true\r\n\r\n[*.cs]\r\nindent_size = 4\r\n";
+        let mut doc = EditorConfigDoc::parse(original);
+        assert!(doc.is_root(), "the BOM never hides root = true");
+        assert_eq!(doc.render(), original, "an untouched file round-trips");
+        assert!(doc.set_key("*.cs", "dotnet_diagnostic.IDE0007.severity", "error"));
+        let rendered = doc.render();
+        assert!(
+            rendered.starts_with("\u{FEFF}root = true\r\n"),
+            "{rendered:?}"
+        );
+        assert!(
+            rendered.contains("indent_size = 4\r\ndotnet_diagnostic.IDE0007.severity = error\r\n"),
+            "the new key uses the file's CRLF: {rendered:?}"
+        );
+        assert!(
+            !rendered.replace("\r\n", "").contains('\n'),
+            "no bare LF: {rendered:?}"
+        );
+    }
+
+    /// `.editorconfig` is last-wins: with a section or key repeated, the edit
+    /// lands on the one that takes effect, so the rule is really enforced (#642).
+    #[test]
+    fn a_repeated_section_or_key_is_set_where_it_takes_effect() {
+        let key = "dotnet_diagnostic.IDE0007.severity";
+        let mut doc = EditorConfigDoc::parse(
+            "[*.cs]\nIDE_KEY = none\n\n[*.cs]\nIDE_KEY = none\nIDE_KEY = warning\n"
+                .replace("IDE_KEY", key)
+                .as_str(),
+        );
+        assert!(doc.set_key("*.cs", key, "error"));
+        let rendered = doc.render();
+        let values: Vec<&str> = rendered
+            .lines()
+            .filter_map(|line| line.strip_prefix(&format!("{key} = ")))
+            .collect();
+        assert_eq!(
+            values.last(),
+            Some(&"error"),
+            "the effective value: {rendered}"
+        );
+        assert_eq!(values.len(), 3, "no key is added or lost: {rendered}");
+        assert!(
+            !doc.set_key("*.cs", key, "error"),
+            "setting it again changes nothing"
+        );
+
+        let mut first_only = EditorConfigDoc::parse("[*.cs]\nindent_size = 4\n\n[*.cs]\n");
+        assert!(first_only.set_key("*.cs", key, "error"));
+        assert!(
+            first_only
+                .render()
+                .ends_with(&format!("[*.cs]\n{key} = error\n")),
+            "a missing key goes into the last section: {}",
+            first_only.render()
+        );
     }
 
     #[test]
@@ -336,5 +395,34 @@ mod tests {
         .unwrap();
         let found = find_overriding_files(tmp.path(), &["dotnet_diagnostic.IDE0007.severity"]);
         assert_eq!(found, vec![nested.join(".editorconfig")]);
+    }
+
+    /// A link back to an ancestor is walked once: the override is found once
+    /// and the scan ends instead of overflowing the stack (#639).
+    #[cfg(unix)]
+    #[test]
+    fn a_link_cycle_under_the_solution_is_scanned_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let nested = tmp.path().join("sub");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(
+            nested.join(".editorconfig"),
+            "[*.cs]\ndotnet_diagnostic.IDE0007.severity = none\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.path().join(".editorconfig"), "root = true\n").unwrap();
+        std::os::unix::fs::symlink(tmp.path(), nested.join("loop")).unwrap();
+        let found = find_overriding_files(tmp.path(), &["dotnet_diagnostic.IDE0007.severity"]);
+        assert_eq!(found.len(), 1, "one override, found once: {found:?}");
+        assert!(
+            found
+                .first()
+                .is_some_and(|path| path.ends_with("sub/.editorconfig")),
+            "{found:?}"
+        );
+        assert!(
+            find_overriding_files(tmp.path(), &["indent_size"]).is_empty(),
+            "a key no nested file sets has no override"
+        );
     }
 }

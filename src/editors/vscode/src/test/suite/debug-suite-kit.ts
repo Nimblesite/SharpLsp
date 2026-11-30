@@ -172,11 +172,18 @@ export async function startDebuggee(
 ): Promise<vscode.DebugSession> {
   const config = launchConfigFor(debuggee.fixture, options);
   assert.ok(fs.existsSync(String(config['program'])), missingProgram(config));
-  const started = await vscode.debug.startDebugging(debuggee.folder, config, {
-    noDebug: options.noDebug ?? false,
-  });
-  assert.ok(started, refusedLaunch(debuggee));
-  return waitForSession();
+  // Armed BEFORE the launch: the session this launch starts, never the
+  // previous test's, which a slow runner may not have retired yet (#645).
+  const sessions = new DebugSessionRecorder();
+  try {
+    const started = await vscode.debug.startDebugging(debuggee.folder, config, {
+      noDebug: options.noDebug ?? false,
+    });
+    assert.ok(started, refusedLaunch(debuggee));
+    return await waitForSession(sessions);
+  } finally {
+    sessions.dispose();
+  }
 }
 
 /**
@@ -249,10 +256,10 @@ function refusedLaunch(debuggee: Debuggee): string {
   );
 }
 
-/** Wait until the workbench reports an ACTIVE session of the shipped type. */
-async function waitForSession(): Promise<vscode.DebugSession> {
+/** Wait for the session of the shipped type that this launch started. */
+async function waitForSession(sessions: DebugSessionRecorder): Promise<vscode.DebugSession> {
   const session = await pollUntilResult(
-    async () => vscode.debug.activeDebugSession,
+    async () => sessions.liveOurs[0],
     (current) => current?.type === DEBUG_TYPE_ID,
     DEBUG_SESSION_MS,
     50,

@@ -5,9 +5,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// Directories a walk never enters: build output, VCS metadata, JS packages.
-const SKIPPED: [&str; 4] = ["bin", "obj", ".git", "node_modules"];
-
 /// Deepest nesting a walk descends. Far past any real source tree, it still
 /// ends a link cycle the visited set cannot see.
 const MAX_DEPTH: usize = 64;
@@ -39,7 +36,7 @@ fn walk(
     };
     for path in entries.flatten().map(|entry| entry.path()) {
         if path.is_dir() {
-            if !is_skipped(&path) {
+            if !crate::paths::is_unwalked_directory(&path) {
                 walk(&path, keep, files, walked, depth + 1);
             }
         } else if keep(&path) {
@@ -52,11 +49,6 @@ fn walk(
 /// or `dir` does not resolve at all.
 fn first_visit(dir: &Path, walked: &mut HashSet<PathBuf>) -> bool {
     crate::paths::canonical_buf(dir).is_some_and(|canonical| walked.insert(canonical))
-}
-
-/// Whether `dir` is build output or metadata the walk skips.
-fn is_skipped(dir: &Path) -> bool {
-    crate::paths::file_name_of(dir).is_some_and(|name| SKIPPED.contains(&name))
 }
 
 #[cfg(test)]

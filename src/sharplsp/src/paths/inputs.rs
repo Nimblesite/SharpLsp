@@ -27,10 +27,57 @@ pub fn diagnostic_requires_reload(path: &str) -> bool {
 }
 
 /// Native inputs relevant to compiler errors or analyzer policy.
-pub fn is_diagnostic_input(path: &Path) -> bool {
+pub fn is_diagnostic_input(path: impl AsRef<Path>) -> bool {
+    let path = path.as_ref();
     is_diagnostic_source(path)
         || diagnostic_requires_reload(&path.to_string_lossy())
         || has_file_name(path, "sharplsp.toml")
+}
+
+/// A path the native watcher saw change that is gone and is no input itself:
+/// a directory moved or deleted in one operation, whose sources no event names
+/// (GitHub #637). Build output never counts. [DIAG-LSP-REFRESH]
+pub fn vanished_container(path: &Path) -> bool {
+    container(path) && !path.exists()
+}
+
+/// A directory the native watcher saw arrive within `window`. Linux watches a
+/// new directory only after it appears, so sources written into it at once
+/// are never named: the inputs beneath it are found by walking it. Windows and
+/// macOS also report an existing directory whenever a child changes; such a
+/// directory was not created within `window` and is never walked — walking it
+/// would re-send every closed source beneath it. [DIAG-LSP-REFRESH]
+pub fn arrived_inputs(path: &Path, window: std::time::Duration) -> Vec<String> {
+    let mut inputs = Vec::new();
+    if container(path) && path.is_dir() && created_within(path, window) {
+        crate::source_walk::collect_files(path, |file| is_diagnostic_input(file), &mut inputs);
+    }
+    inputs
+}
+
+/// Whether `path` was created less than `window` ago. A file system without
+/// birth times counts as new: only Linux lacks them, and Linux never reports
+/// an existing directory for a child's change.
+fn created_within(path: &Path, window: std::time::Duration) -> bool {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.created())
+        .map_or(true, |created| {
+            created.elapsed().is_ok_and(|age| age < window)
+        })
+}
+
+/// Directories that never hold compiler inputs: build output, VCS metadata,
+/// JS packages. Walks never enter them and their churn is never announced.
+const UNWALKED: [&str; 4] = ["bin", "obj", ".git", "node_modules"];
+
+/// Whether `directory` is one no walk enters.
+pub fn is_unwalked_directory(directory: &Path) -> bool {
+    UNWALKED.iter().any(|name| has_file_name(directory, name))
+}
+
+/// A path that is no input itself and lies in no unwalked directory.
+fn container(path: &Path) -> bool {
+    !is_diagnostic_input(path) && !path.ancestors().any(is_unwalked_directory)
 }
 
 /// Restore outputs reload without recursively restoring. [DIAG-RESTORE] [DIAG-LSP-REFRESH]

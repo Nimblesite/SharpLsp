@@ -59,11 +59,11 @@ pub fn handle_code_action(
         };
         debug!("Got {} code actions from sidecar", items.len());
         let doc_uri = params.text_document.uri;
-        let on_save = params.context.only.as_deref().is_some_and(|kinds| {
-            kinds
-                .iter()
-                .any(|k| matches!(k.as_str(), "source.fixAll" | "source.fixAll.sharplsp"))
-        });
+        let on_save = params
+            .context
+            .only
+            .as_deref()
+            .is_some_and(|kinds| kinds.iter().any(|kind| contains_fix_all(kind.as_str())));
         let actions: Vec<CodeActionOrCommand> = if on_save {
             source_fix_all_actions(&items, &doc_uri)
         } else {
@@ -89,6 +89,7 @@ pub fn handle_code_action_resolve(
     req: Request,
     runtime: &tokio::runtime::Runtime,
     sidecar: Option<&Arc<SidecarManager>>,
+    vfs: &crate::vfs::Vfs,
 ) -> Result<serde_json::Value> {
     let request_id = req.id;
     let action: CodeAction = serde_json::from_value(req.params)?;
@@ -102,7 +103,7 @@ pub fn handle_code_action_resolve(
     // A fix-all action resolves through the `FixAllRequest` in its data, not the
     // single-site id. [FIXALL-LSP]
     if let Some(fix_all) = fix_all_data(&action) {
-        return resolve_fix_all(&request_id, runtime, sidecar, &action, &fix_all);
+        return resolve_fix_all(&request_id, runtime, sidecar, vfs, &action, &fix_all);
     }
     let id =
         resolve_id(&action).ok_or_else(|| refused(&request_id, None, MISSING_ID.to_string()))?;
@@ -160,6 +161,7 @@ fn resolve_fix_all(
     request_id: &lsp_server::RequestId,
     runtime: &tokio::runtime::Runtime,
     sidecar: &SidecarManager,
+    vfs: &crate::vfs::Vfs,
     action: &CodeAction,
     fix_all: &FixAllData,
 ) -> Result<serde_json::Value> {
@@ -185,6 +187,7 @@ fn resolve_fix_all(
         map_workspace_edit(&edit).map_err(|error| refused(request_id, None, error.to_string()))?;
     let final_edit = if fix_all.enforce {
         enforce::apply_enforcement_for_file(
+            vfs,
             &path,
             &fix_all.fix_key,
             &fix_all.scope,
@@ -385,20 +388,32 @@ fn map_text_changes(edit: &SidecarWorkspaceEdit) -> anyhow::Result<WorkspaceEdit
     })
 }
 
+/// Whether `kind` contains `source.fixAll.sharplsp` under the hierarchical
+/// `CodeActionKind` rule: equal, or a prefix ending at a `.` (`source`,
+/// `source.fixAll`). [FIXALL-LSP] (#643)
+fn contains_fix_all(kind: &str) -> bool {
+    "source.fixAll.sharplsp"
+        .strip_prefix(kind)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        && !kind.is_empty()
+}
+
 /// `source.fixAll.sharplsp` actions for `codeActionsOnSave`: document scope,
-/// never writes rules (`enforce: false`). [FIXALL-LSP]
+/// never writes rules (`enforce: false`), one per fix key — the sidecars list a
+/// fix per occurrence, and each document-wide action would otherwise run once
+/// per occurrence on every save. [FIXALL-LSP]
 fn source_fix_all_actions(
     items: &[SidecarCodeActionItem],
     doc_uri: &Uri,
 ) -> Vec<CodeActionOrCommand> {
+    let mut seen = std::collections::HashSet::new();
     items
         .iter()
         .filter(|item| {
-            item.fix_key.is_some()
-                && item
-                    .fix_all_scopes
-                    .as_deref()
-                    .is_some_and(|s| s.iter().any(|scope| scope == "document"))
+            item.fix_all_scopes
+                .as_deref()
+                .is_some_and(|s| s.iter().any(|scope| scope == "document"))
+                && item.fix_key.as_deref().is_some_and(|key| seen.insert(key))
         })
         .map(|item| {
             let mut action = fix_all_action(item, "document", doc_uri);

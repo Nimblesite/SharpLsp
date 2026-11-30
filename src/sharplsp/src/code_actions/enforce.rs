@@ -19,6 +19,7 @@ use super::editorconfig::{self, EditorConfigDoc};
 use super::msbuild_props;
 use super::rules_generated::{FixRuleAssociation, RuleLanguage, RuleSetting, RuleSink};
 use crate::config_nuget::VulnerabilityConfig;
+use crate::vfs::Vfs;
 
 /// Annotation id used for rule-enforcement edits in a combined `WorkspaceEdit`.
 pub const ENFORCE_ANNOTATION_ID: &str = "sharplsp.enforce";
@@ -102,7 +103,7 @@ pub fn annotate_scope_edit(edit: WorkspaceEdit, scope: &str, title: &str) -> Wor
 
 /// Build enforcement edits for `assoc` anchored at `solution_dir`. [FIXALL-ENFORCE]
 pub fn build_enforcement_edit(
-    solution_dir: &Path,
+    anchor: &Anchor<'_>,
     assoc: &FixRuleAssociation,
     vuln_config: Option<&VulnerabilityConfig>,
 ) -> Result<WorkspaceEdit> {
@@ -116,21 +117,9 @@ pub fn build_enforcement_edit(
     let annotation_id: ChangeAnnotationIdentifier = ENFORCE_ANNOTATION_ID.to_string();
 
     let mut ops = Vec::new();
-    append_editorconfig_ops(
-        solution_dir,
-        &assoc.language,
-        &settings,
-        &annotation_id,
-        &mut ops,
-    )?;
-    append_msbuild_ops(
-        solution_dir,
-        &settings,
-        vuln_config,
-        &annotation_id,
-        &mut ops,
-    )?;
-    append_toml_ops(solution_dir, &settings, &annotation_id, &mut ops)?;
+    append_editorconfig_ops(anchor, &assoc.language, &settings, &annotation_id, &mut ops)?;
+    append_msbuild_ops(anchor, &settings, vuln_config, &annotation_id, &mut ops)?;
+    append_toml_ops(anchor, &settings, &annotation_id, &mut ops)?;
 
     let mut annotations = HashMap::new();
     let _ = annotations.insert(
@@ -151,7 +140,7 @@ pub fn build_enforcement_edit(
 
 /// Emit `.editorconfig` edits for all `EditorConfig` settings in `settings`.
 fn append_editorconfig_ops(
-    solution_dir: &Path,
+    anchor: &Anchor<'_>,
     lang: &RuleLanguage,
     settings: &[&RuleSetting],
     annotation_id: &ChangeAnnotationIdentifier,
@@ -169,13 +158,14 @@ fn append_editorconfig_ops(
         RuleLanguage::FSharp => "*.{fs,fsi,fsx}",
         RuleLanguage::CSharp => "*.cs",
     };
+    let solution_dir = anchor.dir;
     let target = editorconfig::resolve_target(solution_dir);
     let keys: Vec<&str> = ec_settings.iter().map(|s| s.key.as_str()).collect();
     let mut files = vec![target];
     files.extend(editorconfig::find_overriding_files(solution_dir, &keys));
 
     for file in files {
-        let current = std::fs::read_to_string(&file).unwrap_or_default();
+        let current = anchor.read(&file)?;
         let mut doc = EditorConfigDoc::parse(&current);
         if current.is_empty() {
             doc.ensure_root();
@@ -193,7 +183,7 @@ fn append_editorconfig_ops(
 
 /// Emit `Directory.Build.props` XML DOM edits for `MsBuildProperty` settings.
 fn append_msbuild_ops(
-    solution_dir: &Path,
+    anchor: &Anchor<'_>,
     settings: &[&RuleSetting],
     vuln_config: Option<&VulnerabilityConfig>,
     annotation_id: &ChangeAnnotationIdentifier,
@@ -207,8 +197,8 @@ fn append_msbuild_ops(
     if ms_settings.is_empty() {
         return Ok(());
     }
-    let props_path = solution_dir.join("Directory.Build.props");
-    let current = std::fs::read_to_string(&props_path).unwrap_or_default();
+    let props_path = anchor.dir.join("Directory.Build.props");
+    let current = anchor.read(&props_path)?;
     let mut updated = current.clone();
     for setting in ms_settings {
         let sep = match setting.key.as_str() {
@@ -234,7 +224,7 @@ fn append_msbuild_ops(
 
 /// Emit `sharplsp.toml` edits for `SharpLspToml` settings.
 fn append_toml_ops(
-    solution_dir: &Path,
+    anchor: &Anchor<'_>,
     settings: &[&RuleSetting],
     annotation_id: &ChangeAnnotationIdentifier,
     ops: &mut Vec<DocumentChangeOperation>,
@@ -247,8 +237,8 @@ fn append_toml_ops(
     if toml_settings.is_empty() {
         return Ok(());
     }
-    let toml_path = solution_dir.join("sharplsp.toml");
-    let current = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    let toml_path = anchor.dir.join("sharplsp.toml");
+    let current = anchor.read(&toml_path)?;
     let mut table: toml::Table = if current.trim().is_empty() {
         toml::Table::new()
     } else {
@@ -262,6 +252,39 @@ fn append_toml_ops(
         push_file_replace(&toml_path, &current, updated, annotation_id, ops)?;
     }
     Ok(())
+}
+
+/// Where enforcement writes: the solution directory, read through the editor's
+/// buffers so an open config file's unsaved edits are kept (#644).
+pub struct Anchor<'a> {
+    /// The solution directory the config files belong to.
+    pub dir: &'a Path,
+    /// The open documents.
+    pub vfs: &'a Vfs,
+}
+
+impl Anchor<'_> {
+    /// The current text of a config file the enforcement rewrites: the open
+    /// buffer when the editor holds it, else the disk; empty only when the
+    /// file does not exist. A file that exists but cannot be read
+    /// (permissions, not UTF-8) is refused — reading it as empty would
+    /// replace it wholesale.
+    fn read(&self, path: &Path) -> Result<String> {
+        if let Some(buffer) = self
+            .vfs
+            .get_content_for_path_canonical(&path.to_string_lossy())
+        {
+            return Ok(buffer);
+        }
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(error) => Err(anyhow::Error::new(error).context(format!(
+                "cannot read {} to enforce the rule",
+                path.display()
+            ))),
+        }
+    }
 }
 
 /// Convert a string setting value into a TOML boolean or string scalar.
@@ -296,6 +319,7 @@ fn set_dotted_toml(root: &mut toml::Table, dotted_key: &str, value: toml::Value)
 /// Resolve and merge rule enforcement for `fix_key` anchored at `anchor_path`.
 /// Returns an error if `fix_key` has no associated rule in [FIXALL-RULES-TABLE].
 pub fn apply_enforcement_for_file(
+    vfs: &Vfs,
     anchor_path: &str,
     fix_key: &str,
     scope: &str,
@@ -306,7 +330,7 @@ pub fn apply_enforcement_for_file(
         .ok_or_else(|| anyhow::anyhow!("this fix has no associated rule to enforce"))?;
     let dir = resolve_solution_dir(anchor_path);
     let annotated = annotate_scope_edit(base, scope, title);
-    let extra = build_enforcement_edit(&dir, &assoc, None)?;
+    let extra = build_enforcement_edit(&Anchor { dir: &dir, vfs }, &assoc, None)?;
     Ok(merge_into_workspace_edit(annotated, extra))
 }
 
@@ -403,7 +427,15 @@ mod tests {
     fn enforces_ide0007_and_disables_ide0008_across_editorconfig_and_props() {
         let tmp = tempfile::tempdir().unwrap();
         let assoc = find_association("UseImplicitType").unwrap();
-        let edit = build_enforcement_edit(tmp.path(), &assoc, None).unwrap();
+        let edit = build_enforcement_edit(
+            &Anchor {
+                dir: tmp.path(),
+                vfs: &Vfs::new(),
+            },
+            &assoc,
+            None,
+        )
+        .unwrap();
         let Some(DocumentChanges::Operations(ops)) = edit.document_changes else {
             panic!("expected document_changes operations");
         };
@@ -432,7 +464,15 @@ mod tests {
     fn enforces_slspf0102_in_fsharp_section() {
         let tmp = tempfile::tempdir().unwrap();
         let assoc = find_association("SLSPF0102").unwrap();
-        let edit = build_enforcement_edit(tmp.path(), &assoc, None).unwrap();
+        let edit = build_enforcement_edit(
+            &Anchor {
+                dir: tmp.path(),
+                vfs: &Vfs::new(),
+            },
+            &assoc,
+            None,
+        )
+        .unwrap();
         let Some(DocumentChanges::Operations(ops)) = edit.document_changes else {
             panic!("expected document_changes operations");
         };
@@ -448,6 +488,97 @@ mod tests {
             .contains("[*.{fs,fsi,fsx}]\ndotnet_diagnostic.SLSPF0102.severity = error"));
     }
 
+    /// An existing config the host cannot read (here Latin-1, not UTF-8) is
+    /// refused, never read as empty and replaced wholesale. [FIXALL-ENFORCE]
+    #[test]
+    fn unreadable_existing_config_is_refused_never_overwritten() {
+        let assoc = find_association("UseImplicitType").unwrap();
+        for name in ["Directory.Build.props", ".editorconfig"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let original = b"<!-- caf\xE9 -->\n<Project><PropertyGroup><Nullable>enable</Nullable></PropertyGroup></Project>\n";
+            std::fs::write(tmp.path().join(name), original).unwrap();
+            let edit = build_enforcement_edit(
+                &Anchor {
+                    dir: tmp.path(),
+                    vfs: &Vfs::new(),
+                },
+                &assoc,
+                None,
+            );
+            let error = edit.err().map_or_else(String::new, |e| format!("{e:#}"));
+            assert!(
+                error.contains(name),
+                "{name}: refusal names the file: {error:?}"
+            );
+            assert_eq!(
+                std::fs::read(tmp.path().join(name)).unwrap(),
+                original,
+                "{name}: the file is untouched"
+            );
+        }
+    }
+
+    /// An open config file's unsaved edits are the text enforcement edits:
+    /// they survive, and the replaced range covers the buffer, not the
+    /// shorter file on disk (#644).
+    #[test]
+    fn an_open_config_files_unsaved_edits_survive_enforcement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(".editorconfig");
+        std::fs::write(&file, "root = true\n").unwrap();
+        let buffer = "root = true\n\n[*.cs]\n# typed, not saved\nindent_size = 2\n";
+        let vfs = Vfs::new();
+        let uri = url::Url::from_file_path(&file)
+            .unwrap()
+            .to_string()
+            .parse()
+            .unwrap();
+        vfs.open(uri, 3, buffer.to_string());
+        let assoc = find_association("UseImplicitType").unwrap();
+        let edit = build_enforcement_edit(
+            &Anchor {
+                dir: tmp.path(),
+                vfs: &vfs,
+            },
+            &assoc,
+            None,
+        )
+        .unwrap();
+        let Some(DocumentChanges::Operations(ops)) = edit.document_changes else {
+            panic!("expected document_changes operations");
+        };
+        let (text, end) = ops
+            .iter()
+            .find_map(|op| match op {
+                DocumentChangeOperation::Edit(e)
+                    if e.text_document.uri.as_str().ends_with("/.editorconfig") =>
+                {
+                    match e.edits.first()? {
+                        OneOf::Right(a) => {
+                            Some((a.text_edit.new_text.clone(), a.text_edit.range.end))
+                        }
+                        OneOf::Left(t) => Some((t.new_text.clone(), t.range.end)),
+                    }
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("an .editorconfig edit"));
+        assert!(
+            text.contains("# typed, not saved\nindent_size = 2\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("dotnet_diagnostic.IDE0007.severity = error"),
+            "{text}"
+        );
+        assert!(end.line >= 5, "the edit spans the whole buffer: {end:?}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "root = true\n",
+            "disk untouched"
+        );
+    }
+
     #[test]
     fn nuget_enforce_in_build_writes_warnings_as_errors() {
         let tmp = tempfile::tempdir().unwrap();
@@ -456,7 +587,15 @@ mod tests {
             ..VulnerabilityConfig::default()
         };
         let assoc = find_association("nuget.updateVulnerable").unwrap();
-        let edit = build_enforcement_edit(tmp.path(), &assoc, Some(&cfg)).unwrap();
+        let edit = build_enforcement_edit(
+            &Anchor {
+                dir: tmp.path(),
+                vfs: &Vfs::new(),
+            },
+            &assoc,
+            Some(&cfg),
+        )
+        .unwrap();
         let Some(DocumentChanges::Operations(ops)) = edit.document_changes else {
             panic!("expected operations");
         };
