@@ -27,10 +27,22 @@ pub fn diagnostic_requires_reload(path: &str) -> bool {
 }
 
 /// Native inputs relevant to compiler errors or analyzer policy.
-pub fn is_diagnostic_input(path: &Path) -> bool {
+pub fn is_diagnostic_input(path: impl AsRef<Path>) -> bool {
+    let path = path.as_ref();
     is_diagnostic_source(path)
         || diagnostic_requires_reload(&path.to_string_lossy())
         || has_file_name(path, "sharplsp.toml")
+}
+
+/// A path the native watcher saw change that is gone and is no input itself:
+/// a directory moved or deleted in one operation, whose sources no event names
+/// (GitHub #637). Build output never counts. [DIAG-LSP-REFRESH]
+pub fn vanished_container(path: &Path) -> bool {
+    !is_diagnostic_input(path)
+        && !path.exists()
+        && !in_output_directory(path)
+        && !has_file_name(path, "obj")
+        && !has_file_name(path, "bin")
 }
 
 /// Restore outputs reload without recursively restoring. [DIAG-RESTORE] [DIAG-LSP-REFRESH]

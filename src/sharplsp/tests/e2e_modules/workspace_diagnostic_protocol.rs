@@ -6,6 +6,7 @@ use workspace_diagnostic_support::*;
 
 mod analyzer_configuration;
 mod configuration_responsiveness;
+mod folder_removal;
 mod idle_restore;
 mod initialization;
 mod input_reload;

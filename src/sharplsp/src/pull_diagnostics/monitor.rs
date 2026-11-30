@@ -181,7 +181,16 @@ fn input_changes(trigger: Trigger, recursive: bool) -> Vec<Value> {
         .events
         .into_iter()
         .flat_map(changed_paths)
-        .filter(|(path, _)| paths::diagnostic_input_in_scope(path, recursive))
+        .filter_map(|(path, typ)| {
+            if paths::diagnostic_input_in_scope(&path, recursive) {
+                Some((path, typ))
+            } else {
+                // A folder moved or deleted in one rename names none of its
+                // sources: it is announced as removed so the compilers that
+                // loaded sources beneath it let them go. (#637)
+                (recursive && paths::vanished_container(&path)).then_some((path, 3))
+            }
+        })
         .filter_map(|(path, typ)| {
             paths::native_path_to_uri(&path)
                 .ok()

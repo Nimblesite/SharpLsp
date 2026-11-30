@@ -28,6 +28,8 @@ enum Touched {
     Moved(String),
     /// A source edited in place.
     Edited(String),
+    /// A removed path that is no input itself: a folder moved or deleted whole. (#637)
+    Vanished(String),
 }
 
 /// Which compilers `changes` concern; a rescan concerns those whose inputs changed.
@@ -86,6 +88,8 @@ fn touched(change: &FileEvent) -> Result<Option<Touched>> {
         Some(Touched::Edited(path))
     } else if source {
         Some(Touched::Moved(path))
+    } else if change.typ == FileChangeType::DELETED {
+        Some(Touched::Vanished(path))
     } else {
         None
     })
@@ -151,6 +155,7 @@ impl LoadedGraph {
                 self.any_project(|project| paths::path_within(project, path))
                     && !self.inputs.contains(&paths::comparison_key(path))
             }
+            Touched::Vanished(path) => self.files.iter().any(|file| paths::path_within(path, file)),
         }
     }
 
