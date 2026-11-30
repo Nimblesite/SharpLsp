@@ -27,7 +27,8 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 - **Screens are 100% reactive**; extensions manage state with Signals
 - ♻️ **Zero duplication.** Run Deslop (see *Duplication*) before adding code and after editing
 - 💰 **Minimize GitHub Actions spend**
-- 🛤️ **One path module per tier** [SHARPLSP-ARCHITECTURE-PATHS]: `SharpLsp.Sidecar.Common.NativePaths`, `src/sharplsp/src/paths.rs`,
+- 🛤️ **ALL PATH HANDLING IS CENTRALIZED IN ONE PLACE PER TIER, FOR EVERY OS, WITH ZERO DUPLICATION.** No OS-specific path logic anywhere else
+- **One path module per tier** [SHARPLSP-ARCHITECTURE-PATHS]: `SharpLsp.Sidecar.Common.NativePaths`, `src/sharplsp/src/paths.rs`,
   `src/editors/vscode/src/paths.ts` own every path-string op (normalise, compare, key, case, resolve, split, extension, URI).
   Elsewhere *never* apply `System.IO.Path`, `std::path` string ops, `node:path`, `OrdinalIgnoreCase`,
   `ToUpperInvariant`/`ToLowerInvariant` or `OperatingSystem.IsWindows()` to a path
