@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use lspkit::sidecar::cancellation::{Reply, RequestCancelled};
 use lspkit_server::CancellationToken;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use super::{SidecarManager, INITIAL_BACKOFF};
 use crate::sidecar::protocol::Envelope;
@@ -35,7 +35,7 @@ impl SidecarManager {
         cancel: Option<&CancellationToken>,
     ) -> Result<Vec<u8>> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        info!(sidecar = %self.name, method, id, "Sidecar request");
+        debug!(sidecar = %self.name, method, id, "Sidecar request");
         let envelope = Envelope::request(id, method, payload);
         let response = self
             .timed_reply(connection, &envelope, budget, cancel)
@@ -90,7 +90,7 @@ impl SidecarManager {
             error!(sidecar = %self.name, method, id, %error, "Sidecar error");
             return Err(CompilerRefusal(error).into());
         }
-        info!(sidecar = %self.name, method, id, bytes = response.payload.len(), "Sidecar response");
+        debug!(sidecar = %self.name, method, id, bytes = response.payload.len(), "Sidecar response");
         Ok(response.payload)
     }
 

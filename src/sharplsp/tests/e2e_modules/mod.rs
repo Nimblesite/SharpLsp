@@ -84,6 +84,7 @@ pub mod full_stack_hierarchy;
 pub mod full_stack_semantic;
 pub mod hot_reload;
 pub mod hover;
+pub mod idle_logging;
 pub mod inlay_hints_tests;
 pub mod lazy_routing;
 pub mod lifecycle;

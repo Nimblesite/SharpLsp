@@ -1,5 +1,6 @@
 using System.Globalization;
 using Serilog;
+using Serilog.Events;
 
 namespace SharpLsp.Sidecar.Common.Logging;
 
@@ -44,7 +45,7 @@ public static class SidecarLog
         _ = Directory.CreateDirectory(LogDirectory);
 
         Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Debug()
+            .MinimumLevel.Is(HostLevel(Environment.GetEnvironmentVariable(LevelVariable)))
             .WriteTo.File(
                 NativePaths.Resolve(LogDirectory, $"sidecar-{name}.log"),
                 rollingInterval: RollingInterval.Day,
@@ -53,6 +54,20 @@ public static class SidecarLog
                 formatProvider: CultureInfo.InvariantCulture
             )
             .CreateLogger();
+    }
+
+    /// <summary>The variable the Rust host sets to its own level at spawn. [SIDECAR-OBSERVABILITY]</summary>
+    public const string LevelVariable = "SHARPLSP_LOG_LEVEL";
+
+    /// <summary>
+    /// The level the host asked for, or <c>Information</c> when it named none:
+    /// per-request lines are <c>Debug</c>, so a default session omits them (#564).
+    /// </summary>
+    public static LogEventLevel HostLevel(string? name)
+    {
+        return Enum.TryParse<LogEventLevel>(name, ignoreCase: false, out var level)
+            ? level
+            : LogEventLevel.Information;
     }
 
     /// <summary>Flushes and closes the global logger. Safe to call when uninitialized.</summary>
