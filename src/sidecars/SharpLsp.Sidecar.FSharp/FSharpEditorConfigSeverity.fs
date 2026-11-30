@@ -6,7 +6,6 @@ module SharpLsp.Sidecar.FSharp.FSharpEditorConfigSeverity
 open System
 open System.IO
 open Microsoft.CodeAnalysis
-open Microsoft.CodeAnalysis.Diagnostics
 open SharpLsp.Sidecar.Common
 
 /// A config file the evaluator can read; one that vanished or is unreadable mid-walk is
