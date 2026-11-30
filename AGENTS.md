@@ -15,6 +15,7 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 - 🔒 **Close an issue only after testing a published release** — never as you fix it
 - ⛔️ **Never attribute a commit to yourself**: no `Co-Authored-By`, no agent name. *Never overridable*
 - 🤝 **Coordinate via Too Many Cooks** or built-in messaging: lock files you edit; never edit another agent's locked file
+- 🧠 **ALWAYS hunt memory leaks.** Constantly check the `sharplsp` process and its sidecars for runaway memory/CPU, and read their logs
 - 🛑 **Never kill VS Code processes** (desktop or browser) — they're the user's
 - 🙊 **Never ask the user questions**; use judgment
 - ✂️ **Tight responses**, never a stream of messages; emoji marks a critical point
