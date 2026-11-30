@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// A file of `module`, with one unused `open System.Text` on line 2 (0-based).
-fn unused_open_source(module: &str) -> String {
+pub(super) fn unused_open_source(module: &str) -> String {
     format!("module {module}\n\nopen System.Text\n\nlet value = 1\n")
 }
 
@@ -52,7 +52,7 @@ pub(super) fn write_project(
 
 /// `Core` (Alpha.fs, Beta.fs) referenced by `App` (Program.fs), one unused open each,
 /// in one `.slnx`, restored. Keep the temp dir alive for the test.
-fn create_fsharp_fixall_workspace() -> (tempfile::TempDir, PathBuf) {
+pub(super) fn create_fsharp_fixall_workspace() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     write_project(

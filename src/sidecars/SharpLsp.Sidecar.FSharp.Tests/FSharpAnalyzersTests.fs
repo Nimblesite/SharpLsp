@@ -117,3 +117,53 @@ let ``simplifyNameDiagnostics names the redundant qualifier`` () =
     Assert.Equal("Hint", diags[0].Severity)
     Assert.Contains("DateTime", diags[0].Message)
     Assert.Contains("Redundant", diags[0].Message)
+
+/// [FIXALL-ENFORCE] `.editorconfig` re-rates each analyzer rule for the file it governs:
+/// every Roslyn severity maps to its wire name, `none` drops the finding, unrated rules
+/// keep theirs, a nested `root = true` stops the cascade, and no config changes nothing.
+[<Fact>]
+let ``editorconfig severities re-rate analyzer findings per file`` () =
+    let root = NativePaths.Temp("sharplsp-editorconfig-" + string (System.Guid.NewGuid()))
+    let nested = NativePaths.Resolve(root, "Nested")
+    System.IO.Directory.CreateDirectory nested |> ignore
+
+    try
+        let finding code file =
+            FSharpAnalyzers.buildDiagnostic code "Hint" "m" (Range.mkRange file (Position.mkPos 1 0) (Position.mkPos 1 1))
+
+        let rated file =
+            [ "SLSPF0101"; "SLSPF0102"; "SLSPF0103"; "SLSPF0104"; "SLSPF0105"; "SLSPF0106" ]
+            |> List.map (fun code -> finding code file)
+            |> FSharpEditorConfigSeverity.apply file
+            |> List.map (fun d -> d.Code, d.Severity)
+
+        let top = NativePaths.Resolve(root, "Top.fs")
+        let inner = NativePaths.Resolve(nested, "Inner.fs")
+        Assert.Equal(6, (rated top).Length)
+        Assert.All(rated top, fun (_, severity) -> Assert.Equal("Hint", severity))
+
+        System.IO.File.WriteAllText(
+            NativePaths.Resolve(root, ".editorconfig"),
+            "root = true\n[*.fs]\ndotnet_diagnostic.SLSPF0101.severity = error\ndotnet_diagnostic.SLSPF0102.severity = warning\n"
+            + "dotnet_diagnostic.SLSPF0103.severity = suggestion\ndotnet_diagnostic.SLSPF0104.severity = silent\n"
+            + "dotnet_diagnostic.SLSPF0105.severity = none\n[*.fsx]\ndotnet_diagnostic.SLSPF0106.severity = error\n"
+        )
+
+        let expected =
+            [ "SLSPF0101", "Error"; "SLSPF0102", "Warning"; "SLSPF0103", "Info"; "SLSPF0104", "Hint"; "SLSPF0106", "Hint" ]
+
+        Assert.Equal<(string * string) list>(expected, rated top)
+        Assert.Equal<(string * string) list>(expected, rated inner)
+
+        System.IO.File.WriteAllText(
+            NativePaths.Resolve(nested, ".editorconfig"),
+            "root = true\n[*.fs]\ndotnet_diagnostic.SLSPF0102.severity = error\n"
+        )
+
+        let innerRated = rated inner
+        Assert.Contains(("SLSPF0102", "Error"), innerRated)
+        Assert.Contains(("SLSPF0101", "Hint"), innerRated)
+        Assert.Contains(("SLSPF0105", "Hint"), innerRated)
+        Assert.Equal<(string * string) list>(expected, rated top)
+    finally
+        System.IO.Directory.Delete(root, true)

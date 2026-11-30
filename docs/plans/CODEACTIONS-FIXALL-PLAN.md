@@ -49,7 +49,7 @@ Implements [FIXALL-ENFORCE].
 - [x] TOML writer via existing serializer — `code_actions/enforce.rs` (`toml::Table`).
 - [x] Sidecar analyzer-config reload + `workspace/diagnostic/refresh` after apply (verified via `pull_diagnostics::changes` watcher reload in `fixall_enforce_tests.rs`).
 - [x] E2E: enforce IDE0007 → new explicit type is an editor error **and** a `dotnet build` error (`fixall_enforce_tests.rs` `fix_all_and_enforce_ide0007_fails_dotnet_build_on_new_explicit_type`).
-- [ ] E2E: enforce SLSPF0102 → new unused `open` is an error.
+- [x] E2E: enforce SLSPF0102 → new unused `open` is an error.
 
 ## Phase 6: VS Code UX (P1)
 

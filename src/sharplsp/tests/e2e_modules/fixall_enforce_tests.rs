@@ -223,3 +223,95 @@ fn fix_all_and_enforce_ide0007_fails_dotnet_build_on_new_explicit_type() {
     client.shutdown_and_exit();
     client.wait_with_timeout();
 }
+
+/// The severity of every `code` diagnostic in `items`.
+fn severities_of(items: &[Value], code: &str) -> Vec<Value> {
+    items
+        .iter()
+        .filter(|d| d["code"] == code)
+        .map(|d| d["severity"].clone())
+        .collect()
+}
+
+/// F# first ([FIXALL-ENFORCE], #577): Fix All + Enforce `SLSPF0102` removes every
+/// unused open, writes `dotnet_diagnostic.SLSPF0102.severity = error`, and a new
+/// unused `open` is then an error, where before enforcement it was a hint.
+#[test]
+fn fsharp_fix_all_and_enforce_slspf0102_makes_a_new_unused_open_an_error() {
+    require_dotnet();
+    let (_tmp, root) = fixall_fsharp_tests::create_fsharp_fixall_workspace();
+    let mut client = LspClient::start_verbose();
+    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    let alpha = root.join("Core").join("Alpha.fs");
+    let alpha_uri = path_to_file_uri(&alpha);
+    let source = fixall_fsharp_tests::unused_open_source("Core.Alpha");
+    client.open_document(&alpha_uri, &source);
+    let _ready = poll_hover_until_ready(&mut client, &alpha_uri, 4, 5, Duration::from_secs(150));
+
+    // Interaction 1 — before enforcement the unused open is only a hint.
+    let before = poll_diagnostics_until(
+        &mut client,
+        &alpha_uri,
+        "before",
+        Duration::from_mins(2),
+        |items| !severities_of(items, "SLSPF0102").is_empty(),
+    );
+    assert_eq!(
+        severities_of(&before, "SLSPF0102"),
+        vec![json!(4)],
+        "a hint before enforcement: {before:?}"
+    );
+
+    // Interaction 2 — solution-scope Fix All + Enforce writes the rule and the fixes.
+    let actions = poll_fix_all_actions(&mut client, &alpha_uri, (2, 0, 16));
+    let mut action = fix_all_for(&actions, "solution", "Remove unused open").clone();
+    action["data"]["fixAll"]["enforce"] = json!(true);
+    let resp = client.request("codeAction/resolve", action);
+    assert!(
+        resp.get("error").is_none(),
+        "enforce resolve succeeds: {resp}"
+    );
+    assert_eq!(
+        resp["result"]["edit"]["changeAnnotations"]["sharplsp.enforce"]["needsConfirmation"],
+        json!(true),
+        "enforcement asks for confirmation: {resp}"
+    );
+    apply_document_changes_to_disk(&resp);
+    let editorconfig =
+        std::fs::read_to_string(root.join(".editorconfig")).expect("read .editorconfig");
+    assert!(
+        editorconfig.contains("dotnet_diagnostic.SLSPF0102.severity = error"),
+        "SLSPF0102 enforced as error: {editorconfig}"
+    );
+    let fixed = std::fs::read_to_string(&alpha).expect("read Alpha.fs");
+    assert!(
+        !fixed.contains("open System.Text"),
+        "the unused open is gone: {fixed}"
+    );
+    let program =
+        std::fs::read_to_string(root.join("App").join("Program.fs")).expect("read Program.fs");
+    assert!(
+        !program.contains("open System.Text"),
+        "every project is fixed: {program}"
+    );
+
+    // Interaction 3 — a new unused open is now an error, and only that open.
+    let violation = "module Core.Alpha\n\nopen System.IO\n\nlet value = 1\n";
+    client.change_document(&alpha_uri, 2, violation);
+    let after = poll_diagnostics_until(
+        &mut client,
+        &alpha_uri,
+        "after",
+        Duration::from_mins(2),
+        |items| severities_of(items, "SLSPF0102") == vec![json!(1)],
+    );
+    let errors: Vec<&Value> = after.iter().filter(|d| d["severity"] == 1).collect();
+    assert_eq!(errors.len(), 1, "the new open is the only error: {after:?}");
+    assert_eq!(
+        errors[0]["range"]["start"]["line"], 2,
+        "on the open's own line: {after:?}"
+    );
+
+    client.shutdown_and_exit();
+    client.wait_with_timeout();
+}
