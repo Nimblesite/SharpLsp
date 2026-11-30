@@ -11,10 +11,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::profiler::dotnet::{DotNetConfig, DotNetRuntime};
 use async_trait::async_trait;
 use lsp_profiler::commands;
 use lsp_profiler::{ProfilerConfig, ProfilerEvents, ProfilerService};
-use lsp_profiler_dotnet::{DotNetConfig, DotNetRuntime};
 use lsp_server::{Message, Notification, Request, RequestId, Response};
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -74,7 +74,7 @@ impl ProfilerHost {
         runtime: &tokio::runtime::Runtime,
     ) -> Self {
         let dotnet = DotNetRuntime::new(DotNetConfig {
-            engine: crate::paths::profiler_engine_path(),
+            engine: None,
             output_dir: output_dir.clone(),
         });
         let config = ProfilerConfig {

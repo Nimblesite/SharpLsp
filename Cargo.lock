@@ -1038,14 +1038,13 @@ dependencies = [
 
 [[package]]
 name = "lsp-profiler-dotnet"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e8238f8a8ab1ca2399b08c51b598bd45c01bdc1b17ea2158292987e1de8f2f3"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "lsp-profiler",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
  "tracing",
@@ -2135,7 +2134,6 @@ dependencies = [
  "getrandom 0.4.3",
  "globset",
  "lsp-profiler",
- "lsp-profiler-dotnet",
  "lsp-server",
  "lsp-types",
  "lspkit",
@@ -2155,6 +2153,7 @@ dependencies = [
  "shipwright-manifest",
  "sysinfo 0.40.4",
  "tempfile",
+ "thiserror",
  "tokio",
  "toml",
  "tracing",

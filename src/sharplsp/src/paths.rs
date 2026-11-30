@@ -16,6 +16,7 @@ mod family;
 mod inherited;
 mod inputs;
 mod nuget;
+mod runtime;
 pub use cone::cone_owner;
 pub use family::family_siblings;
 pub use inherited::{
@@ -29,6 +30,7 @@ pub use inputs::{
     path_within, vanished_container,
 };
 pub use nuget::{nuget_config_chain, source_location, SourceLocation};
+pub use runtime::{beside_current_exe, has_name_suffix, has_stem, resolve_against};
 
 /// Convert a `file://` URI string to a native filesystem path string.
 ///
@@ -442,17 +444,6 @@ pub fn find_command(command: &str, path_var: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(path_var)
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| candidate.is_file())
-}
-
-/// The bundled .NET profiling engine beside this server binary, when present
-/// ([PROFILER-SHARED-LIBRARY-ENGINE]); `None` lets the library discover it.
-/// [SHARPLSP-ARCHITECTURE-PATHS]
-pub fn profiler_engine_path() -> Option<PathBuf> {
-    let beside = std::env::current_exe()
-        .ok()?
-        .parent()?
-        .join(executable_name("lsp-profiler-dotnet-engine"));
-    beside.is_file().then_some(beside)
 }
 
 /// Test-only fixtures shared by unit tests across modules that map between
