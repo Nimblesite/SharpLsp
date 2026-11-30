@@ -16,7 +16,17 @@ const { tmpdir } = require("node:os");
 const { join, dirname, resolve, isAbsolute } = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-// Requires absolute bundle path, exact 0.33.0 host.
+// The release under test: SHARPLSP_RELEASE_VERSION, e.g. 0.35.0.
+function releaseVersion() {
+    const version = process.env.SHARPLSP_RELEASE_VERSION;
+    assert.ok(
+        /^\d+\.\d+\.\d+$/.test(version ?? ""),
+        "SHARPLSP_RELEASE_VERSION must name the published release, e.g. 0.35.0",
+    );
+    return version;
+}
+
+// Requires an absolute bundle path whose host is exactly the release under test.
 function requireBundle() {
     const bundle = process.env.SHARPLSP_RELEASE_BUNDLE;
     assert.ok(
@@ -29,10 +39,11 @@ function requireBundle() {
         encoding: "utf8",
         timeout: 30000,
     });
+    const expected = releaseVersion();
     assert.strictEqual(
         version.trim(),
-        "sharplsp 0.33.0",
-        `host --version must be 0.33.0, got: ${version.trim()}`,
+        `sharplsp ${expected}`,
+        `host --version must be ${expected}, got: ${version.trim()}`,
     );
     return {
         host,
@@ -51,7 +62,7 @@ function requireExtensionManifest() {
     const manifest = JSON.parse(readFileSync(file, "utf8"));
     assert.strictEqual(manifest.publisher, "nimblesite");
     assert.strictEqual(manifest.name, "sharplsp");
-    assert.strictEqual(manifest.version, "0.33.0");
+    assert.strictEqual(manifest.version, releaseVersion());
     return manifest;
 }
 
