@@ -59,11 +59,11 @@ pub fn handle_code_action(
         };
         debug!("Got {} code actions from sidecar", items.len());
         let doc_uri = params.text_document.uri;
-        let on_save = params.context.only.as_deref().is_some_and(|kinds| {
-            kinds
-                .iter()
-                .any(|k| matches!(k.as_str(), "source.fixAll" | "source.fixAll.sharplsp"))
-        });
+        let on_save = params
+            .context
+            .only
+            .as_deref()
+            .is_some_and(|kinds| kinds.iter().any(|kind| contains_fix_all(kind.as_str())));
         let actions: Vec<CodeActionOrCommand> = if on_save {
             source_fix_all_actions(&items, &doc_uri)
         } else {
@@ -383,6 +383,16 @@ fn map_text_changes(edit: &SidecarWorkspaceEdit) -> anyhow::Result<WorkspaceEdit
         changes: Some(changes),
         ..WorkspaceEdit::default()
     })
+}
+
+/// Whether `kind` contains `source.fixAll.sharplsp` under the hierarchical
+/// `CodeActionKind` rule: equal, or a prefix ending at a `.` (`source`,
+/// `source.fixAll`). [FIXALL-LSP] (#643)
+fn contains_fix_all(kind: &str) -> bool {
+    "source.fixAll.sharplsp"
+        .strip_prefix(kind)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        && !kind.is_empty()
 }
 
 /// `source.fixAll.sharplsp` actions for `codeActionsOnSave`: document scope,

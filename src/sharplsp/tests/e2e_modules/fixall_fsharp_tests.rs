@@ -186,13 +186,13 @@ fn fsharp_fix_all_remove_unused_open_document_project_solution_scope() {
 const THREE_UNUSED_OPENS: &str = "module Core.Alpha\n\nopen System.Text\nopen System.IO\nopen System.Collections.Generic\n\nlet value = 1\n";
 
 /// The `source.fixAll` actions `codeActionsOnSave` gets over the whole buffer.
-fn on_save_actions(client: &mut LspClient, uri: &str) -> Vec<Value> {
+fn on_save_actions(client: &mut LspClient, uri: &str, only: &str) -> Vec<Value> {
     let resp = client.request(
         "textDocument/codeAction",
         json!({
             "textDocument": { "uri": uri },
             "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 7, "character": 0 } },
-            "context": { "diagnostics": [], "only": ["source.fixAll"] }
+            "context": { "diagnostics": [], "only": [only] }
         }),
     );
     resp["result"].as_array().cloned().unwrap_or_default()
@@ -224,10 +224,10 @@ fn fsharp_source_fix_all_on_save_offers_one_action_per_fix_key() {
 
     // Interaction 2 — the save gets one non-enforcing document fix per key.
     let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    let mut saved = on_save_actions(&mut client, &alpha_uri);
+    let mut saved = on_save_actions(&mut client, &alpha_uri, "source.fixAll");
     while saved.is_empty() && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(500));
-        saved = on_save_actions(&mut client, &alpha_uri);
+        saved = on_save_actions(&mut client, &alpha_uri, "source.fixAll");
     }
     let unused: Vec<&Value> = saved
         .iter()
@@ -253,6 +253,25 @@ fn fsharp_source_fix_all_on_save_offers_one_action_per_fix_key() {
             .enumerate()
             .all(|(i, k)| !keys.iter().skip(i + 1).any(|other| other == k)),
         "no fix key repeats: {keys:?}"
+    );
+
+    // CodeActionKind is hierarchical (LSP 3.17): `"source": "explicit"` on
+    // save asks for every source action, which contains this one (#643); a
+    // sibling kind never does.
+    for kind in ["source", "source.fixAll.sharplsp"] {
+        let wider = on_save_actions(&mut client, &alpha_uri, kind);
+        let wider_keys: Vec<&Value> = wider
+            .iter()
+            .map(|a| &a["data"]["fixAll"]["fixKey"])
+            .collect();
+        assert_eq!(wider_keys, keys, "`{kind}` gets the same on-save fixes");
+    }
+    let organize = on_save_actions(&mut client, &alpha_uri, "source.organizeImports");
+    assert!(
+        organize
+            .iter()
+            .all(|a| a["kind"] != "source.fixAll.sharplsp"),
+        "a sibling kind never gets fix-all: {organize:?}"
     );
 
     // Interaction 3 — that one action deletes all three opens of the buffer.

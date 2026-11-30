@@ -48,29 +48,33 @@ pub struct EditorConfigDoc {
     lines: Vec<Line>,
     /// Whether the original text ended with a trailing newline.
     trailing_newline: bool,
+    /// Whether the original text began with a UTF-8 BOM.
+    bom: bool,
+    /// The line ending the original text used: CRLF or LF.
+    newline: &'static str,
 }
 
 impl EditorConfigDoc {
     /// Parse an `.editorconfig` document without losing comments or whitespace.
     pub fn parse(text: &str) -> Self {
-        let trailing_newline = text.ends_with('\n');
-        let lines = text.lines().map(parse_line).collect();
+        let body = text.strip_prefix('\u{FEFF}');
+        let bom = body.is_some();
+        let body = body.unwrap_or(text);
         Self {
-            lines,
-            trailing_newline,
+            lines: body.lines().map(parse_line).collect(),
+            trailing_newline: body.ends_with('\n'),
+            bom,
+            newline: if body.contains("\r\n") { "\r\n" } else { "\n" },
         }
     }
 
     /// Render back to source text. Unmodified documents round-trip byte-for-byte.
     pub fn render(&self) -> String {
-        let mut out = self
-            .lines
-            .iter()
-            .map(Line::as_str)
-            .collect::<Vec<_>>()
-            .join("\n");
-        if self.trailing_newline && !out.is_empty() {
-            out.push('\n');
+        let lines = self.lines.iter().map(Line::as_str).collect::<Vec<_>>();
+        let mut out = String::from(if self.bom { "\u{FEFF}" } else { "" });
+        out.push_str(&lines.join(self.newline));
+        if self.trailing_newline && !lines.is_empty() {
+            out.push_str(self.newline);
         }
         out
     }
@@ -297,6 +301,31 @@ mod tests {
         assert!(rendered.contains("csharp_style_var_elsewhere = true:error\n"));
         assert!(rendered.contains("indent_size = 4\n"));
         assert!(rendered.contains("dotnet_diagnostic.IDE0007.severity = error\n"));
+    }
+
+    /// A Visual Studio file starts with a BOM and ends lines with CRLF: the
+    /// BOM never hides `root = true`, and an edit keeps both byte-for-byte
+    /// (#640, #641).
+    #[test]
+    fn bom_and_crlf_survive_and_never_hide_root() {
+        let original = "\u{FEFF}root = true\r\n\r\n[*.cs]\r\nindent_size = 4\r\n";
+        let mut doc = EditorConfigDoc::parse(original);
+        assert!(doc.is_root(), "the BOM never hides root = true");
+        assert_eq!(doc.render(), original, "an untouched file round-trips");
+        assert!(doc.set_key("*.cs", "dotnet_diagnostic.IDE0007.severity", "error"));
+        let rendered = doc.render();
+        assert!(
+            rendered.starts_with("\u{FEFF}root = true\r\n"),
+            "{rendered:?}"
+        );
+        assert!(
+            rendered.contains("indent_size = 4\r\ndotnet_diagnostic.IDE0007.severity = error\r\n"),
+            "the new key uses the file's CRLF: {rendered:?}"
+        );
+        assert!(
+            !rendered.replace("\r\n", "").contains('\n'),
+            "no bare LF: {rendered:?}"
+        );
     }
 
     #[test]
