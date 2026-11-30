@@ -255,6 +255,35 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         Assert.Contains("Include=\"Foo\"", xml);
     }
 
+    /// <summary>
+    /// A peer (a concurrent <c>dotnet list</c>, an MSBuild evaluation) briefly
+    /// holding the project file must delay the edit, not fail it.
+    /// </summary>
+    [Fact]
+    public async Task Add_waits_out_a_peer_briefly_locking_the_project_file()
+    {
+        var path = await CreateProjectAsync("Locked.csproj", SingleReference("Foo", "1.0.0"));
+        var peer = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        Task<PackageEditResult> edit;
+        try
+        {
+            edit = AddAsync(path, "Foo", "1.2.0", "reference");
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            Assert.False(edit.IsCompleted, "the edit waits while the peer holds the file");
+        }
+        finally
+        {
+            await peer.DisposeAsync().ConfigureAwait(true);
+        }
+        var result = await edit.ConfigureAwait(true);
+
+        Assert.True(result.Modified);
+        Assert.Contains("Updated Foo", result.Message);
+        var xml = await File.ReadAllTextAsync(path);
+        Assert.Contains("Version=\"1.2.0\"", xml);
+        Assert.DoesNotContain("Version=\"1.0.0\"", xml);
+    }
+
     [Fact]
     public async Task Edit_of_missing_file_surfaces_an_error()
     {

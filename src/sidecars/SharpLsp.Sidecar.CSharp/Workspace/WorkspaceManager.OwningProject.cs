@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Outcome;
 using Serilog;
 using SharpLsp.Sidecar.Common;
@@ -50,17 +52,35 @@ internal sealed partial class WorkspaceManager
     /// <summary>
     /// In a workspace with no C# project, a file a <c>.csproj</c> owns opens that project, so
     /// it compiles as its build does rather than as a file-based app (#470). <c>null</c> when
-    /// no project owns it, so it stays a file-based app. [SHARPLSP-ARCHITECTURE-PROJECTS-CSHARP-OWNING]
+    /// no project owns it, or it declares itself a file-based app, so it stays one.
+    /// [SHARPLSP-ARCHITECTURE-PROJECTS-CSHARP-OWNING] [SCRIPT-FILEBASED-DIRECTIVES]
     /// </summary>
-    private async Task<VoidResult?> OpenOwnerInsteadAsync(string filePath, CancellationToken ct)
+    private async Task<VoidResult?> OpenOwnerInsteadAsync(
+        string filePath,
+        string text,
+        CancellationToken ct
+    )
     {
-        var owner = NativePaths.HasExtension(filePath, ".cs") ? OwningProject(filePath) : null;
+        var owner =
+            NativePaths.HasExtension(filePath, ".cs") && !DeclaresFileBasedApp(text)
+                ? OwningProject(filePath)
+                : null;
         return owner switch
         {
             null => null,
             _ when !Restored(owner) => VoidResult.Failure(NeverRestored(filePath, owner)),
             _ => await OpenCoreAsync(owner, ct).ConfigureAwait(false),
         };
+    }
+
+    /// <summary>Whether <paramref name="text"/> has a shebang or a <c>#:</c> directive, read from the CST.</summary>
+    private static bool DeclaresFileBasedApp(string text)
+    {
+        return CSharpSyntaxTree
+            .ParseText(text)
+            .GetRoot()
+            .DescendantNodes(descendIntoTrivia: true)
+            .Any(node => node is IgnoredDirectiveTriviaSyntax or ShebangDirectiveTriviaSyntax);
     }
 
     /// <summary>Whether <paramref name="owner"/> was restored: opening a file never restores ([DIAG-RESTORE]).</summary>

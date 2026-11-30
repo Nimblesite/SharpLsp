@@ -317,6 +317,67 @@ public sealed class WorkspaceManagerOwningProjectTests : IDisposable
     }
 
     /// <summary>A manager on the Home project, which never compiles Guard.cs.</summary>
+    /// <summary>
+    /// In a folder with no C# project, a file a restored project above it owns compiles as
+    /// that project (#470), while a file that declares itself a file-based app (<c>#:</c>
+    /// directives, a shebang) stays one even there.
+    /// </summary>
+    [Fact]
+    public async Task A_projectless_folder_opens_a_files_owner_but_keeps_file_based_apps()
+    {
+        _ = Write(
+            "Apps/Shared.cs",
+            "namespace Apps;\n\n/// <summary>Shared by the app.</summary>\n"
+                + "public static class Shared\n{\n    public static int Value => 1;\n}\n"
+        );
+        Build(Write("Apps/Apps.csproj", Project));
+        var owned = Write(
+            "Apps/Loose/Owned.cs",
+            "namespace Apps;\n\npublic static class Owned\n{\n"
+                + "    public static int Total => Shared.Value;\n}\n"
+        );
+        var tool = Write(
+            "Apps/Loose/Tool.cs",
+            "#!/usr/bin/env dotnet\n#:property LangVersion=preview\n"
+                + "var local = 2;\nSystem.Console.WriteLine(local + Apps.Shared.Value);\n"
+        );
+        var folder = NativePaths.DirectoryOf(owned);
+
+        // The owned file answers from Apps.csproj: Shared resolves, with its docs.
+        using (var manager = new WorkspaceManager())
+        {
+#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
+            Assert.False((await manager.OpenAsync(folder)).IsError);
+#pragma warning restore CS0618
+            var opened = await manager.UpdateDocumentTextAsync(
+                owned,
+                await File.ReadAllTextAsync(owned)
+            );
+            Assert.False(opened.IsError, opened.Match(_ => "ok", err => err));
+            var shared = await HoverWithinAsync(manager, owned, 4, 32);
+            Assert.True(shared is not null, "Shared resolves through the owning project");
+            Assert.Contains("Shared by the app.", shared.Contents, StringComparison.Ordinal);
+        }
+
+        // The file-based app stays one: its own local answers, the project's type does not.
+        using (var manager = new WorkspaceManager())
+        {
+#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
+            Assert.False((await manager.OpenAsync(folder)).IsError);
+#pragma warning restore CS0618
+            var opened = await manager.UpdateDocumentTextAsync(
+                tool,
+                await File.ReadAllTextAsync(tool)
+            );
+            Assert.False(opened.IsError, opened.Match(_ => "ok", err => err));
+            var local = await HoverWithinAsync(manager, tool, 2, 5);
+            Assert.True(local is not null, "the file-based app compiles on its own");
+            Assert.Contains("int", local.Contents, StringComparison.Ordinal);
+            var project = await manager.GetHoverAsync(tool, 3, 41);
+            Assert.Null(+project);
+        }
+    }
+
     private async Task<WorkspaceManager> OpenHomeAsync()
     {
         var manager = new WorkspaceManager();
