@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- The out-of-process .NET profiling engine driven by the lsp-profiler-dotnet crate.
+       Implements [PROF-DOTNET-ENGINE]. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <RollForward>LatestMajor</RollForward>
+        <!-- A program, not an analyzer: file and process APIs are its job. -->
+        <EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>
+        <AssemblyName>lsp-profiler-dotnet-engine</AssemblyName>
+        <RootNamespace>SharpLsp.Profiler.Engine</RootNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.750501" />
+        <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.0" />
+    </ItemGroup>
+    <!-- TraceEvent copies KernelTraceControl.dll (native, for ETW kernel-event
+       merging) to every Windows build. The engine reads EventPipe only and never
+       loads it, so it never ships. msdia140.dll and Dia2Lib.dll stay: SymbolReader
+       reads Windows PDBs with them. -->
+    <Target Name="DropKernelTraceControl" BeforeTargets="AssignTargetPaths">
+        <ItemGroup>
+            <None
+                Remove="@(None)"
+                Condition="'%(Filename)%(Extension)' == 'KernelTraceControl.dll'"
+            />
+        </ItemGroup>
+    </Target>
+    <ItemGroup>
+        <InternalsVisibleTo Include="SharpLsp.Profiler.Engine.Tests" />
+    </ItemGroup>
+</Project>
