@@ -146,7 +146,14 @@ fn test_cross_language_definition_csharp_to_fsharp() {
 fn test_cross_language_definition_fsharp_to_csharp() {
     require_dotnet();
 
-    let (_tmp, root_uri, file_uri, source) = create_cross_language_fs_to_cs_workspace();
+    let (tmp, root_uri, file_uri, source) = create_cross_language_fs_to_cs_workspace();
+    // C# uses of the type: as a field type and through its constructor (#557).
+    let consumer = tmp.path().join("SharedCSharp").join("Consumer.cs");
+    std::fs::write(
+        &consumer,
+        "namespace SharedCSharp;\npublic class Consumer { public Greeter Value = new Greeter(); }\n",
+    )
+    .unwrap();
     let mut client = LspClient::start_verbose();
     let _ = client.initialize_with_root(json!(root_uri));
     client.open_document(&file_uri, &source);
@@ -198,16 +205,31 @@ fn test_cross_language_definition_fsharp_to_csharp() {
         json!({ "line": 6, "character": 23 })
     );
 
-    // The C# type's references cross back: its F# use and its C# declaration.
+    // The C# type's references cross back from its F# constructor call: its F#
+    // use, its C# declaration, and its C# field-type and constructor uses (#557).
     // [REFERENCES-CROSS-LANGUAGE]
+    let consumer_uri = json!(path_to_file_uri(&consumer.canonicalize().unwrap()));
     let greeter = references(&mut client, &file_uri, 5, 16, true);
     assert_eq!(
         reference_starts(&greeter),
         vec![
             (json!(file_uri), json!({ "line": 5, "character": 14 })),
+            (consumer_uri.clone(), json!({ "line": 1, "character": 31 })),
+            (consumer_uri.clone(), json!({ "line": 1, "character": 51 })),
             (json!(uri), json!({ "line": 3, "character": 13 })),
         ],
         "{greeter}"
+    );
+    // Without the declaration, only the three uses remain.
+    let uses = references(&mut client, &file_uri, 5, 16, false);
+    assert_eq!(
+        reference_starts(&uses),
+        vec![
+            (json!(file_uri), json!({ "line": 5, "character": 14 })),
+            (consumer_uri.clone(), json!({ "line": 1, "character": 31 })),
+            (consumer_uri, json!({ "line": 1, "character": 51 })),
+        ],
+        "{uses}"
     );
 
     client.shutdown_and_exit();
