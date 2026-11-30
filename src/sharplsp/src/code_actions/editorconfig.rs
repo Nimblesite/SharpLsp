@@ -252,35 +252,25 @@ pub fn resolve_target(solution_dir: &Path) -> PathBuf {
 /// Find nested `.editorconfig` files under `solution_dir` that override any of `keys`.
 /// [FIXALL-ENFORCE]
 pub fn find_overriding_files(solution_dir: &Path, keys: &[&str]) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    collect_overrides(solution_dir, solution_dir, keys, &mut found);
+    let mut files = Vec::new();
+    crate::source_walk::collect_files(solution_dir, is_editorconfig, &mut files);
+    let own = solution_dir.join(".editorconfig");
+    let mut found: Vec<PathBuf> = files
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|path| *path != own)
+        .filter(|path| {
+            std::fs::read_to_string(path)
+                .is_ok_and(|text| EditorConfigDoc::parse(&text).defines_any(keys))
+        })
+        .collect();
     found.sort();
     found
 }
 
-/// Recursively collect nested `.editorconfig` files that set any of `keys`.
-fn collect_overrides(root: &Path, dir: &Path, keys: &[&str], out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            let skip = entry
-                .file_name()
-                .to_str()
-                .is_some_and(|n| matches!(n, "bin" | "obj" | "target" | "node_modules" | ".git"));
-            if !skip {
-                collect_overrides(root, &path, keys, out);
-            }
-        } else if dir != root
-            && entry.file_name() == ".editorconfig"
-            && std::fs::read_to_string(&path)
-                .is_ok_and(|text| EditorConfigDoc::parse(&text).defines_any(keys))
-        {
-            out.push(path);
-        }
-    }
+/// Whether `path` names an `.editorconfig` file.
+fn is_editorconfig(path: &Path) -> bool {
+    crate::paths::file_name_of(path) == Some(".editorconfig")
 }
 
 #[cfg(test)]
@@ -336,5 +326,34 @@ mod tests {
         .unwrap();
         let found = find_overriding_files(tmp.path(), &["dotnet_diagnostic.IDE0007.severity"]);
         assert_eq!(found, vec![nested.join(".editorconfig")]);
+    }
+
+    /// A link back to an ancestor is walked once: the override is found once
+    /// and the scan ends instead of overflowing the stack (#639).
+    #[cfg(unix)]
+    #[test]
+    fn a_link_cycle_under_the_solution_is_scanned_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let nested = tmp.path().join("sub");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(
+            nested.join(".editorconfig"),
+            "[*.cs]\ndotnet_diagnostic.IDE0007.severity = none\n",
+        )
+        .unwrap();
+        std::fs::write(tmp.path().join(".editorconfig"), "root = true\n").unwrap();
+        std::os::unix::fs::symlink(tmp.path(), nested.join("loop")).unwrap();
+        let found = find_overriding_files(tmp.path(), &["dotnet_diagnostic.IDE0007.severity"]);
+        assert_eq!(found.len(), 1, "one override, found once: {found:?}");
+        assert!(
+            found
+                .first()
+                .is_some_and(|path| path.ends_with("sub/.editorconfig")),
+            "{found:?}"
+        );
+        assert!(
+            find_overriding_files(tmp.path(), &["indent_size"]).is_empty(),
+            "a key no nested file sets has no override"
+        );
     }
 }
