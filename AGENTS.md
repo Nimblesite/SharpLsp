@@ -33,6 +33,7 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
   `src/editors/vscode/src/paths.ts` own every path-string op (normalise, compare, key, case, resolve, split, extension, URI).
   Elsewhere *never* apply `System.IO.Path`, `std::path` string ops, `node:path`, `OrdinalIgnoreCase`,
   `ToUpperInvariant`/`ToLowerInvariant` or `OperatingSystem.IsWindows()` to a path
+- ⚡ **Cache with salsa.** Every derived host result (parses, symbols, semantic answers) is a salsa query invalidated by its inputs — no ad-hoc caches, no recomputing unchanged work
 - **Functional style everywhere.** `Result<T,E>`/`Option<T>` (C#/F# nullability for `Option`), expressions over statements, `match`/`if let`, iterator chains, pure functions, early `?` returns
 - **Anything that can throw or panic returns `Result<T,E>`** (`outcome` in .NET, with the exhaustion analyzer)
 - 🌳 **Never regex, string-match, splice or concatenate code.** Use the real AST/CST
@@ -132,15 +133,6 @@ Every spec section **must** have a hierarchical ID, `[GROUP-TOPIC]` or `[GROUP-T
 **lspkit** (shared toolkit, owns the profiler code and spec) comes only as published crates/npm packages — *never* a submodule, path dependency or vendored source (`make _fetch-lspkit`, SHA256SUMS-pinned); SharpLsp only mounts the profiler ([PROFILER-SHARED-LIBRARY]). Release lspkit first, then bump here; file its bugs in [lspkit issues](https://github.com/Nimblesite/lspkit/issues)
 
 IPC: MessagePack over named pipes (Windows) / Unix domain sockets (Linux, macOS), 4-byte LE length-prefix framing, <500us round-trip overhead.
-
-## 🚦 Request Routing
-
-| Category | Handler | Latency | Examples |
-|----------|---------|---------|----------|
-| Syntax-only | Rust (tree-sitter) | <5ms | documentSymbol, foldingRange, selectionRange |
-| Semantic | Sidecar (Roslyn/FCS) | <200ms | completion, hover, definition, references, rename |
-| Hybrid | Rust + Sidecar | <100ms | semanticTokens |
-| Cached | Rust (salsa) | <1ms | Repeats for unchanged documents |
 
 # 🔗 Critical Docs
 
