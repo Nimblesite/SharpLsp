@@ -6,10 +6,26 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+const ATTEMPTS = 5;
+
+/** A response worth asking for again: throttling (429) or a server-side failure (5xx and GitHub's 6xx). */
+const transient = (status) => status === 429 || status >= 500;
+
+/** The response at `url`, retried with backoff while GitHub answers with a transient status. */
+async function download(label, url, attempt = 1) {
+    const response = await fetch(url, { redirect: 'follow' });
+    if (response.ok) return response;
+    if (!transient(response.status) || attempt === ATTEMPTS) {
+        throw new Error(`${label}: download failed with HTTP ${response.status} for ${url} after ${attempt} attempt(s)`);
+    }
+    process.stderr.write(`${label}: HTTP ${response.status} for ${url}, retrying (${attempt}/${ATTEMPTS})\n`);
+    await new Promise((resolve) => setTimeout(resolve, 2_000 * 2 ** attempt));
+    return download(label, url, attempt + 1);
+}
+
 /** The bytes at `url`, or an error unless they hash to `sha256`. */
 export async function fetchPinned(label, url, sha256) {
-    const response = await fetch(url, { redirect: 'follow' });
-    if (!response.ok) throw new Error(`${label}: download failed with HTTP ${response.status} for ${url}`);
+    const response = await download(label, url);
     const bytes = Buffer.from(await response.arrayBuffer());
     const digest = createHash('sha256').update(bytes).digest('hex');
     if (digest === sha256) return bytes;
