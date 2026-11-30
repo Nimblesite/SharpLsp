@@ -238,6 +238,22 @@ pub(super) fn fxhash(bytes: &[u8]) -> u32 {
     hash
 }
 
+/// The variable a sidecar reads its Serilog minimum level from. [SIDECAR-OBSERVABILITY]
+pub(super) const LOG_LEVEL_VAR: &str = "SHARPLSP_LOG_LEVEL";
+
+/// The host's own most verbose enabled level, named as Serilog names it, so a
+/// sidecar logs exactly as much as the host does (#564). [SIDECAR-OBSERVABILITY]
+pub(super) fn sidecar_log_level() -> &'static str {
+    match tracing::level_filters::LevelFilter::current().into_level() {
+        Some(tracing::Level::TRACE) => "Verbose",
+        Some(tracing::Level::DEBUG) => "Debug",
+        Some(tracing::Level::INFO) => "Information",
+        Some(tracing::Level::WARN) => "Warning",
+        Some(tracing::Level::ERROR) => "Error",
+        None => "Fatal",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{endpoint_nonce, unique_endpoint_token};

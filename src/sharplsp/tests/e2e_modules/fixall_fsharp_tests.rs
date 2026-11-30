@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// A file of `module`, with one unused `open System.Text` on line 2 (0-based).
-fn unused_open_source(module: &str) -> String {
+pub(super) fn unused_open_source(module: &str) -> String {
     format!("module {module}\n\nopen System.Text\n\nlet value = 1\n")
 }
 
@@ -52,7 +52,7 @@ pub(super) fn write_project(
 
 /// `Core` (Alpha.fs, Beta.fs) referenced by `App` (Program.fs), one unused open each,
 /// in one `.slnx`, restored. Keep the temp dir alive for the test.
-fn create_fsharp_fixall_workspace() -> (tempfile::TempDir, PathBuf) {
+pub(super) fn create_fsharp_fixall_workspace() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     write_project(
@@ -119,27 +119,28 @@ fn fsharp_fix_all_remove_unused_open_document_project_solution_scope() {
     client.open_document(&alpha_uri, &unused_open_source("Core.Alpha"));
     let _ready = poll_hover_until_ready(&mut client, &alpha_uri, 4, 5, Duration::from_secs(150));
 
-    // Interaction 1 — the unused open offers one fix-all action per scope.
+    // Interaction 1 — the unused open offers one fix-all action, naming every scope.
     let actions = poll_fix_all_actions(&mut client, &alpha_uri, (2, 0, 16));
-    for scope in ["document", "project", "solution"] {
-        let fix_all = fix_all_for(&actions, scope, "Remove unused open");
-        let request = &fix_all["data"]["fixAll"];
-        assert_eq!(
-            request["scope"],
-            json!(scope),
-            "the data carries the scope: {fix_all}"
-        );
-        assert_eq!(
-            request["fixKey"], "SLSPF0102",
-            "the fix key is the rule id: {fix_all}"
-        );
-        assert_eq!(request["enforce"], false, "no enforcement yet: {fix_all}");
-        assert_eq!(fix_all["data"]["uri"], json!(alpha_uri));
-    }
+    let fix_all = fix_all_command(&actions, "Remove unused open");
+    let arguments = &fix_all["command"]["arguments"][0];
+    assert_eq!(
+        arguments["scopes"],
+        json!(["document", "project", "solution"]),
+        "every scope the provider supports: {fix_all}"
+    );
+    assert_eq!(
+        arguments["fixKey"], "SLSPF0102",
+        "the fix key is the rule id: {fix_all}"
+    );
+    assert_eq!(arguments["uri"], json!(alpha_uri));
+    assert!(
+        fix_all.get("edit").is_none() && fix_all.get("data").is_none(),
+        "the command computes the edit: {fix_all}"
+    );
 
     // Interactions 2-4 — each scope resolves to exactly its files.
     let resolve = |client: &mut LspClient, scope: &str| {
-        let action = fix_all_for(&actions, scope, "Remove unused open").clone();
+        let action = fix_all_for(&actions, scope, "Remove unused open");
         let resp = client.request("codeAction/resolve", action);
         assert!(
             resp.get("error").is_none(),

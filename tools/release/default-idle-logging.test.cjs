@@ -116,7 +116,7 @@ test(
     {
         timeout: 120000,
         skip: skipUnlessEnabled(
-            "#564 v0.33.0 logs idle health-check pings at its default level",
+            "#564 releases before the quiet default log idle health-check pings",
         ),
     },
     runIdleTest,

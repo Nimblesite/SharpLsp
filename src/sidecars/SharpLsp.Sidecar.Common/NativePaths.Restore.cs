@@ -21,7 +21,7 @@ public static partial class NativePaths
     /// <summary>Known inherited SDK inputs, including newly created ancestor configuration. [DIAG-RESTORE]</summary>
     public static IEnumerable<string> RestoreAncestorFiles(string project)
     {
-        foreach (var directory in RestoreAncestors(DirectoryOf(project)))
+        foreach (var directory in Ancestors(DirectoryOf(project)))
         {
             foreach (var name in RestoreAncestorNames)
             {
@@ -34,7 +34,15 @@ public static partial class NativePaths
         }
     }
 
-    private static IEnumerable<string> RestoreAncestors(string directory)
+    /// <summary>Every existing <paramref name="name"/> from <paramref name="file"/>'s directory up to the root, nearest first.</summary>
+    public static IEnumerable<string> AncestorFiles(string file, string name)
+    {
+        return Ancestors(DirectoryOf(file))
+            .Select(directory => Resolve(directory, name))
+            .Where(File.Exists);
+    }
+
+    private static IEnumerable<string> Ancestors(string directory)
     {
         for (var current = directory; current.Length > 0; current = DirectoryOf(current))
         {

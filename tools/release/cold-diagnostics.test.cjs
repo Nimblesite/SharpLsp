@@ -7,10 +7,10 @@ const { withReleaseHost, skipUnlessEnabled } = require("./release-host.cjs");
 
 for (const target of ["fsharp", "csharp"]) {
     test(
-        `#470 cold ${target} diagnostics request permits retriggering`,
+        `#470 cold ${target} diagnostics are never clean before owner adoption`,
         {
             skip: skipUnlessEnabled(
-                `#470 ${target} returns retriggerRequest false`,
+                `#470 ${target} cold owner adoption`,
             ),
         },
         async () => {
@@ -111,13 +111,17 @@ for (const target of ["fsharp", "csharp"]) {
                         (report) => ({ report }),
                         (error) => ({ error }),
                     );
+                    // [DIAG-TRUTH-GUARANTEES] Never a clean report before the owner is
+                    // adopted: the compiler's settled refusal (#527 — no retrigger) or
+                    // its real error.
                     if (result.error) {
                         assert.equal(result.error.code, -32802);
                         assert.equal(
                             result.error.data?.retriggerRequest,
-                            true,
-                            "cold analysis must request a retry",
+                            false,
+                            `a settled refusal is not retried at once (#527): ${result.error.message}`,
                         );
+                        assert.match(result.error.message, /sidecar error: /);
                     } else {
                         assert.ok(
                             result.report.items.some(
@@ -126,6 +130,30 @@ for (const target of ["fsharp", "csharp"]) {
                             "successful cold analysis must return the SDK-proven compiler error",
                         );
                     }
+                    // Opening the external entry adopts its owner: the closed file's
+                    // SDK-proven error arrives, and the selected solution keeps its own.
+                    await open(external.entry, target);
+                    const adopted = Date.now() + 60000;
+                    let found;
+                    do {
+                        found = await request("textDocument/diagnostic", {
+                            textDocument: { uri: uri(external.closed) },
+                        }).catch((error) => ({ error: error.message ?? error }));
+                        if (found?.items?.some((item) => item.code === external.code))
+                            break;
+                        await new Promise((resolve) => setTimeout(resolve, 500));
+                    } while (Date.now() < adopted);
+                    assert.ok(
+                        found?.items?.some((item) => item.code === external.code),
+                        `the adopted owner reports ${external.code}: ${JSON.stringify(found)}`,
+                    );
+                    const home_after = await request("textDocument/diagnostic", {
+                        textDocument: { uri: uri(home.closed) },
+                    });
+                    assert.ok(
+                        home_after.items.some((item) => item.code === home.code),
+                        "the selected solution keeps its error",
+                    );
                 },
             );
         },

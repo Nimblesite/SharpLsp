@@ -17,7 +17,7 @@ use super::transport::FramedTransport;
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
 mod launch;
-use launch::{connect_transport, ipc_path, sidecar_launch};
+use launch::{connect_transport, ipc_path, sidecar_launch, sidecar_log_level, LOG_LEVEL_VAR};
 #[cfg(test)]
 use launch::{fxhash, installed_sidecar_exe, sidecar_launch_on};
 mod preemption;
@@ -459,6 +459,7 @@ impl SidecarManager {
         let mut command = Command::new(&self.spawn_command);
         let _ = command
             .args(&self.spawn_args)
+            .env(LOG_LEVEL_VAR, sidecar_log_level())
             .kill_on_drop(true)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::inherit());

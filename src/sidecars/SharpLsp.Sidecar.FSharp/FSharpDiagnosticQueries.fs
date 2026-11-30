@@ -158,7 +158,8 @@ let private checkedFindings context filePath data ct =
             match context.AnalyzersEnabled, data.CheckedFile with
             | true, Some checkedFile -> FSharpLintDiagnostics.get filePath checkedFile ct
             | _ -> Task.FromResult []
-        return Array.concat [ compiler; Array.ofList local; Array.ofList project; Array.ofList lint ]
+        let analyzers = FSharpEditorConfigSeverity.apply filePath (local @ project @ lint)
+        return Array.append compiler (Array.ofList analyzers)
     }
 
 /// A script checked without its packages reports that alone: what the check found is

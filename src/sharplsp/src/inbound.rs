@@ -75,6 +75,21 @@ fn observe_for_diagnostics(cancellation: &lspkit_server::CancellationHandle, msg
     }
 }
 
+/// Take what the host's own requests wait on off the stream here, since the
+/// loop may be the one waiting: the editor's answers to them, and its
+/// cancellation of their progress. [LSP-OUTBOUND] [FIXALL-LSP]
+fn answers_the_host(msg: &Message) -> bool {
+    match msg {
+        Message::Response(response) => crate::client_requests::deliver(response),
+        Message::Notification(notification)
+            if notification.method == crate::code_actions::command::PROGRESS_CANCEL =>
+        {
+            crate::code_actions::command::cancel(&notification.params)
+        }
+        Message::Request(_) | Message::Notification(_) => false,
+    }
+}
+
 /// Answer `shutdown` here, ahead of whatever the main loop is busy with, and
 /// hand the loop a [`SHUTDOWN_ANSWERED`] marker instead; every other message
 /// passes through. `None` once the client stream is gone.
@@ -108,6 +123,9 @@ fn spawn_shutdown_fast_path(
     // The thread ends with the client stream; nothing waits on it.
     drop(std::thread::spawn(move || {
         for msg in &inbound {
+            if answers_the_host(&msg) {
+                continue;
+            }
             observe_for_diagnostics(&cancellation, &msg);
             let Some(forwarded) = answer_shutdown(msg, &outbound) else {
                 break;

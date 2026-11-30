@@ -23,6 +23,26 @@ export interface RawCodeAction {
   readonly isPreferred?: boolean;
   readonly data?: { readonly id?: number; readonly uri?: string };
   readonly edit?: unknown;
+  readonly command?: {
+    readonly command: string;
+    readonly arguments?: readonly { readonly uri?: string; readonly scopes?: readonly string[] }[];
+  };
+}
+
+/** [FIXALL-LSP] The one `Fix all: <title>…` action per fix-all-capable fix runs a command. */
+function isFixAllCommand(action: RawCodeAction): boolean {
+  return action.command?.command === 'sharplsp.fixAll';
+}
+
+/** A fix-all command action: no resolve data, its title names it, it runs for `uri`. */
+function assertFixAllCommand(action: RawCodeAction, uri: vscode.Uri): void {
+  assert.strictEqual(action.data, undefined, 'a command action carries no resolve data');
+  assert.strictEqual(action.edit, undefined, 'a command action computes its edit when run');
+  assert.ok(action.title.startsWith('Fix all: ') && action.title.endsWith('…'), action.title);
+  const [argument] = action.command?.arguments ?? [];
+  assert.strictEqual(argument?.uri, uri.toString());
+  assert.ok((argument?.scopes?.length ?? 0) > 0, 'the command offers at least one scope');
+  assert.strictEqual(action.isPreferred, false);
 }
 
 interface RawDiagnostic {
@@ -154,7 +174,9 @@ export function onlyAction(
   return action;
 }
 
-export function assertRawActionData(actions: readonly RawCodeAction[], uri: vscode.Uri): void {
+export function assertRawActionData(all: readonly RawCodeAction[], uri: vscode.Uri): void {
+  for (const command of all.filter(isFixAllCommand)) assertFixAllCommand(command, uri);
+  const actions = all.filter((action) => !isFixAllCommand(action));
   const ids = actions.map((action) => action.data?.id);
   assert.ok(ids.every((id) => Number.isInteger(id) && (id ?? 0) > 0));
   assert.strictEqual(new Set(ids).size, ids.length, 'every action data id must be unique');
@@ -166,9 +188,11 @@ export function assertFreshActionDataIds(
   after: readonly RawCodeAction[],
   before: readonly RawCodeAction[],
 ): void {
-  const oldIds = new Set(before.map((action) => action.data?.id));
+  const resolvable = (actions: readonly RawCodeAction[]): readonly RawCodeAction[] =>
+    actions.filter((action) => !isFixAllCommand(action));
+  const oldIds = new Set(resolvable(before).map((action) => action.data?.id));
   assert.ok(
-    after.every((action) => !oldIds.has(action.data?.id)),
+    resolvable(after).every((action) => !oldIds.has(action.data?.id)),
     'requery must mint fresh data ids',
   );
 }

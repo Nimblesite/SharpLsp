@@ -31,10 +31,19 @@ let internal assemblyNameOf (symbol: FSharpSymbol) =
     try symbol.Assembly.SimpleName |> string
     with _ -> ""
 
+/// The symbol a use names across languages: a constructor call names its type, so the
+/// other compiler finds the type's uses as well as its constructions (#557).
+let private namedType (symbol: FSharpSymbol) =
+    match symbol with
+    | :? FSharpMemberOrFunctionOrValue as ctor when ctor.IsConstructor ->
+        ctor.DeclaringEntity |> Option.map (fun entity -> entity :> FSharpSymbol) |> Option.defaultValue symbol
+    | _ -> symbol
+
 /// `symbol`'s identity, when it has both an assembly and a signature.
 let internal identityOf (symbol: FSharpSymbol) =
-    let assemblyName = assemblyNameOf symbol
-    let xmlDocSig = xmlDocSignature symbol
+    let named = namedType symbol
+    let assemblyName = assemblyNameOf named
+    let xmlDocSig = xmlDocSignature named
     if String.IsNullOrWhiteSpace(assemblyName) || String.IsNullOrWhiteSpace(xmlDocSig) then None
     else Some { AssemblyName = assemblyName; XmlDocSig = xmlDocSig }
 

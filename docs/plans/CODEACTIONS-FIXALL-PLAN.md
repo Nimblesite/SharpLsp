@@ -32,10 +32,10 @@ Implements [FIXALL-SCOPES] for C#.
 
 Implements [FIXALL-LSP].
 
-- [ ] One `Fix all: <title>…` action per fix-all-capable action; `data` carries `FixAllRequest`.
-- [ ] `sharplsp.fixAll`: scope + enforce prompts via `window/showMessageRequest`.
-- [ ] Cancellable `$/progress`; single `workspace/applyEdit` with `needsConfirmation` annotations.
-- [ ] Post-apply diagnostic re-pull; report fixed/remaining counts; never silent.
+- [x] One `Fix all: <title>…` action per fix-all-capable action, running `sharplsp.fixAll` (`code_actions/fix_all.rs`, `fixall_command_tests.rs`).
+- [x] `sharplsp.fixAll`: scope + enforce prompts via `window/showMessageRequest` (`code_actions/command.rs`; server→client correlation on lspkit `Outbound`, `client_requests.rs`).
+- [x] Cancellable `$/progress`; single `workspace/applyEdit` with `needsConfirmation` annotations.
+- [x] Post-apply re-check of the scope; report fixed/remaining counts; never silent.
 - [x] `source.fixAll.sharplsp` for `codeActionsOnSave` (document scope, non-enforcing — `capabilities.rs`, `code_actions.rs`, `fixall_enforce_tests.rs`).
 
 ## Phase 5: Enforcement Writers (P0)
@@ -49,7 +49,7 @@ Implements [FIXALL-ENFORCE].
 - [x] TOML writer via existing serializer — `code_actions/enforce.rs` (`toml::Table`).
 - [x] Sidecar analyzer-config reload + `workspace/diagnostic/refresh` after apply (verified via `pull_diagnostics::changes` watcher reload in `fixall_enforce_tests.rs`).
 - [x] E2E: enforce IDE0007 → new explicit type is an editor error **and** a `dotnet build` error (`fixall_enforce_tests.rs` `fix_all_and_enforce_ide0007_fails_dotnet_build_on_new_explicit_type`).
-- [ ] E2E: enforce SLSPF0102 → new unused `open` is an error.
+- [x] E2E: enforce SLSPF0102 → new unused `open` is an error.
 
 ## Phase 6: VS Code UX (P1)
 

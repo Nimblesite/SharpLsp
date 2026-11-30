@@ -1,3 +1,4 @@
+using Serilog.Events;
 using SharpLsp.Sidecar.Common.Logging;
 
 namespace SharpLsp.Sidecar.Common.Tests;
@@ -7,6 +8,26 @@ namespace SharpLsp.Sidecar.Common.Tests;
 // assembly" lines. The flood must collapse to a single annotated line.
 public sealed class SidecarLogTests
 {
+    // [SIDECAR-OBSERVABILITY] #564: a sidecar logs as much as the host asked, Information otherwise.
+    [Theory]
+    [InlineData("Verbose", LogEventLevel.Verbose)]
+    [InlineData("Debug", LogEventLevel.Debug)]
+    [InlineData("Information", LogEventLevel.Information)]
+    [InlineData("Warning", LogEventLevel.Warning)]
+    [InlineData("Error", LogEventLevel.Error)]
+    [InlineData("Fatal", LogEventLevel.Fatal)]
+    [InlineData(null, LogEventLevel.Information)]
+    [InlineData("", LogEventLevel.Information)]
+    [InlineData("debug", LogEventLevel.Information)]
+    [InlineData("chatty", LogEventLevel.Information)]
+    public void HostLevel_follows_the_host_and_defaults_to_information(
+        string? name,
+        LogEventLevel expected
+    )
+    {
+        Assert.Equal(expected, SidecarLog.HostLevel(name));
+    }
+
     [Fact]
     public void CollapseRepeatedLines_collapses_a_type_load_flood_to_one_line()
     {

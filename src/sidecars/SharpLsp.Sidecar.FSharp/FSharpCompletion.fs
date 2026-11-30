@@ -131,7 +131,7 @@ let private buildEntries
         [], Map.empty
     else
         let lineText = lines[line]
-        let entities = FSharpEntityIndex.entities state checkResults
+        let entities = FSharpEntityIndex.named state checkResults
         let partialName, items = FSharpLocalAnalysis.declarationsAt parseResults checkResults entities lineText line character
         let span = editSpanFor lineText line character partialName.PartialIdent
         let kept = items |> Array.indexed |> Array.filter (snd >> keeps partialName.PartialIdent)
@@ -147,11 +147,19 @@ let getCompletions
     =
     task {
         try
+            let started = System.Diagnostics.Stopwatch.GetTimestamp()
             let! checkData = FSharpWorkspace.checkFileWithParse state filePath
+            let checkedAt = System.Diagnostics.Stopwatch.GetElapsedTime started
             match checkData with
             | None -> return []
             | Some(parseResults, checkResults, source) ->
                 let entries, namespaces = buildEntries state parseResults checkResults source line character
+                Log.Debug(
+                    "[F# Completion] {Count} items: check {CheckMs} ms, list {ListMs} ms",
+                    entries.Length,
+                    checkedAt.TotalMilliseconds,
+                    (System.Diagnostics.Stopwatch.GetElapsedTime started - checkedAt).TotalMilliseconds
+                )
                 pendingOpens[filePath] <- { Line = line; Namespaces = namespaces }
                 return entries
         with ex ->
