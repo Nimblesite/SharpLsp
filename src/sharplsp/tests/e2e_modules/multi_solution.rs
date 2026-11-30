@@ -13,6 +13,13 @@ use super::*;
 ///
 /// Returns `(tmp, root_uri, app_file_uri, app_source)`.
 fn create_multi_solution_workspace(with_toml: bool) -> (tempfile::TempDir, String, String, String) {
+    create_multi_solution_workspace_naming(with_toml.then_some("app/App.sln"))
+}
+
+/// As [`create_multi_solution_workspace`], with `sharplsp.toml` naming `solution_path` verbatim.
+fn create_multi_solution_workspace_naming(
+    solution_path: Option<&str>,
+) -> (tempfile::TempDir, String, String, String) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
 
@@ -50,10 +57,10 @@ public class Calculator
     .unwrap();
 
     // The knob under test: name the solution to load, relative to the root.
-    if with_toml {
+    if let Some(solution_path) = solution_path {
         std::fs::write(
             root.join("sharplsp.toml"),
-            "[csharp]\nsolution_path = \"app/App.sln\"\n",
+            format!("[csharp]\nsolution_path = \"{solution_path}\"\n"),
         )
         .unwrap();
     }
@@ -97,9 +104,22 @@ EndGlobal"#
 /// [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH].
 #[test]
 fn test_full_stack_hover_uses_configured_solution_path_in_multi_solution_root() {
+    hover_through_configured_solution("app/App.sln");
+}
+
+/// A `./`-prefixed `solution_path` (#621: `./Api.slnx`) loads the same solution
+/// as the bare relative spelling, so hover and the opened target agree.
+#[test]
+fn test_full_stack_hover_uses_dot_relative_solution_path() {
+    hover_through_configured_solution("./app/App.sln");
+}
+
+/// Hover on `Calculator` through the solution `sharplsp.toml` names as `solution_path`.
+fn hover_through_configured_solution(solution_path: &str) {
     require_dotnet();
 
-    let (_tmp, root_uri, file_uri, source) = create_multi_solution_workspace(true);
+    let (_tmp, root_uri, file_uri, source) =
+        create_multi_solution_workspace_naming(Some(solution_path));
 
     let mut client = LspClient::start_verbose();
     let _ = client.initialize_with_root(json!(root_uri));
