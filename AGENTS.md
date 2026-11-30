@@ -26,7 +26,8 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 
 - **No SharpLsp code is "legacy".** Code not matching the specs is deleted, never copied; move files, don't duplicate
 - **Screens are 100% reactive**; extensions manage state with Signals
-- ♻️ **Zero duplication.** Run Deslop (see *Duplication*) before adding code and after editing
+- 📏 Area rules live in [`.claude/rules/`](.claude/rules/) (Rust, .NET sidecars, VS Code, website, logging, Deslop, docs) — every agent reads the ones for the files it touches
+- ♻️ **Zero duplication.** Run Deslop ([`.claude/rules/duplication.md`](.claude/rules/duplication.md)) before adding code and after editing
 - 💰 **Minimize GitHub Actions spend**
 - 🛤️ **ALL PATH HANDLING IS CENTRALIZED IN ONE PLACE PER TIER, FOR EVERY OS, WITH ZERO DUPLICATION.** No OS-specific path logic anywhere else
 - **One path module per tier** [SHARPLSP-ARCHITECTURE-PATHS]: `SharpLsp.Sidecar.Common.NativePaths`, `src/sharplsp/src/paths.rs`,
@@ -59,47 +60,6 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 1. Write a test that fails because of the bug; run it and confirm why
 2. Fix the bug **without changing the test**; confirm it passes
 
-## 🦀 Rust Quality Standards
-
-- Run clippy and fmt routinely, fixing violations immediately; all lints at highest strictness (Cargo.toml `[lints]`)
-- **`unsafe` and `unwrap()` are forbidden** (`unsafe_code = "deny"`)
-- **No `panic!`, `todo!`, `unimplemented!`** — return `Result<T,E>` and use `?`
-
-## 🟣 .NET Sidecar Quality Standards
-
-- C# sidecar targets net10.0
-- Nullable reference types everywhere (`<Nullable>enable</Nullable>`)
-- No unjustified `#pragma warning disable`
-- AOT-compatible MessagePack serialization
-- 💥 **A sidecar crash never takes down the Rust host**
-
-## 🧹 Duplication — [Deslop](https://deslop.live/docs/for-ai/) (MCP or CLI)
-
-**CI ratchets duplication down**; *never* raise the threshold.
-
-- **Before authoring** any function, method, class, helper, fixture or test setup → `find-similar`:
-  `fused ≥ 0.85` or an `identical`/`nearly_identical` bucket → **reuse it**;
-  `0.6 ≤ fused < 0.85` → read the canonical occurrence, bias toward reuse; below → proceed
-- **After changing code** → `rescan`, `top-offenders`, `cluster-by-id` (`report-for-file`/`report-for-range` for one
-  file or selection; `schema-doc` once per session)
-
-## 🎨 Website and CSS
-
-- **Minimize and consolidate CSS classes**; budget **2k LOC**
-- Name classes after what the element *is*, not its section
-- Docs, blogs etc. use "prose" classes
-- Thorough pipeline tests, each in desktop landscape and phone portrait
-- Avoid default LLM palettes such as purple
-
-## 📜 Logging
-
-**Structured loggers only**: `tracing` (Rust), Serilog (sidecars), channel logger (editors) — never `println!`, `Console.WriteLine`, `printfn`, `console.log`.
-
-- ⛔️ **Never log PII, secrets or file contents** — only presence, URIs, ranges, lengths
-- Structured fields, *never* interpolation: `{ method, uri, ms }`
-- Log LSP request entry/exit, sidecar spawn/restart, workspace load, IPC round-trips. **No silent failures**
-- Async sinks never block requests or the UI thread. VS Code: state-folder file + Output Channel
-
 # 🌿 Git
 
 - ⛔️ No new branches or worktrees unless the user or a skill asks
@@ -109,20 +69,11 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 - Branches: `feature/[ISSUE]-[slug]`, `fix/[ISSUE]-[slug]`, `chore/[slug]`, `release/[semver]`
 - 📦 **Videos and files over 4 MB go in Git LFS**: rule in root `.gitattributes`, verify with `git lfs ls-files`; migrate committed ones with `git lfs migrate import --no-rewrite <path>`, *never* rewriting `main`. LFS workflows check out with `lfs: true`
 - 🐞 File a bug issue for each release bug
-- 🧠 Auto-memory is off: persistent rules land via a reviewed PR here
+- 🚫 **Auto memory is ILLEGAL** (`autoMemoryEnabled: false`, never re-enable it). Persistent rules land only via a reviewed PR to this file or `.claude/rules/`
 
-# 📚 Documentation
+# 📚 Specs
 
-- `docs/specs/` — **specifications**, the source of truth for behavior, protocols and architecture: `[COMPONENT]-[FEATURE]-SPEC.md`
-- `docs/plans/` — **implementation plans**, each ending in TODO checklists toward its spec: `[COMPONENT]-[FEATURE]-PLAN.md`
-
-`docs/specs/SHARPLSP-SPEC.md` is the **full spec**. **Read the relevant spec before a feature**; update its plan's TODOs as you go.
-
-Diagrams are **Mermaid**, except model design, which **must** use [typeDiagram](https://typediagram.dev/docs/language-reference.html) with type code generated *from* it.
-
-## 🏷️ Spec IDs
-
-Every spec section **must** have a hierarchical ID, `[GROUP-TOPIC]` or `[GROUP-TOPIC-DETAIL]`: uppercase, hyphenated, **never numbered**, same-group sections adjacent. Specs, plans, code and tests cross-reference IDs; implementing code and tests **cite them** (e.g. `// Implements [AUTH-TOKEN-VERIFY]`).
+`docs/specs/` is the source of truth; `docs/plans/` the backlog. **Read the relevant spec before a feature**, tick its plan as you go, and cite spec IDs in implementing code and tests (`// Implements [AUTH-TOKEN-VERIFY]`). Details: [`.claude/rules/docs.md`](.claude/rules/docs.md)
 
 # 🏗️ Architecture
 
