@@ -32,7 +32,7 @@ pub fn poll_fix_all_actions(client: &mut LspClient, uri: &str, at: (u32, u32, u3
         let actions = resp["result"].as_array().unwrap_or(&none).clone();
         if actions
             .iter()
-            .any(|action| title_of(action).starts_with("Fix all in "))
+            .any(|action| title_of(action).starts_with("Fix all: "))
         {
             return actions;
         }
@@ -48,14 +48,41 @@ pub fn title_of(action: &Value) -> &str {
     action["title"].as_str().unwrap_or_default()
 }
 
-/// The single fix-all action for `scope`, whose title is
-/// `Fix all in <scope>: <base title>`.
-pub fn fix_all_for<'a>(actions: &'a [Value], scope: &str, base_title: &str) -> &'a Value {
-    let wanted = format!("Fix all in {scope}: {base_title}");
-    actions
+/// The one `Fix all: <base title>…` action, which runs `sharplsp.fixAll`.
+/// [FIXALL-LSP]
+pub fn fix_all_command<'a>(actions: &'a [Value], base_title: &str) -> &'a Value {
+    let wanted = format!("Fix all: {base_title}…");
+    let matching: Vec<&Value> = actions
         .iter()
-        .find(|action| title_of(action) == wanted)
-        .unwrap_or_else(|| panic!("no action titled {wanted:?}; actions: {actions:?}"))
+        .filter(|action| title_of(action) == wanted)
+        .collect();
+    assert_eq!(
+        matching.len(),
+        1,
+        "exactly one {wanted:?} action, never one per scope: {actions:?}"
+    );
+    let action = matching[0];
+    assert_eq!(action["command"]["command"], "sharplsp.fixAll", "{action}");
+    action
+}
+
+/// The resolvable `scope` fix-all the command computes for the base title's
+/// fix-all action — the request `source.fixAll` and editors resolve.
+pub fn fix_all_for(actions: &[Value], scope: &str, base_title: &str) -> Value {
+    let arguments = &fix_all_command(actions, base_title)["command"]["arguments"][0];
+    assert!(
+        arguments["scopes"]
+            .as_array()
+            .is_some_and(|scopes| scopes.contains(&json!(scope))),
+        "{scope} is a supported scope: {arguments}"
+    );
+    json!({
+        "title": format!("Fix all in {scope}: {base_title}"),
+        "data": {
+            "fixAll": { "fixKey": arguments["fixKey"], "scope": scope, "enforce": false },
+            "uri": arguments["uri"],
+        },
+    })
 }
 
 /// The `(uri, edit count)` pairs of a resolved action's workspace edit.

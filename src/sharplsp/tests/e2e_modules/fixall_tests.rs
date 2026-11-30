@@ -62,38 +62,32 @@ fn fix_all_use_implicit_type_document_project_solution_scope() {
     );
     assert_eq!(base["data"]["uri"], json!(inventory_uri));
 
-    for scope in ["document", "project", "solution"] {
-        let fix_all = fix_all_for(&actions, scope, &base_title);
-        assert_eq!(
-            fix_all["kind"], "quickfix",
-            "the fix-all action keeps the fix's kind: {fix_all}"
-        );
-        assert_ne!(
-            fix_all["data"].get("id"),
-            Some(&json!(base["data"]["id"])),
-            "a fix-all action is not the single-site action"
-        );
-        assert_eq!(fix_all["data"]["uri"], json!(inventory_uri));
-        let request = &fix_all["data"]["fixAll"];
-        assert_eq!(
-            request["scope"],
-            json!(scope),
-            "the data carries the FixAllRequest's scope: {fix_all}"
-        );
-        assert_eq!(
-            request["enforce"], false,
-            "the offered fix-all does not enforce rules yet: {fix_all}"
-        );
-        assert!(
-            request["fixKey"]
-                .as_str()
-                .is_some_and(|key| !key.is_empty()),
-            "the data carries a non-empty fix key (the EquivalenceKey): {fix_all}"
-        );
-    }
+    let fix_all = fix_all_command(&actions, &base_title);
+    assert_eq!(
+        fix_all["kind"], "quickfix",
+        "the fix-all action keeps the fix's kind: {fix_all}"
+    );
+    assert!(
+        fix_all.get("data").is_none(),
+        "a fix-all action is not the single-site action: {fix_all}"
+    );
+    let arguments = &fix_all["command"]["arguments"][0];
+    assert_eq!(arguments["uri"], json!(inventory_uri));
+    assert_eq!(
+        arguments["scopes"],
+        json!(["document", "project", "solution"]),
+        "the command asks among every supported scope: {fix_all}"
+    );
+    assert_eq!(arguments["title"], json!(base_title));
+    assert!(
+        arguments["fixKey"]
+            .as_str()
+            .is_some_and(|key| !key.is_empty()),
+        "the argument carries a non-empty fix key (the EquivalenceKey): {fix_all}"
+    );
 
     // Interaction 2 — document scope: only the anchor file, its three sites.
-    let document = fix_all_for(&actions, "document", &base_title).clone();
+    let document = fix_all_for(&actions, "document", &base_title);
     let doc_resp = client.request("codeAction/resolve", document.clone());
     assert!(
         doc_resp.get("error").is_none(),
@@ -109,7 +103,7 @@ fn fix_all_use_implicit_type_document_project_solution_scope() {
     assert_all_edits_replace_with_var(&doc_resp, "document");
 
     // Interaction 3 — project scope: both Core files, never Billing.
-    let project = fix_all_for(&actions, "project", &base_title).clone();
+    let project = fix_all_for(&actions, "project", &base_title);
     let proj_resp = client.request("codeAction/resolve", project);
     assert!(
         proj_resp.get("error").is_none(),
@@ -128,7 +122,7 @@ fn fix_all_use_implicit_type_document_project_solution_scope() {
 
     // Interaction 4 — solution scope: every file with a site, across projects;
     // the clean file stays untouched.
-    let solution = fix_all_for(&actions, "solution", &base_title).clone();
+    let solution = fix_all_for(&actions, "solution", &base_title);
     let sol_resp = client.request("codeAction/resolve", solution);
     assert!(
         sol_resp.get("error").is_none(),

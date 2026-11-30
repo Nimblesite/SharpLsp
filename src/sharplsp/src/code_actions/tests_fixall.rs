@@ -1,92 +1,65 @@
 //! Unit tests for the fix-all mapping and resolve paths ([FIXALL], GitHub #577).
 
+use super::fix_all::{fix_all_action_for, fix_all_data, source_fix_all_actions};
+use super::wire::SidecarFixAllReq;
 use super::*;
 
-/// The `Fix all: <title>` actions a fix-all-capable item adds — one per
-/// supported scope, each resolving through a `FixAllRequest` in `data`.
-/// [FIXALL-LSP] (GitHub #577)
-#[test]
-fn fix_all_actions_add_one_resolvable_action_per_scope() {
-    let item = SidecarCodeActionItem {
-        id: 3,
+/// A fix-all-capable item: `UseImplicitType` across every scope.
+fn implicit_type(id: i32, fix_key: Option<&str>, scopes: Option<&[&str]>) -> SidecarCodeActionItem {
+    SidecarCodeActionItem {
+        id,
         title: "use 'var' instead of explicit type".to_string(),
         kind: "refactor.rewrite".to_string(),
         is_preferred: true,
         reference: None,
-        fix_key: Some("UseImplicitType".to_string()),
-        fix_all_scopes: Some(
-            ["document", "project", "solution"]
-                .map(String::from)
-                .to_vec(),
-        ),
-    };
+        fix_key: fix_key.map(String::from),
+        fix_all_scopes: scopes.map(|s| s.iter().copied().map(String::from).collect()),
+    }
+}
+
+/// A fix-all-capable item adds exactly one `Fix all: <title>…` action, which
+/// runs `sharplsp.fixAll` with the fix, its anchor and its scopes — never one
+/// action per scope — and resolves to itself. [FIXALL-LSP] (GitHub #577)
+#[test]
+fn a_fixable_item_adds_one_fix_all_action_running_the_command() {
+    let scopes = ["document", "project", "solution"];
+    let item = implicit_type(3, Some("UseImplicitType"), Some(&scopes));
     let uri: Uri = "file:///w/Core/Inventory.cs".parse().unwrap();
-    let actions = fix_all_actions(&item, &uri);
-    let titles: Vec<&str> = actions
-        .iter()
-        .map(|action| match action {
-            CodeActionOrCommand::CodeAction(action) => action.title.as_str(),
-            CodeActionOrCommand::Command(_) => "command",
-        })
-        .collect();
+    // A listed command would not parse as a code action. [FIXALL-LSP]
+    let listed = serde_json::to_value(fix_all_action_for(&item, &uri)).unwrap();
+    let action: CodeAction = serde_json::from_value(listed).unwrap();
+    assert_eq!(action.title, "Fix all: use 'var' instead of explicit type…");
     assert_eq!(
-        titles,
-        [
-            "Fix all in document: use 'var' instead of explicit type",
-            "Fix all in project: use 'var' instead of explicit type",
-            "Fix all in solution: use 'var' instead of explicit type",
-        ]
+        action.kind,
+        Some(CodeActionKind::REFACTOR_REWRITE),
+        "the fix-all keeps the fix's kind"
+    );
+    assert_eq!(
+        action.is_preferred,
+        Some(false),
+        "a fix-all is never preferred"
     );
     assert!(
-        actions
-            .iter()
-            .all(|action| matches!(action, CodeActionOrCommand::CodeAction(_))),
-        "every fix-all action is a code action, not a command"
+        action.edit.is_none() && action.data.is_none(),
+        "the command computes the edit"
     );
-    for action in &actions {
-        let CodeActionOrCommand::CodeAction(action) = action else {
-            continue;
-        };
-        let Some(request) = action.data.as_ref().and_then(|d| d.get("fixAll")) else {
-            continue;
-        };
-        let Some(scope) = request.get("scope").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        assert_eq!(
-            action.kind,
-            Some(CodeActionKind::REFACTOR_REWRITE),
-            "the fix-all keeps the fix's kind"
-        );
-        assert_eq!(
-            action.is_preferred,
-            Some(false),
-            "a fix-all is never preferred"
-        );
-        let id = action
-            .data
-            .as_ref()
-            .and_then(|d| d.get("id"))
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or_default();
-        assert!(
-            id > 0,
-            "a fix-all carries a positive data id, as every listed action does"
-        );
-        assert_eq!(
-            action.data,
-            Some(serde_json::json!({
-                "id": id,
-                "fixAll": {
-                    "fixKey": "UseImplicitType",
-                    "scope": scope,
-                    "enforce": false,
-                },
-                "uri": "file:///w/Core/Inventory.cs",
-            })),
-            "the data carries its id, the whole `FixAllRequest` and the anchor uri"
-        );
-    }
+    let command = action.command.as_ref().expect("the action runs a command");
+    assert_eq!(command.command, "sharplsp.fixAll");
+    assert_eq!(
+        command.arguments,
+        Some(vec![serde_json::json!({
+            "uri": "file:///w/Core/Inventory.cs",
+            "fixKey": "UseImplicitType",
+            "title": "use 'var' instead of explicit type",
+            "scopes": scopes,
+        })]),
+        "the argument carries the fix, its anchor and every supported scope"
+    );
+    assert!(command::is_fix_all_action(&action), "it resolves to itself");
+    assert!(
+        fix_all_data(&action).is_none(),
+        "it never resolves as an edit"
+    );
 }
 
 /// The `data.id` of every listed fix-all action.
@@ -101,38 +74,28 @@ fn fix_all_ids(actions: &[CodeActionOrCommand]) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Every listed action carries a unique, fresh, positive `data.id`, and the
-/// editors key actions by it: a fix-all's is its own, never the single-site
-/// fix's, and a requery mints new ones. [FIXALL-LSP] (GitHub #577)
+/// Every on-save action carries a unique, fresh, positive `data.id`, and the
+/// editors key actions by it: never a single-site fix's, and a requery mints
+/// new ones. [FIXALL-LSP] (GitHub #577)
 #[test]
-fn fix_all_actions_carry_unique_fresh_ids() {
-    let item = SidecarCodeActionItem {
-        id: 3,
-        title: "use 'var' instead of explicit type".to_string(),
-        kind: "refactor.rewrite".to_string(),
-        is_preferred: true,
-        reference: None,
-        fix_key: Some("UseImplicitType".to_string()),
-        fix_all_scopes: Some(
-            ["document", "project", "solution"]
-                .map(String::from)
-                .to_vec(),
-        ),
-    };
+fn on_save_actions_carry_unique_fresh_ids() {
+    let items = [
+        implicit_type(3, Some("UseImplicitType"), Some(&["document"])),
+        implicit_type(4, Some("AddBraces"), Some(&["document", "project"])),
+    ];
     let uri: Uri = "file:///w/Core/Inventory.cs".parse().unwrap();
-    let actions = fix_all_actions(&item, &uri);
-    let first = fix_all_ids(&actions);
+    let first = fix_all_ids(&source_fix_all_actions(&items, &uri));
     let unique: std::collections::HashSet<String> = first.iter().map(ToString::to_string).collect();
     assert_eq!(
         unique.len(),
-        3,
-        "each scope's action has its own id: {first:?}"
+        2,
+        "each fix key's action has its own id: {first:?}"
     );
     assert!(
-        !first.contains(&serde_json::json!(item.id)),
-        "never the single-site fix's id: {first:?}"
+        first.iter().all(|id| id.as_i64().is_some_and(|n| n > 4)),
+        "positive, and never a single-site fix's id: {first:?}"
     );
-    let requeried = fix_all_ids(&fix_all_actions(&item, &uri));
+    let requeried = fix_all_ids(&source_fix_all_actions(&items, &uri));
     assert!(
         requeried.iter().all(|id| !first.contains(id)),
         "a requery mints fresh ids: {first:?} then {requeried:?}"
@@ -144,26 +107,11 @@ fn fix_all_actions_carry_unique_fresh_ids() {
 #[test]
 fn fix_all_actions_are_added_only_for_capable_fixes_with_scopes() {
     let uri: Uri = "file:///w/Core/Inventory.cs".parse().unwrap();
-    let no_key = SidecarCodeActionItem {
-        id: 1,
-        title: "Extract method".to_string(),
-        kind: "refactor.extract".to_string(),
-        is_preferred: false,
-        reference: None,
-        fix_key: None,
-        fix_all_scopes: Some(vec!["document".to_string()]),
-    };
-    assert_eq!(fix_all_actions(&no_key, &uri).len(), 0);
-    let no_scopes = SidecarCodeActionItem {
-        id: 2,
-        title: "use 'var' instead of explicit type".to_string(),
-        kind: "refactor.rewrite".to_string(),
-        is_preferred: false,
-        reference: None,
-        fix_key: Some("UseImplicitType".to_string()),
-        fix_all_scopes: None,
-    };
-    assert_eq!(fix_all_actions(&no_scopes, &uri).len(), 0);
+    assert!(fix_all_action_for(&implicit_type(1, None, Some(&["document"])), &uri).is_none());
+    assert!(fix_all_action_for(&implicit_type(2, Some("UseImplicitType"), None), &uri).is_none());
+    assert!(
+        fix_all_action_for(&implicit_type(2, Some("UseImplicitType"), Some(&[])), &uri).is_none()
+    );
 }
 
 /// The `FixAllRequest` parses from the camelCase keys the listing wrote, and is

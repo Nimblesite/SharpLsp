@@ -5,6 +5,7 @@
 mod build_monitor;
 mod call_hierarchy;
 mod capabilities;
+mod client_requests;
 mod code_actions;
 mod code_lens;
 mod config;

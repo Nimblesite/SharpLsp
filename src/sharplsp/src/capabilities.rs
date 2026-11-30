@@ -25,10 +25,14 @@ pub(crate) fn build(client: &lsp_types::ClientCapabilities) -> ServerCapabilitie
                 vec![
                     import_command::COMMAND.to_string(),
                     crate::nuget::vulnerability::command::COMMAND.to_string(),
+                    crate::code_actions::command::COMMAND.to_string(),
                 ],
             ]
             .concat(),
-            work_done_progress_options: lsp_types::WorkDoneProgressOptions::default(),
+            // `sharplsp.fixAll` reports cancellable progress. [FIXALL-LSP]
+            work_done_progress_options: lsp_types::WorkDoneProgressOptions {
+                work_done_progress: Some(true),
+            },
         }),
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         document_symbol_provider: Some(OneOf::Left(true)),

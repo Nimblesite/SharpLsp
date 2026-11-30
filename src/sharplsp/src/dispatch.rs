@@ -60,6 +60,11 @@ pub(crate) fn handle_request(
     if nuget::vulnerability::spawn_msbuild_actions(&req, runtime, &connection.sender) {
         return Ok(());
     }
+    // Fix all waits on the user, so it answers from its own task. [FIXALL-LSP]
+    let sidecars = [csharp_sidecar, fsharp_sidecar];
+    if code_actions::command::dispatch(&req, runtime, sidecars, vfs, &connection.sender) {
+        return Ok(());
+    }
     let id = req.id.clone();
     let method = req.method.clone();
     let document_uri = request_document_uri(&req.params);

@@ -134,9 +134,20 @@ pub fn request_sidecar_strict<T: serde::de::DeserializeOwned, R: serde::Serializ
     method: &str,
     request: &R,
 ) -> Result<T> {
+    runtime.block_on(ask_sidecar_strict(sidecar, method, request))
+}
+
+/// [`request_sidecar_strict`] for work already running on the runtime.
+/// [REFACTOR-NEVER-SILENT]
+pub async fn ask_sidecar_strict<T: serde::de::DeserializeOwned, R: serde::Serialize>(
+    sidecar: &SidecarManager,
+    method: &str,
+    request: &R,
+) -> Result<T> {
     let payload = rmp_serde::to_vec(request)?;
-    let answer = runtime
-        .block_on(sidecar.request(method, payload))
+    let answer = sidecar
+        .request(method, payload)
+        .await
         .map_err(|error| anyhow::anyhow!(sidecar_reason(&error)))?;
     Ok(rmp_serde::from_slice(&answer)?)
 }

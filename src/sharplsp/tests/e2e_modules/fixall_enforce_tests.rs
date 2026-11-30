@@ -6,11 +6,17 @@ use std::process::Command;
 use super::*;
 
 /// Apply a `documentChanges` payload returned by `codeAction/resolve` to disk
-/// (handling `create` and whole-file text edits) so `dotnet build` can verify it.
+/// so `dotnet build` can verify it.
 fn apply_document_changes_to_disk(resp: &Value) {
-    let ops = resp["result"]["edit"]["documentChanges"]
+    apply_edit_to_disk(&resp["result"]["edit"]);
+}
+
+/// Apply a `WorkspaceEdit`'s `documentChanges` to disk, as an editor would
+/// (handling `create` and whole-file text edits).
+pub(super) fn apply_edit_to_disk(edit: &Value) {
+    let ops = edit["documentChanges"]
         .as_array()
-        .unwrap_or_else(|| panic!("expected documentChanges array: {resp}"));
+        .unwrap_or_else(|| panic!("expected documentChanges array: {edit}"));
     for op in ops {
         if op.get("kind").and_then(Value::as_str) == Some("create") {
             let uri = op["uri"].as_str().expect("create uri");
@@ -116,7 +122,7 @@ fn fix_all_and_enforce_ide0007_fails_dotnet_build_on_new_explicit_type() {
         .find(|a| title_of(a).contains("var' instead of explicit type"))
         .expect("UseImplicitType action");
     let base_title = title_of(base).to_string();
-    let mut solution_action = fix_all_for(&actions, "solution", &base_title).clone();
+    let mut solution_action = fix_all_for(&actions, "solution", &base_title);
     solution_action["data"]["fixAll"]["enforce"] = json!(true);
 
     let resp = client.request("codeAction/resolve", solution_action);
@@ -264,7 +270,7 @@ fn fsharp_fix_all_and_enforce_slspf0102_makes_a_new_unused_open_an_error() {
 
     // Interaction 2 — solution-scope Fix All + Enforce writes the rule and the fixes.
     let actions = poll_fix_all_actions(&mut client, &alpha_uri, (2, 0, 16));
-    let mut action = fix_all_for(&actions, "solution", "Remove unused open").clone();
+    let mut action = fix_all_for(&actions, "solution", "Remove unused open");
     action["data"]["fixAll"]["enforce"] = json!(true);
     let resp = client.request("codeAction/resolve", action);
     assert!(

@@ -3,13 +3,18 @@
 //! Forwards requests to the .NET sidecar which uses Roslyn's
 //! `CodeFixProvider` and `CodeRefactoringProvider` pipelines.
 
+pub mod command;
 pub mod editorconfig;
 pub mod enforce;
+mod fix_all;
 pub mod msbuild_props;
 pub mod rules_generated;
 mod wire;
 
-use wire::{SidecarCodeActionItem, SidecarCodeActionResolveReq, SidecarFixAllReq};
+use fix_all::{
+    contains_fix_all, fix_all_action_for, fix_all_data, resolve_fix_all, source_fix_all_actions,
+};
+use wire::{SidecarCodeActionItem, SidecarCodeActionResolveReq};
 pub(crate) use wire::{SidecarDocumentEdit, SidecarWorkspaceEdit};
 
 use std::sync::Arc;
@@ -73,7 +78,7 @@ pub fn handle_code_action(
                     std::iter::once(CodeActionOrCommand::CodeAction(map_code_action(
                         item, &doc_uri,
                     )))
-                    .chain(fix_all_actions(item, &doc_uri))
+                    .chain(fix_all_action_for(item, &doc_uri))
                 })
                 .collect()
         };
@@ -93,8 +98,11 @@ pub fn handle_code_action_resolve(
 ) -> Result<serde_json::Value> {
     let request_id = req.id;
     let action: CodeAction = serde_json::from_value(req.params)?;
-    // The vulnerable-package update applies through its command. [PKG-VULN-FIX]
-    if crate::nuget::vulnerability::command::is_update_action(&action) {
+    // The vulnerable-package update and fix-all apply through their commands.
+    // [PKG-VULN-FIX] [FIXALL-LSP]
+    if crate::nuget::vulnerability::command::is_update_action(&action)
+        || command::is_fix_all_action(&action)
+    {
         return Ok(serde_json::to_value(action)?);
     }
     let Some(sidecar) = sidecar else {
@@ -129,78 +137,6 @@ fn resolve_id(action: &CodeAction) -> Option<i32> {
         .as_ref()
         .and_then(|data| data.get("id"))
         .and_then(|id| serde_json::from_value(id.clone()).ok())
-}
-
-/// The `FixAllRequest` a fix-all action carries in its `data`, when it has one.
-/// [FIXALL-LSP]
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct FixAllData {
-    /// The fix's stable identity — Roslyn's `EquivalenceKey` on the C# side.
-    fix_key: String,
-    /// The scope to fix at: document, project or solution.
-    scope: String,
-    /// Whether the associated rules must also be written ([FIXALL-ENFORCE]).
-    #[serde(default)]
-    enforce: bool,
-}
-
-/// The `FixAllRequest` of `action`'s `data`, when it carries one.
-fn fix_all_data(action: &CodeAction) -> Option<FixAllData> {
-    action
-        .data
-        .as_ref()
-        .and_then(|data| data.get("fixAll").cloned())
-        .and_then(|fix_all| serde_json::from_value(fix_all).ok())
-}
-
-/// Resolve a fix-all action: the sidecar computes every occurrence of the fix
-/// in the scope as one workspace edit. A failure is an LSP error carrying the
-/// reason — never a silent no-op. [FIXALL-LSP] [REFACTOR-NEVER-SILENT]
-fn resolve_fix_all(
-    request_id: &lsp_server::RequestId,
-    runtime: &tokio::runtime::Runtime,
-    sidecar: &SidecarManager,
-    vfs: &crate::vfs::Vfs,
-    action: &CodeAction,
-    fix_all: &FixAllData,
-) -> Result<serde_json::Value> {
-    let path = action
-        .data
-        .as_ref()
-        .and_then(|data| data.get("uri"))
-        .and_then(|uri| uri.as_str())
-        .and_then(|raw| crate::paths::uri_to_path(raw).ok())
-        .ok_or_else(|| refused(request_id, None, MISSING_ID.to_string()))?;
-    let edit = request_sidecar_strict::<SidecarWorkspaceEdit, _>(
-        runtime,
-        sidecar,
-        "codeAction/fixAll",
-        &SidecarFixAllReq {
-            file_path: path.clone(),
-            fix_key: fix_all.fix_key.clone(),
-            scope: fix_all.scope.clone(),
-        },
-    )
-    .map_err(|error| refused(request_id, None, error.to_string()))?;
-    let base =
-        map_workspace_edit(&edit).map_err(|error| refused(request_id, None, error.to_string()))?;
-    let final_edit = if fix_all.enforce {
-        enforce::apply_enforcement_for_file(
-            vfs,
-            &path,
-            &fix_all.fix_key,
-            &fix_all.scope,
-            &action.title,
-            base,
-        )
-        .map_err(|error| refused(request_id, None, error.to_string()))?
-    } else {
-        base
-    };
-    let mut resolved = action.clone();
-    resolved.edit = Some(final_edit);
-    Ok(serde_json::to_value(resolved)?)
 }
 
 /// The plain-words reason a resolve answers when no sidecar runs for the
@@ -386,79 +322,6 @@ fn map_text_changes(edit: &SidecarWorkspaceEdit) -> anyhow::Result<WorkspaceEdit
         changes: Some(changes),
         ..WorkspaceEdit::default()
     })
-}
-
-/// Whether `kind` contains `source.fixAll.sharplsp` under the hierarchical
-/// `CodeActionKind` rule: equal, or a prefix ending at a `.` (`source`,
-/// `source.fixAll`). [FIXALL-LSP] (#643)
-fn contains_fix_all(kind: &str) -> bool {
-    "source.fixAll.sharplsp"
-        .strip_prefix(kind)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-        && !kind.is_empty()
-}
-
-/// `source.fixAll.sharplsp` actions for `codeActionsOnSave`: document scope,
-/// never writes rules (`enforce: false`), one per fix key — the sidecars list a
-/// fix per occurrence, and each document-wide action would otherwise run once
-/// per occurrence on every save. [FIXALL-LSP]
-fn source_fix_all_actions(
-    items: &[SidecarCodeActionItem],
-    doc_uri: &Uri,
-) -> Vec<CodeActionOrCommand> {
-    let mut seen = std::collections::HashSet::new();
-    items
-        .iter()
-        .filter(|item| {
-            item.fix_all_scopes
-                .as_deref()
-                .is_some_and(|s| s.iter().any(|scope| scope == "document"))
-                && item.fix_key.as_deref().is_some_and(|key| seen.insert(key))
-        })
-        .map(|item| {
-            let mut action = fix_all_action(item, "document", doc_uri);
-            action.kind = Some(CodeActionKind::new("source.fixAll.sharplsp"));
-            CodeActionOrCommand::CodeAction(action)
-        })
-        .collect()
-}
-
-/// The `Fix all: <title>` actions for one fix-all-capable item — one per scope
-/// the provider supports, each carrying the `FixAllRequest` in its `data` so it
-/// resolves to one workspace edit for that scope. [FIXALL-LSP] (GitHub #577)
-fn fix_all_actions(item: &SidecarCodeActionItem, doc_uri: &Uri) -> Vec<CodeActionOrCommand> {
-    let scopes = item.fix_all_scopes.clone().unwrap_or_default();
-    let capable = item.fix_key.is_some();
-    scopes
-        .into_iter()
-        .filter(|_| capable)
-        .map(|scope| CodeActionOrCommand::CodeAction(fix_all_action(item, &scope, doc_uri)))
-        .collect()
-}
-
-/// The next fix-all action's `data.id`: every listed action carries a unique,
-/// fresh, positive id, and the host mints these far above the sidecars' own
-/// counters, which start at 1. Resolve reads `fixAll` first, never this id.
-static NEXT_FIX_ALL_ID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1 << 30);
-
-/// One `Fix all in <scope>: <title>` action. [FIXALL-LSP]
-fn fix_all_action(item: &SidecarCodeActionItem, scope: &str, doc_uri: &Uri) -> CodeAction {
-    let id = NEXT_FIX_ALL_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    CodeAction {
-        title: format!("Fix all in {scope}: {}", item.title),
-        kind: Some(map_action_kind(&item.kind)),
-        is_preferred: Some(false),
-        data: Some(serde_json::json!({
-            "id": id,
-            "fixAll": {
-                "fixKey": item.fix_key,
-                "scope": scope,
-                "enforce": false,
-            },
-            "uri": doc_uri.as_str(),
-        })),
-        ..CodeAction::default()
-    }
 }
 
 #[cfg(test)]
