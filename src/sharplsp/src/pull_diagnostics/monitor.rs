@@ -190,6 +190,9 @@ fn input_changes(trigger: Trigger, recursive: bool) -> Vec<Value> {
         .collect()
 }
 
+/// How recently a reported directory must have been created to be walked.
+const ARRIVAL: Duration = Duration::from_secs(10);
+
 /// The compiler inputs one native change names. A folder moved or deleted in
 /// one rename names none of its sources: it is announced as removed so the
 /// compilers that loaded sources beneath it let them go (#637). A folder that
@@ -205,7 +208,7 @@ fn scoped_inputs(path: PathBuf, typ: i32, recursive: bool) -> Vec<(PathBuf, i32)
     } else if paths::vanished_container(&path) {
         vec![(path, 3)]
     } else {
-        paths::arrived_inputs(&path)
+        paths::arrived_inputs(&path, ARRIVAL)
             .into_iter()
             .map(|input| (PathBuf::from(input), 2))
             .collect()
@@ -266,6 +269,12 @@ mod tests {
         assert!(
             scoped_inputs(folder.join("obj"), 2, true).is_empty(),
             "build output"
+        );
+        // Windows and macOS report an existing folder whenever a child changes:
+        // one created before the arrival window is never walked.
+        assert!(
+            paths::arrived_inputs(&folder, Duration::ZERO).is_empty(),
+            "an existing folder is never walked"
         );
 
         let packages = root.path().join("node_modules").join("left-pad");

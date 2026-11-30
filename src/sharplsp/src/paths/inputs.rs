@@ -41,15 +41,29 @@ pub fn vanished_container(path: &Path) -> bool {
     container(path) && !path.exists()
 }
 
-/// A directory the native watcher saw arrive. Linux watches a new directory
-/// only after it appears, so sources written into it at once are never named:
-/// the inputs beneath it are found by walking it. [DIAG-LSP-REFRESH]
-pub fn arrived_inputs(path: &Path) -> Vec<String> {
+/// A directory the native watcher saw arrive within `window`. Linux watches a
+/// new directory only after it appears, so sources written into it at once
+/// are never named: the inputs beneath it are found by walking it. Windows and
+/// macOS also report an existing directory whenever a child changes; such a
+/// directory was not created within `window` and is never walked — walking it
+/// would re-send every closed source beneath it. [DIAG-LSP-REFRESH]
+pub fn arrived_inputs(path: &Path, window: std::time::Duration) -> Vec<String> {
     let mut inputs = Vec::new();
-    if container(path) && path.is_dir() {
+    if container(path) && path.is_dir() && created_within(path, window) {
         crate::source_walk::collect_files(path, |file| is_diagnostic_input(file), &mut inputs);
     }
     inputs
+}
+
+/// Whether `path` was created less than `window` ago. A file system without
+/// birth times counts as new: only Linux lacks them, and Linux never reports
+/// an existing directory for a child's change.
+fn created_within(path: &Path, window: std::time::Duration) -> bool {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.created())
+        .map_or(true, |created| {
+            created.elapsed().is_ok_and(|age| age < window)
+        })
 }
 
 /// Directories that never hold compiler inputs: build output, VCS metadata,
