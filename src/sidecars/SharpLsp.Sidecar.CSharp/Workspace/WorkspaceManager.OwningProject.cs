@@ -34,15 +34,9 @@ internal sealed partial class WorkspaceManager
             return VoidResult.Failure($"Document not found: {filePath}");
         }
 
-        if (
-            !File.Exists(
-                NativePaths.Join(NativePaths.DirectoryOf(owner), "obj", "project.assets.json")
-            )
-        )
+        if (!Restored(owner))
         {
-            return VoidResult.Failure(
-                $"{filePath} belongs to {owner}, which was never restored: run `dotnet restore {owner}`."
-            );
+            return VoidResult.Failure(NeverRestored(filePath, owner));
         }
 
         _pendingTextEdits[filePath] = newText;
@@ -51,6 +45,35 @@ internal sealed partial class WorkspaceManager
             Task.Run(() => AdoptNowAsync(PackageAssets.RestoredSpelling(owner), filePath))
         );
         return new VoidResult.Ok<Unit, string>(Unit.Value);
+    }
+
+    /// <summary>
+    /// In a workspace with no C# project, a file a <c>.csproj</c> owns opens that project, so
+    /// it compiles as its build does rather than as a file-based app (#470). <c>null</c> when
+    /// no project owns it, so it stays a file-based app. [SHARPLSP-ARCHITECTURE-PROJECTS-CSHARP-OWNING]
+    /// </summary>
+    private async Task<VoidResult?> OpenOwnerInsteadAsync(string filePath, CancellationToken ct)
+    {
+        var owner = NativePaths.HasExtension(filePath, ".cs") ? OwningProject(filePath) : null;
+        return owner switch
+        {
+            null => null,
+            _ when !Restored(owner) => VoidResult.Failure(NeverRestored(filePath, owner)),
+            _ => await OpenCoreAsync(owner, ct).ConfigureAwait(false),
+        };
+    }
+
+    /// <summary>Whether <paramref name="owner"/> was restored: opening a file never restores ([DIAG-RESTORE]).</summary>
+    private static bool Restored(string owner)
+    {
+        return File.Exists(
+            NativePaths.Join(NativePaths.DirectoryOf(owner), "obj", "project.assets.json")
+        );
+    }
+
+    private static string NeverRestored(string filePath, string owner)
+    {
+        return $"{filePath} belongs to {owner}, which was never restored: run `dotnet restore {owner}`.";
     }
 
     /// <summary>
