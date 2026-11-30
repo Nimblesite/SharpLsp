@@ -3,13 +3,10 @@
 
 SharpLsp is an open-source, editor-agnostic .NET LSP (C# + F#) built in Rust: one server, the complete .NET development experience in every editor. Stack: C#, Rust, TypeScript
 
-📦 All large files like videos MUST go in Git LFS
+# 🎯 Aims
 
-🎯 **Aim #1: Fix the .NET developer experience.**
-Match and surpass Visual Studio, Rider, and C# Dev Kit — no proprietary dependencies, licenses, or vendor lock-in.
-
-🦔 **Aim #2: Treat F# as a first-class citizen.**
-F# ahead of C# on every new feature. F# never takes the back seat.
+1. **Fix the .NET developer experience.** Match and surpass Visual Studio, Rider, and C# Dev Kit — no proprietary dependencies, licenses, or vendor lock-in
+2. 🦔 **Treat F# as a first-class citizen.** F# ahead of C# on every new feature. F# never takes the back seat
 
 # 🔁 Workflow
 
@@ -112,7 +109,7 @@ F# ahead of C# on every new feature. F# never takes the back seat.
 - **One feature branch**; several open → merge them now
 - 🚫 **Never push to `main`.** PR → `gh pr merge --auto --squash` → fix and push until green → delete the branch
 - Branches: `feature/[ISSUE]-[slug]`, `fix/[ISSUE]-[slug]`, `chore/[slug]`, `release/[semver]`
-- 📦 **Files over 4 MB go in Git LFS**: add the rule to root `.gitattributes` and confirm with `git lfs ls-files`; move committed files with `git lfs migrate import --no-rewrite <path>`, *never* rewrite `main`. Workflows using LFS check out with `lfs: true`
+- 📦 **Large files (videos, anything over 4 MB) go in Git LFS**: add the rule to root `.gitattributes` and confirm with `git lfs ls-files`; move committed files with `git lfs migrate import --no-rewrite <path>`, *never* rewrite `main`. Workflows using LFS check out with `lfs: true`
 - 🐞 File a bug issue for each release bug
 - 🧠 Auto-memory is off: persistent rules land via a reviewed PR here
 
