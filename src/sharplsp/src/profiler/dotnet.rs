@@ -13,6 +13,9 @@ pub mod memory;
 pub mod process;
 pub mod protocol;
 
+#[cfg(test)]
+mod e2e;
+
 use std::path::PathBuf;
 
 use lsp_profiler::runtime::{

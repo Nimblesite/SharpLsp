@@ -517,6 +517,9 @@ _prepare-rust-tests: $(if $(VSIX_PREBUILT),,_build-dotnet) _stage-sidecars
 ifeq ($(CARGO_TESTS_PREBUILT),)
 	@echo "==> Pre-building ProfileTarget fixture..."
 	$(DOTNET) build src/sharplsp/tests/fixtures/ProfileTarget/ProfileTarget.csproj -c Release --nologo -v q
+	@echo "==> Pre-building the .NET profiler adapter's HotLeakApp fixtures..."
+	$(DOTNET) build src/sharplsp/tests/fixtures/HotLeakApp/HotLeakApp.csproj -c Release --nologo -v q
+	$(DOTNET) build src/sharplsp/tests/fixtures/HotLeakAppFs/HotLeakAppFs.fsproj -c Release --nologo -v q
 endif
 
 _test-rust: _prepare-rust-tests
