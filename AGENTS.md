@@ -40,6 +40,7 @@ SharpLsp is an open-source, editor-agnostic .NET LSP (C# + F#) built in Rust: on
 - 📏 **Code files < 500 LOC. Functions < 20 LOC**
 - Aggressively move shared code into shared crates/modules
 - Keep dependency versions in sync across `.github/workflows/ci*.yml` (reusable workflows — [DIST-CI-LAYOUT]) and `.devcontainer/Dockerfile`
+- 🧰 **New LSP infrastructure goes in [lspkit](https://github.com/Nimblesite/lspkit).** Scaffolding here that duplicates it (server loop, VFS, sidecar transport, diagnostics pipeline, TOML config, DAP glue) migrates onto `lspkit-*` one piece per reviewable change; the Roslyn and FCS engines stay. A patch that adds duplicated scaffolding names the lspkit crate that should own it
 - **Never copy from C# Dev Kit, Rider, or Visual Studio.** Reimplement from public APIs and protocols only
 
 ## 🧪 Testing
@@ -134,6 +135,8 @@ Every spec section **must** have a hierarchical ID: `[GROUP-TOPIC]` or `[GROUP-T
 - **Tier 2 — C# Sidecar (Roslyn)**: long-running .NET process, MSBuildWorkspace, full Roslyn API (completions, diagnostics, refactorings, formatting)
 - **Tier 3 — F# Sidecar (FCS)**: long-running .NET process, FSharpChecker, Fantomas, FSharpLint
 
+**lspkit** (shared toolkit and profiler) is consumed only as published crates/npm packages, *never* a submodule, path dependency or vendored source (`make _fetch-lspkit`, SHA256SUMS-pinned). The profiler's code and spec live in lspkit; SharpLsp only mounts it ([PROFILER-SHARED-LIBRARY]). Change and release lspkit first, then bump versions here; file its bugs in [lspkit issues](https://github.com/Nimblesite/lspkit/issues)
+
 IPC: MessagePack over named pipes (Windows) / Unix domain sockets (Linux, macOS), 4-byte LE length-prefix framing. Target <500us round-trip overhead.
 
 ## 🚦 Request Routing
@@ -144,15 +147,6 @@ IPC: MessagePack over named pipes (Windows) / Unix domain sockets (Linux, macOS)
 | Semantic | Sidecar (Roslyn/FCS) | <200ms | completion, hover, definition, references, rename |
 | Hybrid | Rust + Sidecar | <100ms | semanticTokens |
 | Cached | Rust (salsa) | <1ms | Repeat requests for unchanged documents |
-
-## 🧰 lspkit — https://github.com/Nimblesite/lspkit
-
-**lspkit is the shared toolkit under every Nimblesite language server, and home of the profiler.** Consumed as published packages only: crates `lspkit`, `lspkit-server`, `lsp-profiler`, `lsp-profiler-dotnet` (crates.io) and `@nimblesite/lsp-profiler-ui` (npm). *Never* a submodule or path dependency.
-
-- **The profiler is lspkit's.** Its crates, .NET engine, VS Code UI and spec (`docs/specs/LSP-PROFILER-SPEC.md`) live there; SharpLsp only mounts it ([PROFILER-SHARED-LIBRARY]). Change and release lspkit first, then bump the versions here. File lspkit bugs in https://github.com/Nimblesite/lspkit/issues. *Never* fork profiler code back here
-- **Migrate onto lspkit surgically.** The scaffolding here (server loop, VFS, sidecar transport and lifecycle, diagnostics pipeline, TOML config, DAP glue) duplicates `lspkit-*` crates and `@nimblesite/lspkit-debug`. Replace one piece per reviewable change, tests passing. The Roslyn and FCS engines stay; the protocol shells move
-- **New LSP infrastructure goes in lspkit.** A patch that duplicates lspkit scaffolding says so in its PR description and names the crate that should own it
-- **Wiring:** versioned Cargo and npm dependencies. *Never* its source: `make _fetch-lspkit` unpacks the pinned release's consumer kit (fixtures) to `.lspkit/lspkit-<version>`; `make _build-dotnet` unpacks the prebuilt engine for the target platform to `target/profiler-engine` (`tools/ci/fetch-lspkit.mjs`, SHA256SUMS-pinned)
 
 # 🔗 Critical Docs
 
