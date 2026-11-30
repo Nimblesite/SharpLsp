@@ -196,6 +196,9 @@ fn input_changes(trigger: Trigger, recursive: bool) -> Vec<Value> {
 /// arrives is walked for the sources Linux never named inside it.
 fn scoped_inputs(path: PathBuf, typ: i32, recursive: bool) -> Vec<(PathBuf, i32)> {
     if paths::diagnostic_input_in_scope(&path, recursive) {
+        // A rename away arrives as a change of the old name: an input that is
+        // gone is removed, never read.
+        let typ = if path.exists() { typ } else { 3 };
         vec![(path, typ)]
     } else if !recursive {
         Vec::new()
@@ -278,8 +281,20 @@ mod tests {
             "VCS churn is never announced as a removal"
         );
 
+        let renamed = folder.join("Gone.cs");
+        assert_eq!(
+            scoped_inputs(renamed.clone(), 2, true),
+            [(renamed.clone(), 2)],
+            "a source still on disk changed"
+        );
+
         let outside = tempfile::tempdir()?;
         std::fs::rename(&folder, outside.path().join("Moved"))?;
+        assert_eq!(
+            scoped_inputs(renamed.clone(), 2, true),
+            [(renamed, 3)],
+            "a source renamed away is removed, never read"
+        );
         assert_eq!(
             scoped_inputs(folder.clone(), 2, true),
             [(folder, 3)],
