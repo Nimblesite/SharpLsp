@@ -129,12 +129,13 @@ impl EditorConfigDoc {
         })
     }
 
-    /// Return `(first_body_idx, exclusive_end_idx)` for `[section]`, if present.
+    /// Return `(first_body_idx, exclusive_end_idx)` for the last `[section]`,
+    /// the one that takes effect, if present.
     fn section_range(&self, target: &str) -> Option<(usize, usize)> {
         let header_idx = self
             .lines
             .iter()
-            .position(|line| matches!(line, Line::Section { header, .. } if header == target))?;
+            .rposition(|line| matches!(line, Line::Section { header, .. } if header == target))?;
         let body_start = header_idx + 1;
         let body_end = self
             .lines
@@ -147,11 +148,12 @@ impl EditorConfigDoc {
         Some((body_start, body_end))
     }
 
-    /// Update `key` inside `start..end` or insert it before trailing blanks.
+    /// Update the last `key` inside `start..end` (the one that takes effect)
+    /// or insert it before trailing blanks.
     fn upsert_in_range(&mut self, start: usize, end: usize, key: &str, value: &str) -> bool {
         let rendered = format!("{key} = {value}");
         if let Some(slice) = self.lines.get_mut(start..end) {
-            for line in slice {
+            for line in slice.iter_mut().rev() {
                 if let Line::Entry {
                     raw,
                     key: existing_key,
@@ -325,6 +327,44 @@ mod tests {
         assert!(
             !rendered.replace("\r\n", "").contains('\n'),
             "no bare LF: {rendered:?}"
+        );
+    }
+
+    /// `.editorconfig` is last-wins: with a section or key repeated, the edit
+    /// lands on the one that takes effect, so the rule is really enforced (#642).
+    #[test]
+    fn a_repeated_section_or_key_is_set_where_it_takes_effect() {
+        let key = "dotnet_diagnostic.IDE0007.severity";
+        let mut doc = EditorConfigDoc::parse(
+            "[*.cs]\nIDE_KEY = none\n\n[*.cs]\nIDE_KEY = none\nIDE_KEY = warning\n"
+                .replace("IDE_KEY", key)
+                .as_str(),
+        );
+        assert!(doc.set_key("*.cs", key, "error"));
+        let rendered = doc.render();
+        let values: Vec<&str> = rendered
+            .lines()
+            .filter_map(|line| line.strip_prefix(&format!("{key} = ")))
+            .collect();
+        assert_eq!(
+            values.last(),
+            Some(&"error"),
+            "the effective value: {rendered}"
+        );
+        assert_eq!(values.len(), 3, "no key is added or lost: {rendered}");
+        assert!(
+            !doc.set_key("*.cs", key, "error"),
+            "setting it again changes nothing"
+        );
+
+        let mut first_only = EditorConfigDoc::parse("[*.cs]\nindent_size = 4\n\n[*.cs]\n");
+        assert!(first_only.set_key("*.cs", key, "error"));
+        assert!(
+            first_only
+                .render()
+                .ends_with(&format!("[*.cs]\n{key} = error\n")),
+            "a missing key goes into the last section: {}",
+            first_only.render()
         );
     }
 
