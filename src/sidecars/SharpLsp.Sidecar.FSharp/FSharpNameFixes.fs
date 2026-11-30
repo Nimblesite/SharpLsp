@@ -107,7 +107,7 @@ let typos parseResults checkResults source filePath (r: range) : GeneratedAction
 
     flaggedText line r
     |> Option.map (fun name ->
-        FSharpLocalAnalysis.declarationsAt parseResults checkResults (fun () -> []) (line r.StartLine) (r.StartLine - 1) r.EndColumn
+        FSharpLocalAnalysis.declarationsAt parseResults checkResults (fun _ -> []) (line r.StartLine) (r.StartLine - 1) r.EndColumn
         |> snd
         |> closestNames name)
     |> Option.defaultValue []

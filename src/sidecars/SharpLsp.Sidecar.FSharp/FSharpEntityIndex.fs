@@ -6,6 +6,7 @@
 /// background warm-up. Implements [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN] (GitHub #122).
 module SharpLsp.Sidecar.FSharp.FSharpEntityIndex
 
+open System
 open System.Threading
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.EditorServices
@@ -22,6 +23,16 @@ let private contentOf (state: FSharpWorkspace.FSharpWorkspaceState) (fileName, a
 let entities state (checkResults: FSharpCheckFileResults) () : AssemblySymbol list =
     let own = AssemblyContent.GetAssemblySignatureContent AssemblyContentType.Full checkResults.PartialAssemblySignature
     own @ (referencedFiles checkResults.ProjectContext |> List.collect (contentOf state))
+
+/// The entities `checkResults` can reach whose name starts with `prefix`: the only ones
+/// completion lists from namespaces the file has not opened, so FCS never ranks the
+/// thousands it would drop. None before a prefix is typed (#221).
+/// [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
+let named state (checkResults: FSharpCheckFileResults) (prefix: string) : AssemblySymbol list =
+    let startsWith (symbol: AssemblySymbol) =
+        symbol.CleanedIdents.Length > 0
+        && symbol.CleanedIdents[symbol.CleanedIdents.Length - 1].StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+    if prefix = "" then [] else entities state checkResults () |> List.filter startsWith
 
 /// The types a file can reach: its own and every referenced assembly's.
 /// [REFACTOR-IMPORT-FSHARP] `open type` searches these FCS symbols.
