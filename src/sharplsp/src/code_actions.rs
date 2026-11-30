@@ -89,6 +89,7 @@ pub fn handle_code_action_resolve(
     req: Request,
     runtime: &tokio::runtime::Runtime,
     sidecar: Option<&Arc<SidecarManager>>,
+    vfs: &crate::vfs::Vfs,
 ) -> Result<serde_json::Value> {
     let request_id = req.id;
     let action: CodeAction = serde_json::from_value(req.params)?;
@@ -102,7 +103,7 @@ pub fn handle_code_action_resolve(
     // A fix-all action resolves through the `FixAllRequest` in its data, not the
     // single-site id. [FIXALL-LSP]
     if let Some(fix_all) = fix_all_data(&action) {
-        return resolve_fix_all(&request_id, runtime, sidecar, &action, &fix_all);
+        return resolve_fix_all(&request_id, runtime, sidecar, vfs, &action, &fix_all);
     }
     let id =
         resolve_id(&action).ok_or_else(|| refused(&request_id, None, MISSING_ID.to_string()))?;
@@ -160,6 +161,7 @@ fn resolve_fix_all(
     request_id: &lsp_server::RequestId,
     runtime: &tokio::runtime::Runtime,
     sidecar: &SidecarManager,
+    vfs: &crate::vfs::Vfs,
     action: &CodeAction,
     fix_all: &FixAllData,
 ) -> Result<serde_json::Value> {
@@ -185,6 +187,7 @@ fn resolve_fix_all(
         map_workspace_edit(&edit).map_err(|error| refused(request_id, None, error.to_string()))?;
     let final_edit = if fix_all.enforce {
         enforce::apply_enforcement_for_file(
+            vfs,
             &path,
             &fix_all.fix_key,
             &fix_all.scope,

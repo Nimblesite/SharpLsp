@@ -155,7 +155,7 @@ pub(crate) fn handle_request(
         // Code actions
         CodeActionRequest::METHOD => code_actions::handle_code_action(req, runtime, sidecar),
         CodeActionResolveRequest::METHOD => {
-            code_actions::handle_code_action_resolve(req, runtime, sidecar)
+            code_actions::handle_code_action_resolve(req, runtime, sidecar, vfs)
         }
         // Standard workspace/symbol
         WorkspaceSymbolRequest::METHOD => {
