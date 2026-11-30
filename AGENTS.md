@@ -81,7 +81,7 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 - **Tier 2 — C# Sidecar (Roslyn)**: long-running .NET process, MSBuildWorkspace, full Roslyn API (completions, diagnostics, refactorings, formatting)
 - **Tier 3 — F# Sidecar (FCS)**: long-running .NET process, FSharpChecker, Fantomas, FSharpLint
 
-**lspkit** (shared toolkit, owns the profiler code and spec) comes only as published crates/npm packages — *never* a submodule, path dependency or vendored source (`make _fetch-lspkit`, SHA256SUMS-pinned); SharpLsp only mounts the profiler ([PROFILER-SHARED-LIBRARY]). Release lspkit first, then bump here; file its bugs in [lspkit issues](https://github.com/Nimblesite/lspkit/issues)
+**lspkit** (language-agnostic toolkit, owns the profiler core and UI) comes only as published crates/npm packages — *never* a submodule, path dependency, downloaded release asset or vendored source. The .NET profiler adapter and engine are SharpLsp's own (`profiler::dotnet`, `SharpLsp.Profiler.Engine`) ([PROFILER-SHARED-LIBRARY]). Release lspkit first, then bump here; file its bugs in [lspkit issues](https://github.com/Nimblesite/lspkit/issues)
 
 IPC: MessagePack over named pipes (Windows) / Unix domain sockets (Linux, macOS), 4-byte LE length-prefix framing, <500us round-trip overhead.
 

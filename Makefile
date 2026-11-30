@@ -89,21 +89,17 @@ RUST_TEST_LOG     ?= info
 SHARD_COUNT       ?= 2
 PLAYWRIGHT_DEPS_FLAG = $(if $(filter windows,$(DETECTED_OS)),,--with-deps)
 
-# The shared profiler ([PROFILER-SHARED-LIBRARY]) is lspkit (https://lspkit.dev):
-# crates.io crates and the @nimblesite/lsp-profiler-ui npm package. Its prebuilt
-# .NET engine, consumer kit (fixtures) are release assets, never
-# its source: `_fetch-lspkit` unpacks the kit to LSPKIT_DIR and `_build-dotnet`
-# the engine for VSIX_PLAT to PROFILER_ENGINE_OUT (tools/ci/fetch-lspkit.mjs).
-export LSPKIT_VERSION := 0.10.2
-# Pins the release's SHA256SUMS, which pins every asset fetched from it.
-export LSPKIT_SUMS_SHA256 := d3ce098d092f124271cab91338e8d605dcecf317c187e702727dc6589925b77b
-# Outside target/: CI caches restore target/ partially, which would skip the fetch.
-export LSPKIT_DIR   := .lspkit/lspkit-$(LSPKIT_VERSION)
+# The shared profiler ([PROFILER-SHARED-LIBRARY]) is lspkit (https://lspkit.dev),
+# taken only as crates.io crates and the @nimblesite/lsp-profiler-ui npm package.
+# The .NET engine is SharpLsp's own (src/sidecars/SharpLsp.Profiler.Engine),
+# published for VSIX_PLAT's runtime identifier.
+ENGINE_RID = $(subst win32,win,$(subst darwin,osx,$(VSIX_PLAT)))
 PROFILER_ENGINE_OUT := target/profiler-engine
 
 VSCODE_DIR  = src/editors/vscode
 ZED_DIR     = src/editors/zed
 SIDECAR_CS  = src/sidecars/SharpLsp.Sidecar.CSharp
+PROFILER_ENGINE = src/sidecars/SharpLsp.Profiler.Engine
 SIDECAR_FS  = src/sidecars/SharpLsp.Sidecar.FSharp
 SIDECAR_SLN = src/sidecars/SharpLsp.Sidecars.sln
 SIDECAR_COMMON_TESTS = src/sidecars/SharpLsp.Sidecar.Common.Tests/SharpLsp.Sidecar.Common.Tests.csproj
@@ -146,7 +142,7 @@ MERGE_COBERTURA = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tool
 KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/kover-line-percent/kover-line-percent.dll,$(DOTNET) run --file tools/coverage/kover-line-percent.cs --)
 
 # The public surface. Everything under it is an internal step or a CI leg.
-.PHONY: build ci test lint fmt clean audit setup _fetch-lspkit \
+.PHONY: build ci test lint fmt clean audit setup \
         reinstall-vsix install-vsix uninstall-vsix install-dotnet-10
 
 .PHONY: _screenshots _website-build _website-dev _film _uninstall-dotnet-10 \
@@ -265,15 +261,13 @@ _build-rust:
 	cargo build $(CARGO_FLAG) $(if $(RUST_TARGET),--target $(RUST_TARGET),)
 	@test -f $(BINARY) || { echo "ERROR: $(BINARY) not found" >&2; exit 1; }
 
-_build-dotnet: _fetch-lspkit
+_build-dotnet:
 	@$(CHECK_DOTNET_PIN)
 	@echo "==> Building sidecars ($(DOTNET_CFG))..."
 	$(DOTNET) publish $(SIDECAR_CS)/SharpLsp.Sidecar.CSharp.csproj --configuration $(DOTNET_CFG) $(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) --no-self-contained -p:DebugType=none -p:DebugSymbols=false $(if $(VERSION),-p:Version=$(VERSION) -p:PackageVersion=$(VERSION),) --output $(SIDECAR_CS_OUT)
 	$(DOTNET) publish $(SIDECAR_FS)/SharpLsp.Sidecar.FSharp.fsproj --configuration $(DOTNET_CFG) $(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) --no-self-contained -p:DebugType=none -p:DebugSymbols=false $(if $(VERSION),-p:Version=$(VERSION) -p:PackageVersion=$(VERSION),) --output $(SIDECAR_FS_OUT)
-	node tools/ci/fetch-lspkit.mjs engine $(VSIX_PLAT) $(PROFILER_ENGINE_OUT)
-
-_fetch-lspkit:
-	node tools/ci/fetch-lspkit.mjs kit $(LSPKIT_DIR)
+	rm -rf $(PROFILER_ENGINE_OUT)
+	$(DOTNET) publish $(PROFILER_ENGINE)/SharpLsp.Profiler.Engine.csproj --configuration $(DOTNET_CFG) --runtime $(ENGINE_RID) --self-contained false -p:DebugType=none -p:DebugSymbols=false -p:GenerateDocumentationFile=false --output $(PROFILER_ENGINE_OUT)
 
 # [DIST-CI-ARTIFACT-TESTS] Compile product and tests together, once. Publishing
 # afterwards copies these exact Release assemblies; coverage retains their PDBs.
@@ -378,8 +372,8 @@ _copy-vsix-binaries:
 	mkdir -p $(dir $(HOST_VSIX_BIN)) $(VSCODE_DIR)/bin/all
 	cp $(BINARY) $(HOST_VSIX_BIN)
 	chmod +x $(HOST_VSIX_BIN) 2>/dev/null || true
-	# The shared profiler's .NET engine ships beside the host binary, where the
-	# library discovers it ([PROFILER-SHARED-LIBRARY-ENGINE]).
+	# The .NET profiling engine ships beside the host binary, where the
+	# adapter discovers it ([PROFILER-SHARED-LIBRARY-ENGINE]).
 	cp -r $(PROFILER_ENGINE_OUT)/. $(dir $(HOST_VSIX_BIN))
 	chmod +x $(dir $(HOST_VSIX_BIN))lsp-profiler-dotnet-engine$(EXE_EXT) 2>/dev/null || true
 	cp -r $(SIDECAR_CS_OUT)/. $(VSCODE_DIR)/bin/all/
@@ -644,7 +638,7 @@ _build-vsix-suite:
 # what `make test` runs locally. CI never runs it: unsharded it was the longest
 # job in the pipeline by a wide margin, so the Ubuntu leg fans out over
 # `_test-vsix-shard` instead and gates once over the union.
-_test-vsix: _build-vsix _fetch-lspkit
+_test-vsix: _build-vsix
 	@echo "==> Running VS Code extension tests..."
 	@$(MAKE) _build-vsix-suite
 	npm run build --prefix $(VSCODE_DIR)
@@ -673,7 +667,7 @@ VSIX_PLATFORM = $(shell node -e "process.stdout.write(process.platform)")
 VSIX_SHARD_LCOV = target/coverage-vsix-shard-$(VSIX_PLATFORM)-$(CHUNK).lcov
 
 # The shared runner owns the full rebuild, so invoking it directly is safe too.
-_test-vsix-shard: _fetch-lspkit
+_test-vsix-shard:
 	@test -n "$(CHUNK)" || { echo "ERROR: CHUNK is required (e.g. make _test-vsix-shard CHUNK=lsp)" >&2; exit 1; }
 	@echo "==> Running VS Code coverage shard '$(VSIX_PLATFORM)/$(CHUNK)'..."
 	@$(MAKE) _run-vsix-suite CHUNK=$(CHUNK)
@@ -1269,7 +1263,7 @@ _clean-artifacts:
 	cargo clean --manifest-path $(ZED_DIR)/Cargo.toml
 	node tools/vsix/clean-sidecar-output.mjs
 	rm -rf $(SIDECAR_CS_OUT) $(SIDECAR_FS_OUT)
-	rm -rf $(VSCODE_DIR)/bin $(VSCODE_DIR)/dist $(VSCODE_DIR)/out $(VSCODE_DIR)/node_modules .lspkit
+	rm -rf $(VSCODE_DIR)/bin $(VSCODE_DIR)/dist $(VSCODE_DIR)/out $(VSCODE_DIR)/node_modules
 	rm -rf $(ZED_PKG_DIR) $(DIST_DIR)
 	rm -f $(DEV_VSIX) $(ZED_PKG_TAR)
 
@@ -1285,7 +1279,6 @@ setup:
 	rustup component add clippy rustfmt llvm-tools-preview
 	cargo install cargo-llvm-cov || true
 	cargo install cargo-audit --locked || true
-	$(MAKE) _fetch-lspkit
 	npm install --prefix $(VSCODE_DIR)
 	$(DOTNET) restore $(SIDECAR_SLN)
 	$(DOTNET) tool restore
