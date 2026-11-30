@@ -38,8 +38,23 @@ pub fn is_diagnostic_input(path: impl AsRef<Path>) -> bool {
 /// a directory moved or deleted in one operation, whose sources no event names
 /// (GitHub #637). Build output never counts. [DIAG-LSP-REFRESH]
 pub fn vanished_container(path: &Path) -> bool {
+    container(path) && !path.exists()
+}
+
+/// A directory the native watcher saw arrive. Linux watches a new directory
+/// only after it appears, so sources written into it at once are never named:
+/// the inputs beneath it are found by walking it. [DIAG-LSP-REFRESH]
+pub fn arrived_inputs(path: &Path) -> Vec<String> {
+    let mut inputs = Vec::new();
+    if container(path) && path.is_dir() {
+        crate::source_walk::collect_files(path, |file| is_diagnostic_input(file), &mut inputs);
+    }
+    inputs
+}
+
+/// A path that is no input itself and lies outside build output.
+fn container(path: &Path) -> bool {
     !is_diagnostic_input(path)
-        && !path.exists()
         && !in_output_directory(path)
         && !has_file_name(path, "obj")
         && !has_file_name(path, "bin")

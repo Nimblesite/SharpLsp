@@ -181,16 +181,7 @@ fn input_changes(trigger: Trigger, recursive: bool) -> Vec<Value> {
         .events
         .into_iter()
         .flat_map(changed_paths)
-        .filter_map(|(path, typ)| {
-            if paths::diagnostic_input_in_scope(&path, recursive) {
-                Some((path, typ))
-            } else {
-                // A folder moved or deleted in one rename names none of its
-                // sources: it is announced as removed so the compilers that
-                // loaded sources beneath it let them go. (#637)
-                (recursive && paths::vanished_container(&path)).then_some((path, 3))
-            }
-        })
+        .flat_map(|(path, typ)| scoped_inputs(path, typ, recursive))
         .filter_map(|(path, typ)| {
             paths::native_path_to_uri(&path)
                 .ok()
@@ -199,11 +190,88 @@ fn input_changes(trigger: Trigger, recursive: bool) -> Vec<Value> {
         .collect()
 }
 
+/// The compiler inputs one native change names. A folder moved or deleted in
+/// one rename names none of its sources: it is announced as removed so the
+/// compilers that loaded sources beneath it let them go (#637). A folder that
+/// arrives is walked for the sources Linux never named inside it.
+fn scoped_inputs(path: PathBuf, typ: i32, recursive: bool) -> Vec<(PathBuf, i32)> {
+    if paths::diagnostic_input_in_scope(&path, recursive) {
+        vec![(path, typ)]
+    } else if !recursive {
+        Vec::new()
+    } else if paths::vanished_container(&path) {
+        vec![(path, 3)]
+    } else {
+        paths::arrived_inputs(&path)
+            .into_iter()
+            .map(|input| (PathBuf::from(input), 2))
+            .collect()
+    }
+}
+
 /// Preserve native create/modify/remove kinds before applying compiler input scope.
 fn changed_paths(event: ChangeEvent) -> Vec<(PathBuf, i32)> {
     match event {
         ChangeEvent::Touched(paths) => paths.into_iter().map(|path| (path, 2)).collect(),
         ChangeEvent::Removed(paths) => paths.into_iter().map(|path| (path, 3)).collect(),
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+mod tests {
+    use super::*;
+
+    /// Linux names only a new folder, never the sources written into it before
+    /// its watch existed; the sources must still reach the compilers, while
+    /// build output beneath it and a non-recursive scope stay silent. Moving
+    /// the folder away then announces it as removed. [DIAG-LSP-REFRESH] (#637)
+    #[test]
+    fn a_folder_named_alone_announces_the_sources_inside_it() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("Moved");
+        std::fs::create_dir_all(folder.join("Nested"))?;
+        std::fs::create_dir_all(folder.join("obj"))?;
+        std::fs::write(folder.join("Gone.cs"), "")?;
+        std::fs::write(folder.join("Nested").join("AlsoGone.fs"), "")?;
+        std::fs::write(folder.join("notes.txt"), "")?;
+        std::fs::write(folder.join("obj").join("Generated.cs"), "")?;
+
+        let mut arrived = scoped_inputs(folder.clone(), 2, true);
+        arrived.sort();
+        let names: Vec<_> = arrived
+            .iter()
+            .filter_map(|(path, _)| paths::file_name_of(path))
+            .collect();
+        assert_eq!(
+            names,
+            ["Gone.cs", "AlsoGone.fs"],
+            "only real sources: {arrived:?}"
+        );
+        assert!(
+            arrived.iter().all(|(_, typ)| *typ == 2),
+            "announced as changed"
+        );
+        assert!(
+            scoped_inputs(folder.clone(), 2, false).is_empty(),
+            "non-recursive scope"
+        );
+        assert!(
+            scoped_inputs(folder.join("obj"), 2, true).is_empty(),
+            "build output"
+        );
+
+        let outside = tempfile::tempdir()?;
+        std::fs::rename(&folder, outside.path().join("Moved"))?;
+        assert_eq!(
+            scoped_inputs(folder.clone(), 2, true),
+            [(folder, 3)],
+            "a vanished folder is removed"
+        );
+        Ok(())
     }
 }
