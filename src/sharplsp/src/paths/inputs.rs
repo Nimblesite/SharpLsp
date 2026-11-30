@@ -52,12 +52,18 @@ pub fn arrived_inputs(path: &Path) -> Vec<String> {
     inputs
 }
 
-/// A path that is no input itself and lies outside build output.
+/// Directories that never hold compiler inputs: build output, VCS metadata,
+/// JS packages. Walks never enter them and their churn is never announced.
+const UNWALKED: [&str; 4] = ["bin", "obj", ".git", "node_modules"];
+
+/// Whether `directory` is one no walk enters.
+pub fn is_unwalked_directory(directory: &Path) -> bool {
+    UNWALKED.iter().any(|name| has_file_name(directory, name))
+}
+
+/// A path that is no input itself and lies in no unwalked directory.
 fn container(path: &Path) -> bool {
-    !is_diagnostic_input(path)
-        && !in_output_directory(path)
-        && !has_file_name(path, "obj")
-        && !has_file_name(path, "bin")
+    !is_diagnostic_input(path) && !path.ancestors().any(is_unwalked_directory)
 }
 
 /// Restore outputs reload without recursively restoring. [DIAG-RESTORE] [DIAG-LSP-REFRESH]

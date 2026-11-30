@@ -25,8 +25,8 @@ pub use inherited::{
 pub use inputs::{
     arrived_inputs, diagnostic_requires_reload, diagnostic_restore_output, exists,
     is_diagnostic_input, is_diagnostic_source, is_directory, is_fsharp_diagnostic_input,
-    is_project_graph_file, is_user_diagnostic_source, output_owner, path_within,
-    vanished_container,
+    is_project_graph_file, is_unwalked_directory, is_user_diagnostic_source, output_owner,
+    path_within, vanished_container,
 };
 pub use nuget::{nuget_config_chain, source_location, SourceLocation};
 

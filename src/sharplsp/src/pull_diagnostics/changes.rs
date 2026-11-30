@@ -141,6 +141,11 @@ async fn apply_batch(
         reload(sidecars, concerned, vfs, batch.restore).await?;
     }
     let synced = sync_closed_sources(&batch.changes, sidecars, vfs).await?;
+    // Removed paths that are no inputs and concern no compiler (an editor's
+    // temp file, a lock file) change nothing a client was shown.
+    if !reloaded && !synced && batch.changes.iter().all(removed_non_input) {
+        return Ok(());
+    }
     republish_solution(sidecars, vfs, sender)?;
     if reloaded || synced {
         super::state::invalidate()?;

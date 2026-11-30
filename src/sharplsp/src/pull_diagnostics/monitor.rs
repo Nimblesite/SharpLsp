@@ -265,6 +265,19 @@ mod tests {
             "build output"
         );
 
+        let packages = root.path().join("node_modules").join("left-pad");
+        std::fs::create_dir_all(&packages)?;
+        std::fs::write(packages.join("Vendored.cs"), "")?;
+        assert!(
+            scoped_inputs(packages, 2, true).is_empty(),
+            "a package folder arriving is never walked"
+        );
+        let lock = root.path().join(".git").join("index.lock");
+        assert!(
+            scoped_inputs(lock, 2, true).is_empty(),
+            "VCS churn is never announced as a removal"
+        );
+
         let outside = tempfile::tempdir()?;
         std::fs::rename(&folder, outside.path().join("Moved"))?;
         assert_eq!(
