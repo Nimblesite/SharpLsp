@@ -156,8 +156,7 @@ runs:
         set -euo pipefail
         bash tools/ci/cargo-artifacts.sh build rust
         bash tools/ci/cargo-artifacts.sh build zed
-        dotnet build src/sharplsp/tests/fixtures/ProfileTarget/ProfileTarget.csproj -c Release --nologo
-        tar -czf target/rust-fixtures.tar.gz src/sharplsp/tests/fixtures/ProfileTarget/bin src/sharplsp/tests/fixtures/ProfileTarget/obj
+        make _archive-rust-fixtures
         make _build-zed
     - name: Cache Rust test binaries and fixture
       if: ${{ inputs.archive == 'true' }}

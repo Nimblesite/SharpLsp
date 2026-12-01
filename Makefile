@@ -513,14 +513,19 @@ RUST_E2E_SIDECARS = \
 	SHARPLSP_CSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_CS_OUT))/SharpLsp.Sidecar.CSharp$(EXE_EXT)" \
 	SHARPLSP_FSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_FS_OUT))/SharpLsp.Sidecar.FSharp$(EXE_EXT)"
 
-_prepare-rust-tests: $(if $(VSIX_PREBUILT),,_build-dotnet) _stage-sidecars
-ifeq ($(CARGO_TESTS_PREBUILT),)
-	@echo "==> Pre-building ProfileTarget fixture..."
-	$(DOTNET) build src/sharplsp/tests/fixtures/ProfileTarget/ProfileTarget.csproj -c Release --nologo -v q
-	@echo "==> Pre-building the .NET profiler adapter's HotLeakApp fixtures..."
-	$(DOTNET) build src/sharplsp/tests/fixtures/HotLeakApp/HotLeakApp.csproj -c Release --nologo -v q
-	$(DOTNET) build src/sharplsp/tests/fixtures/HotLeakAppFs/HotLeakAppFs.fsproj -c Release --nologo -v q
-endif
+# The .NET apps the Rust e2e suites launch; CI builds them once in the build leg
+# and ships their bin/obj to the shards in target/rust-fixtures.tar.gz.
+RUST_FIXTURE_APPS = ProfileTarget/ProfileTarget.csproj HotLeakApp/HotLeakApp.csproj HotLeakAppFs/HotLeakAppFs.fsproj
+RUST_FIXTURES_DIR = src/sharplsp/tests/fixtures
+
+_build-rust-fixtures:
+	@echo "==> Pre-building the Rust e2e fixture apps..."
+	@set -e; for app in $(RUST_FIXTURE_APPS); do $(DOTNET) build $(RUST_FIXTURES_DIR)/$$app -c Release --nologo -v q; done
+
+_archive-rust-fixtures: _build-rust-fixtures
+	tar -czf target/rust-fixtures.tar.gz $(foreach app,$(RUST_FIXTURE_APPS),$(RUST_FIXTURES_DIR)/$(dir $(app))bin $(RUST_FIXTURES_DIR)/$(dir $(app))obj)
+
+_prepare-rust-tests: $(if $(VSIX_PREBUILT),,_build-dotnet) _stage-sidecars $(if $(CARGO_TESTS_PREBUILT),,_build-rust-fixtures)
 
 _test-rust: _prepare-rust-tests
 	@echo "==> Running sharplsp tests with coverage..."
