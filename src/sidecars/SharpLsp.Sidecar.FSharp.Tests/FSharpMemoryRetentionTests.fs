@@ -84,6 +84,41 @@ let ``reloading a project releases the builds of the options it replaced`` () =
                 stale <- current
         })
 
+/// Whether the checker kept `results`' typed expression tree: FCS refuses to hand one
+/// over when it was told not to keep any.
+let private keepsTree (results: FSharp.Compiler.CodeAnalysis.FSharpCheckFileResults) =
+    try
+        results.ImplementationFile.IsSome
+    with :? InvalidOperationException ->
+        false
+
+/// No feature reads a checked file's typed expression tree, so the checker must not keep
+/// one per file: kept trees are pure retained memory (1.3 GB live for a four-project
+/// solution). The check still answers everything the features do read.
+/// [SIDECAR-PROCESS-MEMORY]
+[<Fact>]
+let ``a checked file keeps no typed expression tree while its symbols still resolve`` () =
+    withProject (fun state _ file ->
+        task {
+            // Interaction 1 — a first check answers without retaining the tree.
+            let! first = FSharpWorkspace.checkFile state file
+            let results = fst first.Value
+            Assert.False(keepsTree results, "the check keeps no typed expression tree")
+            Assert.Empty(results.Diagnostics)
+            Assert.True(results.HasFullTypeCheckInfo, "the check is still a full type check")
+
+            // Interaction 2 — what the features read is all still there.
+            let uses = results.GetAllUsesOfAllSymbolsInFile() |> Seq.map (fun symbolUse -> symbolUse.Symbol.DisplayName) |> List.ofSeq
+            Assert.Contains("answer", uses)
+            Assert.Contains("Program", uses)
+            Assert.NotEmpty(results.PartialAssemblySignature.Entities)
+
+            // Interaction 3 — a repeat check of the cached build keeps none either.
+            let! again = FSharpWorkspace.checkFile state file
+            Assert.False(keepsTree (fst again.Value), "a cached check keeps no tree either")
+            Assert.Equal(results.ProjectContext.ProjectOptions.SourceFiles.Length, (fst again.Value).ProjectContext.ProjectOptions.SourceFiles.Length)
+        })
+
 /// Long past the grace a fresh sidecar gets to load its workspace.
 let private settled = TimeSpan.FromHours 1.0
 
