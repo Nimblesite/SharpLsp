@@ -35,6 +35,7 @@ internal sealed partial class WorkspaceManager : IDisposable
     }
 
     private MSBuildWorkspace? _workspace;
+    private WorkspaceEventRegistration? _workspaceFailedRegistration;
     private Solution? _solution;
     private bool _isProjectlessDirectory;
     private int _disposeState;
@@ -65,6 +66,9 @@ internal sealed partial class WorkspaceManager : IDisposable
         _packageResolutionCancellation.Cancel();
         DrainPackageResolutions();
         _packageResolutionCancellation.Dispose();
+        _codeActionResolver.ClearPendingActions();
+        _razorActions = [];
+        _workspaceFailedRegistration?.Dispose();
         _workspace?.Dispose();
         _adhocWorkspace?.Dispose();
         _solutionMutationLock.Dispose();
@@ -373,25 +377,50 @@ internal sealed partial class WorkspaceManager : IDisposable
             ["SkipCompilerExecution"] = "true",
         };
 
-        _workspace = MSBuildWorkspace.Create(properties);
-        _ = _workspace.RegisterWorkspaceFailedHandler(LogWorkspaceFailure);
+        var nextWorkspace = MSBuildWorkspace.Create(properties);
+        var nextFailedRegistration = nextWorkspace.RegisterWorkspaceFailedHandler(
+            LogWorkspaceFailure
+        );
 
         // A solution discovery picked does not own the tree: the projects of the same walk
         // it does not list load beside it (#575). [SHARPLSP-ARCHITECTURE-PROJECTS-DISCOVERY]
-        var loaded = await RoslynProjectLoading
-            .LoadDiscoveredAsync(_workspace, target, standalone, ct)
-            .ConfigureAwait(false);
+        Solution loaded;
+        try
+        {
+            loaded = await RoslynProjectLoading
+                .LoadDiscoveredAsync(nextWorkspace, target, standalone, ct)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            nextFailedRegistration.Dispose();
+            nextWorkspace.Dispose();
+            throw;
+        }
 
+        // Release the replaced MSBuildWorkspace (and its BuildHost + cached Solution)
+        // and any pending code-action closures pinned to it. [SIDECAR-PROCESS-MEMORY]
+        MSBuildWorkspace? previousWorkspace;
+        WorkspaceEventRegistration? previousFailedRegistration;
         await _solutionMutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            previousWorkspace = _workspace;
+            previousFailedRegistration = _workspaceFailedRegistration;
+            _workspace = nextWorkspace;
+            _workspaceFailedRegistration = nextFailedRegistration;
             _solution = AddCrossLanguageMetadataReferences(loaded);
+            _codeActionResolver.ClearPendingActions();
+            _razorActions = [];
             ReplayPendingTextEdits();
         }
         finally
         {
             _ = _solutionMutationLock.Release();
         }
+
+        previousFailedRegistration?.Dispose();
+        previousWorkspace?.Dispose();
 
         Log.Information(
             "Loaded {ProjectCount} project(s) from {Target}",

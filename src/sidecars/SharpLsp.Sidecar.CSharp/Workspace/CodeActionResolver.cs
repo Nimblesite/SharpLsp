@@ -32,8 +32,18 @@ internal sealed partial class CodeActionResolver
     private int _nextId;
 
     /// <summary>
+    /// Drop every un-resolved pending code action so closures capturing earlier
+    /// Roslyn <see cref="Solution"/> snapshots can be collected. [SIDECAR-PROCESS-MEMORY]
+    /// </summary>
+    internal void ClearPendingActions()
+    {
+        _pendingActions.Clear();
+    }
+
+    /// <summary>
     /// Get available code actions (fixes + refactorings) for a document range.
-    /// Caches the underlying CodeAction objects for subsequent resolve calls.
+    /// Replaces previously cached offers so cursor movement cannot retain stale
+    /// Roslyn <see cref="Solution"/> snapshots. [SIDECAR-PROCESS-MEMORY]
     /// </summary>
     public async Task<List<CodeActionItem>> GetCodeActionsAsync(
         Document document,
@@ -41,6 +51,7 @@ internal sealed partial class CodeActionResolver
         CancellationToken ct
     )
     {
+        _pendingActions.Clear();
         var items = new List<CodeActionItem>();
         await CollectCodeFixesAsync(document, span, items, ct).ConfigureAwait(false);
         await CollectImportFixesAsync(document, span, items, ct).ConfigureAwait(false);

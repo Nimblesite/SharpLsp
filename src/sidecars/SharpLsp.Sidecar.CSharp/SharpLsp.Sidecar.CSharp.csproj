@@ -25,6 +25,11 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <!-- Compact rather than grow the heap between collections. [SIDECAR-PROCESS-MEMORY] -->
+        <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+    </ItemGroup>
+
+    <ItemGroup>
         <InternalsVisibleTo Include="SharpLsp.Sidecar.CSharp.Tests" />
     </ItemGroup>
 
