@@ -389,6 +389,17 @@ let ``the memory limit setting sets the soft limit and twice it as the hard limi
     Assert.Equal(defaultBudget, budgetFrom (Some "lots"))
     Assert.Equal("SHARPLSP_FSHARP_MEMORY_LIMIT_MB", LimitVariable)
 
+/// A weak handle on 32 MB that survived into the oldest generation and then died there,
+/// as a warm-up's intermediate compiler data does. Not inlined, so no local of the
+/// calling test keeps it alive.
+[<MethodImpl(MethodImplOptions.NoInlining)>]
+let private strandedInOldestGeneration () =
+    let data = Array.init 512 (fun _ -> Array.zeroCreate<byte> 65536)
+    GC.Collect()
+    GC.Collect()
+    Assert.Equal(GC.MaxGeneration, GC.GetGeneration data)
+    WeakReference data
+
 /// Loading and warming a workspace leaves hundreds of megabytes of dead compiler data in
 /// the oldest generation, and an idle sidecar allocates too little to ever trigger the
 /// collection that would free it (1.5 GB committed for 730 MB live). Once it goes quiet
@@ -424,8 +435,11 @@ let ``a sidecar that goes quiet after a burst of work compacts its heap once`` (
     Assert.Equal<int64 list>([ 1801L * mb; 2601L * mb ], List.ofSeq compactions)
     Assert.Equal(2601L * mb, again.CompactedBytes)
 
-    // Interaction 4 — the real compaction runs and leaves the process serving.
+    // Interaction 4 — the real compaction frees dead data stranded in the oldest generation.
+    let stranded = strandedInOldestGeneration ()
+    Assert.True(stranded.IsAlive, "nothing collects the oldest generation while the sidecar idles")
     let before = GC.CollectionCount GC.MaxGeneration
-    compact ()
+    settle { SeenBytes = 0L; CompactedBytes = -WorthBytes } 0L compact |> ignore
     Assert.True(GC.CollectionCount GC.MaxGeneration > before, "compacting collects the oldest generation")
+    Assert.False(stranded.IsAlive, "the stranded data is freed")
     Assert.True(GC.GetGCMemoryInfo().TotalCommittedBytes > 0L, "the heap is still there afterwards")
