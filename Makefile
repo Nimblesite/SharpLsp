@@ -153,7 +153,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
         _stamp-version \
         _build-rust _build-dotnet _build-dotnet-tests _build-lint-source-tests _build-coverage-tools _build-vsix _build-zed _build-rider \
         _stage-vsix-binary _stage-vsix-binary-only _stage-sidecars \
-        _test-rust _prepare-rust-tests _test-rust-shard \
+        _test-rust _prepare-rust-tests _build-rust-fixtures _archive-rust-fixtures _test-rust-shard \
         _test-zed _test-rider \
         _gate-rust-coverage _test-vsix _run-vsix-suite _test-vsix-shard \
         _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations \
@@ -523,6 +523,7 @@ _build-rust-fixtures:
 	@set -e; for app in $(RUST_FIXTURE_APPS); do $(DOTNET) build $(RUST_FIXTURES_DIR)/$$app -c Release --nologo -v q; done
 
 _archive-rust-fixtures: _build-rust-fixtures
+	mkdir -p target
 	tar -czf target/rust-fixtures.tar.gz $(foreach app,$(RUST_FIXTURE_APPS),$(RUST_FIXTURES_DIR)/$(dir $(app))bin $(RUST_FIXTURES_DIR)/$(dir $(app))obj)
 
 _prepare-rust-tests: $(if $(VSIX_PREBUILT),,_build-dotnet) _stage-sidecars $(if $(CARGO_TESTS_PREBUILT),,_build-rust-fixtures)
