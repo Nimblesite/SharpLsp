@@ -78,7 +78,7 @@ Because hoisted packages apply solution-wide, the result MUST name each moved pa
 
 ## [PKG-VULN] Vulnerable Package Diagnostics And Fixes
 
-Plan: [PACKAGE-VULNERABILITY-PLAN](../plans/PACKAGE-VULNERABILITY-PLAN.md). Bug: GitHub #578.
+Bug: GitHub #578 (plan completed).
 
 Today a vulnerable package only surfaces through the build task's `$msCompile` problem matcher. NuGet reports
 every advisory level as a **warning** (`NU1901` low, `NU1902` moderate, `NU1903` high, `NU1904` critical), so a

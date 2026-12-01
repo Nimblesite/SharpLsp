@@ -25,6 +25,7 @@ pub(crate) fn build(client: &lsp_types::ClientCapabilities) -> ServerCapabilitie
                 vec![
                     import_command::COMMAND.to_string(),
                     crate::nuget::vulnerability::command::COMMAND.to_string(),
+                    crate::nuget::vulnerability::fix_all::FIX_ALL_COMMAND.to_string(),
                     crate::code_actions::command::COMMAND.to_string(),
                 ],
             ]
