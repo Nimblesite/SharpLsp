@@ -119,6 +119,39 @@ let ``a checked file keeps no typed expression tree while its symbols still reso
             Assert.Equal(results.ProjectContext.ProjectOptions.SourceFiles.Length, (fst again.Value).ProjectContext.ProjectOptions.SourceFiles.Length)
         })
 
+/// The symbol `results` resolves at `answer` in the fixture source, if any.
+let private answerSymbol (results: FSharp.Compiler.CodeAnalysis.FSharpCheckFileResults) =
+    results.GetSymbolUseAtLocation(3, 10, "let answer = 42", [ "answer" ])
+    |> Option.map (fun symbolUse -> symbolUse.Symbol.DisplayName)
+
+/// A background build keeps each file's symbol uses for solution-wide queries, but not
+/// its name-resolution tables: positional queries always check the file itself, so the
+/// tables kept for every background file were retained and never read (170 MB for two
+/// projects). [SIDECAR-PROCESS-MEMORY]
+[<Fact>]
+let ``a background build keeps symbol uses but no name resolutions nobody reads`` () =
+    withProject (fun state _ file ->
+        task {
+            // Interaction 1 — the file's own check resolves the symbol under the cursor.
+            let! checkedFile = FSharpWorkspace.checkFile state file
+            let foreground = fst checkedFile.Value
+            Assert.Equal(Some "answer", answerSymbol foreground)
+            Assert.Empty(foreground.Diagnostics)
+
+            // Interaction 2 — the background build of the same file keeps no resolutions.
+            let options = (FSharpWorkspace.optionsFor state file).Value
+            let! _, background = state.Checker.GetBackgroundCheckResultsForFileInProject(file, options)
+            Assert.Equal(None, answerSymbol background)
+            Assert.Empty(background.Diagnostics)
+
+            // Interaction 3 — solution-wide queries still see every use.
+            let! project = state.Checker.ParseAndCheckProject options
+            let uses = project.GetAllUsesOfAllSymbols() |> Array.map (fun symbolUse -> symbolUse.Symbol.DisplayName)
+            Assert.Contains("answer", uses)
+            Assert.Contains("Program", uses)
+            Assert.False(project.HasCriticalErrors, "the project still checks cleanly")
+        })
+
 /// Long past the grace a fresh sidecar gets to load its workspace.
 let private settled = TimeSpan.FromHours 1.0
 
