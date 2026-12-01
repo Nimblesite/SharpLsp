@@ -388,3 +388,44 @@ let ``the memory limit setting sets the soft limit and twice it as the hard limi
     Assert.Equal(defaultBudget, budgetFrom (Some "-5"))
     Assert.Equal(defaultBudget, budgetFrom (Some "lots"))
     Assert.Equal("SHARPLSP_FSHARP_MEMORY_LIMIT_MB", LimitVariable)
+
+/// Loading and warming a workspace leaves hundreds of megabytes of dead compiler data in
+/// the oldest generation, and an idle sidecar allocates too little to ever trigger the
+/// collection that would free it (1.5 GB committed for 730 MB live). Once it goes quiet
+/// after a burst of work, the sidecar compacts once and hands the memory back.
+/// [SIDECAR-PROCESS-MEMORY]
+[<Fact>]
+let ``a sidecar that goes quiet after a burst of work compacts its heap once`` () =
+    let mb = 1024L * 1024L
+    let compactions = Collections.Generic.List<int64>()
+    let tick settling allocated = settle settling allocated (fun () -> compactions.Add allocated)
+    let fresh = { SeenBytes = 0L; CompactedBytes = 0L }
+
+    // Interaction 1 — while the workspace loads, every check sees fresh allocation: no pause.
+    let loading = tick fresh (900L * mb)
+    let stillLoading = tick loading (1800L * mb)
+    Assert.Empty(compactions)
+    Assert.Equal({ SeenBytes = 1800L * mb; CompactedBytes = 0L }, stillLoading)
+    Assert.True(QuietBytes < 900L * mb, "a loading sidecar is never mistaken for a quiet one")
+
+    // Interaction 2 — the first quiet check after the burst compacts, and only that one.
+    let quiet = tick stillLoading (1801L * mb)
+    Assert.Equal<int64 list>([ 1801L * mb ], List.ofSeq compactions)
+    Assert.Equal({ SeenBytes = 1801L * mb; CompactedBytes = 1801L * mb }, quiet)
+    let idle = tick (tick quiet (1802L * mb)) (1803L * mb)
+    Assert.Equal(1, compactions.Count)
+    Assert.Equal(1801L * mb, idle.CompactedBytes)
+
+    // Interaction 3 — light editing is not worth a pause; another burst then quiet is.
+    let edited = tick (tick idle (1900L * mb)) (1901L * mb)
+    Assert.Equal(1, compactions.Count)
+    Assert.True(1901L * mb - edited.CompactedBytes < WorthBytes, "a little garbage is left to the collector")
+    let again = tick (tick edited (2600L * mb)) (2601L * mb)
+    Assert.Equal<int64 list>([ 1801L * mb; 2601L * mb ], List.ofSeq compactions)
+    Assert.Equal(2601L * mb, again.CompactedBytes)
+
+    // Interaction 4 — the real compaction runs and leaves the process serving.
+    let before = GC.CollectionCount GC.MaxGeneration
+    compact ()
+    Assert.True(GC.CollectionCount GC.MaxGeneration > before, "compacting collects the oldest generation")
+    Assert.True(GC.GetGCMemoryInfo().TotalCommittedBytes > 0L, "the heap is still there afterwards")
