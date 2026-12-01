@@ -1910,7 +1910,7 @@
     "serialize-javascript": "7.1.4",
     "brace-expansion@^2.0.0": "2.1.4",
     "brace-expansion@^5.0.0": "5.0.12",
-    "minimatch": "11.0.3",
+    "minimatch": "11.0.10",
     "glob": "$glob",
     "@vscode/test-cli": {
       "mocha": "$mocha"
