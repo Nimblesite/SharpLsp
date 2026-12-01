@@ -41,9 +41,47 @@ internal sealed partial class CodeActionResolver
     }
 
     /// <summary>
+    /// How many offered actions stay resolvable. An editor lists actions on every cursor
+    /// move and resolves almost none, and each one holds the Roslyn <see cref="Solution"/>
+    /// it was computed on; the oldest are forgotten past this many. [SIDECAR-PROCESS-MEMORY]
+    /// </summary>
+    internal const int PendingActionLimit = 512;
+
+    /// <summary>The newest id already forgotten for exceeding the limit.</summary>
+    private int _evictedThrough;
+
+    /// <summary>How many offered actions are still resolvable.</summary>
+    internal int PendingActionCount => _pendingActions.Count;
+
+    /// <summary>
+    /// Keep <paramref name="action"/> resolvable under a new id, forgetting the oldest
+    /// offers past <see cref="PendingActionLimit"/>. Several listings run at once (the
+    /// editor asks for quick fixes, refactorings and source actions together), so an
+    /// offer outlives later listings until that many newer ones exist.
+    /// </summary>
+    private int Remember(CodeAction action)
+    {
+        var id = Interlocked.Increment(ref _nextId);
+        _pendingActions[id] = action;
+        var floor = id - PendingActionLimit;
+        for (
+            var evicted = Volatile.Read(ref _evictedThrough);
+            evicted < floor;
+            evicted = Volatile.Read(ref _evictedThrough)
+        )
+        {
+            if (Interlocked.CompareExchange(ref _evictedThrough, evicted + 1, evicted) == evicted)
+            {
+                _ = _pendingActions.TryRemove(evicted + 1, out _);
+            }
+        }
+
+        return id;
+    }
+
+    /// <summary>
     /// Get available code actions (fixes + refactorings) for a document range.
-    /// Replaces previously cached offers so cursor movement cannot retain stale
-    /// Roslyn <see cref="Solution"/> snapshots. [SIDECAR-PROCESS-MEMORY]
+    /// Caches the underlying CodeAction objects for subsequent resolve calls.
     /// </summary>
     public async Task<List<CodeActionItem>> GetCodeActionsAsync(
         Document document,
@@ -51,7 +89,6 @@ internal sealed partial class CodeActionResolver
         CancellationToken ct
     )
     {
-        _pendingActions.Clear();
         var items = new List<CodeActionItem>();
         await CollectCodeFixesAsync(document, span, items, ct).ConfigureAwait(false);
         await CollectImportFixesAsync(document, span, items, ct).ConfigureAwait(false);

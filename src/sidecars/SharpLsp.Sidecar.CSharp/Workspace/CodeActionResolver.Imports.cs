@@ -139,8 +139,7 @@ internal sealed partial class CodeActionResolver
 
     private CodeActionItem CacheImport(ImportFix fix)
     {
-        var id = Interlocked.Increment(ref _nextId);
-        _pendingActions[id] = fix.Action;
+        var id = Remember(fix.Action);
         return new CodeActionItem(
             Id: id,
             Title: fix.Action.Title,

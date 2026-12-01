@@ -21,7 +21,7 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// <summary>
 /// Real-project retention proofs for the C# sidecar ([SIDECAR-PROCESS-MEMORY]):
 /// reloading disposes the previous <see cref="MSBuildWorkspace"/> and clears
-/// stale pending code actions; listing code actions replaces prior offers so
+/// stale pending code actions; offered code actions are held up to a fixed number so
 /// cursor moves cannot pin historical <see cref="Solution"/> snapshots forever;
 /// and the sidecar ships with <c>System.GC.ConserveMemory</c> enabled.
 /// </summary>
@@ -33,16 +33,6 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
         public class Probe
         {
             public Widget Make() => new Widget();
-        }
-        """;
-
-    private const string EditedSource = """
-        namespace App;
-
-        public class Probe
-        {
-            public Widget Make() => new Widget();
-            public int Extra() => 42;
         }
         """;
 
@@ -78,30 +68,46 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
     }
 
     [Fact]
-    public async Task Listing_code_actions_evicts_previous_offers_and_releases_old_snapshots()
+    public async Task Offered_code_actions_stay_resolvable_until_a_bounded_number_of_newer_offers()
     {
         using var manager = await OpenLoadedAsync();
 
-        // Interaction 1 — list code actions on the initial document snapshot.
+        // Interaction 1 — an offer survives a later listing: the editor lists quick fixes,
+        // refactorings and source actions at once and resolves whichever the user picks.
         var first = OkOf(await manager.GetCodeActionsAsync(_sourcePath, 4, 32, 4, 38));
-        Assert.NotEmpty(first);
         var firstGenerate = first.First(a => a.Title.Contains("Generate class"));
-
-        // Interaction 2 — edit the document and list code actions again (simulating cursor movement).
-        var updated = await manager.UpdateDocumentTextAsync(_sourcePath, EditedSource);
-        Assert.True(updated.IsOk, updated.IsError ? !updated : string.Empty);
         var second = OkOf(await manager.GetCodeActionsAsync(_sourcePath, 4, 32, 4, 38));
-        Assert.NotEmpty(second);
-        var secondGenerate = second.First(a => a.Title.Contains("Generate class"));
+        var kept = first.Last(a => a.Title.Contains("Generate"));
+        Assert.NotEqual(firstGenerate.Id, kept.Id);
+        var resolved = await manager.ResolveCodeActionAsync(kept.Id);
+        Assert.True(resolved.IsOk, resolved.IsError ? !resolved : string.Empty);
+        Assert.NotEmpty((+resolved).DocumentChanges);
+        Assert.True(second[0].Id > first[^1].Id, "each listing offers under new ids");
 
-        // Interaction 3 — the superseded listing's pending action must have been evicted
-        // so unclicked offers never pin old Roslyn Solutions forever.
+        // Interaction 2 — cursor movement lists forever and resolves nothing: the offers
+        // held never pass the limit, however many listings there have been.
+        var newest = second;
+        while (newest[^1].Id - firstGenerate.Id <= CodeActionResolver.PendingActionLimit)
+        {
+            newest = OkOf(await manager.GetCodeActionsAsync(_sourcePath, 4, 32, 4, 38));
+            Assert.InRange(
+                manager.PendingCodeActionCount,
+                1,
+                CodeActionResolver.PendingActionLimit
+            );
+        }
+
+        Assert.Equal(CodeActionResolver.PendingActionLimit, manager.PendingCodeActionCount);
+
+        // Interaction 3 — the offer pushed past the limit is forgotten, and says so.
         var stale = await manager.ResolveCodeActionAsync(firstGenerate.Id);
-        Assert.True(stale.IsError, "Superseded code action must be evicted on new listing");
+        Assert.True(stale.IsError, "an offer past the limit is forgotten");
         Assert.Equal(CodeActionResolver.StaleActionReason, !stale);
 
-        // Interaction 4 — the current listing still resolves cleanly.
-        var current = await manager.ResolveCodeActionAsync(secondGenerate.Id);
+        // Interaction 4 — the newest listing still resolves cleanly.
+        var current = await manager.ResolveCodeActionAsync(
+            newest.First(a => a.Title.Contains("Generate class")).Id
+        );
         Assert.True(current.IsOk, current.IsError ? !current : string.Empty);
         Assert.NotEmpty((+current).DocumentChanges);
     }

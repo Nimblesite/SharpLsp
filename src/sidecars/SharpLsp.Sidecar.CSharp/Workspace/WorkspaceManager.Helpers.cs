@@ -12,6 +12,9 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 /// </summary>
 internal sealed partial class WorkspaceManager
 {
+    /// <summary>How many offered code actions are still resolvable. [SIDECAR-PROCESS-MEMORY]</summary>
+    internal int PendingCodeActionCount => _codeActionResolver.PendingActionCount;
+
     private CompletionList? _lastCompletionList;
     private Document? _lastCompletionDocument;
     private RazorProjection? _lastCompletionOrigin;
