@@ -57,10 +57,10 @@ tracing-opentelemetry = "0.34"
 anyhow = "1"
 
 # Shared toolkit and profiler ([PROFILER-SHARED-LIBRARY]), https://lspkit.dev
-lsp-profiler = "0.10"
-lsp-profiler-dotnet = "0.10"
-lspkit = "0.10"
-lspkit-server = { version = "0.10", features = ["pull"] }
+lsp-profiler = "0.11"
+thiserror = "2"
+lspkit = "0.11"
+lspkit-server = { version = "0.11", features = ["pull"] }
 # The semantic memo; the version lspkit-server memoizes diagnostics with. [DEFINITION-CACHE]
 salsa = "0.28.5"
 globset = "0.4"
@@ -86,6 +86,8 @@ zip = { version = "9.6", default-features = false, features = ["deflate"] }
 flate2 = "1"
 tempfile = "3"
 wait-timeout = "0.2"
+# Paused clocks for the .NET profiler adapter's timing tests.
+tokio = { version = "1", features = ["test-util"] }
 serde_json = "1"
 # Native recovery and descendant sessions validate their own child processes.
 sysinfo = { version = "0.40.1", default-features = false, features = ["system"] }

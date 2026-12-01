@@ -342,6 +342,10 @@ fn handle_custom_request(
         "workspace/executeCommand" if nuget::vulnerability::command::is_update_command(&req) => {
             nuget::vulnerability::command::handle(&req, runtime, connection.sender.clone(), engines)
         }
+        // Vulnerable-package fix-all and fix-and-enforce ([PKG-VULN-FIX], [FIXALL-ENFORCE])
+        "workspace/executeCommand" if nuget::vulnerability::fix_all::is_fix_all_command(&req) => {
+            nuget::vulnerability::fix_all::handle(&req, vfs, runtime, &connection.sender, engines)
+        }
         // MSBuild compile-order editing (GitHub #493, [SE-ADD-FILE-REQUEST])
         method if project_edit::edit_for(method).is_some() => {
             project_edit::handle(req, runtime, csharp_sidecar)

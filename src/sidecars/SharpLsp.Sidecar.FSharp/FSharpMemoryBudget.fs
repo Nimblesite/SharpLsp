@@ -107,9 +107,42 @@ let private exitProcess (code: int) =
     Log.CloseAndFlush()
     Environment.Exit code
 
+/// What the sidecar had allocated, in total, at its last check and at its last compaction.
+type Settling = { SeenBytes: int64; CompactedBytes: int64 }
+
+/// Allocation between two checks below this is a quiet sidecar: idle polling allocates
+/// under a megabyte per check.
+let QuietBytes = megabytes 16L
+
+/// Allocation since the last compaction that makes another one worth its pause.
+let WorthBytes = megabytes 256L
+
+/// Collect and compact every generation, handing the freed memory back to the OS.
+let compact () =
+    Runtime.GCSettings.LargeObjectHeapCompactionMode <- Runtime.GCLargeObjectHeapCompactionMode.CompactOnce
+    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true)
+
+/// One check of how much the sidecar has `allocated` in total. Loading and warming leave
+/// the oldest generation full of dead compiler data that an idle sidecar never allocates
+/// enough to collect, so the first quiet check after a burst of work runs `compact`.
+let settle (settling: Settling) (allocated: int64) (compact: unit -> unit) : Settling =
+    let quiet = allocated - settling.SeenBytes < QuietBytes
+    let worth = allocated - settling.CompactedBytes >= WorthBytes
+
+    if quiet && worth then
+        compact ()
+        { SeenBytes = allocated; CompactedBytes = allocated }
+    else
+        { settling with SeenBytes = allocated }
+
 /// Check the budget every interval for the life of the returned timer.
 let start (state: FSharpWorkspace.FSharpWorkspaceState) : IDisposable =
     let mutable budget = configuredBudget ()
     let age = Stopwatch.StartNew()
-    let tick _ = budget <- watch state budget age.Elapsed heldBytes exitProcess
+    let mutable settling = { SeenBytes = 0L; CompactedBytes = 0L }
+
+    let tick _ =
+        settling <- settle settling (GC.GetTotalAllocatedBytes false) compact
+        budget <- watch state budget age.Elapsed heldBytes exitProcess
+
     new Timer(tick, null, interval, interval)

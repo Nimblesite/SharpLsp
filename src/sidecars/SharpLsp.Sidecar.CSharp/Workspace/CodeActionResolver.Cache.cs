@@ -97,8 +97,7 @@ internal sealed partial class CodeActionResolver
         FixAllCapability? fixAll = null
     )
     {
-        var id = Interlocked.Increment(ref _nextId);
-        _pendingActions[id] = action;
+        var id = Remember(action);
         if (fixAll is not null)
         {
             // The fix-all behind the key, so a later resolve runs its own provider.

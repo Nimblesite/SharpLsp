@@ -59,7 +59,10 @@ export function toWireProcess(process: ProcessInfo): WireProcess {
     ...(process.interpreterPath === null ? {} : { executable: process.interpreterPath }),
     ...(process.script === null ? {} : { entry: process.script }),
     cpu_percent: process.cpuPercent,
-    memory_bytes: process.memoryBytes,
+    ...(process.physicalMemoryBytes === null
+      ? {}
+      : { physical_memory_bytes: process.physicalMemoryBytes }),
+    resident_memory_bytes: process.residentMemoryBytes,
     runtime_secs: process.runtimeSecs,
     ...(process.user === null ? {} : { user: process.user }),
     requires_elevation: process.requiresElevation,
@@ -310,7 +313,8 @@ export function processFixture(pid: number, overrides: Partial<ProcessInfo> = {}
     runtime: 'python',
     runtimeVersion: '3.12.1',
     cpuPercent: 0,
-    memoryBytes: MB,
+    physicalMemoryBytes: MB,
+    residentMemoryBytes: MB,
     runtimeSecs: 1,
     user: null,
     requiresElevation: false,

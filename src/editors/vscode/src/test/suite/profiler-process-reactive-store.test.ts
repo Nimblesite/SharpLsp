@@ -42,7 +42,8 @@ function proc(pid: number, overrides: Partial<ProcessInfo> = {}): ProcessInfo {
     runtime: 'python',
     runtimeVersion: '3.12.1',
     cpuPercent: pid,
-    memoryBytes: pid * MB,
+    physicalMemoryBytes: pid * MB,
+    residentMemoryBytes: pid * MB,
     runtimeSecs: 10,
     user: 'alice',
     requiresElevation: false,
@@ -142,8 +143,8 @@ suite('Processes — pure projection of store Signals (#148)', () => {
 
   test("view state (sort, filter, debuggee) is centralised — one panel's change drives every subscriber", async () => {
     const store = storeServing([
-      proc(10, { cpuPercent: 1, memoryBytes: 99 * MB }),
-      proc(20, { cpuPercent: 50, memoryBytes: 1 * MB }),
+      proc(10, { cpuPercent: 1, physicalMemoryBytes: 99 * MB, residentMemoryBytes: 99 * MB }),
+      proc(20, { cpuPercent: 50, physicalMemoryBytes: 1 * MB, residentMemoryBytes: 1 * MB }),
     ]);
     const panelA = subscribedProvider(store);
     const panelB = subscribedProvider(store);

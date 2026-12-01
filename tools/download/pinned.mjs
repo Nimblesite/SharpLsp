@@ -1,5 +1,4 @@
-// The one pinned-download path: the netcoredbg fork ([DIST-DEBUGGER-BUNDLE]) and
-// lspkit's release assets ([PROFILER-SHARED-LIBRARY]) both arrive through it.
+// The one pinned-download path: the netcoredbg fork ([DIST-DEBUGGER-BUNDLE]) arrives through it.
 // Bytes are hashed as received and unpacked only when the digest matches.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';

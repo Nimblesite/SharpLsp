@@ -7,13 +7,6 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 const FIXTURES = path.resolve(__dirname, '../../../../../sharplsp/tests/fixtures');
-/** lspkit's own targets, from the release kit the Makefile exports as LSPKIT_DIR. */
-const LSPKIT_FIXTURES = path.resolve(
-  __dirname,
-  '../../../../../..',
-  process.env.LSPKIT_DIR ?? 'LSPKIT_DIR is unset: run through make',
-  'dotnet/fixtures',
-);
 /** SharpLsp's real-world F# programs: a pricing engine and an event-sourced order ledger. */
 const FSHARP_FIXTURES = path.join(FIXTURES, 'fsharp-profiling');
 
@@ -28,7 +21,7 @@ const FIXTURE_PROJECTS: Readonly<Record<string, FixtureProject>> = {
   ProfileTarget: { dir: FIXTURES, framework: 'net10.0', source: 'Program.cs' },
   ProfileLeakTarget: { dir: FIXTURES, framework: 'net10.0', source: 'Program.cs' },
   // F#: records holding union cases leak into a module value ([PROF-TESTING]).
-  HotLeakAppFs: { dir: LSPKIT_FIXTURES, framework: 'net8.0', source: 'Program.fs' },
+  HotLeakAppFs: { dir: FIXTURES, framework: 'net8.0', source: 'Program.fs' },
   // F# CPU: CSV parsing, recursive discount rules, fuzzy search, route planning, reports.
   FsPricingEngine: { dir: FSHARP_FIXTURES, framework: 'net10.0', source: 'Program.fs' },
   // F# memory: event, memoize, mailbox and undo-history leaks in an order ledger.

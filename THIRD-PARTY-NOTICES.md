@@ -92,6 +92,29 @@ first-class citizen of SharpLsp.
 
 ---
 
+## 3a. .NET profiling engine (`lsp-profiler-dotnet-engine`) — bundled runtime libraries
+
+Published per platform beside the host binary at `bin/<platform>/`. The engine's
+own source originates in lspkit (https://github.com/Nimblesite/lspkit, MIT,
+**© 2026 Nimblesite**) at commit `9b564cc`; SharpLsp now owns and maintains it.
+
+| Component | Version | License | Copyright / Owner |
+|---|---|---|---|
+| lspkit .NET profiler adapter and engine (source, now in SharpLsp) | 9b564cc | MIT | Nimblesite |
+| Microsoft.Diagnostics.Tracing.TraceEvent (with TraceReloggerLib, Dia2Lib, FastSerialization) | 4.0.0 | MIT | .NET Foundation and Contributors |
+| Microsoft.Diagnostics.NETCore.Client | 0.2.750501 | MIT | .NET Foundation and Contributors |
+| Microsoft.Extensions.DependencyInjection.Abstractions | 8.0.2 | MIT | .NET Foundation and Contributors |
+| Microsoft.Extensions.Logging.Abstractions | 8.0.3 | MIT | .NET Foundation and Contributors |
+| System.Collections.Immutable, System.IO.Pipelines, System.Reflection.Metadata, System.Text.Encodings.Web, System.Text.Json | 10.0.x | MIT | .NET Foundation and Contributors |
+| Outcome | 1.0.0 | MIT | Christian Findlay |
+
+> **Windows only:** TraceEvent's build copies `msdia140.dll` (the Debug Interface
+> Access SDK, which reads Windows PDBs) into `win32-*` engines. It arrives inside
+> Microsoft's MIT-licensed TraceEvent package, which redistributes it.
+> `KernelTraceControl.dll` is excluded at build time: the engine reads EventPipe only.
+
+---
+
 ## 4. Rust host (`sharplsp`) — statically linked crates
 
 Compiled into the `sharplsp` binary. All are permissive (MIT or Apache-2.0/MIT

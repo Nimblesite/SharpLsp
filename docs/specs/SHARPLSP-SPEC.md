@@ -576,6 +576,7 @@ SharpLsp also owns custom static analyzers that run through the same workspace d
 | Make field/property | `textDocument/codeAction` | EncapsulateField refactoring | Custom implementation | P2 |
 | Convert auto-prop ↔ full prop | `textDocument/codeAction` | Roslyn property conversion | N/A | P1 |
 | Convert method ↔ property | `textDocument/codeAction` | Custom implementation | N/A | P2 |
+| Fix all & enforce rules ([FIXALL]) | `textDocument/codeAction`, `sharplsp.fixAll`, `sharplsp.nuget.fixAllVulnerable`, `source.fixAll.sharplsp` | Roslyn `FixAllProvider` + lossless `.editorconfig`/`Directory.Build.props` enforcement | FCS batch fixes (`SLSPF0101`–`0103`, `FS1182`, `FS0760`) + lossless enforcement | P0 |
 
 #### [REFACTOR-NO-DIALOG] Actions That Need a Dialog
 

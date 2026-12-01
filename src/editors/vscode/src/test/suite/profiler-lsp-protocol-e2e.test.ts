@@ -231,7 +231,8 @@ suite('LSP-level profiler protocol — FsOrderLedger behind the same server', ()
       assert.ok(entry.name.length > 0, 'a discovered process has a name');
       assert.ok(typeof entry.attachable === 'boolean', 'attachable is a boolean');
       assert.ok(entry.cpu_percent >= 0, 'CPU is never negative');
-      assert.ok(entry.memory_bytes >= 0, 'memory is never negative');
+      assert.ok((entry.physical_memory_bytes ?? 0) >= 0, 'physical memory is never negative');
+      assert.ok(entry.resident_memory_bytes >= 0, 'the resident set is never negative');
       if (!entry.attachable) {
         assert.ok((entry.unattachable_reason ?? '').length > 0, 'a refusal explains itself');
       }
@@ -288,7 +289,14 @@ suite('LSP-level profiler protocol — FsOrderLedger behind the same server', ()
       assert.ok((fsharp.runtime_version ?? '').length > 0, 'a runtime version is reported');
       assert.ok((fsharp.entry ?? '').length > 0, 'the assembly/entry is reported');
       assert.ok(fsharp.cpu_percent >= 0, 'CPU is a percentage');
-      assert.ok(fsharp.memory_bytes > 0, 'resident memory is in bytes');
+      assert.ok(
+        (fsharp.physical_memory_bytes ?? 0) > 0,
+        'physical memory the OS charges is in bytes',
+      );
+      assert.ok(
+        fsharp.resident_memory_bytes > 0,
+        'the resident set is reported separately, in bytes',
+      );
       assert.ok(fsharp.runtime_secs >= 0, 'uptime is in seconds');
       assert.equal(
         fsharp.unattachable_reason,

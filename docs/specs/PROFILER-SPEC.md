@@ -13,10 +13,9 @@ SharpLsp exposes `dotnet-trace`, `dotnet-counters`, and `dotnet-dump` through LS
 SharpLsp's profiler is moving onto **lsp-profiler**, the language-neutral profiler extracted from Basilisk. It lives in **lspkit** (https://github.com/Nimblesite/lspkit), consumed as published crates.io and npm packages. lspkit's `docs/specs/LSP-PROFILER-SPEC.md` is the contract for:
 
 - the shared protocol;
-- the .NET runtime;
 - the editor UI library.
 
-SharpLsp then owns only what this section specifies: hosting the library, configuring it and shipping it. It has no profiler code of its own.
+lspkit is language-agnostic, so the .NET runtime is SharpLsp's own: the adapter `src/sharplsp/src/profiler/dotnet` (process recognition, CPU sampling and heap snapshots through the engine) and the engine `src/sidecars/SharpLsp.Profiler.Engine`, both taken from lspkit at `9b564cc` (MIT, © Nimblesite). SharpLsp also hosts the library, configures it and ships it.
 
 The migration is tracked in [PROFILER-PLAN.md](../plans/PROFILER-PLAN.md) under [PROFILER-PLAN-MIGRATION].
 
@@ -45,7 +44,7 @@ flowchart LR
   - the hotspot thresholds.
 
   Settings that existed only for the CLI tools are removed with them: trace format, trace duration, counter providers and counter interval.
-- **Paths.** The engine's location is resolved only in `src/sharplsp/src/paths.rs` (`profiler_engine_path`: beside the server binary) and passed to the runtime as its configured path; absent there, the library's own discovery applies.
+- **Paths.** The engine's location is resolved only through `src/sharplsp/src/paths.rs` (`beside_current_exe`): a configured path, then `LSP_PROFILER_DOTNET_ENGINE`, then beside the server binary.
 - **Code.** `src/sharplsp/src/profiler/host.rs` is the whole mount: `ProfilerHost::mount`, `dispatch`, `cancel`, `shutdown`, `command_names`, `capability_block`. `main.rs` holds it in `HostServices` beside the configuration service.
 
 ### [PROFILER-SHARED-LIBRARY-VSCODE] VS Code extension
@@ -57,7 +56,7 @@ flowchart LR
 - The protocol commands (`sharplsp.lspProfiler.*`) are called over `workspace/executeCommand`, never as VS Code commands. The language client is built without the stock `workspace/executeCommand` feature (`src/client.ts`), so the server's advertised commands are not registered as editor commands: every registered `sharplsp.*` command is a contributed one.
 - A debuggee the SharpLsp debugger starts in a terminal is announced in a DAP `process` event (`startMethod: launch`) once the adapter attaches to it (`src/dap-replay.ts`), as an adapter-hosted launch announces its own. The profiler takes debuggee PIDs only from that event, so "Run & Profile CPU" and "Run & Track Memory" find the program in either console.
 - Tests: `profiler.test.ts` (registration, advertisement, manifest, settings, wire error codes), `profiler-cpu-e2e.test.ts` and `memory-e2e.test.ts` (real `ProfileTarget` and `ProfileLeakTarget` from `src/sharplsp/tests/fixtures`), through `src/test/suite/profiler-kit.ts`. The library's own suite covers the screens.
-- F# is proven by `profiler-fsharp-e2e.test.ts`, which runs the same one-click flows against lspkit's own F# target, `dotnet/fixtures/HotLeakAppFs` in the release source `make _fetch-lspkit` unpacks to `$(LSPKIT_DIR)`. The target is lspkit's, not a copy ([PROF-TESTING]). The suite asserts that:
+- F# is proven by `profiler-fsharp-e2e.test.ts`, which runs the same one-click flows against SharpLsp's F# target `src/sharplsp/tests/fixtures/HotLeakAppFs` ([PROF-TESTING]). The suite asserts that:
   - the CPU heat map paints `Hot.spin` in `Program.fs`, and the report names that F# function at its lines;
   - the record, the union case and the generic record each anchor, and are painted, at the exact `Program.fs` line that constructs them;
   - the dashboard names the union case `HotLeakAppFs.PayloadKind+Small`;
@@ -68,7 +67,7 @@ flowchart LR
 
 ### [PROFILER-SHARED-LIBRARY-ENGINE] Engine bundling
 
-Every platform VSIX ships the framework-dependent engine (`lsp-profiler-dotnet-engine` and its assemblies) beside the `sharplsp` binary; `make _build-dotnet` publishes it from the lspkit release source `make _fetch-lspkit` unpacks to `target/profiler-engine`, and the Makefile's `_copy-vsix-binaries` copies it from there. The engine runs on the .NET 8+ runtime that SharpLsp users already have. It never writes a process dump: CPU sampling and heap capture both use the runtime's EventPipe, which needs no debugger entitlement, so the memory profiler works on macOS where `dotnet-dump collect` hung. `dotnet-trace`, `dotnet-counters` and `dotnet-dump` are no longer required, and no `dotnet tool install` hint remains in the host; the READMEs still mention them and are updated at cutover.
+Every platform VSIX ships the framework-dependent engine (`lsp-profiler-dotnet-engine` and its assemblies) beside the `sharplsp` binary; `make _build-dotnet` publishes it from SharpLsp's own `src/sidecars/SharpLsp.Profiler.Engine` for the VSIX's runtime identifier to `target/profiler-engine`, and the Makefile's `_copy-vsix-binaries` copies it from there. The engine runs on the .NET 8+ runtime that SharpLsp users already have. It never writes a process dump: CPU sampling and heap capture both use the runtime's EventPipe, which needs no debugger entitlement, so the memory profiler works on macOS where `dotnet-dump collect` hung. `dotnet-trace`, `dotnet-counters` and `dotnet-dump` are no longer required, and no `dotnet tool install` hint remains in the host; the READMEs still mention them and are updated at cutover.
 
 ### [PROFILER-SHARED-LIBRARY-SUPERSEDED] Sections replaced at cutover
 

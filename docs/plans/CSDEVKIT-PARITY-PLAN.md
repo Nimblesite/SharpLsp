@@ -284,7 +284,7 @@ Features users expect within the first day of use.
   - [x] F# discriminated union / list / record rendering in F# syntax — `debug-fsharp-inspection-e2e.test.ts`
   - [x] Hot Reload during a session — `debug-hot-reload-e2e` passes (debugging a unit test is tracked separately below)
 
-- [ ] **P2.2: Test Explorer**
+- [x] **P2.2: Test Explorer**
   - [x] Test discovery by VSTest `TestCase.FullyQualifiedName` (`--ListFullyQualifiedTests`), spec `[TEST-DISCOVERY-FQN]`
   - [x] VS Code Test Controller API integration
   - [x] xUnit test discovery and execution

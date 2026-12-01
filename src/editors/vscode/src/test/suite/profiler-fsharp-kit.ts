@@ -146,7 +146,14 @@ export async function processRow(pid: number): Promise<ProcessTreeItem> {
 export function assertIdleRow(row: ProcessTreeItem, pid: number, name: string): void {
   assert.equal(row.id, `process:${pid}`, 'a stable row id');
   const tip = tooltipText(row);
-  for (const needle of [`PID ${pid}`, '.NET: ', 'CPU: ', 'Memory: ', 'Runtime: ']) {
+  for (const needle of [
+    `PID ${pid}`,
+    '.NET: ',
+    'CPU: ',
+    'Physical memory: ',
+    'Resident set (RSS, not physical memory): ',
+    'Runtime: ',
+  ]) {
     assert.ok(tip.includes(needle), `the tooltip carries "${needle}": ${tip}`);
   }
   assert.equal(row.process.pid, pid);

@@ -5,4 +5,5 @@
 //! scoring, exports — lives in `lsp-profiler` and its .NET runtime. This
 //! module only mounts the service on the LSP connection.
 
+pub mod dotnet;
 pub mod host;

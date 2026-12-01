@@ -65,3 +65,25 @@ type LintFailureDiagnosticsTests(fixture: EngineDiagnosticsFixture) =
         let! _ = this.Failure(true)
         do! this.Compiler(None)
     }
+
+    /// FSharpLint's blocking-async rule reads the checked file's typed expression tree to
+    /// look for an entry point, so the checker has to keep one: without it the rule throws
+    /// and the whole file's lint is lost.
+    [<Fact>]
+    member this.``a rule that reads the typed expression tree completes and reports``() = task {
+        let blocking = "module TestProject.Valid\nlet answer = async { return 42 } |> Async.RunSynchronously\n"
+
+        // Interaction 1 — the rule runs to completion on a blocking call.
+        File.WriteAllText(config, """{"noAsyncRunSynchronouslyInLibrary":{"enabled":true}}""")
+        do! this.Change(blocking)
+        let! found = this.Failure(false)
+        Assert.DoesNotContain(found, fun item -> item.Message.Contains "did not complete")
+        Assert.All(found, fun item -> Assert.True(NativePaths.AreEqual(fixture.Valid, item.FilePath)))
+        do! this.Compiler(None)
+
+        // Interaction 2 — code without the call reports nothing and still completes.
+        do! this.Change(clean)
+        let! quiet = this.Failure(false)
+        Assert.Empty(quiet)
+        do! this.Compiler(None)
+    }

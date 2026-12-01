@@ -164,7 +164,14 @@ suite('Processes panel — the server lists live .NET processes', () => {
     const row = await listedRow(target.pid);
     assert.equal(row.id, `process:${target.pid}`);
     const tip = tooltipText(row);
-    for (const needle of [`PID ${target.pid}`, '.NET: ', 'CPU: ', 'Memory: ', 'Runtime: ']) {
+    for (const needle of [
+      `PID ${target.pid}`,
+      '.NET: ',
+      'CPU: ',
+      'Physical memory: ',
+      'Resident set (RSS, not physical memory): ',
+      'Runtime: ',
+    ]) {
       assert.ok(tip.includes(needle), `tooltip carries "${needle}": ${tip}`);
     }
     assert.ok(
