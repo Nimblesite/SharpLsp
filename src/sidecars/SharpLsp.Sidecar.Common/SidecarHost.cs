@@ -53,6 +53,7 @@ public abstract partial class SidecarHost : IAsyncDisposable
     private IpcListener? _listener;
     private FramedTransport? _transport;
     private ParentProcessWatchdog? _watchdog;
+    private IDisposable? _quietCompaction;
 
     /// Set by the shutdown handler; the loop acts on it only once the
     /// handler's acknowledgement is flushed ([SIDECAR-SHUTDOWN-ACK]).
@@ -195,6 +196,7 @@ public abstract partial class SidecarHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _watchdog?.Dispose();
+        _quietCompaction?.Dispose();
         await CloseAsync().ConfigureAwait(false);
         await DisposeCoreAsync().ConfigureAwait(false);
         _shutdownCts.Dispose();
@@ -255,6 +257,8 @@ public abstract partial class SidecarHost : IAsyncDisposable
             return watchdog.Match(_ => Supervised, SupervisionResult.Failure);
         }
 
+        // A hosted sidecar hands its memory back once it goes quiet. [SIDECAR-PROCESS-MEMORY]
+        _quietCompaction = QuietCompaction.Start();
         Log.Information("Sidecar supervised by host {ParentPid}", parentPid);
         return EnsureContained();
     }
