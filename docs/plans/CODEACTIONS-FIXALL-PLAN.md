@@ -65,4 +65,4 @@ Implements [FIXALL-VSCODE].
 Implements [FIXALL-PERFORMANCE].
 
 - [ ] Bench 10k occurrences / 200 files < 10 s; parallel per project.
-- [ ] Website docs page (prose classes) + update [SHARPLSP-FEATURES-REFACTORING] table.
+- [x] Website docs page (prose classes) + update [SHARPLSP-FEATURES-REFACTORING] table (`src/website/src/docs/fix-all.md`, `docs/specs/SHARPLSP-SPEC.md`).
