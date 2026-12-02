@@ -17,32 +17,43 @@ const MAX_DEPTH: usize = 64;
 /// again and again, listing its files at every level and, with two such links,
 /// never finishing (GitHub #169).
 pub(crate) fn collect_files(dir: &Path, keep: fn(&Path) -> bool, files: &mut Vec<String>) {
-    walk(dir, keep, files, &mut HashSet::new(), 0);
-}
-
-/// One directory of the walk, unless it was walked already or is too deep.
-fn walk(
-    dir: &Path,
-    keep: fn(&Path) -> bool,
-    files: &mut Vec<String>,
-    walked: &mut HashSet<PathBuf>,
-    depth: usize,
-) {
-    if depth > MAX_DEPTH || !first_visit(dir, walked) {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for path in entries.flatten().map(|entry| entry.path()) {
-        if path.is_dir() {
-            if !crate::paths::is_unwalked_directory(&path) {
-                walk(&path, keep, files, walked, depth + 1);
-            }
-        } else if keep(&path) {
+    let _completed = visit_files(dir, &mut |path| {
+        if keep(path) {
             files.push(path.to_string_lossy().to_string());
         }
+        true
+    });
+}
+
+/// Recursively visit non-output files under `dir` until `visit` returns `false`.
+pub(crate) fn visit_files(dir: &Path, visit: &mut impl FnMut(&Path) -> bool) -> bool {
+    walk(dir, visit, &mut HashSet::new(), 0)
+}
+
+/// One directory of the walk, unless it was walked already, is too deep, or `visit` stopped.
+fn walk(
+    dir: &Path,
+    visit: &mut impl FnMut(&Path) -> bool,
+    walked: &mut HashSet<PathBuf>,
+    depth: usize,
+) -> bool {
+    if depth > MAX_DEPTH || !first_visit(dir, walked) {
+        return true;
     }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        let keep_going = if path.is_dir() {
+            crate::paths::is_unwalked_directory(&path) || walk(&path, visit, walked, depth + 1)
+        } else {
+            visit(&path)
+        };
+        if !keep_going {
+            return false;
+        }
+    }
+    true
 }
 
 /// Record `dir` by its canonical path; false when that path was walked before,

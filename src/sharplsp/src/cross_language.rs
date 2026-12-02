@@ -144,7 +144,7 @@ pub fn foreign_references(
     at: &SidecarPositionReq,
     include_declaration: bool,
 ) -> Vec<Location> {
-    let Some(other) = other else {
+    let Some(other) = other.filter(|sidecar| sidecar.has_workspace()) else {
         return Vec::new();
     };
     references_by_identity(caller, primary, other, at, include_declaration).unwrap_or_else(|err| {

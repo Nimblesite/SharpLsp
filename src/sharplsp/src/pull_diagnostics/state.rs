@@ -148,7 +148,11 @@ pub fn configure(config: &DiagnosticsConfig) -> Result<()> {
         session.store.invalidate();
         session.config = config.clone();
         session.runtime.block_on(async {
-            for engine in &session.engines {
+            for engine in session
+                .engines
+                .iter()
+                .filter(|engine| engine.has_workspace())
+            {
                 crate::workspace_open::configure_diagnostics(
                     engine,
                     config.analyzers_enabled,

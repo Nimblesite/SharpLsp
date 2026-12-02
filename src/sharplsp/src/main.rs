@@ -299,7 +299,7 @@ fn run_server() -> Result<()> {
     );
 
     let [csharp_target, fsharp_target] = solution.eager_targets();
-    if let Some(target) = csharp_target {
+    if let Some(target) = csharp_target.or(fsharp_target) {
         pull_diagnostics::state::select_workspace(&target.to_string_lossy())?;
     }
     workspace_open::start_sidecar(

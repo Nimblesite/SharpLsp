@@ -41,7 +41,7 @@ impl DocumentKind {
         match paths::extension_key(document).as_deref() {
             Some("CSX") => Self::CSharpScript,
             Some("FSX" | "FSSCRIPT") => Self::FSharpScript,
-            Some("CS") if owned() => Self::ProjectOwned(Engine::CSharp),
+            Some("CS" | "RAZOR" | "CSHTML") if owned() => Self::ProjectOwned(Engine::CSharp),
             Some("CS") => Self::CSharpFileBasedApp,
             Some("FS" | "FSI") if owned() => Self::ProjectOwned(Engine::FSharp),
             Some("FS") => Self::FSharpLooseSource,

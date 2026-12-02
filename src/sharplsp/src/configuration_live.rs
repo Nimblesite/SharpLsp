@@ -194,7 +194,11 @@ fn configure_analyzers(
     runtime: &tokio::runtime::Runtime,
 ) {
     runtime.block_on(async {
-        for compiler in compilers.into_iter().flatten() {
+        for compiler in compilers
+            .into_iter()
+            .flatten()
+            .filter(|compiler| compiler.has_workspace())
+        {
             workspace_open::configure_analyzers(compiler, &config.analyzers).await;
         }
     });

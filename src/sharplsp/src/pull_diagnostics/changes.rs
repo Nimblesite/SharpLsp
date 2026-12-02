@@ -185,7 +185,11 @@ fn republish_solution(
     if super::state::is_pull() || !config.solution_wide_analysis {
         return Ok(());
     }
-    for sidecar in sidecars.into_iter().flatten() {
+    for sidecar in sidecars
+        .into_iter()
+        .flatten()
+        .filter(|sidecar| sidecar.has_workspace())
+    {
         crate::diagnostics::request_solution_in_background(
             Arc::clone(sidecar),
             sender.clone(),
@@ -272,7 +276,13 @@ pub fn closed(
     sidecars: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<()> {
     let path = paths::uri_to_path(uri.as_str())?;
-    runtime.block_on(update_source(uri, &path, sidecars))
+    if !paths::is_diagnostic_source(&path) {
+        return Ok(());
+    }
+    let active = sidecars.map(|sidecar| {
+        sidecar.filter(|sidecar| sidecar.has_workspace() || sidecar.workspace_open_requested())
+    });
+    runtime.block_on(update_source(uri, &path, active))
 }
 
 /// Complete the actual compiler mutation before dependent pulls are invalidated.

@@ -105,7 +105,8 @@ fn sync_document(uri: &Uri, text: &str, ctx: &mut DocumentContext<'_>) {
     reparse(ctx.parsers, ctx.trees, uri, text);
     let [csharp, fsharp] = ctx.sidecars;
     if let Ok(file_path) = paths::uri_to_path(uri.as_str()) {
-        let sidecar = sidecar_for_uri(uri, csharp, fsharp);
+        let sidecar = sidecar_for_uri(uri, csharp, fsharp)
+            .filter(|sidecar| sidecar.workspace_open_requested() || sidecar.has_workspace());
         semantic::notify_did_change(&file_path, text, ctx.runtime, sidecar);
     }
     trigger(uri, ctx);

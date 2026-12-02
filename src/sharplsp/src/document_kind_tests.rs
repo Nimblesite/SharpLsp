@@ -39,6 +39,8 @@ fn every_document_resolves_to_exactly_one_kind() {
     let fcs_owned = DocumentKind::ProjectOwned(Engine::FSharp);
     assert_eq!(kind("app/Program.cs"), roslyn_owned);
     assert_eq!(kind("app/Models/Deep/Thing.cs"), roslyn_owned);
+    assert_eq!(kind("app/Pages/Counter.razor"), roslyn_owned);
+    assert_eq!(kind("app/Views/Home.cshtml"), roslyn_owned);
     assert_eq!(kind("lib/Library.fs"), fcs_owned);
     assert_eq!(kind("lib/Library.fsi"), fcs_owned, "a project's signature");
     assert_eq!(roslyn_owned.engine(), Some(Engine::CSharp));
@@ -59,6 +61,7 @@ fn every_document_resolves_to_exactly_one_kind() {
     assert_eq!(kind("loose/hello.csx"), DocumentKind::CSharpScript);
     assert_eq!(kind("loose/hello.fs"), DocumentKind::FSharpLooseSource);
     assert_eq!(kind("loose/hello.fsi"), DocumentKind::FSharpSignature);
+    assert_eq!(kind("loose/Counter.razor"), DocumentKind::Unsupported);
     assert_eq!(kind("loose/README.md"), DocumentKind::Unsupported);
     assert_eq!(kind("app/appsettings.json"), DocumentKind::Unsupported);
     assert_eq!(kind("loose/Makefile"), DocumentKind::Unsupported);

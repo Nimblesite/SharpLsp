@@ -30,7 +30,16 @@ pub(crate) fn handle(
         .context("sharplsp/loadSolution requires { solutionPath: string }")?;
 
     info!("Loading solution: {sln_path}");
-    let running: Vec<_> = sidecars.into_iter().flatten().collect();
+    let languages = workspace_open::workspace_languages(std::path::Path::new(sln_path));
+    let running: Vec<_> = sidecars
+        .into_iter()
+        .zip(languages)
+        .filter_map(|(sidecar, matches)| {
+            sidecar.filter(|sidecar| {
+                matches || sidecar.has_workspace() || sidecar.workspace_open_requested()
+            })
+        })
+        .collect();
     // Counted before selection supersedes anything, so no pull sees a gap.
     for _ in &running {
         pull_diagnostics::state::load_started();

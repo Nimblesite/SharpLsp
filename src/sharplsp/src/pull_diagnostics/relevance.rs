@@ -44,7 +44,10 @@ pub(super) async fn concerned(
     let touched = classify(changes)?;
     let mut concerned = [false; 2];
     for ((flag, sidecar), kinds) in concerned.iter_mut().zip(sidecars).zip(KINDS) {
-        if let Some(sidecar) = sidecar.filter(|_| !touched.is_empty()) {
+        if let Some(sidecar) = sidecar
+            .filter(|_| !touched.is_empty())
+            .filter(|sidecar| sidecar.has_workspace())
+        {
             let graph = LoadedGraph::of(sidecar, kinds).await?;
             *flag = touched.iter().any(|path| graph.concerns(path));
         }
@@ -59,7 +62,7 @@ pub(super) async fn concerned(
 async fn rescanned(sidecars: [Option<&Arc<SidecarManager>>; 2]) -> Result<[bool; 2]> {
     let mut concerned = [false; 2];
     for ((flag, sidecar), kinds) in concerned.iter_mut().zip(sidecars).zip(KINDS) {
-        if let Some(sidecar) = sidecar {
+        if let Some(sidecar) = sidecar.filter(|sidecar| sidecar.has_workspace()) {
             *flag = LoadedGraph::of(sidecar, kinds).await?.changed_since_open();
         }
     }

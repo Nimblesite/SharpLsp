@@ -4,6 +4,11 @@ use std::path::Path;
 
 use super::{has_extension, has_file_name};
 
+/// Source and project diagnostics owned by the C# engine. [DIAG-CATEGORIES-COMPILER]
+pub fn is_csharp_diagnostic_input(path: impl AsRef<Path>) -> bool {
+    has_extension(path, &["cs", "csx", "razor", "cshtml", "csproj"])
+}
+
 /// Source and project diagnostics owned by the F# engine. [DIAG-CATEGORIES-COMPILER]
 pub fn is_fsharp_diagnostic_input(path: impl AsRef<Path>) -> bool {
     has_extension(path, &["fs", "fsx", "fsi", "fsscript", "fsproj"])

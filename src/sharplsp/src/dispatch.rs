@@ -305,7 +305,7 @@ fn handle_custom_request(
             parsers,
             vfs,
             runtime,
-            csharp_sidecar.or(fsharp_sidecar),
+            solution_reader_sidecar(csharp_sidecar, fsharp_sidecar),
             fsharp_sidecar,
         ),
         "sharplsp/sortMembers" => handle_sort_members(req, parsers, vfs),
@@ -361,6 +361,22 @@ fn handle_custom_request(
 }
 
 // ── Language-Based Sidecar Routing ────────────────────────────────
+
+/// Pick a sidecar for `solution/read`, preferring one that already opened a
+/// workspace so an F#-only solution never spawns the C# sidecar.
+pub(crate) fn solution_reader_sidecar<'a>(
+    csharp: Option<&'a Arc<SidecarManager>>,
+    fsharp: Option<&'a Arc<SidecarManager>>,
+) -> Option<&'a Arc<SidecarManager>> {
+    let opened = |sidecar: &&Arc<SidecarManager>| {
+        sidecar.has_workspace() || sidecar.workspace_open_requested()
+    };
+    csharp
+        .filter(opened)
+        .or_else(|| fsharp.filter(opened))
+        .or(csharp)
+        .or(fsharp)
+}
 
 /// Pick the correct sidecar (C# or F#) based on the request's document URI.
 pub(crate) fn pick_sidecar<'a>(

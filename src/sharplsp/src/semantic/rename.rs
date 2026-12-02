@@ -202,7 +202,7 @@ fn foreign_rename_edits(
     request: &SidecarRenameRequest,
     cancel: &CancellationToken,
 ) -> Result<Option<SidecarWorkspaceEditResult>> {
-    let Some(fallback) = fallback else {
+    let Some(fallback) = fallback.filter(|sidecar| sidecar.has_workspace()) else {
         return Ok(None);
     };
     if !sidecar_workspace_loaded(runtime, fallback, Some(cancel))? {

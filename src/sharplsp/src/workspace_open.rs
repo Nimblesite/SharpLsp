@@ -20,6 +20,9 @@ use crate::paths::native_paths_equal;
 use crate::sidecar::manager::SidecarManager;
 use crate::vfs::Vfs;
 
+mod languages;
+pub(crate) use languages::workspace_languages;
+
 /// What follows a sidecar's `workspace/open`: its analyzers, the solution-wide
 /// diagnostics scan, and where a failure is shown.
 pub(crate) struct OpenFollowUp {
@@ -324,16 +327,25 @@ impl SolutionChoice {
     }
 
     /// What the C# and then the F# compiler open before any document does. A
-    /// configured solution is opened by both, so F# loads that solution's
-    /// projects and never every project under the folder. Otherwise each gets
-    /// the root: discovery for C#, every project beneath it for F#.
-    /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] and
-    /// [PERF-PROGRESSIVE-LOAD].
+    /// configured solution is opened by each compiler whose language it lists,
+    /// so F# loads that solution's projects and never every project under the
+    /// folder. Otherwise each gets the root when the folder holds a project or
+    /// source of its language; a compiler with none waits for its first
+    /// `didOpen`. Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH],
+    /// [PERF-PROGRESSIVE-LOAD] and [SCRIPT-ROUTE-LAZY].
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
-        match self.configured() {
+        let [csharp_candidate, fsharp_candidate] = match self.configured() {
             Some(configured) => [Some(configured), Some(configured)],
             None => [self.target.as_ref(), self.root.as_ref()],
-        }
+        };
+        let [csharp, fsharp] = self
+            .configured()
+            .or(self.root.as_ref())
+            .map_or([false, false], |scope| workspace_languages(scope));
+        [
+            csharp_candidate.filter(|_| csharp),
+            fsharp_candidate.filter(|_| fsharp),
+        ]
     }
 
     /// Where open failures are shown, when they are.

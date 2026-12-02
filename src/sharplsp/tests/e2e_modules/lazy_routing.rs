@@ -223,3 +223,86 @@ fn a_signature_file_starts_fcs_only_inside_a_project_cone() {
     client.shutdown_and_exit();
     client.wait_with_timeout();
 }
+
+/// Start `sharplsp` on `root` with sentinel sidecar paths and return its stderr
+/// after running `after_init`.
+fn host_stderr_on_workspace(root: &Path, after_init: impl FnOnce(&mut LspClient)) -> String {
+    let csharp_sentinel = root.join("no-such-csharp-sidecar");
+    let fsharp_sentinel = root.join("no-such-fsharp-sidecar");
+    let env = [
+        ("SHARPLSP_CSHARP_SIDECAR_PATH", csharp_sentinel.as_os_str()),
+        ("SHARPLSP_FSHARP_SIDECAR_PATH", fsharp_sentinel.as_os_str()),
+        ("RUST_LOG", std::ffi::OsStr::new("sharplsp=info")),
+    ];
+    let mut client = LspClient::spawn_in_with_env(Stdio::piped(), Some(root), &env);
+    let initialized = client.initialize_with_root(json!(path_to_file_uri(root)));
+    assert_rpc_ok(&initialized, "initialize on workspace folder");
+    after_init(&mut client);
+    std::thread::sleep(Duration::from_millis(150));
+    let _ = client.request("sharplsp/configuration", json!({}));
+    client.shutdown_and_exit();
+    client.wait_with_timeout();
+    client.read_stderr_to_string()
+}
+
+/// Regression test for #662: eager startup spawns only the compilers whose
+/// language exists in the workspace; a non-.NET workspace spawns neither until
+/// a supported document opens. Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]
+/// and [SCRIPT-ROUTE-LAZY].
+#[test]
+fn eager_startup_spawns_only_the_languages_present_in_the_workspace() {
+    let rust_repo = tempfile::tempdir().expect("a non-.NET workspace");
+    std::fs::write(
+        rust_repo.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n",
+    )
+    .unwrap();
+    let quiet_logs = host_stderr_on_workspace(rust_repo.path(), |client| {
+        let _ = open_loose(client, rust_repo.path(), "README.md", "# Demo\n");
+    });
+    assert!(
+        !quiet_logs.contains("Spawning sidecar"),
+        "a non-.NET folder must spawn neither sidecar: {quiet_logs}"
+    );
+
+    let lazy_repo = tempfile::tempdir().expect("a non-.NET workspace opening a script");
+    std::fs::write(
+        lazy_repo.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n",
+    )
+    .unwrap();
+    let lazy_fs_logs = host_stderr_on_workspace(lazy_repo.path(), |client| {
+        let _ = open_loose(client, lazy_repo.path(), "build.fsx", SCRIPT);
+    });
+    assert!(
+        lazy_fs_logs.contains("Spawning sidecar sidecar=F# (FCS)")
+            && !lazy_fs_logs.contains("Spawning sidecar sidecar=C# (Roslyn)"),
+        "first .fsx didOpen spawns only FCS: {lazy_fs_logs}"
+    );
+
+    let cs_repo = tempfile::tempdir().expect("a C#-only workspace");
+    std::fs::write(
+        cs_repo.path().join("App.csproj"),
+        "<Project Sdk=\"Microsoft.NET.Sdk\" />",
+    )
+    .unwrap();
+    let cs_logs = host_stderr_on_workspace(cs_repo.path(), |_| {});
+    assert!(
+        cs_logs.contains("Spawning sidecar sidecar=C# (Roslyn)")
+            && !cs_logs.contains("Spawning sidecar sidecar=F# (FCS)"),
+        "a C#-only workspace spawns only Roslyn: {cs_logs}"
+    );
+
+    let fs_repo = tempfile::tempdir().expect("an F#-only solution workspace");
+    std::fs::write(
+        fs_repo.path().join("All.slnx"),
+        "<Solution><Project Path=\"Lib/Lib.fsproj\" /></Solution>",
+    )
+    .unwrap();
+    let fs_logs = host_stderr_on_workspace(fs_repo.path(), |_| {});
+    assert!(
+        fs_logs.contains("Spawning sidecar sidecar=F# (FCS)")
+            && !fs_logs.contains("Spawning sidecar sidecar=C# (Roslyn)"),
+        "an F#-only solution workspace spawns only FCS: {fs_logs}"
+    );
+}

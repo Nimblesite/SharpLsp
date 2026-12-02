@@ -207,7 +207,7 @@ A `.fsi` signature file with no owning project has no meaningful semantic closur
 
 ### Lazy workspace initialization `[SCRIPT-ROUTE-LAZY]`
 
-When nothing was opened in a compiler before a document arrives, the host defers that compiler's `workspace/open` until the first `textDocument/didOpen` of its language that resolves to a supported `DocumentKind`. That is the case when the LSP client supplies no workspace root.
+When nothing was opened in a compiler before a document arrives — whether because the LSP client supplied no workspace root or because the workspace held no project or source of that compiler's language — the host defers that compiler's `workspace/open` until the first `textDocument/didOpen` of its language that resolves to a supported `DocumentKind`.
 
 Requirements:
 - Each compiler keeps its own latch, set when any `workspace/open` is asked of it, an eager or a selected one included, even while that open is still queued. A `didOpen` for an `Unsupported` document asks nothing of any compiler, so a later `.cs`/`.fs` open still initializes.

@@ -86,8 +86,12 @@ fn push_target(
     csharp_sidecar: Option<&Arc<SidecarManager>>,
     fsharp_sidecar: Option<&Arc<SidecarManager>>,
 ) -> Option<diagnostics::PushTarget> {
-    let sidecar = sidecar_for_uri(uri, csharp_sidecar, fsharp_sidecar)?;
     let file_path = paths::uri_to_path(uri.as_str()).ok()?;
+    let sidecar = sidecar_for_uri(uri, csharp_sidecar, fsharp_sidecar).filter(|sidecar| {
+        sidecar.workspace_open_requested()
+            || sidecar.has_workspace()
+            || crate::nuget::vulnerability::owns_document(&file_path)
+    })?;
     Some((Arc::clone(sidecar), uri.clone(), file_path))
 }
 

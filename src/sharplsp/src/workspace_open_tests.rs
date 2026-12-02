@@ -153,4 +153,151 @@ mod contract {
         );
         Ok(())
     }
+
+    /// Write every `(relative_path, contents)` pair into a fresh workspace folder.
+    fn folder_with(files: &[(&str, &str)]) -> Result<tempfile::TempDir> {
+        let dir = tempfile::tempdir()?;
+        for (relative, contents) in files {
+            let path = dir.path().join(relative);
+            if let Some(parent) = crate::paths::directory_of(&path) {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, contents)?;
+        }
+        Ok(dir)
+    }
+
+    /// The `[csharp, fsharp]` eager targets `config` resolves for `root`.
+    fn eager_in(root: Option<&Path>, config: &SharpLspConfig) -> [Option<PathBuf>; 2] {
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let choice = SolutionChoice::new(root, config, &sender, true);
+        choice.eager_targets().map(Option::<&PathBuf>::cloned)
+    }
+
+    /// A classic `.sln` header and `Project(...)` entries for `(type_guid, name, path)`.
+    fn classic_sln(entries: &[(&str, &str, &str)]) -> String {
+        use std::fmt::Write as _;
+
+        let mut text =
+            String::from("\u{feff}Microsoft Visual Studio Solution File, Format Version 12.00\r\n");
+        for (index, (kind, name, path)) in entries.iter().enumerate() {
+            let id = index + 1;
+            let _ = write!(
+                text,
+                "Project(\"{kind}\") = \"{name}\", \"{path}\", \"{{00000000-0000-0000-0000-{id:012}}}\"\r\nEndProject\r\n"
+            );
+        }
+        text.push_str("Global\r\nEndGlobal\r\n");
+        text
+    }
+
+    /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] and [SCRIPT-ROUTE-LAZY].
+    #[test]
+    fn eager_targets_follow_the_languages_present_in_a_folder() -> Result<()> {
+        let default = SharpLspConfig::default();
+        assert_eq!(eager_in(None, &default), [None, None]);
+
+        let non_dotnet = folder_with(&[
+            ("Cargo.toml", "[package]\nname = \"demo\"\n"),
+            ("src/main.rs", "fn main() {}\n"),
+            ("package.json", "{}\n"),
+            ("web/index.ts", "export const x = 1;\n"),
+            ("Directory.Build.props", "<Project />\n"),
+            ("bin/Generated.cs", "class Ignored {}\n"),
+            ("obj/Generated.fs", "module Ignored\n"),
+            ("node_modules/pkg/Tool.csx", "1 + 1\n"),
+            (".git/hooks/pre-commit.fsx", "printfn \"hi\"\n"),
+        ])?;
+        assert_eq!(eager_in(Some(non_dotnet.path()), &default), [None, None]);
+
+        for csharp_file in ["App/App.csproj", "Program.cs", "build.csx", "Counter.razor"] {
+            let cs = folder_with(&[(csharp_file, "")])?;
+            let root = cs.path().to_path_buf();
+            assert_eq!(
+                eager_in(Some(&root), &default),
+                [Some(root), None],
+                "{csharp_file}"
+            );
+        }
+
+        for fsharp_file in ["Lib/Lib.fsproj", "Lib.fs", "Lib.fsi", "build.fsx"] {
+            let fs = folder_with(&[(fsharp_file, "")])?;
+            let root = fs.path().to_path_buf();
+            assert_eq!(
+                eager_in(Some(&root), &default),
+                [None, Some(root)],
+                "{fsharp_file}"
+            );
+        }
+
+        let mixed = folder_with(&[("App/App.csproj", ""), ("Lib/Lib.fsproj", "")])?;
+        let mixed_root = mixed.path().to_path_buf();
+        assert_eq!(
+            eager_in(Some(&mixed_root), &default),
+            [Some(mixed_root.clone()), Some(mixed_root)]
+        );
+        Ok(())
+    }
+
+    /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] and [SCRIPT-ROUTE-LAZY].
+    #[test]
+    fn eager_targets_follow_the_projects_a_solution_lists() -> Result<()> {
+        let default = SharpLspConfig::default();
+        let cs_sln = classic_sln(&[
+            ("{2150E333-8FDC-42A3-9474-1A3956D46DE8}", "src", "src"),
+            (
+                "{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}",
+                "Core, Api",
+                "src\\Core\\Core.csproj",
+            ),
+        ]);
+        let fs_slnx = "<Solution>\n  <Folder Name=\"/src/\">\n    <Project Path=\"src/Lib/Lib.fsproj\" />\n  </Folder>\n</Solution>\n";
+        let cpp_sln = classic_sln(&[(
+            "{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}",
+            "Engine",
+            "Engine\\Engine.vcxproj",
+        )]);
+
+        // External projects referenced from a solution in an otherwise empty workspace root.
+        let external_fs = folder_with(&[("All.slnx", fs_slnx)])?;
+        let fs_root = external_fs.path().to_path_buf();
+        assert_eq!(eager_in(Some(&fs_root), &default), [None, Some(fs_root)]);
+
+        let cpp = folder_with(&[("Engine.sln", &cpp_sln), ("Engine/main.cpp", "")])?;
+        assert_eq!(eager_in(Some(cpp.path()), &default), [None, None]);
+
+        // In a mixed repo, `csharp.solution_path` scopes both compilers to the chosen solution.
+        let monorepo = folder_with(&[
+            ("cs/CsOnly.sln", &cs_sln),
+            ("cs/src/Core/Core.csproj", "<Project />"),
+            ("fs/FsOnly.slnx", fs_slnx),
+            ("fs/src/Lib/Lib.fsproj", "<Project />"),
+            (
+                "Both.slnx",
+                "<Solution><Project Path=\"cs/src/Core/Core.csproj\" /><Project Path=\"fs/src/Lib/Lib.fsproj\" /></Solution>",
+            ),
+        ])?;
+        let mut config = SharpLspConfig::default();
+        config.csharp.solution_path = "cs/CsOnly.sln".to_owned();
+        let csharp_choice = monorepo.path().join("cs/CsOnly.sln");
+        assert_eq!(
+            eager_in(Some(monorepo.path()), &config),
+            [Some(csharp_choice), None]
+        );
+
+        config.csharp.solution_path = "fs/FsOnly.slnx".to_owned();
+        let fsharp_choice = monorepo.path().join("fs/FsOnly.slnx");
+        assert_eq!(
+            eager_in(Some(monorepo.path()), &config),
+            [None, Some(fsharp_choice)]
+        );
+
+        config.csharp.solution_path = "Both.slnx".to_owned();
+        let chosen_both = monorepo.path().join("Both.slnx");
+        assert_eq!(
+            eager_in(Some(monorepo.path()), &config),
+            [Some(chosen_both.clone()), Some(chosen_both)]
+        );
+        Ok(())
+    }
 }
