@@ -2,9 +2,11 @@
 //! project file, or a folder holding projects - what a workspace without a
 //! solution discovers its tests from. Implements [SE-WORKSPACE-SYMBOLS-REQUEST].
 
+use std::ops::ControlFlow;
 use std::path::Path;
 
-use crate::source_walk::collect_files;
+use crate::document_kind::Engine;
+use crate::source_walk::{collect_files, visit_files};
 use crate::workspace_symbols::is_dotnet_project_path;
 
 /// Whether `target` names a solution file (`.sln` / `.slnx`), in any casing.
@@ -27,6 +29,27 @@ pub(crate) fn projects_of(target: &Path) -> Vec<String> {
     collect_files(target, is_project_file, &mut projects);
     projects.sort();
     projects
+}
+
+/// Which compilers have code under `folder`, as (C#, F#): any project, source,
+/// script or view of the language, build output skipped. The walk stops at the
+/// first file of each. A compiler with no code here never starts eagerly
+/// (#662). Implements [SIDECAR-LANGUAGE-GATE].
+pub(crate) fn languages_under(folder: &Path) -> (bool, bool) {
+    let (mut csharp, mut fsharp) = (false, false);
+    let _ = visit_files(folder, &mut |path| {
+        match Engine::of_file(path) {
+            Some(Engine::CSharp) => csharp = true,
+            Some(Engine::FSharp) => fsharp = true,
+            None => {}
+        }
+        if csharp && fsharp {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    (csharp, fsharp)
 }
 
 /// Whether `path` is a C# or F# project file, in any casing.

@@ -3,6 +3,7 @@
 //! Implements [SE-WORKSPACE-SYMBOLS-REQUEST] ("build output skipped").
 
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 /// Deepest nesting a walk descends. Far past any real source tree, it still
@@ -10,39 +11,50 @@ use std::path::{Path, PathBuf};
 const MAX_DEPTH: usize = 64;
 
 /// Recursively collect the files `keep` accepts, skipping build output.
+pub(crate) fn collect_files(dir: &Path, keep: fn(&Path) -> bool, files: &mut Vec<String>) {
+    let _ = visit_files(dir, &mut |path| {
+        if keep(path) {
+            files.push(path.to_string_lossy().to_string());
+        }
+        ControlFlow::Continue(())
+    });
+}
+
+/// Visit every file under `dir`, build output skipped, until `visit` breaks.
 ///
 /// Each directory is walked once, by its canonical path. A junction or symlink
 /// looping back to an ancestor — not exotic on Windows, where `node_modules`
 /// mirrors and cloud-sync shims create them — made the walk descend the same tree
 /// again and again, listing its files at every level and, with two such links,
 /// never finishing (GitHub #169).
-pub(crate) fn collect_files(dir: &Path, keep: fn(&Path) -> bool, files: &mut Vec<String>) {
-    walk(dir, keep, files, &mut HashSet::new(), 0);
+pub(crate) fn visit_files(
+    dir: &Path,
+    visit: &mut dyn FnMut(&Path) -> ControlFlow<()>,
+) -> ControlFlow<()> {
+    walk(dir, visit, &mut HashSet::new(), 0)
 }
 
 /// One directory of the walk, unless it was walked already or is too deep.
 fn walk(
     dir: &Path,
-    keep: fn(&Path) -> bool,
-    files: &mut Vec<String>,
+    visit: &mut dyn FnMut(&Path) -> ControlFlow<()>,
     walked: &mut HashSet<PathBuf>,
     depth: usize,
-) {
+) -> ControlFlow<()> {
     if depth > MAX_DEPTH || !first_visit(dir, walked) {
-        return;
+        return ControlFlow::Continue(());
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+        return ControlFlow::Continue(());
     };
     for path in entries.flatten().map(|entry| entry.path()) {
-        if path.is_dir() {
-            if !crate::paths::is_unwalked_directory(&path) {
-                walk(&path, keep, files, walked, depth + 1);
-            }
-        } else if keep(&path) {
-            files.push(path.to_string_lossy().to_string());
+        if !path.is_dir() {
+            visit(&path)?;
+        } else if !crate::paths::is_unwalked_directory(&path) {
+            walk(&path, visit, walked, depth + 1)?;
         }
     }
+    ControlFlow::Continue(())
 }
 
 /// Record `dir` by its canonical path; false when that path was walked before,

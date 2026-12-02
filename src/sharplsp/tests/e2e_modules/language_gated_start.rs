@@ -1,0 +1,117 @@
+//! A compiler starts only for its own language (#662). A workspace with no F#
+//! never starts FCS, one with no C# never starts Roslyn, and one with no .NET
+//! starts neither: an idle sidecar per editor window cost ~70 MB for nothing.
+//! The missing language still starts lazily on its first document.
+//! Implements [SCRIPT-ROUTE-LAZY] and [SIDECAR-LANGUAGE-GATE].
+
+use super::lazy_routing::{hover_answered, open_loose, running};
+use super::*;
+
+const CSHARP: &str = "SHARPLSP_CSHARP_SIDECAR_PATH";
+const FSHARP: &str = "SHARPLSP_FSHARP_SIDECAR_PATH";
+
+/// Long enough for an eagerly opened workspace to have spawned its compiler.
+const SETTLE: Duration = Duration::from_secs(5);
+
+const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"#;
+const FSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Library.fs" /></ItemGroup></Project>"#;
+const CS_LIB: &str =
+    "namespace Gate;\npublic static class Library { public static int Value => 42; }\n";
+const FS_LIB: &str = "module Gate\nlet value = 42\n";
+const SCRIPT: &str = "let add a b = a + b\nprintfn \"%d\" (add 1 2)\n";
+
+/// A canonical workspace folder seeded with `files`.
+fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().expect("workspace");
+    let root = std::fs::canonicalize(dir.path()).expect("canonical workspace");
+    for (name, text) in files {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(path, text).expect("seed");
+    }
+    (dir, root)
+}
+
+/// A host initialized on `root`, as an editor opening the folder starts it.
+fn opened(root: &Path) -> LspClient {
+    let mut client = LspClient::spawn_in(Stdio::null(), Some(root));
+    let initialized = client.initialize_with_root(json!(path_to_file_uri(root)));
+    assert_rpc_ok(&initialized, "initialize on the folder");
+    client
+}
+
+fn close(mut client: LspClient) {
+    client.shutdown_and_exit();
+    client.wait_with_timeout();
+}
+
+#[test]
+fn a_csharp_only_folder_never_starts_fcs_until_an_fsharp_document_opens() {
+    require_dotnet();
+    // F# under build output and node_modules is not the workspace's F#.
+    let (_dir, root) = workspace(&[
+        ("App/App.csproj", CSPROJ),
+        ("App/Library.cs", CS_LIB),
+        ("App/bin/Debug/Stale.fs", FS_LIB),
+        ("node_modules/pkg/Vendored.fsproj", FSPROJ),
+    ]);
+    let mut client = opened(&root);
+
+    // Interaction 1 — the C# compiler loads and answers; FCS never starts.
+    let uri = path_to_file_uri(&root.join("App/Library.cs"));
+    client.open_document(&uri, CS_LIB);
+    let text = hover_answered(&mut client, &uri, 1, 48);
+    assert!(text.contains("Value"), "Roslyn answers the C#: {text}");
+    assert_eq!(running(&client, CSHARP), 1, "Roslyn serves the C# folder");
+    std::thread::sleep(SETTLE);
+    assert_eq!(running(&client, FSHARP), 0, "#662: no F# code, no FCS");
+
+    // Interaction 2 — a first F# document starts FCS lazily, without a restart.
+    let script = open_loose(&mut client, &root, "Build.fsx", SCRIPT);
+    let fsharp = hover_answered(&mut client, &script, 1, 14);
+    assert!(fsharp.contains("add"), "FCS answers the script: {fsharp}");
+    assert_eq!(running(&client, FSHARP), 1, "the F# document started FCS");
+    assert_eq!(
+        running(&client, CSHARP),
+        1,
+        "Roslyn is still the one compiler"
+    );
+    close(client);
+}
+
+#[test]
+fn an_fsharp_only_folder_never_starts_roslyn() {
+    require_dotnet();
+    let (_dir, root) = workspace(&[
+        ("Lib/Lib.fsproj", FSPROJ),
+        ("Lib/Library.fs", FS_LIB),
+        ("Lib/obj/Debug/Generated.cs", CS_LIB),
+    ]);
+    let mut client = opened(&root);
+
+    let uri = path_to_file_uri(&root.join("Lib/Library.fs"));
+    client.open_document(&uri, FS_LIB);
+    let text = hover_answered(&mut client, &uri, 1, 4);
+    assert!(text.contains("value"), "FCS answers the F#: {text}");
+    assert_eq!(running(&client, FSHARP), 1, "FCS serves the F# folder");
+    std::thread::sleep(SETTLE);
+    assert_eq!(running(&client, CSHARP), 0, "#662: no C# code, no Roslyn");
+    close(client);
+}
+
+#[test]
+fn a_folder_with_no_dotnet_starts_no_compiler() {
+    require_dotnet();
+    let (_dir, root) = workspace(&[
+        ("Cargo.toml", "[package]\nname = \"gate\"\n"),
+        ("src/main.rs", "fn main() {}\n"),
+        ("README.md", "# Gate\n"),
+    ]);
+    let mut client = opened(&root);
+
+    let _ = open_loose(&mut client, &root, "notes.md", "# Notes\n");
+    std::thread::sleep(SETTLE);
+    assert_eq!(running(&client, CSHARP), 0, "#662: no C# code, no Roslyn");
+    assert_eq!(running(&client, FSHARP), 0, "#662: no F# code, no FCS");
+    close(client);
+}

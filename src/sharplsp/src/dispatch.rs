@@ -384,10 +384,17 @@ pub(crate) fn pick_sidecar_with_fallback<'a>(
     Option<&'a Arc<SidecarManager>>,
 ) {
     let uri = extract_document_uri(req);
-    match uri.and_then(|u| LangId::from_uri(&u)) {
+    let (primary, fallback) = match uri.and_then(|u| LangId::from_uri(&u)) {
         Some(LangId::FSharp) => (fsharp, csharp),
         _ => (csharp, fsharp),
-    }
+    };
+    // A compiler nothing was opened in holds no cross-language symbols; asking
+    // it would only spawn it in a workspace without its language (#662).
+    // Implements [SIDECAR-LANGUAGE-GATE].
+    (
+        primary,
+        fallback.filter(|sidecar| sidecar.workspace_open_requested()),
+    )
 }
 
 /// Extract the document URI from a request's params (best-effort).
