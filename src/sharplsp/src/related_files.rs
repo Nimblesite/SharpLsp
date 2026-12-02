@@ -11,7 +11,7 @@ use lsp_server::Request;
 use lsp_types::TextDocumentIdentifier;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tracing::info;
+use tracing::debug;
 
 use crate::paths;
 
@@ -47,7 +47,7 @@ pub fn handle(req: Request) -> Result<Value> {
         .iter()
         .filter_map(|sibling| related(sibling))
         .collect();
-    info!(method = "sharplsp/relatedFiles", uri = %params.text_document.uri.as_str(), count = files.len(), "related files listed");
+    debug!(method = "sharplsp/relatedFiles", uri = %params.text_document.uri.as_str(), count = files.len(), "related files listed");
     Ok(serde_json::to_value(RelatedFilesResponse { files })?)
 }
 

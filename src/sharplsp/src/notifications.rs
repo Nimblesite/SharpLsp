@@ -10,7 +10,7 @@ use lsp_types::notification::{
     Notification as _,
 };
 use lsp_types::Uri;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use tree_sitter::Tree;
 
 use crate::diagnostic_publish::{sidecar_for_uri, trigger_diagnostics};
@@ -55,7 +55,7 @@ pub(crate) fn handle(notif: Notification, ctx: &mut DocumentContext<'_>) {
             if let Ok(params) =
                 serde_json::from_value::<lsp_types::DidSaveTextDocumentParams>(notif.params)
             {
-                info!("Saved: {}", params.text_document.uri.as_str());
+                debug!("Saved: {}", params.text_document.uri.as_str());
                 trigger(&params.text_document.uri, ctx);
             }
         }
@@ -75,7 +75,7 @@ pub(crate) fn handle(notif: Notification, ctx: &mut DocumentContext<'_>) {
 /// A document opened: record its text and sync it everywhere.
 fn opened(params: lsp_types::DidOpenTextDocumentParams, ctx: &mut DocumentContext<'_>) {
     let doc = params.text_document;
-    info!("Opened: {}", doc.uri.as_str());
+    debug!("Opened: {}", doc.uri.as_str());
     pull_diagnostics::state::begin_change();
     ctx.vfs.open(doc.uri.clone(), doc.version, doc.text.clone());
     sync_document(&doc.uri, &doc.text, ctx);
@@ -85,7 +85,7 @@ fn opened(params: lsp_types::DidOpenTextDocumentParams, ctx: &mut DocumentContex
 fn changed(params: lsp_types::DidChangeTextDocumentParams, ctx: &mut DocumentContext<'_>) {
     let uri = params.text_document.uri;
     let version = params.text_document.version;
-    info!("Changed: {} (v{version})", uri.as_str());
+    debug!("Changed: {} (v{version})", uri.as_str());
     let Some(change) = params.content_changes.into_iter().next_back() else {
         return;
     };
@@ -120,7 +120,7 @@ fn trigger(uri: &Uri, ctx: &DocumentContext<'_>) {
 /// Forget a closed document, then reload its disk text and refresh its
 /// diagnostics under the pull model, or clear what the push model published.
 fn closed(uri: Uri, ctx: &mut DocumentContext<'_>) {
-    info!("Closed: {}", uri.as_str());
+    debug!("Closed: {}", uri.as_str());
     pull_diagnostics::state::release_closed(&uri);
     ctx.vfs.close(&uri);
     let _ = ctx.trees.remove(&uri);
@@ -210,7 +210,7 @@ fn sidecar_for_path<'a>(
     [csharp, fsharp]: [Option<&'a Arc<SidecarManager>>; 2],
 ) -> Option<&'a Arc<SidecarManager>> {
     let kind = DocumentKind::of(std::path::Path::new(file_path), None);
-    info!(?kind, "Document classified");
+    debug!(?kind, "Document classified");
     match kind.engine()? {
         Engine::CSharp => csharp,
         Engine::FSharp => fsharp,

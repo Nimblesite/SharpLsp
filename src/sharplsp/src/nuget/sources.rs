@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use serde::Deserialize;
-use tracing::{info, warn};
+use tracing::{debug, warn};
 
 use super::version_range::{parse_range, VersionRangeSpec};
 use crate::paths::SourceLocation;
@@ -369,7 +369,7 @@ where
 
 /// Fetch `url`'s body.
 async fn fetch_text(url: &str) -> Result<String> {
-    info!("nuget/source: fetching {url}");
+    debug!("nuget/source: fetching {url}");
     Ok(super::cache::http_client()
         .get(url)
         .send()

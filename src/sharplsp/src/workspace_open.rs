@@ -11,7 +11,7 @@ use lsp_server::{Message, Notification};
 use lsp_types::notification::{Notification as _, ShowMessage};
 use lsp_types::{MessageType, ShowMessageParams};
 use serde_json::Value;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::config::{AnalyzersConfig, SharpLspConfig};
 use crate::configuration::Configuration;
@@ -124,7 +124,7 @@ async fn open_and_follow_up(
         return true;
     }
     if let Some((sender, project_filter)) = follow_up.diagnostics {
-        info!("Starting solution-wide diagnostics scan");
+        debug!("Starting solution-wide diagnostics scan");
         diagnostics::request_solution_in_background(
             Arc::clone(sidecar),
             sender,

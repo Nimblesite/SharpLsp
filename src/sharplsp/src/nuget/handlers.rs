@@ -8,7 +8,7 @@ use lsp_server::{Message, Request};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::sidecar::manager::SidecarManager;
 
@@ -17,7 +17,7 @@ use super::{cli, consolidate, edit, lanes, parse, search, targets, types, unused
 
 /// Handle `sharplsp/nuget/targets` — enumerate projects and props files.
 pub fn handle_targets(req: Request) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/targets");
+    debug!("Handling sharplsp/nuget/targets");
     let params: types::TargetsParams = serde_json::from_value(req.params)?;
     let response = if params.solution_projects.is_empty() {
         targets::enumerate_targets(&params.workspace_root)?
@@ -29,7 +29,7 @@ pub fn handle_targets(req: Request) -> Result<serde_json::Value> {
 
 /// Handle `sharplsp/nuget/search`.
 pub fn handle_search(req: Request, runtime: &tokio::runtime::Runtime) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/search");
+    debug!("Handling sharplsp/nuget/search");
     let params: types::SearchParams = serde_json::from_value(req.params)?;
     let target = resolve_target(params.target, params.project_path.clone())?;
 
@@ -63,7 +63,7 @@ pub fn handle_versions(
     req: Request,
     runtime: &tokio::runtime::Runtime,
 ) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/versions");
+    debug!("Handling sharplsp/nuget/versions");
     let params: types::VersionsParams = serde_json::from_value(req.params)?;
     let versions = runtime.block_on(search::fetch_versions(&params.package_id))?;
     let response = types::VersionsResponse { versions };
@@ -75,7 +75,7 @@ pub fn handle_installed(
     req: Request,
     runtime: &tokio::runtime::Runtime,
 ) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/installed");
+    debug!("Handling sharplsp/nuget/installed");
     let params: types::InstalledParams = serde_json::from_value(req.params)?;
     let target = resolve_target(params.target, params.project_path)?;
     let lane = lanes::lane(&target.path)?;
@@ -95,7 +95,7 @@ pub fn handle_install(
     sender: Sender<Message>,
     [csharp, fsharp]: Engines<'_>,
 ) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/install");
+    debug!("Handling sharplsp/nuget/install");
     let params: types::InstallParams = serde_json::from_value(req.params)?;
     let target = resolve_target(params.target, params.project_path.clone())?;
     update::ensure_current(
@@ -177,7 +177,7 @@ pub fn handle_uninstall(
     sender: Sender<Message>,
     [csharp, fsharp]: Engines<'_>,
 ) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/uninstall");
+    debug!("Handling sharplsp/nuget/uninstall");
     let params: types::UninstallParams = serde_json::from_value(req.params)?;
     let target = resolve_target(params.target, params.project_path.clone())?;
 
@@ -221,7 +221,7 @@ pub fn handle_unused(
     csharp: Option<&Arc<SidecarManager>>,
     fsharp: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/unused");
+    debug!("Handling sharplsp/nuget/unused");
     let params: types::UnusedParams = serde_json::from_value(req.params)?;
     let direct = read_direct_refs(&params.project_path)?;
     let usage = query_reference_usage(&params.project_path, runtime, csharp, fsharp)?;
@@ -276,7 +276,7 @@ pub fn handle_consolidate(
     sender: Sender<Message>,
     [csharp, fsharp]: Engines<'_>,
 ) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/consolidate");
+    debug!("Handling sharplsp/nuget/consolidate");
     let params: types::ConsolidateParams = serde_json::from_value(req.params)?;
     let response =
         consolidate::consolidate(&params.solution_path, params.dry_run, csharp, runtime)?;

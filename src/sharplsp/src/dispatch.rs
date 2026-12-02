@@ -20,7 +20,7 @@ use lsp_types::{
     },
     Uri,
 };
-use tracing::{error, info, warn};
+use tracing::{debug, error, warn};
 use tree_sitter::Tree;
 
 use crate::diagnostic_publish::{
@@ -283,7 +283,7 @@ pub(crate) fn settled_without_compiler(
         _ => false,
     };
     no_symbol.then(|| {
-        info!(method = %req.method, "skipped: no symbol at the position");
+        debug!(method = %req.method, "skipped: no symbol at the position");
         serde_json::Value::Null
     })
 }

@@ -4,7 +4,7 @@
 use anyhow::Result;
 use lsp_server::Request;
 use lsp_types::{Hover, HoverContents, HoverParams, MarkupContent, MarkupKind, Position, Range};
-use tracing::{info, warn};
+use tracing::{debug, warn};
 
 use super::navigation::memoized;
 use super::Route;
@@ -34,7 +34,7 @@ fn ask(req: Request, route: &Route) -> Result<serde_json::Value> {
     let params: HoverParams = serde_json::from_value(req.params)?;
     let uri = params.text_document_position_params.text_document.uri;
     let at = params.text_document_position_params.position;
-    info!(
+    debug!(
         file = uri.as_str(),
         line = at.line,
         character = at.character,
@@ -50,7 +50,7 @@ fn ask(req: Request, route: &Route) -> Result<serde_json::Value> {
     else {
         return Ok(serde_json::Value::Null);
     };
-    info!(
+    debug!(
         file = uri.as_str(),
         found = answer.is_some(),
         "Hover: sidecar answered"

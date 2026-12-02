@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tracing::info;
+use tracing::debug;
 
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::TsParsers;
@@ -210,7 +210,7 @@ pub fn handle(
     let target = Path::new(&params.solution);
     let (projects, solution_folders) = if crate::workspace_targets::is_solution(target) {
         let sln = read_solution(params, runtime, solution_sidecar)?;
-        info!(
+        debug!(
             "sharplsp/workspaceSymbols: {} projects, {} folders, {} files from {} ({})",
             sln.projects.len(),
             sln.folders.len(),

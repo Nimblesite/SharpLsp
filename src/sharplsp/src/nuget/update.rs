@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use tokio::runtime::Runtime;
-use tracing::info;
+use tracing::debug;
 
 use super::{cli, lanes, types};
 mod scope;
@@ -68,7 +68,7 @@ struct Declaration {
 
 /// Handle `sharplsp/nuget/updatePreview`. [NUGET-REQUESTS-UPDATE-CONFIRM]
 pub fn handle_preview(req: Request, runtime: &Runtime) -> Result<serde_json::Value> {
-    info!("Handling sharplsp/nuget/updatePreview");
+    debug!("Handling sharplsp/nuget/updatePreview");
     let params: UpdatePreviewParams = serde_json::from_value(req.params)?;
     let target = super::handlers::resolve_target(params.target, params.project_path)?;
     if params.selected_version.is_none() {

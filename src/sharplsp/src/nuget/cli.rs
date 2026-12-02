@@ -5,7 +5,7 @@
 //! the background for instant-feedback UX.
 
 use anyhow::{Context, Result};
-use tracing::info;
+use tracing::debug;
 
 use super::types::{
     DotNetListOutput, DotNetListPackage, InstalledPackageInfo, NuGetTarget, OutdatedPackageInfo,
@@ -21,7 +21,7 @@ pub async fn list_installed(project_path: &str) -> Result<Vec<InstalledPackageIn
             packages.push(package);
         }
     }
-    info!("nuget/installed: found {} packages", packages.len());
+    debug!("nuget/installed: found {} packages", packages.len());
     Ok(packages)
 }
 
@@ -76,7 +76,7 @@ const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(2);
 /// return the parsed `JSON` document. Shared by the direct listing and the
 /// vulnerable-package audit. [PKG-VULN-DIAG]
 async fn run_list_json(project_path: &str, extra: &[&str]) -> Result<serde_json::Value> {
-    info!("nuget/list: target={project_path} options={extra:?}");
+    debug!("nuget/list: target={project_path} options={extra:?}");
     let mut command = tokio::process::Command::new("dotnet");
     let _ = command.args(["list", project_path, "package", "--format", "json"]);
     let _ = command.args(extra);

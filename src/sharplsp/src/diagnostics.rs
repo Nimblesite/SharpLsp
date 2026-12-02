@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use lsp_server::{Message, Notification};
 use lsp_types::{Diagnostic, NumberOrString, PublishDiagnosticsParams, Uri};
-use tracing::{debug, info, warn};
+use tracing::{debug, warn};
 
 use crate::sidecar::manager::SidecarManager;
 use crate::vfs::Vfs;
@@ -405,7 +405,7 @@ fn publish(
         diagnostics,
         version: None,
     };
-    info!(
+    debug!(
         uri = params.uri.as_str(),
         count = params.diagnostics.len(),
         codes = ?params

@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tracing::info;
+use tracing::debug;
 use tree_sitter::Node;
 
 use crate::paths::uri_to_path;
@@ -117,12 +117,12 @@ pub fn handle(
 
     let sorted = sort_member_infos(&members, &params.sort_config);
     if sorted == members.iter().map(|m| m.index).collect::<Vec<_>>() {
-        info!("sharplsp/sortMembers: already sorted");
+        debug!("sharplsp/sortMembers: already sorted");
         return Ok(SortMembersResponse { edits: vec![] });
     }
 
     let edits = build_edits(&members, &sorted, &source, &params.sort_config);
-    info!("sharplsp/sortMembers: {} edits generated", edits.len());
+    debug!("sharplsp/sortMembers: {} edits generated", edits.len());
     Ok(SortMembersResponse { edits })
 }
 

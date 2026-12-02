@@ -4,7 +4,7 @@
 //! - Versions: `https://api.nuget.org/v3-flatcontainer/{id}/index.json`
 
 use anyhow::{Context, Result};
-use tracing::info;
+use tracing::debug;
 
 use super::cache;
 use super::types::{NuGetApiSearchResponse, NuGetApiVersionIndex, PackageInfo};
@@ -24,13 +24,13 @@ pub async fn search_packages(
     let cache_key = format!("{query}|{prerelease}|{take}|{skip}");
 
     if let Some(cached) = cache::search_cache().get(&cache_key) {
-        info!("nuget/search: cache hit for {cache_key}");
+        debug!("nuget/search: cache hit for {cache_key}");
         let resp: NuGetApiSearchResponse =
             serde_json::from_value(cached).context("deserialize cached search")?;
         return Ok((map_packages(&resp), resp.total_hits));
     }
 
-    info!("nuget/search: fetching query={query} prerelease={prerelease} take={take} skip={skip}");
+    debug!("nuget/search: fetching query={query} prerelease={prerelease} take={take} skip={skip}");
     let client = cache::http_client();
     let resp = client
         .get(SEARCH_URL)
@@ -61,12 +61,12 @@ pub async fn fetch_versions(package_id: &str) -> Result<Vec<String>> {
     let lower_id = package_id.to_lowercase();
 
     if let Some(cached) = cache::versions_cache().get(&lower_id) {
-        info!("nuget/versions: cache hit for {lower_id}");
+        debug!("nuget/versions: cache hit for {lower_id}");
         return Ok(cached);
     }
 
     let url = format!("{VERSIONS_URL}/{lower_id}/index.json");
-    info!("nuget/versions: fetching {url}");
+    debug!("nuget/versions: fetching {url}");
 
     let client = cache::http_client();
     let resp = client

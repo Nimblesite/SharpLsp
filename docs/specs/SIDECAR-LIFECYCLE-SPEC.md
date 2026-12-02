@@ -365,7 +365,7 @@ Shutdown is idempotent. Calling it in `Stopped` succeeds. Host teardown waits fo
 
 ### Structured Lifecycle Logs `[SIDECAR-OBSERVABILITY]`
 
-Lifecycle logs include `language`, `generation`, `state_from`, `state_to`, `attempt`, `launch_source`, `pid`, `endpoint_fingerprint`, `request_id`, `method`, `failure_category`, `elapsed_ms`, and `retry_after_ms` where applicable. Routine requests and pings are debug-level; transitions, recovery, and graceful shutdown are information-level; failures are warning/error-level once per event. The host's default filter is `info,salsa=warn`; each sidecar takes the host's level at spawn through `SHARPLSP_LOG_LEVEL` and defaults to `Information`.
+Lifecycle logs include `language`, `generation`, `state_from`, `state_to`, `attempt`, `launch_source`, `pid`, `endpoint_fingerprint`, `request_id`, `method`, `failure_category`, `elapsed_ms`, and `retry_after_ms` where applicable. Routine requests and pings are debug-level; transitions, recovery, and graceful shutdown are information-level; failures are warning/error-level once per event. Document open/change/close, per-request handler entry, NuGet cache and fetch lines, and the profiler's process-list polling are debug-level too. The host's default filter is `info,salsa=warn,lsp_profiler::process=warn`; each sidecar takes the host's level at spawn through `SHARPLSP_LOG_LEVEL` and defaults to `Information`.
 
 The host and sidecar use their existing structured logging systems. Source text, MessagePack payloads, environment secrets, raw workspace paths at normal log levels, and unbounded exception repetition are forbidden. The error surfaced for pre-READY exit always names the sidecar log directory.
 

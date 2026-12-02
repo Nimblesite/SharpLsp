@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::exchange::CompilerRefusal;
 use super::{request_budget, SidecarManager};
@@ -203,7 +203,7 @@ impl SidecarManager {
             None
         };
         let overlays = self.overlay_snapshot(&documents, scope.as_ref());
-        info!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
+        debug!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
         for overlay in overlays {
             self.replay_overlay(connection, &overlay).await?;
         }

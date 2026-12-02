@@ -18,7 +18,7 @@ use lsp_profiler::{ProfilerConfig, ProfilerEvents, ProfilerService};
 use lsp_server::{Message, Notification, Request, RequestId, Response};
 use serde_json::Value;
 use tokio::sync::oneshot;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 /// The host prefix of every profiler command: `sharplsp.lspProfiler.<area>.<action>`.
 pub const COMMAND_PREFIX: &str = "sharplsp";
@@ -222,7 +222,7 @@ async fn complete(
             }
         },
     };
-    info!(
+    debug!(
         method,
         ms = started.elapsed().as_millis(),
         "profiler request finished"

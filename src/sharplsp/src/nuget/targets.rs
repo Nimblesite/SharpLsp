@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use tracing::info;
+use tracing::debug;
 
 use super::types::{NuGetTarget, TargetKind, TargetLanguage, TargetsResponse};
 
@@ -109,7 +109,7 @@ fn respond(
 
     let default_target_id = targets.first().map(|t| t.id.clone());
 
-    info!(
+    debug!(
         "nuget/targets: {} targets in {workspace_root} (cpm={cpm_enabled})",
         targets.len()
     );

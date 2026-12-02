@@ -14,7 +14,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use lsp_server::Request;
 use serde_json::{json, Value};
-use tracing::{info, warn};
+use tracing::{debug, warn};
 
 use crate::sidecar::manager::SidecarManager;
 use crate::source_walk::collect_files;
@@ -66,7 +66,7 @@ pub(crate) fn handle_compile_items(
     let params: CompileItemsParams = serde_json::from_value(req.params)?;
     let sidecar = fsharp_sidecar.context("F# sidecar unavailable for project/compileItems")?;
     let items = compile_items(Path::new(&params.project_path), runtime, sidecar)?;
-    info!(project = %params.project_path, count = items.len(), "sharplsp/project/compileItems");
+    debug!(project = %params.project_path, count = items.len(), "sharplsp/project/compileItems");
     Ok(json!({ "items": items }))
 }
 
