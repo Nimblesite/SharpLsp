@@ -44,7 +44,9 @@ public sealed class FileBasedReferenceSharingEndToEndTests : IDisposable
         var secondReferences = await SettledReferencesAsync(manager, second);
         var shared = SharedFiles(firstReferences, secondReferences);
         Assert.True(shared.Count > 100, $"both apps reference the pack: {shared.Count}");
-        var copies = shared.Where(file => !SameMetadata(firstReferences[file], secondReferences[file]));
+        var copies = shared.Where(file =>
+            !SameMetadata(firstReferences[file], secondReferences[file])
+        );
         Assert.Empty(copies);
         Assert.Empty(await ProjectlessWorkspaceFixture.ErrorsAsync(manager, second));
 
@@ -52,29 +54,37 @@ public sealed class FileBasedReferenceSharingEndToEndTests : IDisposable
         // against the shared copy.
         var third = _fixture.Write("three/Third.cs", "Console.WriteLine(3);\n");
         var thirdReferences = await SettledReferencesAsync(manager, third);
-        Assert.All(
-            SharedFiles(firstReferences, thirdReferences),
-            file => Assert.True(SameMetadata(firstReferences[file], thirdReferences[file]), file)
+        Assert.All(SharedFiles(firstReferences, thirdReferences), file =>
+            Assert.True(SameMetadata(firstReferences[file], thirdReferences[file]), file)
         );
         Assert.Empty(await ProjectlessWorkspaceFixture.ErrorsAsync(manager, first));
         Assert.Empty(await ProjectlessWorkspaceFixture.ErrorsAsync(manager, third));
     }
 
     /// <summary>Open an app, wait for its restore to settle, and key its references by file.</summary>
-    private static async Task<Dictionary<string, PortableExecutableReference>> SettledReferencesAsync(
-        WorkspaceManager manager,
-        string path
-    )
+    private static async Task<
+        Dictionary<string, PortableExecutableReference>
+    > SettledReferencesAsync(WorkspaceManager manager, string path)
     {
-        var opened = await ProjectlessWorkspaceFixture.OpenAsync(manager, path).ConfigureAwait(false);
+        var opened = await ProjectlessWorkspaceFixture
+            .OpenAsync(manager, path)
+            .ConfigureAwait(false);
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
-        _ = await ProjectlessWorkspaceFixture.SettledDiagnosticsAsync(manager, path).ConfigureAwait(false);
-        var document = await manager.FindDocumentAsync(path, CancellationToken.None).ConfigureAwait(false);
+        _ = await ProjectlessWorkspaceFixture
+            .SettledDiagnosticsAsync(manager, path)
+            .ConfigureAwait(false);
+        var document = await manager
+            .FindDocumentAsync(path, CancellationToken.None)
+            .ConfigureAwait(false);
         Assert.NotNull(document);
         return document
             .Project.MetadataReferences.OfType<PortableExecutableReference>()
             .Where(reference => reference.FilePath is { } file && NativePaths.IsRooted(file))
-            .ToDictionary(reference => reference.FilePath!, reference => reference, NativePaths.Comparer);
+            .ToDictionary(
+                reference => reference.FilePath!,
+                reference => reference,
+                NativePaths.Comparer
+            );
     }
 
     private static List<string> SharedFiles(
@@ -85,7 +95,10 @@ public sealed class FileBasedReferenceSharingEndToEndTests : IDisposable
         return [.. left.Keys.Where(right.ContainsKey)];
     }
 
-    private static bool SameMetadata(PortableExecutableReference left, PortableExecutableReference right)
+    private static bool SameMetadata(
+        PortableExecutableReference left,
+        PortableExecutableReference right
+    )
     {
         return left.GetMetadataId() == right.GetMetadataId();
     }
