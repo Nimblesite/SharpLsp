@@ -86,10 +86,6 @@ use crate::tree_sitter_parse::TsParsers;
 use crate::vfs::Vfs;
 use crate::workspace_open::OpenFollowUp;
 
-/// The level when `RUST_LOG` is unset: lifecycle and problems, never per-request
-/// IPC or Salsa's revision and query lines (#564). [SIDECAR-OBSERVABILITY]
-const DEFAULT_LOG_FILTER: &str = "info,salsa=warn";
-
 /// Convert `lsp_server::ErrorCode` to `i32`.
 ///
 /// `ErrorCode` is `#[repr(i32)]` but doesn't implement `Into<i32>`.
@@ -133,8 +129,9 @@ fn main() -> ExitCode {
     let file_appender = tracing_appender::rolling::daily(&log_dir, "sharplsp.log");
     let (file_writer, _guard) = tracing_appender::non_blocking(file_appender);
 
-    let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(DEFAULT_LOG_FILTER));
+    let directive = utils::log_filter_directive(std::env::var("RUST_LOG").ok().as_deref());
+    let env_filter = tracing_subscriber::EnvFilter::try_new(&directive)
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(utils::DEFAULT_LOG_FILTER));
 
     // Only emit ANSI colors when stderr is an interactive terminal. Editors
     // (e.g. VS Code) capture stderr into a plain Output panel where escape

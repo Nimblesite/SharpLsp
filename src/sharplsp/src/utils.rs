@@ -223,6 +223,24 @@ pub fn hide_console_window_tokio(command: &mut tokio::process::Command) {
     }
 }
 
+/// The level when `RUST_LOG` is unset or bare `info`: lifecycle and problems,
+/// never per-request IPC or Salsa's revision and query lines (#564).
+/// [SIDECAR-OBSERVABILITY]
+pub const DEFAULT_LOG_FILTER: &str = "info,salsa=warn";
+
+/// Resolve the tracing filter from `RUST_LOG`.
+///
+/// Unset, empty, or bare `info` (what editors pass for their default logging
+/// level) quiets Salsa's revision and query chatter unless the caller explicitly
+/// names `salsa` (#564). [SIDECAR-OBSERVABILITY]
+pub fn log_filter_directive(rust_log: Option<&str>) -> String {
+    match rust_log.map(str::trim).filter(|raw| !raw.is_empty()) {
+        None => DEFAULT_LOG_FILTER.to_owned(),
+        Some(raw) if raw.eq_ignore_ascii_case("info") => DEFAULT_LOG_FILTER.to_owned(),
+        Some(raw) => raw.to_owned(),
+    }
+}
+
 /// Safely convert `usize` to `u32`, clamping to `u32::MAX` on overflow.
 pub fn usize_to_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
@@ -265,6 +283,22 @@ mod tests {
             sidecar_reason(&transport),
             "sidecar transport closed",
             "a transport failure keeps its full description"
+        );
+    }
+
+    /// Bare `RUST_LOG=info` (what VS Code passes by default) must still quiet
+    /// Salsa's revision and query lines, while explicit `debug` or `salsa=...`
+    /// overrides pass through unchanged (#564). [SIDECAR-OBSERVABILITY]
+    #[test]
+    fn log_filter_directive_quiets_salsa_for_default_and_bare_info() {
+        assert_eq!(log_filter_directive(None), "info,salsa=warn");
+        assert_eq!(log_filter_directive(Some("")), "info,salsa=warn");
+        assert_eq!(log_filter_directive(Some("info")), "info,salsa=warn");
+        assert_eq!(log_filter_directive(Some(" INFO ")), "info,salsa=warn");
+        assert_eq!(log_filter_directive(Some("debug")), "debug");
+        assert_eq!(
+            log_filter_directive(Some("info,salsa=debug")),
+            "info,salsa=debug"
         );
     }
 }

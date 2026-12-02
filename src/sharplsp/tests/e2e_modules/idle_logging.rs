@@ -116,6 +116,10 @@ fn idle_default_logs_omit_health_checks_and_debug_restores_them() {
         "no per-request lines"
     );
     assert!(
+        !host.1.contains("\"target\":\"salsa::"),
+        "bare RUST_LOG=info must quiet salsa revision/query chatter"
+    );
+    assert!(
         all.iter().filter(|l| l.0.starts_with("sidecar-")).count() == 2,
         "both sidecars log: {:?}",
         all.iter().map(|l| &l.0).collect::<Vec<_>>()

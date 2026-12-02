@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use lspkit::sidecar::cancellation::{Reply, RequestCancelled};
 use lspkit_server::CancellationToken;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, warn};
 
 use super::{SidecarManager, INITIAL_BACKOFF};
 use crate::sidecar::protocol::Envelope;
@@ -77,7 +77,7 @@ impl SidecarManager {
             Reply::Complete(response) => self.response_payload(response, method, id),
             Reply::Cancelled(response) => {
                 validate_response_id(&response, id)?;
-                info!(sidecar = %self.name, method, id, "Sidecar request cancelled");
+                debug!(sidecar = %self.name, method, id, "Sidecar request cancelled");
                 Err(RequestCancelled.into())
             }
         }
