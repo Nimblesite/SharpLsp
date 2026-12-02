@@ -18,6 +18,8 @@ const FSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetF
 const CS_LIB: &str =
     "namespace Gate;\npublic static class Library { public static int Value => 42; }\n";
 const FS_LIB: &str = "module Gate\nlet value = 42\n";
+const SLN: &str = r#"<Solution><Project Path="App/App.csproj" /></Solution>"#;
+const FS_SLN: &str = r#"<Solution><Project Path="Lib/Lib.fsproj" /></Solution>"#;
 const SCRIPT: &str = "let add a b = a + b\nprintfn \"%d\" (add 1 2)\n";
 
 /// A canonical workspace folder seeded with `files`.
@@ -113,5 +115,68 @@ fn a_folder_with_no_dotnet_starts_no_compiler() {
     std::thread::sleep(SETTLE);
     assert_eq!(running(&client, CSHARP), 0, "#662: no C# code, no Roslyn");
     assert_eq!(running(&client, FSHARP), 0, "#662: no F# code, no FCS");
+    close(client);
+}
+
+/// Pick `solution` as the editor does once it finds or remembers it.
+fn pick(client: &mut LspClient, solution: &Path) {
+    let picked = client.request(
+        "sharplsp/loadSolution",
+        json!({ "solutionPath": solution.to_string_lossy() }),
+    );
+    assert_rpc_ok(&picked, "loadSolution");
+    assert_eq!(picked["result"]["success"], true, "{picked}");
+}
+
+#[test]
+fn a_picked_solution_starts_only_the_compilers_its_folder_needs() {
+    require_dotnet();
+
+    // Interaction 1 — the editor picks a C#-only solution: Roslyn loads it, FCS stays down.
+    let (_dir, root) = workspace(&[
+        ("App.slnx", SLN),
+        ("App/App.csproj", CSPROJ),
+        ("App/Library.cs", CS_LIB),
+    ]);
+    let mut client = opened(&root);
+    pick(&mut client, &root.join("App.slnx"));
+    let uri = path_to_file_uri(&root.join("App/Library.cs"));
+    client.open_document(&uri, CS_LIB);
+    let text = hover_answered(&mut client, &uri, 1, 48);
+    assert!(
+        text.contains("Value"),
+        "Roslyn answers the picked solution: {text}"
+    );
+    std::thread::sleep(SETTLE);
+    assert_eq!(running(&client, CSHARP), 1, "Roslyn serves the solution");
+    assert_eq!(
+        running(&client, FSHARP),
+        0,
+        "#662: picking a C# solution never starts FCS"
+    );
+    close(client);
+
+    // Interaction 2 — an F#-only solution: FCS loads it, Roslyn stays down.
+    let (_dir, root) = workspace(&[
+        ("Lib.slnx", FS_SLN),
+        ("Lib/Lib.fsproj", FSPROJ),
+        ("Lib/Library.fs", FS_LIB),
+    ]);
+    let mut client = opened(&root);
+    pick(&mut client, &root.join("Lib.slnx"));
+    let uri = path_to_file_uri(&root.join("Lib/Library.fs"));
+    client.open_document(&uri, FS_LIB);
+    let text = hover_answered(&mut client, &uri, 1, 4);
+    assert!(
+        text.contains("value"),
+        "FCS answers the picked solution: {text}"
+    );
+    std::thread::sleep(SETTLE);
+    assert_eq!(running(&client, FSHARP), 1, "FCS serves the solution");
+    assert_eq!(
+        running(&client, CSHARP),
+        0,
+        "#662: picking an F# solution never starts Roslyn"
+    );
     close(client);
 }

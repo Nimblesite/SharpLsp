@@ -30,7 +30,14 @@ pub(crate) fn handle(
         .context("sharplsp/loadSolution requires { solutionPath: string }")?;
 
     info!("Loading solution: {sln_path}");
-    let running: Vec<_> = sidecars.into_iter().flatten().collect();
+    // Only the compilers whose language the solution holds (#662).
+    // Implements [SIDECAR-LANGUAGE-GATE].
+    let (roslyn, fcs) = crate::workspace_targets::languages_of(std::path::Path::new(sln_path));
+    let [csharp, fsharp] = sidecars;
+    let running: Vec<_> = [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
+        .into_iter()
+        .flatten()
+        .collect();
     // Counted before selection supersedes anything, so no pull sees a gap.
     for _ in &running {
         pull_diagnostics::state::load_started();

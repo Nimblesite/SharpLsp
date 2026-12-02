@@ -350,17 +350,12 @@ impl SolutionChoice {
     /// starts it lazily ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
         let [csharp, fsharp] = self.workspace_targets();
-        let folder = self
+        let (roslyn, fcs) = self
             .configured()
-            .map_or(self.root.as_deref(), |configured| {
-                if configured.is_dir() {
-                    Some(configured.as_path())
-                } else {
-                    configured.parent()
-                }
+            .or(self.root.as_ref())
+            .map_or((false, false), |target| {
+                crate::workspace_targets::languages_of(target)
             });
-        let (roslyn, fcs) =
-            folder.map_or((false, false), crate::workspace_targets::languages_under);
         [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
     }
 

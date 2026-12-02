@@ -31,11 +31,23 @@ pub(crate) fn projects_of(target: &Path) -> Vec<String> {
     projects
 }
 
+/// Which compilers `target` needs, as (C#, F#): those with code in a solution or
+/// project file's folder, or under a folder target (#662). Implements
+/// [SIDECAR-LANGUAGE-GATE].
+pub(crate) fn languages_of(target: &Path) -> (bool, bool) {
+    let folder = if target.is_dir() {
+        Some(target)
+    } else {
+        target.parent()
+    };
+    folder.map_or((false, false), languages_under)
+}
+
 /// Which compilers have code under `folder`, as (C#, F#): any project, source,
 /// script or view of the language, build output skipped. The walk stops at the
 /// first file of each. A compiler with no code here never starts eagerly
 /// (#662). Implements [SIDECAR-LANGUAGE-GATE].
-pub(crate) fn languages_under(folder: &Path) -> (bool, bool) {
+fn languages_under(folder: &Path) -> (bool, bool) {
     let (mut csharp, mut fsharp) = (false, false);
     let _ = visit_files(folder, &mut |path| {
         match Engine::of_file(path) {
