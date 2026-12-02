@@ -87,6 +87,7 @@ pub mod hot_reload;
 pub mod hover;
 pub mod idle_logging;
 pub mod inlay_hints_tests;
+pub mod language_gated_start;
 pub mod lazy_routing;
 pub mod lifecycle;
 pub mod logging;

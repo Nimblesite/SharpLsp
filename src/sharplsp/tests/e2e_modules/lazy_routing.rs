@@ -12,7 +12,7 @@ const APP: &str = "static int Add(int a, int b) => a + b;\nSystem.Console.WriteL
 const SCRIPT: &str = "let add a b = a + b\nprintfn \"%d\" (add 1 2)\n";
 
 /// How long a cold compiler may take to answer its first hover.
-const COLD: Duration = Duration::from_mins(2);
+pub const COLD: Duration = Duration::from_mins(2);
 
 /// A host in `dir` with no workspace root.
 fn rootless(dir: &Path) -> LspClient {
@@ -22,7 +22,7 @@ fn rootless(dir: &Path) -> LspClient {
 }
 
 /// Write `text` to `name` in `dir` and open it, returning its URI.
-fn open_loose(client: &mut LspClient, dir: &Path, name: &str, text: &str) -> String {
+pub fn open_loose(client: &mut LspClient, dir: &Path, name: &str, text: &str) -> String {
     let path = dir.join(name);
     std::fs::write(&path, text).expect("write a loose file");
     let uri = path_to_file_uri(&path);
@@ -31,7 +31,7 @@ fn open_loose(client: &mut LspClient, dir: &Path, name: &str, text: &str) -> Str
 }
 
 /// The hover a compiler answers at `line`:`character` of `uri`, once it has loaded.
-fn hover_answered(client: &mut LspClient, uri: &str, line: u32, character: u32) -> String {
+pub fn hover_answered(client: &mut LspClient, uri: &str, line: u32, character: u32) -> String {
     let deadline = Instant::now() + COLD;
     loop {
         let response = hover(client, uri, line, character);
@@ -48,7 +48,7 @@ fn hover_answered(client: &mut LspClient, uri: &str, line: u32, character: u32) 
 }
 
 /// How many compilers the host started from the apphost the environment `key` names.
-fn running(client: &LspClient, key: &str) -> usize {
+pub fn running(client: &LspClient, key: &str) -> usize {
     owned_apphosts(client, &published_apphost_uri(key, key)).len()
 }
 
