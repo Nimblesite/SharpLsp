@@ -281,7 +281,10 @@ internal static class FileBasedPackageResolver
             && project.CompilationOptions is CSharpCompilationOptions compilationOptions
             ? Success(
                 new ResolvedFileBasedProject(
-                    [.. project.MetadataReferences.OfType<PortableExecutableReference>()],
+                    // One reference per assembly file across every app (#661).
+                    SharedMetadataReferences.Share(
+                        project.MetadataReferences.OfType<PortableExecutableReference>()
+                    ),
                     parseOptions,
                     compilationOptions
                 )
