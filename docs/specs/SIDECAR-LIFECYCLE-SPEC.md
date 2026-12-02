@@ -113,7 +113,7 @@ A compiler process exists only for a workspace that holds its language (GitHub #
 
 - **Eager open:** at startup the host walks the configured solution's folder, or else the workspace root, once (build output skipped, stopping at the first file of each language). C# code is any `.cs`, `.csx`, `.csproj`, `.razor` or `.cshtml`; F# code is any `.fs`, `.fsi`, `.fsx`, `.fsscript` or `.fsproj`. A compiler whose language has no file there is not opened eagerly.
 - **Lazy open:** that compiler still starts on its language's first `didOpen` ([SCRIPT-ROUTE-LAZY]).
-- **Routing:** a document reaches only its own language's compiler. Any other document (Markdown, JSON, Rust…) reaches neither.
+- **Routing:** an F# source reaches only FCS. A C# source, and every other compiler input (project, `.props`, `.targets`, `.editorconfig`, `global.json`), reaches only Roslyn, which owns project-file and package diagnostics. A file that is no compiler's input (Markdown, Rust, plain JSON) reaches neither.
 - **Never spawned by asking:** a compiler nothing was opened in is never asked anything that would start it. Diagnostic enumeration treats it as having no documents, and cross-language navigation does not fall back to it.
 
 ### Spawn Contract `[SIDECAR-STARTUP-SPAWN]`

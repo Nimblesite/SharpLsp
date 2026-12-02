@@ -9,16 +9,18 @@ use lsp_types::Uri;
 use tracing::warn;
 
 use crate::diagnostics;
-use crate::document_kind::Engine;
 use crate::paths;
 use crate::pull_diagnostics;
 use crate::sidecar::manager::SidecarManager;
+use crate::tree_sitter_parse::LangId;
 use crate::vfs::Vfs;
 
-/// Select the sidecar that owns a document, by file language: C# code to
-/// Roslyn, F# code to FCS, and nothing else to either. Routing a Markdown or
-/// Rust file to Roslyn spawned a compiler in a workspace with no C# (#662).
-/// Implements [SIDECAR-LANGUAGE-GATE].
+/// Select the sidecar that owns a document, by file language: F# sources to
+/// FCS, and C# sources plus every other compiler input (project, props,
+/// targets, `.editorconfig`, `global.json`…) to Roslyn, which owns the project-file and
+/// package diagnostics. A file that is no compiler's input (Markdown, Rust, JSON)
+/// reaches neither: routing it to Roslyn spawned a compiler in a workspace with
+/// no C# (#662). Implements [SIDECAR-LANGUAGE-GATE].
 pub(crate) fn sidecar_for_uri<'a>(
     uri: &Uri,
     csharp: Option<&'a Arc<SidecarManager>>,
@@ -26,9 +28,11 @@ pub(crate) fn sidecar_for_uri<'a>(
 ) -> Option<&'a Arc<SidecarManager>> {
     let raw = uri.as_str();
     let path = paths::uri_to_path(raw).unwrap_or_else(|_| raw.to_string());
-    match Engine::of_file(std::path::Path::new(&path))? {
-        Engine::CSharp => csharp,
-        Engine::FSharp => fsharp,
+    match LangId::from_uri(uri) {
+        Some(LangId::FSharp) => fsharp,
+        Some(_) => csharp,
+        None if paths::is_diagnostic_input(&path) => csharp,
+        None => None,
     }
 }
 
