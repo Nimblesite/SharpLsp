@@ -11,7 +11,13 @@ export const extensionBuildOptions = (production) => ({
   outfile: 'dist/extension.js',
   external: ['vscode'],
   sourcemap: !production,
-  minify: production,
+  // Keep identifiers unminified: @nimblesite/lsp-profiler-ui embeds helper
+  // functions into inline webview <script> tags via Function.prototype.toString(),
+  // which throws ReferenceError in the webview if esbuild renames them (e.g.
+  // sizeCanvasToDevicePixels -> tce) ([PROF-UI-MEMORY], [PROF-UI-WEBVIEW]).
+  minifyWhitespace: production,
+  minifySyntax: production,
+  minifyIdentifiers: false,
   treeShaking: true,
   logLevel: 'info',
   // Tests share the external dependencies with the extension. Production

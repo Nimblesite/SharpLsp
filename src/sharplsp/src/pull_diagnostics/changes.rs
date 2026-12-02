@@ -130,7 +130,7 @@ async fn apply_batch(
     vfs: &Arc<Vfs>,
     sender: &crossbeam_channel::Sender<Message>,
 ) -> Result<()> {
-    tracing::info!(
+    tracing::debug!(
         count = batch.changes.len(),
         rescan = batch.rescan,
         "Diagnostic inputs changed"
