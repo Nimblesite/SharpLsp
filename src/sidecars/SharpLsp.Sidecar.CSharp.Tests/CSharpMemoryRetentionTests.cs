@@ -160,6 +160,70 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
         );
     }
 
+    /// <summary>
+    /// Two file-based apps referencing the same .NET reference-pack DLLs must share one
+    /// underlying <see cref="AssemblyMetadata"/> instance rather than duplicating
+    /// <c>MetadataReader</c>/<c>PEHeader</c> per app (GitHub #661). [SIDECAR-PROCESS-MEMORY]
+    /// </summary>
+    [Fact]
+    public async Task File_based_apps_share_metadata_for_identical_assemblies()
+    {
+        var first = await ResolveFileBasedAppAsync("AppOne.cs", "Console.WriteLine(1);");
+        var second = await ResolveFileBasedAppAsync("AppTwo.cs", "Console.WriteLine(2);");
+        Assert.True(first.References.Count > 50, "expected full .NET reference pack");
+
+        var firstByPath = IndexByFilePath(first.References);
+        var shared = 0;
+        foreach (var reference in second.References)
+        {
+            if (reference.FilePath is { } path && firstByPath.TryGetValue(path, out var prior))
+            {
+                Assert.Same(MetadataOf(prior), MetadataOf(reference));
+                shared++;
+            }
+        }
+
+        Assert.True(shared > 50, $"expected >50 shared reference assemblies, got {shared}");
+    }
+
+    private async Task<ResolvedFileBasedProject> ResolveFileBasedAppAsync(string name, string code)
+    {
+        var folder = NativePaths.Join(_root, "filebased");
+        Directory.CreateDirectory(folder);
+        var path = NativePaths.Join(folder, name);
+        File.WriteAllText(path, code);
+        var closure = new Closure([new ClosureFile(path, code, true)], [], [], [], []);
+        return OkOf(await FileBasedPackageResolver.ResolveAsync(closure, path, 1, default));
+    }
+
+    private static Dictionary<string, PortableExecutableReference> IndexByFilePath(
+        IReadOnlyList<PortableExecutableReference> references
+    )
+    {
+        var byPath = new Dictionary<string, PortableExecutableReference>(NativePaths.Comparer);
+        foreach (var reference in references)
+        {
+            if (reference.FilePath is { } path)
+            {
+                byPath[path] = reference;
+            }
+        }
+
+        return byPath;
+    }
+
+    private static Metadata MetadataOf(PortableExecutableReference reference)
+    {
+        var method = typeof(PortableExecutableReference).GetMethod(
+            "GetMetadata",
+            BindingFlags.Instance | BindingFlags.NonPublic
+        );
+        Assert.NotNull(method);
+        var metadata = method.Invoke(reference, null) as Metadata;
+        Assert.NotNull(metadata);
+        return metadata;
+    }
+
     private async Task<WorkspaceManager> OpenLoadedAsync()
     {
         var manager = new WorkspaceManager();

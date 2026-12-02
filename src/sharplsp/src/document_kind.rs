@@ -15,6 +15,18 @@ pub enum Engine {
     FSharp,
 }
 
+impl Engine {
+    /// The engine whose code `path` is, by extension alone: a project, a source,
+    /// a script or a Razor view. Implements [SIDECAR-LANGUAGE-GATE].
+    pub fn of_file(path: &Path) -> Option<Self> {
+        match paths::extension_key(path).as_deref() {
+            Some("CS" | "CSX" | "CSPROJ" | "RAZOR" | "CSHTML") => Some(Self::CSharp),
+            Some("FS" | "FSI" | "FSX" | "FSSCRIPT" | "FSPROJ") => Some(Self::FSharp),
+            _ => None,
+        }
+    }
+}
+
 /// The one kind every opened document resolves to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocumentKind {

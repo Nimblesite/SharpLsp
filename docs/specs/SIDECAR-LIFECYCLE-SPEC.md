@@ -107,6 +107,15 @@ On Windows, a direct candidate MUST be a real `.exe`. `.cmd`, `.bat`, PowerShell
 
 Mechanical failure may advance to the next non-explicit candidate. Listener, handshake, protocol-version, or initialization failures terminate the generation and MUST NOT silently try another binary. Backoff starts after the candidate chain is exhausted.
 
+### Language Gate `[SIDECAR-LANGUAGE-GATE]`
+
+A compiler process exists only for a workspace that holds its language (GitHub #662). No F# code means no F# sidecar; no C# code means no C# sidecar; a workspace with no .NET code starts neither.
+
+- **Eager open:** at startup the host walks the configured solution's folder, or else the workspace root, once (build output skipped, stopping at the first file of each language). C# code is any `.cs`, `.csx`, `.csproj`, `.razor` or `.cshtml`; F# code is any `.fs`, `.fsi`, `.fsx`, `.fsscript` or `.fsproj`. A compiler whose language has no file there is not opened eagerly.
+- **Lazy open:** that compiler still starts on its language's first `didOpen` ([SCRIPT-ROUTE-LAZY]).
+- **Routing:** a document reaches only its own language's compiler. Any other document (Markdown, JSON, Rust…) reaches neither.
+- **Never spawned by asking:** a compiler nothing was opened in is never asked anything that would start it. Diagnostic enumeration treats it as having no documents, and cross-language navigation does not fall back to it.
+
 ### Spawn Contract `[SIDECAR-STARTUP-SPAWN]`
 
 The host launches a sidecar with explicit arguments equivalent to:

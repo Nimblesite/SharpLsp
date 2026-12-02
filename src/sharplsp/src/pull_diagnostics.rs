@@ -210,14 +210,9 @@ fn retire_previous(
 }
 
 /// Metadata only, without the old eager get-all or simulated verification pass.
-/// A compiler nothing opened has no documents and is not started to say so.
 async fn documents(sidecars: [Option<&Arc<SidecarManager>>; 2]) -> Result<Vec<DiagnosticDocument>> {
     let mut documents = Vec::new();
-    for sidecar in sidecars
-        .into_iter()
-        .flatten()
-        .filter(|sidecar| sidecar.has_workspace())
-    {
+    for sidecar in sidecars.into_iter().flatten() {
         documents.extend(engine_documents(sidecar).await?);
     }
     Ok(documents)
@@ -233,8 +228,16 @@ fn document_roots(documents: &[DiagnosticDocument]) -> Vec<std::path::PathBuf> {
 }
 
 /// Preserve the source-only metadata RPC and enumerate project identities separately.
+///
+/// A compiler nothing opened has no documents and is not started to say so:
+/// every caller (pulls, change relevance, reopen, the push fallback) asked an
+/// unopened compiler and spawned it in a workspace without its language
+/// ([SCRIPT-ROUTE-LAZY], #554, #662). Implements [SIDECAR-LANGUAGE-GATE].
 async fn engine_documents(sidecar: &SidecarManager) -> Result<Vec<DiagnosticDocument>> {
     let mut documents = Vec::new();
+    if !sidecar.has_workspace() {
+        return Ok(documents);
+    }
     for method in [
         "workspace/diagnostics/documents",
         "workspace/diagnostics/projects",

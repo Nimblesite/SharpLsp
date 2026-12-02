@@ -15,7 +15,8 @@ const SETTLE: Duration = Duration::from_secs(5);
 
 const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"#;
 const FSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Library.fs" /></ItemGroup></Project>"#;
-const CS_LIB: &str = "namespace Gate;\npublic static class Library { public static int Value => 42; }\n";
+const CS_LIB: &str =
+    "namespace Gate;\npublic static class Library { public static int Value => 42; }\n";
 const FS_LIB: &str = "module Gate\nlet value = 42\n";
 const SCRIPT: &str = "let add a b = a + b\nprintfn \"%d\" (add 1 2)\n";
 
@@ -70,7 +71,11 @@ fn a_csharp_only_folder_never_starts_fcs_until_an_fsharp_document_opens() {
     let fsharp = hover_answered(&mut client, &script, 1, 14);
     assert!(fsharp.contains("add"), "FCS answers the script: {fsharp}");
     assert_eq!(running(&client, FSHARP), 1, "the F# document started FCS");
-    assert_eq!(running(&client, CSHARP), 1, "Roslyn is still the one compiler");
+    assert_eq!(
+        running(&client, CSHARP),
+        1,
+        "Roslyn is still the one compiler"
+    );
     close(client);
 }
 

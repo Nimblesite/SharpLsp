@@ -329,11 +329,27 @@ impl SolutionChoice {
     /// the root: discovery for C#, every project beneath it for F#.
     /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] and
     /// [PERF-PROGRESSIVE-LOAD].
+    ///
+    /// A compiler whose language has no code in the configured solution's folder,
+    /// or under the root, opens nothing and so never spawns; its first document
+    /// starts it lazily ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
-        match self.configured() {
+        let [csharp, fsharp] = match self.configured() {
             Some(configured) => [Some(configured), Some(configured)],
             None => [self.target.as_ref(), self.root.as_ref()],
-        }
+        };
+        let folder = self
+            .configured()
+            .map_or(self.root.as_deref(), |configured| {
+                if configured.is_dir() {
+                    Some(configured.as_path())
+                } else {
+                    configured.parent()
+                }
+            });
+        let (roslyn, fcs) =
+            folder.map_or((false, false), crate::workspace_targets::languages_under);
+        [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
     }
 
     /// Where open failures are shown, when they are.
