@@ -903,7 +903,7 @@ _lint-dotnet:
 # built (PREBUILT=1 in CI, where they are downloaded artifacts).
 _check-workspace-diagnostics: $(if $(PREBUILT),,_build-rust _build-dotnet)
 	$(DOTNET) build $(SIDECAR_SLN) --nologo -v q
-	$(RUST_E2E_SIDECARS) node tools/ci/workspace-diagnostics.mjs --server $(BINARY)
+	$(RUST_E2E_SIDECARS) node tools/ci/workspace-diagnostics.mjs --server $(BINARY) --list
 
 # ── Format ───────────────────────────────────────────────────────
 

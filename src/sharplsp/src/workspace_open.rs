@@ -323,6 +323,21 @@ impl SolutionChoice {
         (!same).then_some(target)
     }
 
+    /// The workspace diagnostics follow: the configured solution, else the root.
+    /// It is chosen whether or not a compiler starts, so an F#-only or
+    /// engine-less workspace still watches its inputs ([DIAG-ARCHITECTURE-PULL-REFRESH]).
+    pub(crate) fn diagnostics_target(&self) -> Option<&PathBuf> {
+        self.workspace_targets()[0]
+    }
+
+    /// What each compiler would open, before the language gate.
+    fn workspace_targets(&self) -> [Option<&PathBuf>; 2] {
+        match self.configured() {
+            Some(configured) => [Some(configured), Some(configured)],
+            None => [self.target.as_ref(), self.root.as_ref()],
+        }
+    }
+
     /// What the C# and then the F# compiler open before any document does. A
     /// configured solution is opened by both, so F# loads that solution's
     /// projects and never every project under the folder. Otherwise each gets
@@ -334,10 +349,7 @@ impl SolutionChoice {
     /// or under the root, opens nothing and so never spawns; its first document
     /// starts it lazily ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
-        let [csharp, fsharp] = match self.configured() {
-            Some(configured) => [Some(configured), Some(configured)],
-            None => [self.target.as_ref(), self.root.as_ref()],
-        };
+        let [csharp, fsharp] = self.workspace_targets();
         let folder = self
             .configured()
             .map_or(self.root.as_deref(), |configured| {
