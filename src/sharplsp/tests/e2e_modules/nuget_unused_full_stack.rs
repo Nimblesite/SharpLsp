@@ -34,12 +34,18 @@ fn test_full_stack_unused_packages_detects_newtonsoft() {
     let (_tmp, root_uri, sln_path, csproj_path, file_uri, source) =
         create_unused_packages_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Warm the sidecar on the open document, mirroring the other full-stack
     // tests, so the subsequent loadSolution lands on a live Roslyn workspace.
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 2, 18, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        2,
+        18,
+        Duration::from_secs(90),
+    ));
 
     let load = client.request("sharplsp/loadSolution", json!({ "solutionPath": sln_path }));
     assert_eq!(load["jsonrpc"], "2.0", "loadSolution is JSON-RPC 2.0");

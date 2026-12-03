@@ -59,7 +59,7 @@ async fn next_method(sidecar: &mut FramedTransport) -> String {
 async fn round(manager: &Arc<SidecarManager>, sidecar: &mut FramedTransport) -> Vec<String> {
     let opener = Arc::clone(manager);
     let open_then_scan = tokio::spawn(async move {
-        let _ = opener.request("workspace/open", Vec::new()).await;
+        drop(opener.request("workspace/open", Vec::new()).await);
         opener
             .request("workspace/diagnostics/all", Vec::new())
             .await
@@ -75,7 +75,7 @@ async fn round(manager: &Arc<SidecarManager>, sidecar: &mut FramedTransport) -> 
     let read = std::thread::spawn(move || {
         let _logging = tracing::subscriber::set_default(logged_like_production());
         let _ = started.send(());
-        let _ = runtime.block_on(reader.request("solution/read", Vec::new()));
+        drop(runtime.block_on(reader.request("solution/read", Vec::new())));
     });
     // Queued behind the open well before the open completes.
     asking.await.unwrap();
@@ -84,7 +84,7 @@ async fn round(manager: &Arc<SidecarManager>, sidecar: &mut FramedTransport) -> 
     answer(sidecar, &open).await;
     let order = vec![next_method(sidecar).await, next_method(sidecar).await];
     read.join().unwrap();
-    let _ = open_then_scan.await;
+    drop(open_then_scan.await);
     order
 }
 

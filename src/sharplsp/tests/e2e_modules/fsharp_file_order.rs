@@ -73,7 +73,7 @@ fn fsharp_forward_dependency_offers_a_move_that_fixes_the_compile_order() {
     let fsproj = root.join("Order").join("Order.fsproj");
     let before = std::fs::read_to_string(&fsproj).unwrap();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let uri = path_to_file_uri(&root.join("Order").join("Uses.fs"));
     client.open_document(&uri, USES);
 

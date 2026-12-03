@@ -340,12 +340,12 @@ impl<'a> Session<'a> {
 
     /// Configuration is unrelated to compiler work and keeps standard client requests answered.
     fn pump(&mut self) {
-        let _ = observed_request(
+        drop(observed_request(
             &mut self.client,
             "sharplsp/configuration",
             json!({}),
             &mut self.traffic,
-        );
+        ));
     }
 
     /// The fixture writes this PID only from the real Roslyn semantic-model callback.
@@ -382,7 +382,7 @@ impl<'a> Session<'a> {
     /// Closing the unsaved repair restores the independent SDK-proven saved error.
     pub fn close(&mut self, previous: &str, code: &str) {
         self.notify_close();
-        let _ = self.pull(Some(code), Some(previous));
+        drop(self.pull(Some(code), Some(previous)));
         assert_eq!(
             std::fs::read_to_string(&self.fixture.source).expect("saved source"),
             self.fixture.saved()

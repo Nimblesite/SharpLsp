@@ -186,7 +186,7 @@ fn invalid_real_workspace_configuration_exits_with_a_diagnostic_and_failure_stat
         &client.initialize_with_root(json!(root)),
         "the LSP transport initializes before configuration validation",
     );
-    let _ = client.stdin.take();
+    drop(client.stdin.take());
     let status = client
         .child
         .wait_timeout(Duration::from_secs(30))

@@ -53,13 +53,13 @@ fn actual_fsharp_and_csharp_semantic_colors_survive_an_editor_cache_reset() {
             "textDocument/didOpen",
             json!({"textDocument":{"uri":uri,"languageId":language,"version":1,"text":source}}),
         );
-        let _ = poll_hover_until_ready(
+        drop(poll_hover_until_ready(
             &mut client,
             uri,
             cursor.0,
             cursor.1,
             Duration::from_secs(90),
-        );
+        ));
         assert_token_cache(&mut client, uri);
         client.shutdown_and_exit();
     }

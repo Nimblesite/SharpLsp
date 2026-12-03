@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn test_definition_on_unopened_document() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = definition(&mut client, "file:///ghost/NoFile.cs", 0, 0);
     assert_eq!(resp["jsonrpc"], "2.0");

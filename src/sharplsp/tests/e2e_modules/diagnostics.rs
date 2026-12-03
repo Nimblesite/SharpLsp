@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn test_diagnostics_cleared_on_close_raw_recv() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "namespace Test { public class Foo { } }\n";
     client.open_document(TEST_URI, code);
@@ -41,7 +41,7 @@ fn test_diagnostics_cleared_on_close_raw_recv() {
 #[test]
 fn test_request_works_after_diagnostic_notification() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "namespace Test { public class Foo { } }\n";
     client.open_document(TEST_URI, code);
@@ -124,7 +124,7 @@ fn test_diagnostics_cleared_independently_per_document() {
     let uri_a = "file:///test/A.cs";
     let uri_b = "file:///test/B.cs";
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(uri_a, "namespace A { public class Alpha { } }");
     client.open_document(uri_b, "namespace B { public class Beta { } }");
@@ -183,7 +183,7 @@ fn test_diagnostics_cleared_independently_per_document() {
 #[test]
 fn test_diagnostics_clear_after_edit_cycle() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code_v1 = "namespace Test { public class V1 { } }";
     let code_v2 = "namespace Test { public class V2 { public int X; } }";
@@ -223,7 +223,7 @@ fn test_diagnostics_clear_after_edit_cycle() {
 #[test]
 fn test_diagnostics_rapid_open_close_cycles() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let uris = [
         "file:///test/Rapid1.cs",
@@ -270,7 +270,7 @@ fn test_diagnostics_rapid_open_close_cycles() {
 #[test]
 fn test_diagnostics_reopen_after_close() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "namespace Test { public class Reopen { } }";
 
@@ -375,7 +375,7 @@ EndGlobal"#,
     let broken_uri = path_to_file_uri(&broken_path);
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
 
     client.open_document(&broken_uri, cs_source);
 

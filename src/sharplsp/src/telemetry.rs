@@ -89,17 +89,19 @@ impl Telemetry {
             .build();
         opentelemetry::global::set_meter_provider(metrics.clone());
         let meter = opentelemetry::global::meter(SERVICE);
-        let _ = INSTRUMENTS.set(Instruments {
-            duration: meter
-                .f64_histogram("sharplsp.request.duration")
-                .with_unit("ms")
-                .with_description("How long an LSP request took to answer")
-                .build(),
-            requests: meter
-                .u64_counter("sharplsp.requests")
-                .with_description("LSP requests answered")
-                .build(),
-        });
+        drop(
+            INSTRUMENTS.set(Instruments {
+                duration: meter
+                    .f64_histogram("sharplsp.request.duration")
+                    .with_unit("ms")
+                    .with_description("How long an LSP request took to answer")
+                    .build(),
+                requests: meter
+                    .u64_counter("sharplsp.requests")
+                    .with_description("LSP requests answered")
+                    .build(),
+            }),
+        );
         Ok(Self { traces, metrics })
     }
 

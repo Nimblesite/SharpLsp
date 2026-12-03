@@ -82,9 +82,15 @@ fn test_full_stack_target_framework_switch() {
         "inlayHint": { "refreshSupport": true },
         "codeLens": { "refreshSupport": false }
     }});
-    let _ = client.initialize_with_capabilities(json!(root_uri), refreshes);
+    drop(client.initialize_with_capabilities(json!(root_uri), refreshes));
     client.open_document(&file_uri, &source);
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 5, 26, Duration::from_mins(2));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        5,
+        26,
+        Duration::from_mins(2),
+    ));
     let document = json!({ "textDocument": { "uri": file_uri } });
 
     let current = client.request("sharplsp/targetFramework", document.clone());

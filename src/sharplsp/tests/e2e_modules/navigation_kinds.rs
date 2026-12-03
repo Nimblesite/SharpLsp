@@ -175,7 +175,7 @@ fn session() -> (tempfile::TempDir, PathBuf, LspClient, String, String) {
     let ws = copied_fixture("definition-kinds", true);
     let root = std::fs::canonicalize(ws.path()).expect("canonical fixture root");
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let uses = open_fixture_file(&mut client, &root, USES);
     let kinds = open_fixture_file(&mut client, &root, KINDS);
     (ws, root, client, uses, kinds)
@@ -247,7 +247,9 @@ fn every_declaration_kind_navigates_to_its_source_name_in_fsharp_and_csharp() {
 
 /// F# references to a function, a union case, a record field and an active pattern case.
 fn fsharp_references(client: &mut LspClient, uses: &str) {
-    let _ = poll_cross_language_definition(client, uses, 7, 12, "Uses.fs", LOAD);
+    drop(poll_cross_language_definition(
+        client, uses, 7, 12, "Uses.fs", LOAD,
+    ));
     let parity = [&PARITY, &DESCRIBE_PARITY, &LABEL_PARITY];
     let all = references(client, uses, 7, 12, true);
     assert_answers(&all, &parity, "function → declaration and every call");
@@ -312,7 +314,9 @@ fn fsharp_references_after_edit(client: &mut LspClient, root: &Path, uses: &str)
 
 /// C# references through an override chain, a partial class and an attribute.
 fn csharp_references(client: &mut LspClient, use_cs: &str, shapes: &str) {
-    let _ = poll_cross_language_definition(client, use_cs, 4, 30, "Use.cs", LOAD);
+    drop(poll_cross_language_definition(
+        client, use_cs, 4, 30, "Use.cs", LOAD,
+    ));
     let widget = references(client, use_cs, 4, 30, true);
     let parts = [&MEASURE_WIDGET, &WIDGET_BEHAVIOR, &WIDGET_LAYOUT];
     assert_answers(&widget, &parts, "partial class → every part and use");

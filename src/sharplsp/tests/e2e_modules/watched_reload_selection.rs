@@ -51,7 +51,7 @@ fn test_reload_cannot_reopen_a_superseded_solution() {
     let superseded_fs_uri = path_to_file_uri(&real_root.join("a/FsA/ProbeA.fs"));
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
 
     // Arm the native watcher and let both sidecars begin loading A.
     std::thread::sleep(Duration::from_millis(500));

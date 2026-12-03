@@ -31,7 +31,13 @@ fn fsharp_completion_resolves_without_a_csharp_sidecar() {
         json!({"textDocument": {
         "uri": uri, "languageId": "fsharp", "version": 1, "text": source}}),
     );
-    let _ = poll_hover_until_ready(&mut client, &uri, 1, 30, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &uri,
+        1,
+        30,
+        Duration::from_secs(90),
+    ));
     let response = position_request(&mut client, "textDocument/completion", &uri, (1, 24));
     assert_rpc_ok(&response, "FCS completion");
     let item = response["result"]
@@ -68,7 +74,13 @@ fn resolved_auto_import_completion_produces_a_real_compilable_project() {
     let mut client = LspClient::start();
     assert_rpc_ok(&client.initialize_with_root(json!(root)), "initialize");
     client.open_document(&uri, SOURCE);
-    let _ = poll_hover_until_ready(&mut client, &uri, 1, 23, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &uri,
+        1,
+        23,
+        Duration::from_secs(90),
+    ));
     let response = position_request(&mut client, "textDocument/completion", &uri, (3, 48));
     assert_rpc_ok(&response, "complete an unimported framework type");
     let items = response["result"]

@@ -316,7 +316,7 @@ fn map_text_changes(edit: &SidecarWorkspaceEdit) -> anyhow::Result<WorkspaceEdit
     for doc_edit in &edit.document_changes {
         let uri = uri_of(&doc_edit.file_path)?;
         let edits: Vec<TextEdit> = doc_edit.edits.iter().map(map_text_edit).collect();
-        let _ = changes.insert(uri, edits);
+        drop(changes.insert(uri, edits));
     }
     Ok(WorkspaceEdit {
         changes: Some(changes),

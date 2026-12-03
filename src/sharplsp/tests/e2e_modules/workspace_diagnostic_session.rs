@@ -162,13 +162,13 @@ fn poll_pushes(
         // The pull only pumps the pushes; a completed watched-file mutation may
         // correctly supersede it, and the standard retrigger is retried.
         // [DIAG-LSP-REFRESH]
-        let _ = completed_pull_before(
+        drop(completed_pull_before(
             client,
             "workspace/diagnostic",
             json!({"previousResultIds":[]}),
             traffic,
             deadline,
-        );
+        ));
         if uris.iter().all(|uri| {
             last_push(traffic, uri).is_some_and(|message| {
                 message["params"]["diagnostics"]

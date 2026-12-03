@@ -10,7 +10,7 @@ fn test_full_stack_definition_cache_hit() {
 
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // First request warms the cache.
@@ -43,10 +43,16 @@ fn test_full_stack_declaration_on_non_override() {
 
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "GetGreeting" method (line 31, char 18) is not an override.
     //     public string GetGreeting()
@@ -90,10 +96,16 @@ fn test_full_stack_implementation_on_concrete_class() {
 
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "Dog" class name at line 14, char 13.
     //     public class Dog : AnimalBase
@@ -132,10 +144,16 @@ fn test_full_stack_type_definition_location_structure() {
 
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "MyDog" (line 33, char 18) -> type Dog at line 14.
     let resp = type_definition(&mut client, &file_uri, 33, 18);
@@ -172,7 +190,7 @@ fn test_full_stack_definition_cache_invalidated_on_change() {
 
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Warm the cache.
@@ -208,10 +226,16 @@ fn test_full_stack_nav_methods_with_range_assertions() {
 
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // definition: "AnimalBase" -> line 8
     let r1 = definition(&mut client, &file_uri, 14, 23);

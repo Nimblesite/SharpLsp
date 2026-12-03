@@ -4,6 +4,85 @@ default-members = ["src/sharplsp"]
 resolver = "2"
 
 [workspace.lints.clippy]
+# ── Memory safety ──────────────────────────────────────────────────────────
+# Every clippy memory-safety lint (unsafe, raw pointers, transmutes, uninit,
+# dangling, drop/forget, FFI, bounds, layout) is an error. Alphabetical.
+arc_with_non_send_sync              = "deny"
+as_pointer_underscore               = "deny"
+as_ptr_cast_mut                     = "deny"
+borrow_as_ptr                       = "deny"
+borrow_interior_mutable_const       = "deny"
+cast_ptr_alignment                  = "deny"
+cast_slice_different_sizes          = "deny"
+cast_slice_from_raw_parts           = "deny"
+char_indices_as_byte_indices        = "deny"
+cmp_null                            = "deny"
+crosspointer_transmute              = "deny"
+default_union_representation        = "deny"
+drop_non_drop                       = "deny"
+eager_transmute                     = "deny"
+fn_to_numeric_cast                  = "deny"
+fn_to_numeric_cast_any              = "deny"
+fn_to_numeric_cast_with_truncation  = "deny"
+forget_non_drop                     = "deny"
+from_raw_with_void_ptr              = "deny"
+indexing_slicing                    = "deny"
+iter_out_of_bounds                  = "deny"
+large_futures                       = "deny"
+large_stack_arrays                  = "deny"
+large_stack_frames                  = "deny"
+let_underscore_lock                 = "deny"
+macro_metavars_in_unsafe            = "deny"
+manual_dangling_ptr                 = "deny"
+manual_slice_size_calculation       = "deny"
+mem_forget                          = "deny"
+mem_replace_with_uninit             = "deny"
+missing_safety_doc                  = "deny"
+missing_transmute_annotations       = "deny"
+multiple_unsafe_ops_per_block       = "deny"
+mut_from_ref                        = "deny"
+non_send_fields_in_send_ty          = "deny"
+nonnull_unchecked_on_box_ptr        = "deny"
+not_unsafe_ptr_arg_deref            = "deny"
+out_of_bounds_indexing              = "deny"
+pointers_in_nomem_asm_block         = "deny"
+ptr_as_ptr                          = "deny"
+ptr_cast_constness                  = "deny"
+ptr_offset_by_literal               = "deny"
+ptr_offset_with_cast                = "deny"
+read_zero_byte_vec                  = "deny"
+ref_as_ptr                          = "deny"
+repr_packed_without_abi             = "deny"
+size_of_in_element_count            = "deny"
+string_slice                        = "deny"
+swap_ptr_to_ref                     = "deny"
+transmute_bytes_to_str              = "deny"
+transmute_int_to_bool               = "deny"
+transmute_int_to_non_zero           = "deny"
+transmute_null_to_fn                = "deny"
+transmute_ptr_to_ptr                = "deny"
+transmute_ptr_to_ref                = "deny"
+transmute_undefined_repr            = "deny"
+transmutes_expressible_as_ptr_casts = "deny"
+transmuting_null                    = "deny"
+unconditional_recursion             = "deny"
+undocumented_unsafe_blocks          = "deny"
+uninhabited_references              = "deny"
+uninit_assumed_init                 = "deny"
+uninit_vec                          = "deny"
+unnecessary_safety_comment          = "deny"
+unnecessary_safety_doc              = "deny"
+unnecessary_unwrap_unchecked        = "deny"
+unsafe_derive_deserialize           = "deny"
+unsafe_removed_from_name            = "deny"
+unsound_collection_transmute        = "deny"
+useless_nonzero_new_unchecked       = "deny"
+useless_transmute                   = "deny"
+wrong_transmute                     = "deny"
+zero_ptr                            = "deny"
+zst_offset                          = "deny"
+
+# ── Everything else ────────────────────────────────────────────────────────
 # all + pedantic at maximum — restriction & nursery cherry-picked (contain contradictions)
 all                  = { level = "deny", priority = -1 }
 pedantic             = { level = "deny", priority = -1 }
@@ -14,8 +93,6 @@ todo                 = "deny"
 unimplemented        = "deny"
 unreachable          = "deny"
 missing_docs_in_private_items = "deny"
-# Implicit panics from out-of-bounds indexing — use .get() instead
-indexing_slicing     = "deny"
 # Silent lossy type conversions via `as` — use .into()/.try_into() instead
 as_conversions       = "deny"
 # Forgotten debug macros leaking info to stderr
@@ -29,18 +106,12 @@ dbg_macro            = "deny"
 # for the pre-tracing bootstrap error in main.rs (before the subscriber exists)
 # and for skip/status diagnostics in integration tests.
 print_stdout         = "deny"
-# Resource leaks from skipped destructors — use ManuallyDrop if needed
-mem_forget           = "deny"
 # From impls that can panic should be TryFrom instead
 fallible_impl_from   = "deny"
 # Catch needless implicit clones — use .clone() for explicit intent
 implicit_clone       = "deny"
-# Require SAFETY comments on any unsafe block — defense in depth for allowed exceptions
-undocumented_unsafe_blocks = "deny"
 # Prevent silent precision loss in float literals — critical for numeric type correctness
 lossy_float_literal  = "deny"
-# Prevent stack overflow from oversized local variables — critical for recursive AST walking
-large_stack_frames   = "deny"
 # Force #[expect] over #[allow] so stale lint suppressions don't hide new violations
 allow_attributes     = "deny"
 too_many_lines       = "deny"
@@ -56,11 +127,6 @@ exit                 = "deny"
 rest_pat_in_fully_bound_structs = "deny"
 # Require Arc::clone(&x) syntax — make ref-counted pointer cloning visually distinct
 clone_on_ref_ptr     = "deny"
-# Byte-range slicing of a `str` panics when an index is not a char boundary. An
-# LSP slices source text on every position conversion, so the first document
-# containing an accent, an emoji or a CJK character crashes the server. Use
-# .get(), char_indices() or the UTF-16 conversion helpers instead.
-string_slice         = "deny"
 # CLAUDE.md: "Any function that can throw/panic must return Result<T,E>". A
 # function that already returns Result and still panics inside defeats its own
 # signature — the caller has error handling that never runs.
@@ -71,7 +137,57 @@ panic_in_result_fn   = "deny"
 integer_division     = "deny"
 
 [workspace.lints.rust]
-unsafe_code = "deny"
+# ── Memory safety ──────────────────────────────────────────────────────────
+# Every rustc memory-safety lint (unsafe, raw pointers, transmutes, uninit,
+# dangling, drop/forget, FFI, bounds, layout) is an error. Alphabetical.
+aligned_fields_in_packed                   = "deny"
+ambiguous_wide_pointer_comparisons         = "deny"
+arithmetic_overflow                        = "deny"
+clashing_extern_declarations               = "deny"
+dangerous_implicit_autorefs                = "deny"
+dangling_pointers_from_locals              = "deny"
+dangling_pointers_from_temporaries         = "deny"
+deprecated_safe_2024                       = "deny"
+deref_nullptr                              = "deny"
+drop_bounds                                = "deny"
+dropping_copy_types                        = "deny"
+dropping_references                        = "deny"
+dyn_drop                                   = "deny"
+enum_intrinsics_non_enums                  = "deny"
+ffi_unwind_calls                           = "deny"
+forgetting_copy_types                      = "deny"
+forgetting_references                      = "deny"
+improper_ctypes                            = "deny"
+improper_ctypes_definitions                = "deny"
+integer_to_ptr_transmutes                  = "deny"
+invalid_atomic_ordering                    = "deny"
+invalid_from_utf8                          = "deny"
+invalid_from_utf8_unchecked                = "deny"
+invalid_null_arguments                     = "deny"
+invalid_reference_casting                  = "deny"
+invalid_value                              = "deny"
+let_underscore_drop                        = "deny"
+let_underscore_lock                        = "deny"
+missing_abi                                = "deny"
+missing_unsafe_on_extern                   = "deny"
+mutable_transmutes                         = "deny"
+never_type_fallback_flowing_into_unsafe    = "deny"
+ptr_to_integer_transmute_in_consts         = "deny"
+static_mut_refs                            = "deny"
+tyvar_behind_raw_pointer                   = "deny"
+unconditional_panic                        = "deny"
+unconditional_recursion                    = "deny"
+undropped_manually_drops                   = "deny"
+uninhabited_static                         = "deny"
+unnecessary_transmutes                     = "deny"
+unpredictable_function_pointer_comparisons = "deny"
+unsafe_attr_outside_unsafe                 = "deny"
+unsafe_code                                = "deny"
+unsafe_op_in_unsafe_fn                     = "deny"
+unused_unsafe                              = "deny"
+useless_ptr_null_checks                    = "deny"
+
+# ── Everything else ────────────────────────────────────────────────────────
 missing_docs = "deny"
 missing_debug_implementations = "deny"
 unused_imports = "deny"
@@ -90,6 +206,7 @@ rust_2018_idioms = { level = "deny", priority = -1 }
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.100.1"
 description = "SharpLsp: The .NET Language Server Platform"
 license = "MIT"
 repository = "https://github.com/Nimblesite/SharpLsp"

@@ -39,7 +39,7 @@ fn task_delay_without_an_open_offers_and_applies_the_tasks_open() {
     let (_tmp, root_uri, file_uri, source) = create_fsharp_test_workspace();
     let unopened = format!("{source}{UNOPENED}");
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &unopened);
 
     // Interaction 1 — FS0039 is reported on the `Task.Delay` line, on either ident.

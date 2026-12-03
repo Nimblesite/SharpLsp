@@ -118,7 +118,7 @@ impl ProfilerHost {
         }
         self.pending.retain(|_, cancel| !cancel.is_closed());
         let (cancel, cancelled) = oneshot::channel();
-        let _ = self.pending.insert(req.id.clone(), cancel);
+        drop(self.pending.insert(req.id.clone(), cancel));
         let service = Arc::clone(&self.service);
         let (id, sender) = (req.id.clone(), sender.clone());
         drop(runtime.spawn(complete(service, id, method, params, cancelled, sender)));

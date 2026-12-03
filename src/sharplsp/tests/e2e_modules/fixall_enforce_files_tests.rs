@@ -45,7 +45,7 @@ fn enforcing_writes_editorconfig_files_without_losing_what_is_in_them() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(&root, root.join("Core").join("loop")).expect("link cycle");
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let alpha = root.join("Core").join("Alpha.fs");
     let alpha_uri = path_to_file_uri(&alpha);
     client.open_document(&alpha_uri, &unused_open_source("Core.Alpha"));

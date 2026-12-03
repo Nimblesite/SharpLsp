@@ -77,7 +77,7 @@ fn next() -> u64 {
 pub fn arrived(request: &Request, key: &str) {
     let entry = (next(), key.to_owned());
     let mut arrivals = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    let _ = arrivals.insert(request.id.to_string(), entry);
+    drop(arrivals.insert(request.id.to_string(), entry));
 }
 
 /// The protocol reader saw the document `key` open, change or close.
@@ -89,7 +89,7 @@ pub fn document_changed(key: &str) {
 /// `request` was answered; it is no longer in flight.
 pub fn finished(request: &Request) {
     let mut arrivals = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    let _ = arrivals.remove(&request.id.to_string());
+    drop(arrivals.remove(&request.id.to_string()));
 }
 
 /// Whether a superseded request is asked again: its document has not changed

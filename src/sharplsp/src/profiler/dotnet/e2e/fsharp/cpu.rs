@@ -283,7 +283,7 @@ async fn a_dead_pid_is_process_not_found_and_a_non_dotnet_pid_is_unsupported() {
 /// [PROF-EXPORT]: each export is written and names the F# hot function.
 fn assert_every_export_names_the_fsharp_function(report: &Value) {
     for key in ["speedscope_path", "flamegraph_path", "cpuprofile_path"] {
-        let _ = artifact(report, key);
+        drop(artifact(report, key));
     }
     let speedscope: Value = serde_json::from_str(
         &std::fs::read_to_string(artifact(report, "speedscope_path")).unwrap(),
@@ -327,7 +327,7 @@ fn assert_every_export_names_the_fsharp_function(report: &Value) {
 #[tokio::test(flavor = "multi_thread")]
 async fn heap_snapshots_during_a_cpu_session_name_every_type() {
     let mut h = harness().await;
-    let _ = h.fixture.send("work on");
+    drop(h.fixture.send("work on"));
     let cpu = call(
         &h.service,
         methods::CPU_START,

@@ -152,7 +152,7 @@ impl CpuControl {
                         error!(%error, "cannot flush the .NET profiling engine");
                         break;
                     }
-                    let _ = self.barriers.send(done);
+                    drop(self.barriers.send(done));
                 }
             }
         }

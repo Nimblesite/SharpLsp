@@ -13,7 +13,7 @@ fn test_full_stack_fsharp_user_session_medium_codebase() {
     require_dotnet();
     let ws = create_medium_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(ws.root_uri()));
+    drop(client.initialize_with_root(json!(ws.root_uri())));
     let domain_uri = path_to_vscode_uri(&ws.domain_path());
     let calculations_uri = path_to_vscode_uri(&ws.calculations_path());
     client.open_document(&domain_uri, DOMAIN_FS);
@@ -181,13 +181,13 @@ fn test_full_stack_fsharp_user_session_medium_codebase() {
     );
 
     // ── Live edit: inject a type error, pull diagnostics, then fix it ──
-    let _ = poll_error_diagnostics_until(
+    drop(poll_error_diagnostics_until(
         &mut client,
         &domain_uri,
         "diagnostics(clean baseline)",
         Duration::from_mins(1),
         <[Value]>::is_empty,
-    );
+    ));
     let broken_source = replace_line(
         DOMAIN_FS,
         fs_med_pos::CASH_ARM_LINE,
@@ -200,21 +200,21 @@ fn test_full_stack_fsharp_user_session_medium_codebase() {
                 && d["message"].as_str().is_some_and(|m| m.contains("decimal"))
         })
     };
-    let _ = poll_error_diagnostics_until(
+    drop(poll_error_diagnostics_until(
         &mut client,
         &domain_uri,
         "diagnostics(type error on the Cash arm)",
         Duration::from_mins(1),
         decimal_error_on_arm,
-    );
+    ));
     client.change_document(&domain_uri, 3, DOMAIN_FS);
-    let _ = poll_error_diagnostics_until(
+    drop(poll_error_diagnostics_until(
         &mut client,
         &domain_uri,
         "diagnostics(clean after revert)",
         Duration::from_mins(1),
         <[Value]>::is_empty,
-    );
+    ));
 
     // ── Rename charge → chargePayment across both files ──
     let prepare = position_request(

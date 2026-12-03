@@ -65,7 +65,7 @@ fn semantic_memo_repeats_answers_and_edits_end_the_requests_before_them() {
     require_dotnet();
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // 1. A repeat is the memo's answer: identical, and far inside the
@@ -250,9 +250,15 @@ fn a_large_references_answer_streams_as_partial_results() {
     require_dotnet();
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
     client.change_document(&file_uri, 2, &with_many_calls(&source, 450));
 
     // 1. `Dog.Speak` (line 17) has 450 calls: they arrive in chunks, and the
@@ -316,7 +322,7 @@ fn position_requests_outlast_a_storm_of_lost_watcher_events() {
     require_dotnet();
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
     let first =
         poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));

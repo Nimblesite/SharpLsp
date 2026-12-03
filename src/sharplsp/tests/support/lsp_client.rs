@@ -245,7 +245,7 @@ impl LspClient {
 impl Drop for LspClient {
     fn drop(&mut self) {
         drop(self.stdin.take());
-        let _ = self.child.wait();
+        drop(self.child.wait());
     }
 }
 

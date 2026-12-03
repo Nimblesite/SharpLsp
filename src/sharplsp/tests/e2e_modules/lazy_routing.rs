@@ -57,7 +57,12 @@ fn a_document_no_compiler_reads_leaves_the_latch_clear_and_csharp_starts_only_ro
     require_dotnet();
     let dir = tempfile::tempdir().expect("a folder of loose files");
     let mut client = rootless(dir.path());
-    let _ = open_loose(&mut client, dir.path(), "README.md", "# Notes\n");
+    drop(open_loose(
+        &mut client,
+        dir.path(),
+        "README.md",
+        "# Notes\n",
+    ));
     let app = open_loose(&mut client, dir.path(), "app.cs", APP);
     let text = hover_answered(&mut client, &app, 1, 25);
     assert!(

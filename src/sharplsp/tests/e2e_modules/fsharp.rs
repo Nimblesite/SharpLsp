@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn test_fsharp_file_errors_gracefully() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Module.fs";
     client.notify(
@@ -37,7 +37,7 @@ fn test_fsharp_file_errors_gracefully() {
 #[test]
 fn test_fsharp_fsx_extension() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fsx_uri = "file:///test/Script.fsx";
     client.notify(
@@ -66,7 +66,7 @@ fn test_fsharp_fsx_extension() {
 #[test]
 fn test_fsharp_fsi_extension() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fsi_uri = "file:///test/Signature.fsi";
     client.notify(
@@ -127,17 +127,17 @@ pub(super) fn ready_fsharp_client() -> (tempfile::TempDir, String, LspClient) {
 
     let (tmp, root_uri, file_uri, source) = create_fsharp_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     let (line, character) = fs_pos::CALCULATOR_MODULE;
-    let _ = poll_hover_until_ready(
+    drop(poll_hover_until_ready(
         &mut client,
         &file_uri,
         line,
         character,
         Duration::from_secs(90),
-    );
+    ));
 
     (tmp, file_uri, client)
 }
@@ -309,7 +309,7 @@ fn test_full_stack_fsharp_nuget_reference_resolves_no_false_errors() {
 
     let (_tmp, root_uri, file_uri, source) = create_fsharp_nuget_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Block until the FCS background project load completes. Hover on the local

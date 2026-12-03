@@ -109,7 +109,7 @@ fn fix_all_and_enforce_ide0007_fails_dotnet_build_on_new_explicit_type() {
     std::fs::write(&ec_path, seeded).expect("seed .editorconfig");
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(ws.root_uri()));
+    drop(client.initialize_with_root(json!(ws.root_uri())));
     let inventory_uri = path_to_file_uri(&ws.inventory_path());
     client.open_document(&inventory_uri, FIXALL_INVENTORY_CS);
     let _ready =
@@ -247,7 +247,7 @@ fn fsharp_fix_all_and_enforce_slspf0102_makes_a_new_unused_open_an_error() {
     require_dotnet();
     let (_tmp, root) = fixall_fsharp_tests::create_fsharp_fixall_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let alpha = root.join("Core").join("Alpha.fs");
     let alpha_uri = path_to_file_uri(&alpha);
     let source = fixall_fsharp_tests::unused_open_source("Core.Alpha");

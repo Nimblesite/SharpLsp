@@ -60,7 +60,7 @@ fn fsharp_fix_all_command_asks_scope_and_enforce_then_applies_and_reports() {
     require_dotnet();
     let (_tmp, root) = create_fsharp_fixall_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let alpha = root.join("Core").join("Alpha.fs");
     let alpha_uri = path_to_file_uri(&alpha);
     client.open_document(&alpha_uri, &unused_open_source("Core.Alpha"));

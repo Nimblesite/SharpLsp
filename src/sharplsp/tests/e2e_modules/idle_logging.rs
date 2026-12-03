@@ -58,11 +58,17 @@ fn idle_lines(temp: &std::path::Path, level: &std::ffi::OsStr) -> Vec<(String, S
         ("RUST_LOG", level),
     ];
     let mut client = LspClient::spawn_in_with_env(Stdio::null(), None, &env);
-    let _ = client.initialize_with_root(json!(path_to_file_uri(root.path())));
+    drop(client.initialize_with_root(json!(path_to_file_uri(root.path()))));
     for (name, line, character) in [("FSharp/Library.fs", 1, 6), ("CSharp/Library.cs", 1, 21)] {
         let uri = path_to_file_uri(&root.path().join(name));
         client.open_document(&uri, FILES.iter().find(|f| f.0 == name).expect("file").1);
-        let _ = poll_hover_until_ready(&mut client, &uri, line, character, Duration::from_mins(3));
+        drop(poll_hover_until_ready(
+            &mut client,
+            &uri,
+            line,
+            character,
+            Duration::from_mins(3),
+        ));
     }
     std::thread::sleep(Duration::from_secs(3));
     let before: Vec<(String, usize)> = logs(temp).into_iter().map(|(n, t)| (n, t.len())).collect();

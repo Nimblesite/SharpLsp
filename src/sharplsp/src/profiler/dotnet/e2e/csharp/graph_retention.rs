@@ -62,7 +62,7 @@ async fn a_new_snapshot_removes_the_graph_it_supersedes() {
         "Refs",
         "the latest graph still answers: {answer}"
     );
-    let _ = call(&service, methods::MEMORY_STOP, session).await;
+    drop(call(&service, methods::MEMORY_STOP, session).await);
     assert!(!heap.exists(), "stop removes the session's graphs");
     service.shutdown().await;
 }

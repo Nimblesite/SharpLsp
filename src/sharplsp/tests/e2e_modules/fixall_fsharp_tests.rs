@@ -113,7 +113,7 @@ fn fsharp_fix_all_remove_unused_open_document_project_solution_scope() {
     require_dotnet();
     let (_tmp, root) = create_fsharp_fixall_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let alpha = root.join("Core").join("Alpha.fs");
     let alpha_uri = path_to_file_uri(&alpha);
     client.open_document(&alpha_uri, &unused_open_source("Core.Alpha"));
@@ -209,7 +209,7 @@ fn fsharp_source_fix_all_on_save_offers_one_action_per_fix_key() {
     require_dotnet();
     let (_tmp, root) = create_fsharp_fixall_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let alpha_uri = path_to_file_uri(&root.join("Core").join("Alpha.fs"));
     client.open_document(&alpha_uri, THREE_UNUSED_OPENS);
     let _ready = poll_hover_until_ready(&mut client, &alpha_uri, 6, 5, Duration::from_secs(150));

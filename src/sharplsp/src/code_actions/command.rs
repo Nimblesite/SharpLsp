@@ -420,7 +420,7 @@ impl Progress {
         let cancel = CancellationToken::new();
         if let Some(token) = &token {
             if let Ok(mut live) = PROGRESS.lock() {
-                let _ = live.insert(token.to_string(), cancel.clone());
+                drop(live.insert(token.to_string(), cancel.clone()));
             }
             let begin = json!({"kind": "begin", "title": format!("Fix all: {title}"), "cancellable": true, "message": "Computing the fix"});
             notify(
@@ -436,7 +436,7 @@ impl Progress {
     fn end(&self, sender: &Sender<Message>) {
         if let Some(token) = &self.token {
             if let Ok(mut live) = PROGRESS.lock() {
-                let _ = live.remove(&token.to_string());
+                drop(live.remove(&token.to_string()));
             }
             notify(
                 sender,

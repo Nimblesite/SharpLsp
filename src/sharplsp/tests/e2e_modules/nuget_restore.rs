@@ -13,7 +13,7 @@ fn failed_nuget_restore_reports_progress_and_keeps_package_operations_usable() {
     for action in ["install", "uninstall"] {
         let notifications = edit_props(&mut client, &target, &props, action);
         let notifications = await_failed_restore(&mut client, notifications);
-        let _ = assert_failed_restore_progress(&notifications, &props);
+        drop(assert_failed_restore_progress(&notifications, &props));
         assert_installed_package_state(&mut client, &target, action);
     }
     client.shutdown_and_exit();

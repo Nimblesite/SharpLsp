@@ -185,8 +185,13 @@ mod tests {
 
         assert_eq!(release.version, "v0.26.0");
         assert_eq!(release.assets.len(), 1);
-        assert_eq!(release.assets[0].0, "sharplsp-linux-x64.tar.gz");
-        assert_eq!(release.assets[0].1, "https://github.com/x/y.tar.gz");
+        assert_eq!(
+            release.assets.first(),
+            Some(&(
+                "sharplsp-linux-x64.tar.gz".to_owned(),
+                "https://github.com/x/y.tar.gz".to_owned()
+            ))
+        );
     }
 
     #[test]

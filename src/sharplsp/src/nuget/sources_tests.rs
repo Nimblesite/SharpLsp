@@ -150,7 +150,7 @@ fn caching_a_document_drops_every_expired_one() {
         let mut entries = cache.lock().unwrap();
         for package in ["newtonsoft.json", "serilog", "dapper", "polly"] {
             let url = format!("https://feed/v3-flatcontainer/{package}/index.json");
-            let _ = entries.insert(url, (Instant::now(), Arc::new(package.to_string())));
+            drop(entries.insert(url, (Instant::now(), Arc::new(package.to_string()))));
         }
     }
     let runtime = tokio::runtime::Runtime::new().unwrap();

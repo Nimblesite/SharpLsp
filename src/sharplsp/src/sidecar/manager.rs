@@ -447,7 +447,7 @@ impl SidecarManager {
 
         // TODO [SIDECAR-STARTUP-ENDPOINT]: never unlink a pre-existing unowned socket.
         #[cfg(unix)]
-        let _ = tokio::fs::remove_file(&self.socket_path).await;
+        drop(tokio::fs::remove_file(&self.socket_path).await);
 
         info!(
             sidecar = %self.name,

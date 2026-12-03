@@ -359,10 +359,10 @@ where
     if let Ok(mut entries) = cache.lock() {
         let now = Instant::now();
         entries.retain(|_, (expires, _)| *expires > now);
-        let _ = entries.insert(
+        drop(entries.insert(
             key.to_string(),
             (Instant::now() + CACHE_TTL, Arc::clone(&value)),
-        );
+        ));
     }
     Ok(value)
 }

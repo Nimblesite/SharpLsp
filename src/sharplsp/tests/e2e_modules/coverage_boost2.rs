@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn test_document_highlight_on_fsharp_file_without_sidecar() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Highlight.fs";
     let fs_code = "module H\nlet x = 42\nlet y = x + 1\n";
@@ -37,7 +37,7 @@ fn test_document_highlight_on_fsharp_file_without_sidecar() {
 #[test]
 fn test_hover_on_fsharp_file_without_sidecar_returns_null() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/HoverTest.fs";
     let fs_code = "module HoverTest\nlet multiply a b = a * b\n";
@@ -71,7 +71,7 @@ fn test_hover_on_fsharp_file_without_sidecar_returns_null() {
 #[test]
 fn test_linked_editing_range_on_cs_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "public class Widget { public Widget() {} }";
     client.open_document(TEST_URI, code);
@@ -99,7 +99,7 @@ fn test_linked_editing_range_on_cs_file() {
 #[test]
 fn test_linked_editing_range_on_class_name_matches_constructor() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Class with matching constructor name — typical linked edit scenario.
     let code = "public class Button\n{\n    public Button() {}\n}";
@@ -153,7 +153,7 @@ fn test_pull_diagnostics_document_on_fsharp_file() {
 #[test]
 fn test_pull_diagnostics_workspace_with_previous_result_ids() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "workspace/diagnostic",
@@ -183,7 +183,7 @@ fn test_pull_diagnostics_workspace_with_previous_result_ids() {
 #[test]
 fn test_completely_unknown_request_returns_method_not_found_error() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request("sharplsp/nonExistentMethod", json!({"foo": "bar"}));
 

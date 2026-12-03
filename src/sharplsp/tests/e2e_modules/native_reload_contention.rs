@@ -68,7 +68,7 @@ EndGlobal"#,
     let root_uri = path_to_file_uri(&real_root);
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
 
     // The sidecar's completion notification is the signal that the workspace
     // loaded and native watching is armed — before it, no storm can start.

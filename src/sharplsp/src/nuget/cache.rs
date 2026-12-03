@@ -32,7 +32,7 @@ impl<V: Clone> TtlCache<V> {
             Some(value.clone())
         } else {
             drop(entry);
-            let _ = self.entries.remove(key);
+            drop(self.entries.remove(key));
             None
         }
     }
@@ -43,7 +43,7 @@ impl<V: Clone> TtlCache<V> {
     pub fn insert(&self, key: String, value: V) {
         self.entries
             .retain(|_, (_, inserted_at)| inserted_at.elapsed() < self.ttl);
-        let _ = self.entries.insert(key, (value, Instant::now()));
+        drop(self.entries.insert(key, (value, Instant::now())));
     }
 }
 

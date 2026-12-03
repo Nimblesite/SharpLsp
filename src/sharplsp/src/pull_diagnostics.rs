@@ -161,8 +161,8 @@ fn workspace_report(
     let fields = report
         .as_object_mut()
         .context("diagnostic report must be an object")?;
-    let _ = fields.insert("uri".to_owned(), json!(uri));
-    let _ = fields.insert("version".to_owned(), json!(version));
+    drop(fields.insert("uri".to_owned(), json!(uri)));
+    drop(fields.insert("version".to_owned(), json!(version)));
     Ok(report)
 }
 

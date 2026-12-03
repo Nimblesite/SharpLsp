@@ -32,9 +32,11 @@ pub fn deliver(response: &Response) -> bool {
     serde_json::to_value(response)
         .ok()
         .and_then(|mut frame| {
-            let _ = frame
-                .as_object_mut()?
-                .insert("jsonrpc".to_string(), json!("2.0"));
+            drop(
+                frame
+                    .as_object_mut()?
+                    .insert("jsonrpc".to_string(), json!("2.0")),
+            );
             Some(frame)
         })
         .and_then(|frame| serde_json::from_value(frame).ok())

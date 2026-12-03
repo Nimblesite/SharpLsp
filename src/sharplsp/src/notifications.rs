@@ -123,7 +123,7 @@ fn closed(uri: Uri, ctx: &mut DocumentContext<'_>) {
     debug!("Closed: {}", uri.as_str());
     pull_diagnostics::state::release_closed(&uri);
     ctx.vfs.close(&uri);
-    let _ = ctx.trees.remove(&uri);
+    drop(ctx.trees.remove(&uri));
     semantic_tokens::forget(uri.as_str());
     if pull_diagnostics::state::is_pull() {
         if let Err(error) = pull_diagnostics::changes::closed(&uri, ctx.runtime, ctx.sidecars) {
@@ -152,12 +152,12 @@ fn reparse(parsers: &TsParsers, trees: &mut HashMap<Uri, Tree>, uri: &Uri, sourc
     };
     match parsers.parse(lang, source, None) {
         Ok(tree) => {
-            let _ = trees.insert(uri.clone(), tree);
+            drop(trees.insert(uri.clone(), tree));
         }
         Err(e) => {
             // Remove stale tree so request handlers don't use a mismatched
             // old tree with the updated VFS content.
-            let _ = trees.remove(uri);
+            drop(trees.remove(uri));
             warn!("tree-sitter parse failed for {}: {e:#}", uri.as_str());
         }
     }

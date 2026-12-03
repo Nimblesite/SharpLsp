@@ -172,7 +172,7 @@ pub(crate) async fn open_workspace_locked(
     )
     .await?;
     let payload = rmp_serde::to_vec(target).context("serialize workspace path")?;
-    let _ = sidecar.request("workspace/open", payload).await?;
+    drop(sidecar.request("workspace/open", payload).await?);
     opened.settled = Some(SystemTime::now());
     sidecar.workspace_opened();
     info!("Workspace opened in {} sidecar", sidecar.name());

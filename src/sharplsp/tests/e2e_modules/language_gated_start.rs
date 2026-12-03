@@ -111,7 +111,7 @@ fn a_folder_with_no_dotnet_starts_no_compiler() {
     ]);
     let mut client = opened(&root);
 
-    let _ = open_loose(&mut client, &root, "notes.md", "# Notes\n");
+    drop(open_loose(&mut client, &root, "notes.md", "# Notes\n"));
     std::thread::sleep(SETTLE);
     assert_eq!(running(&client, CSHARP), 0, "#662: no C# code, no Roslyn");
     assert_eq!(running(&client, FSHARP), 0, "#662: no F# code, no FCS");

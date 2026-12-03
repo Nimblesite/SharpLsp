@@ -142,7 +142,7 @@ fn assert_dies_with_host(mut client: LspClient, log: &tempfile::NamedTempFile, s
     let tree = descendants(pid);
 
     client.child.kill().unwrap();
-    let _ = client.child.wait();
+    drop(client.child.wait());
 
     assert!(
         exits_within(pid, Duration::from_secs(10)),
@@ -170,7 +170,7 @@ fn test_fsharp_sidecar_dies_with_a_hard_killed_host() {
     let log = tempfile::NamedTempFile::new().unwrap();
     let (_tmp, root_uri, file_uri, source) = create_fsharp_test_workspace();
     let mut client = start_logging_to(&log);
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
     let ready = poll_hover_until_ready(&mut client, &file_uri, 3, 7, Duration::from_secs(90));
     assert!(
@@ -187,7 +187,7 @@ fn test_csharp_sidecar_dies_with_a_hard_killed_host() {
     let log = tempfile::NamedTempFile::new().unwrap();
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = start_logging_to(&log);
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
     let ready = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
     assert!(
@@ -204,7 +204,7 @@ fn test_fsharp_sidecar_acknowledges_shutdown_and_exits_on_its_own() {
     let log = tempfile::NamedTempFile::new().unwrap();
     let (_tmp, root_uri, file_uri, source) = create_fsharp_test_workspace();
     let mut client = start_logging_to(&log);
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // `Calculator` on `module Calculator =`: the F# sidecar is up and answering.
@@ -225,7 +225,7 @@ fn test_csharp_sidecar_acknowledges_shutdown_and_exits_on_its_own() {
     let log = tempfile::NamedTempFile::new().unwrap();
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = start_logging_to(&log);
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // `Calculator` on its class declaration: the C# sidecar is up and answering.

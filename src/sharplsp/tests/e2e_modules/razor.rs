@@ -277,13 +277,13 @@ fn assert_diagnostics_publish_as_razor(client: &mut LspClient, board: &str, text
         .contains("Idd"));
 
     client.change_document(board, 3, text);
-    let _ = poll_error_diagnostics_until(
+    drop(poll_error_diagnostics_until(
         client,
         board,
         "diagnostics(Board.razor) after the fix",
         Duration::from_mins(2),
         <[Value]>::is_empty,
-    );
+    ));
 }
 
 /// The Razor compiler's own diagnostics publish under `sharplsp-razor` with
@@ -335,7 +335,7 @@ fn assert_razor_compiler_diagnostics_publish(client: &mut LspClient, board: &str
         .contains("Badge"));
 
     client.change_document(board, 5, text);
-    let _ = poll_diagnostics_until(
+    drop(poll_diagnostics_until(
         client,
         board,
         "Razor diagnostics(Board.razor) after the fix",
@@ -345,7 +345,7 @@ fn assert_razor_compiler_diagnostics_publish(client: &mut LspClient, board: &str
                 .iter()
                 .any(|d| d["code"].as_str().is_some_and(|c| c.starts_with("RZ")))
         },
-    );
+    ));
 }
 
 /// Markup completion reaches the client with the compiler's documentation and

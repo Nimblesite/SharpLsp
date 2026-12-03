@@ -38,13 +38,13 @@ fn dedicated_formatters_remain_in_charge_for_fsharp_and_csharp() {
         } else {
             (3, 14)
         };
-        let _ = poll_hover_until_ready(
+        drop(poll_hover_until_ready(
             &mut client,
             &uri,
             position.0,
             position.1,
             Duration::from_secs(90),
-        );
+        ));
         for method in [
             "textDocument/formatting",
             "textDocument/rangeFormatting",

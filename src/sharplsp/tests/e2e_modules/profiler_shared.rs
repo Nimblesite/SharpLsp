@@ -50,7 +50,7 @@ fn install_atomically(from: &std::path::Path, to: &std::path::Path) {
     let staged = to.with_file_name(format!(".{name}.{}.staged", std::process::id()));
     let _ = std::fs::copy(from, &staged).expect("stage engine file");
     if let Err(error) = std::fs::rename(&staged, to) {
-        let _ = std::fs::remove_file(&staged);
+        drop(std::fs::remove_file(&staged));
         // Windows refuses to replace a file a running engine holds open; that is
         // fine only when another test already installed the same bytes.
         assert!(
@@ -117,8 +117,8 @@ impl Target {
 
 impl Drop for Target {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        drop(self.child.kill());
+        drop(self.child.wait());
     }
 }
 

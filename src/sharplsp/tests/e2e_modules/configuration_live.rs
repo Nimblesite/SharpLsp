@@ -327,12 +327,12 @@ impl LiveSession {
         let deadline = Instant::now() + limit;
         while !done(self) {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            let _ = observed_request(
+            drop(observed_request(
                 &mut self.client,
                 "sharplsp/configuration",
                 json!({}),
                 &mut self.traffic,
-            );
+            ));
             std::thread::sleep(Duration::from_millis(200));
         }
     }

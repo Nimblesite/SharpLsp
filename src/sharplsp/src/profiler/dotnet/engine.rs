@@ -252,7 +252,7 @@ mod tests {
             return;
         };
         let path = dir.path().join("engine");
-        let _ = std::fs::write(&path, b"");
+        drop(std::fs::write(&path, b""));
         assert_eq!(Engine::new(Some(path.clone())).locate().ok(), Some(path));
     }
 

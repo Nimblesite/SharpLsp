@@ -155,7 +155,9 @@ fn apply(
 
     for pkg in shared {
         let version = pkg.version.clone().unwrap_or_default();
-        let _ = edit::add_package(sidecar, runtime, &props_str, &pkg.id, &version, element)?;
+        drop(edit::add_package(
+            sidecar, runtime, &props_str, &pkg.id, &version, element,
+        )?);
         let from_projects =
             strip_from_projects(&pkg.projects, &pkg.id, &mut modified, sidecar, runtime)?;
         moved.push(MovedPackage {

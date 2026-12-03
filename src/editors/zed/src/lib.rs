@@ -162,9 +162,12 @@ mod tests {
 
         let layer = client_layer(settings.clone());
 
-        assert_eq!(layer["sharplsp"], settings);
+        assert_eq!(layer.get("sharplsp"), Some(&settings));
         assert_eq!(layer.as_object().map(zed::serde_json::Map::len), Some(1));
-        assert_eq!(layer["sharplsp"]["debug"]["exceptions"]["break_on"], "all");
+        assert_eq!(
+            layer.pointer("/sharplsp/debug/exceptions/break_on"),
+            Some(&json!("all"))
+        );
     }
 
     /// `initialize` and every settings change carry `lsp.sharplsp.settings`
@@ -206,13 +209,22 @@ mod manifest_tests {
             .unwrap_or_else(|error| panic!("Cargo.toml must parse: {error}"))
     }
 
+    /// The value at `keys` under `table`, without the panicking `Index`.
+    fn at<'a>(table: &'a toml::Table, keys: &[&str]) -> Option<&'a toml::Value> {
+        let (first, rest) = keys.split_first()?;
+        rest.iter()
+            .try_fold(table.get(*first)?, |value, key| value.get(*key))
+    }
+
     /// The registry entry's `version` must equal the manifest's at the pinned commit,
     /// and the crate is versioned with it so the two can never drift apart.
     #[test]
     fn the_manifest_and_crate_share_one_numeric_version() {
-        let version = manifest()["version"].as_str().map(str::to_owned);
-        let crate_version = crate_manifest()["package"]["version"]
-            .as_str()
+        let version = at(&manifest(), &["version"])
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned);
+        let crate_version = at(&crate_manifest(), &["package", "version"])
+            .and_then(toml::Value::as_str)
             .map(str::to_owned);
 
         assert_eq!(
@@ -234,7 +246,9 @@ mod manifest_tests {
     #[test]
     fn the_id_follows_the_registry_naming_rules() {
         let manifest = manifest();
-        let id = manifest["id"].as_str().unwrap_or_default();
+        let id = at(&manifest, &["id"])
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default();
 
         assert!(id.ends_with("-lsp"), "{id}");
         assert!(!id.contains("zed") && !id.contains("extension"), "{id}");
@@ -242,9 +256,12 @@ mod manifest_tests {
             id.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
             "kebab-case: {id}"
         );
-        assert_eq!(manifest["schema_version"].as_integer(), Some(1));
         assert_eq!(
-            manifest["repository"].as_str(),
+            at(&manifest, &["schema_version"]).and_then(toml::Value::as_integer),
+            Some(1)
+        );
+        assert_eq!(
+            at(&manifest, &["repository"]).and_then(toml::Value::as_str),
             Some(format!("https://github.com/{REPOSITORY}").as_str())
         );
     }
@@ -256,17 +273,23 @@ mod manifest_tests {
     #[test]
     fn the_server_attaches_to_the_csharp_fsharp_and_razor_languages() {
         let manifest = manifest();
-        let server = &manifest["language_servers"][LANGUAGE_SERVER];
+        let server = |keys: &[&str]| {
+            let path = [&["language_servers", LANGUAGE_SERVER], keys].concat();
+            at(&manifest, &path).and_then(toml::Value::as_str)
+        };
 
-        let languages: Vec<&str> = server["languages"]
-            .as_array()
-            .map(|names| names.iter().filter_map(toml::Value::as_str).collect())
-            .unwrap_or_default();
+        let languages: Vec<&str> = at(
+            &manifest,
+            &["language_servers", LANGUAGE_SERVER, "languages"],
+        )
+        .and_then(toml::Value::as_array)
+        .map(|names| names.iter().filter_map(toml::Value::as_str).collect())
+        .unwrap_or_default();
         assert_eq!(languages, ["CSharp", "FSharp", "Razor"]);
-        assert_eq!(server["language_ids"]["CSharp"].as_str(), Some("csharp"));
-        assert_eq!(server["language_ids"]["FSharp"].as_str(), Some("fsharp"));
-        assert_eq!(server["language_ids"]["Razor"].as_str(), Some("razor"));
-        assert_eq!(server["name"].as_str(), Some("SharpLsp"));
+        assert_eq!(server(&["language_ids", "CSharp"]), Some("csharp"));
+        assert_eq!(server(&["language_ids", "FSharp"]), Some("fsharp"));
+        assert_eq!(server(&["language_ids", "Razor"]), Some("razor"));
+        assert_eq!(server(&["name"]), Some("SharpLsp"));
     }
 
     /// The extension provides a language server and nothing else: grammars belong to
@@ -284,8 +307,8 @@ mod manifest_tests {
             assert!(!manifest.contains_key(key), "{key} must not be declared");
         }
         assert_eq!(
-            manifest["language_servers"]
-                .as_table()
+            at(&manifest, &["language_servers"])
+                .and_then(toml::Value::as_table)
                 .map(toml::Table::len),
             Some(1)
         );
@@ -295,16 +318,23 @@ mod manifest_tests {
     #[test]
     fn downloads_are_limited_to_the_release_repository() {
         let manifest = manifest();
-        let capabilities = manifest["capabilities"]
-            .as_array()
+        let capabilities = at(&manifest, &["capabilities"])
+            .and_then(toml::Value::as_array)
             .cloned()
             .unwrap_or_default();
 
         assert_eq!(capabilities.len(), 1, "{capabilities:?}");
-        assert_eq!(capabilities[0]["kind"].as_str(), Some("download_file"));
-        assert_eq!(capabilities[0]["host"].as_str(), Some("github.com"));
-        let path: Vec<&str> = capabilities[0]["path"]
-            .as_array()
+        let capability = |key: &str| capabilities.first().and_then(|c| c.get(key));
+        assert_eq!(
+            capability("kind").and_then(toml::Value::as_str),
+            Some("download_file")
+        );
+        assert_eq!(
+            capability("host").and_then(toml::Value::as_str),
+            Some("github.com")
+        );
+        let path: Vec<&str> = capability("path")
+            .and_then(toml::Value::as_array)
             .map(|segments| segments.iter().filter_map(toml::Value::as_str).collect())
             .unwrap_or_default();
         let mut expected: Vec<&str> = REPOSITORY.split('/').collect();
@@ -321,7 +351,7 @@ mod manifest_tests {
         assert!(
             licence.starts_with("MIT License"),
             "{}",
-            &licence[..licence.len().min(40)]
+            licence.chars().take(40).collect::<String>()
         );
         assert!(licence.contains("Permission is hereby granted, free of charge"));
         assert_eq!(

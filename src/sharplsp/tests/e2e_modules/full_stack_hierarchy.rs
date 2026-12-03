@@ -8,10 +8,16 @@ fn test_full_stack_prepare_type_hierarchy() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // Prepare on ICalculator interface (line 42, char 18).
     let resp = client.request(
@@ -47,10 +53,16 @@ fn test_full_stack_type_hierarchy_supertypes() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "typeHierarchy/supertypes",
@@ -89,10 +101,16 @@ fn test_full_stack_type_hierarchy_subtypes() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "typeHierarchy/subtypes",

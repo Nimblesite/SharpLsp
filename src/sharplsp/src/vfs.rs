@@ -43,14 +43,14 @@ impl Vfs {
     /// Open a document (textDocument/didOpen).
     pub fn open(&self, uri: Uri, version: i32, text: String) {
         let canonical_path = canonical_native_path(&uri);
-        let _ = self.documents.insert(
+        drop(self.documents.insert(
             uri,
             DocumentState {
                 content: text,
                 version,
                 canonical_path,
             },
-        );
+        ));
     }
 
     /// Apply a full-content change (textDocument/didChange with full sync).
@@ -63,7 +63,7 @@ impl Vfs {
 
     /// Close a document (textDocument/didClose).
     pub fn close(&self, uri: &Uri) {
-        let _ = self.documents.remove(uri);
+        drop(self.documents.remove(uri));
     }
 
     /// Get the current content of a document.

@@ -122,7 +122,7 @@ fn hover_through_configured_solution(solution_path: &str) {
         create_multi_solution_workspace_naming(Some(solution_path));
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Hover on the "Calculator" class name (line 2, char 14).
@@ -199,7 +199,7 @@ fn test_full_stack_ambiguous_root_shows_error_until_settings_choose_a_solution()
     let (_tmp, root_uri, file_uri, source) = create_multi_solution_workspace(false);
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
 
     let shown = client.wait_for_notification("window/showMessage", Duration::from_mins(2));
     assert_eq!(
@@ -250,7 +250,7 @@ fn test_full_stack_solution_picker_client_gets_no_ambiguity_error() {
     let (tmp, root_uri, file_uri, source) = create_multi_solution_workspace(false);
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_options(json!(root_uri), json!({ "solutionPicker": true }));
+    drop(client.initialize_with_options(json!(root_uri), json!({ "solutionPicker": true })));
 
     let solution = std::fs::canonicalize(tmp.path().join("app").join("App.sln")).unwrap();
     let picked = client.request(

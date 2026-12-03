@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn test_folding_ranges_basic() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
     let resp = client.request(
@@ -39,7 +39,7 @@ fn test_folding_ranges_basic() {
 #[test]
 fn test_folding_ranges_using_directives() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "using System;\nusing System.Collections.Generic;\n\npublic class Foo\n{\n}\n";
     client.open_document(TEST_URI, code);
@@ -88,7 +88,7 @@ fn test_folding_ranges_using_directives() {
 #[test]
 fn test_folding_ranges_empty_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, EMPTY_FILE);
 
     let resp = client.request(
@@ -105,7 +105,7 @@ fn test_folding_ranges_empty_file() {
 #[test]
 fn test_folding_range_on_unopened_document() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "textDocument/foldingRange",
@@ -120,7 +120,7 @@ fn test_folding_range_on_unopened_document() {
 #[test]
 fn test_folding_ranges_multiline_comment() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "/* This is a\n   multi-line\n   comment */\npublic class Foo\n{\n}\n";
     client.open_document(TEST_URI, code);
@@ -149,7 +149,7 @@ fn test_folding_ranges_multiline_comment() {
 #[test]
 fn test_folding_ranges_switch_body() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = r"public class Foo
 {
@@ -185,7 +185,7 @@ fn test_folding_ranges_switch_body() {
 #[test]
 fn test_folding_range_on_fsharp_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Module.fs";
     client.notify(

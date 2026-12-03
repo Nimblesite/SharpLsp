@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn test_hover_on_class_method_property_field() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "\
 public class Calculator
@@ -64,7 +64,7 @@ public class Calculator
 #[test]
 fn test_hover_on_all_comment_styles_returns_null() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "\
 // single-line comment
@@ -121,7 +121,7 @@ public class Foo { }";
 #[test]
 fn test_hover_across_multiple_documents() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let uri_a = "file:///test/A.cs";
     let uri_b = "file:///test/B.cs";
@@ -166,7 +166,7 @@ fn test_hover_across_multiple_documents() {
 #[test]
 fn test_hover_edit_hover_cycle() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Open with class Alpha — validate symbols + hover.
     client.open_document(TEST_URI, "public class Alpha { }");
@@ -209,7 +209,7 @@ fn test_hover_edit_hover_cycle() {
 #[test]
 fn test_hover_on_fresh_comment_only_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Open a fresh file that is entirely a comment.
     let comment_uri = "file:///test/CommentOnly.cs";
@@ -256,7 +256,7 @@ fn test_hover_on_fresh_comment_only_file() {
 #[test]
 fn test_hover_response_validates_lsp_shape() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, "public class Widget { }");
 
@@ -313,7 +313,7 @@ fn test_hover_response_validates_lsp_shape() {
 #[test]
 fn test_hover_unopened_then_open_then_hover() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Hover on a document that has not been opened.
     let resp1 = hover(&mut client, "file:///ghost/NotOpen.cs", 0, 0);
@@ -350,7 +350,7 @@ fn test_hover_unopened_then_open_then_hover() {
 #[test]
 fn test_hover_interleaved_with_other_requests() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "\
 namespace Interleaved

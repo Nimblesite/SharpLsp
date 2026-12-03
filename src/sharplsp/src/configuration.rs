@@ -211,7 +211,12 @@ impl Configuration {
             return Ok(());
         };
         ensure!(layer.is_object(), "settings.sharplsp must be an object");
-        let _ = resolve(&self.root, user_config_file().as_deref(), layer, json!({}))?;
+        drop(resolve(
+            &self.root,
+            user_config_file().as_deref(),
+            layer,
+            json!({}),
+        )?);
         self.client = layer.clone();
         Ok(())
     }

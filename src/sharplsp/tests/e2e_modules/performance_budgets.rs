@@ -74,7 +74,7 @@ fn hover_completion_and_memory_meet_their_budgets() {
     );
 
     // 2. The first hover after the solution loads.
-    let _ = ask_until_ready(&mut client, &file_uri, at(0, "Shape0()"));
+    drop(ask_until_ready(&mut client, &file_uri, at(0, "Shape0()")));
     let started = Instant::now();
     let cold = ask(&mut client, hover, &file_uri, at(0, "Shape0()"));
     let cold_hover = started.elapsed();
@@ -140,9 +140,9 @@ fn hover_completion_and_memory_meet_their_budgets() {
     let before = compiler_megabytes(&client);
     for round in 0..10 {
         client.change_document(&file_uri, 2 + round, &source);
-        let _ = timed(USED, |n| {
+        drop(timed(USED, |n| {
             ask(&mut client, hover, &file_uri, at(n, &format!("Shape{n}()")))
-        });
+        }));
     }
     let (compiler, host) = (compiler_megabytes(&client), host_megabytes(&client));
     eprintln!("bench: compiler {before} MB before, {compiler} MB after 400 hovers; host {host} MB");

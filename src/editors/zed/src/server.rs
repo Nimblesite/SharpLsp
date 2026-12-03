@@ -137,7 +137,7 @@ fn offline(host: &impl Host, target: Target) -> Option<String> {
 fn prune(host: &impl Host, keep: &str) {
     for dir in host.entries() {
         if dir.starts_with(DOWNLOAD_PREFIX) && dir != keep {
-            let _ = host.remove(&dir);
+            drop(host.remove(&dir));
         }
     }
 }
@@ -236,12 +236,12 @@ mod tests {
         assert_eq!(cache.as_deref(), Some(server));
         let calls = host.calls();
         assert_eq!(
-            calls[..4],
-            ["which", "Checking", "latest_release", "Downloading"]
+            calls.get(..4),
+            Some(&["which", "Checking", "latest_release", "Downloading"].map(String::from)[..])
         );
         assert_eq!(
-            calls[4],
-            format!("download {url} -> sharplsp-v0.26.0 zip=false")
+            calls.get(4),
+            Some(&format!("download {url} -> sharplsp-v0.26.0 zip=false"))
         );
         let chmod: Vec<&String> = calls
             .iter()
