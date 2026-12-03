@@ -112,9 +112,7 @@ pub(crate) fn handle_request(
         ResolveCompletionItem::METHOD => {
             semantic::completion::handle_completion_resolve(req, runtime, sidecar)
         }
-        // Formatting intentionally disabled — use CSharpier (C#) / Fantomas via Ionide (F#).
-        // Handler code is sequestered in src/sharplsp/src/formatting.rs
-        // (see docs/formatting/README.md).
+        // No formatting route: CSharpier and Fantomas own it (docs/formatting/README.md).
         // Semantic tokens
         SemanticTokensFullRequest::METHOD => semantic_tokens::handle_full(req, runtime, sidecar),
         SemanticTokensRangeRequest::METHOD => semantic_tokens::handle_range(req, runtime, sidecar),

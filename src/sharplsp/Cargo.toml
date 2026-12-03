@@ -9,11 +9,6 @@ license = { workspace = true }
 repository = { workspace = true }
 readme = { workspace = true }
 
-[features]
-# Sequestered formatting module (Roslyn + Fantomas). Disabled by default.
-# Use CSharpier for C# and Fantomas via Ionide for F# instead.
-formatting = []
-
 [dependencies]
 # Version dispatch — Shipwright binary version contract [DIST-VERSION-OUTPUT]
 shipwright = "0.11"

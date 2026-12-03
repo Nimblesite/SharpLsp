@@ -20,10 +20,6 @@ mod dispatch;
 mod document_kind;
 mod document_symbols;
 mod folding;
-// Formatting module is sequestered — not wired into the LSP server.
-// Use CSharpier (C#) / Fantomas via Ionide (F#). See docs/formatting/README.md.
-#[cfg(feature = "formatting")]
-mod formatting;
 mod handlers;
 mod hierarchy;
 mod hot_reload;

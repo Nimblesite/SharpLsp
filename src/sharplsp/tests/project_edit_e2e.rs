@@ -12,14 +12,6 @@
     reason = "test code — panics are the correct failure mode"
 )]
 #![expect(
-    clippy::indexing_slicing,
-    reason = "test code — JSON indexing panics are acceptable test failures"
-)]
-#![expect(
-    clippy::panic,
-    reason = "test code — panics are the correct failure mode"
-)]
-#![expect(
     unused_results,
     reason = "test code — initialize() return values are intentionally discarded"
 )]

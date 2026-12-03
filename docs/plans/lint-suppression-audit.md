@@ -47,3 +47,8 @@ Every lint suppression in SharpLsp is either removed with the code fixed, or kep
 ### Step 6 — `startup.rs` (lead)
 - Start-up and shutdown phases moved (not copied) from `main.rs` to `src/sharplsp/src/startup.rs`: main.rs 712 → 396 lines, startup.rs 336. Explicit imports; helpers only `startup` uses are private. Clippy clean; 444 bin tests pass.
 - Pi paused: `zai/glm-5.4` and `kimi-coding/k3.1-pro` both out of quota (429); the lead continues the audit.
+
+### Step 7 — lead: test-code config, dead formatting module
+- `clippy.toml`: `allow-{expect,indexing-slicing,panic,unwrap}-in-tests` — one documented setting replaces 108 copied `#[expect]`s in `#[cfg(test)]` modules and `#[test]` fns. Production code stays denied; integration-crate helpers outside `#[test]` keep their crate-level expects.
+- `src/sharplsp/src/formatting.rs` `#![allow(dead_code)]` → REMOVED by deleting the dead module and its never-enabled `formatting` feature (dead code is deleted, not suppressed).
+- Remaining (to do): `dispatch.rs` `too_many_arguments` + `too_many_lines` (weak reasons → request-context struct + per-area sub-dispatchers); `tests/e2e_modules/mod.rs` `allow(dead_code)` "future tests" and `allow(too_many_lines)`; `needless_pass_by_value` test helpers; `unused_results` in test crates; C#/F# dead formatting stack (`FormattingResolver`, sidecar handlers, `[ExcludeFromCodeCoverage]`).
