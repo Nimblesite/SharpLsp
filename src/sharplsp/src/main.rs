@@ -325,21 +325,18 @@ fn main_loop(
                 if diagnostic_requests.dispatch(&req, runtime, settled)? {
                     continue;
                 }
-                let (method, started) = (req.method.clone(), std::time::Instant::now());
-                let answered = telemetry::request_span(&method).in_scope(|| {
-                    dispatch::handle_request(
-                        req,
+                dispatch::answer(
+                    req,
+                    dispatch::RequestContext {
                         vfs,
-                        &parsers,
-                        &trees,
+                        parsers: &parsers,
+                        trees: &trees,
                         connection,
                         runtime,
-                        csharp_sidecar,
-                        fsharp_sidecar,
-                    )
-                });
-                telemetry::record_request(&method, started.elapsed(), answered.is_ok());
-                answered?;
+                        csharp: csharp_sidecar,
+                        fsharp: fsharp_sidecar,
+                    },
+                )?;
             }
             Message::Notification(notif) => {
                 let Some(notif) = service_notifications::route(

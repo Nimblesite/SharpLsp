@@ -19,7 +19,7 @@ use lsp_types::{
         WorkspaceSymbolRequest,
     },
 };
-use tracing::{debug, error, warn};
+use tracing::{debug, error};
 
 use crate::diagnostic_publish::{
     converge_provisional_publication, republish_open_diagnostics, sidecar_for_uri,
@@ -28,69 +28,122 @@ use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::vfs::Vfs;
 use crate::{
-    call_hierarchy, code_actions, document_symbols, handlers, hierarchy, hot_reload,
-    import_command, inlay_hints, nuget, project_edit, project_sources, razor, semantic,
-    semantic_tokens, signature_help, solution_load, sort_members, statement_stop, target_framework,
-    type_hierarchy, workspace_symbol_query, workspace_symbols,
+    call_hierarchy, code_actions, document_symbols, handlers, hierarchy, inlay_hints, nuget, razor,
+    semantic, semantic_tokens, signature_help, solution_load, target_framework, type_hierarchy,
+    workspace_symbol_query,
 };
 
+mod custom;
+
+use custom::handle_custom_request;
+
+/// What every route reads besides the request itself.
+#[derive(Clone, Copy)]
+pub(crate) struct RequestContext<'a> {
+    /// The shared document store.
+    pub(crate) vfs: &'a Arc<Vfs>,
+    /// The tree-sitter parsers.
+    pub(crate) parsers: &'a TsParsers,
+    /// The cached syntax trees of open documents.
+    pub(crate) trees: &'a Trees,
+    /// The client connection responses go out on.
+    pub(crate) connection: &'a Connection,
+    /// The runtime sidecar calls run on.
+    pub(crate) runtime: &'a tokio::runtime::Runtime,
+    /// The C# sidecar, when C# is enabled.
+    pub(crate) csharp: Option<&'a Arc<SidecarManager>>,
+    /// The F# sidecar, when F# is enabled.
+    pub(crate) fsharp: Option<&'a Arc<SidecarManager>>,
+}
+
+/// A route's answer, or the request handed back for the next route.
+type Routed = std::result::Result<Result<serde_json::Value>, Request>;
+
+/// Answer `req` inside its telemetry span, recording its duration and outcome.
+pub(crate) fn answer(req: Request, ctx: RequestContext<'_>) -> Result<()> {
+    let (method, started) = (req.method.clone(), std::time::Instant::now());
+    let answered = crate::telemetry::request_span(&method).in_scope(|| handle_request(req, ctx));
+    crate::telemetry::record_request(&method, started.elapsed(), answered.is_ok());
+    answered
+}
+
 /// Dispatch an incoming LSP request to the appropriate handler.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "dispatcher passes per-request context; extracting a struct adds indirection for no benefit"
-)]
-#[expect(
-    clippy::too_many_lines,
-    reason = "match dispatch table is inherently long; splitting it would hurt readability"
-)]
-pub(crate) fn handle_request(
-    req: Request,
-    vfs: &Arc<Vfs>,
-    parsers: &TsParsers,
-    trees: &Trees,
-    connection: &Connection,
-    runtime: &tokio::runtime::Runtime,
-    csharp_sidecar: Option<&Arc<SidecarManager>>,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<()> {
+fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
+    let (runtime, sender) = (ctx.runtime, &ctx.connection.sender);
     // `MSBuild` code actions answer from their own task. [PKG-VULN-FIX]
-    if nuget::vulnerability::spawn_msbuild_actions(&req, runtime, &connection.sender) {
+    if nuget::vulnerability::spawn_msbuild_actions(&req, runtime, sender) {
         return Ok(());
     }
     // Fix all waits on the user, so it answers from its own task. [FIXALL-LSP]
-    let sidecars = [csharp_sidecar, fsharp_sidecar];
-    if code_actions::command::dispatch(&req, runtime, sidecars, vfs, &connection.sender) {
+    let sidecars = [ctx.csharp, ctx.fsharp];
+    if code_actions::command::dispatch(&req, runtime, sidecars, ctx.vfs, sender) {
         return Ok(());
     }
-    let id = req.id.clone();
-    let method = req.method.clone();
+    let (id, method) = (req.id.clone(), req.method.clone());
     let document_uri = request_document_uri(&req.params);
-    // The sidecar that owns the request's document; every semantic arm uses it.
-    let sidecar = pick_sidecar(&req, csharp_sidecar, fsharp_sidecar);
+    let result = route(req, ctx);
+    // BEFORE the response is sent: a semantic answer computed from an
+    // upgraded tier-1 compilation must never reach the editor while the
+    // published diagnostics still show the tier-2 placeholder.
+    // [SCRIPT-FILEBASED-REFERENCES-FALLBACK], [DIAG-PUSH-GATE]
+    if result.is_ok() && reveals_semantic_state(&method) {
+        converge_provisional_publication(
+            document_uri.as_ref(),
+            runtime.handle(),
+            ctx.csharp,
+            ctx.fsharp,
+            sender,
+        );
+    }
+    sender.send(Message::Response(request_response(id, &method, result)))?;
+    Ok(())
+}
 
-    let result = match req.method.as_str() {
-        // Syntax-only (tree-sitter, Rust) for C#; documentSymbol for F# is
-        // deliberately served by the sidecar's FCS items (richer symbol data
-        // than a syntax tree can give). The other syntax features —
-        // foldingRange, selectionRange, linkedEditingRange — run on the F#
-        // tree-sitter grammar for both languages. Razor has no grammar, so the
-        // C# sidecar answers every one of its syntax requests, selection
-        // ranges chained out to the whole document.
-        // [SHARPLSP-FEATURES-NAVIGATION] [RAZOR-ARCHITECTURE-ROUTING]
+/// Hand `req` to the first route that owns its method; the sidecar that owns
+/// the request's document serves every semantic route.
+fn route(req: Request, ctx: RequestContext<'_>) -> Result<serde_json::Value> {
+    let sidecar = pick_sidecar(&req, ctx.csharp, ctx.fsharp);
+    syntax_route(req, ctx, sidecar)
+        .or_else(|req| semantic_route(req, ctx, sidecar))
+        .or_else(|req| hierarchy_route(req, ctx, sidecar))
+        .or_else(|req| workspace_route(req, ctx, sidecar))
+        .unwrap_or_else(|req| handle_custom_request(req, ctx))
+}
+
+/// Syntax-only (tree-sitter, Rust) for C#; documentSymbol for F# is
+/// deliberately served by the sidecar's FCS items (richer symbol data than a
+/// syntax tree can give). The other syntax features — foldingRange,
+/// selectionRange, linkedEditingRange — run on the F# tree-sitter grammar for
+/// both languages. Razor has no grammar, so the C# sidecar answers every one
+/// of its syntax requests, selection ranges chained out to the whole document.
+/// [SHARPLSP-FEATURES-NAVIGATION] [RAZOR-ARCHITECTURE-ROUTING]
+fn syntax_route(
+    req: Request,
+    ctx: RequestContext<'_>,
+    sidecar: Option<&Arc<SidecarManager>>,
+) -> Routed {
+    let RequestContext {
+        vfs,
+        parsers,
+        trees,
+        runtime,
+        csharp,
+        ..
+    } = ctx;
+    let razor = request_lang(&req) == Some(LangId::Razor);
+    Ok(match req.method.as_str() {
         DocumentSymbolRequest::METHOD => match request_lang(&req) {
             Some(LangId::FSharp | LangId::Razor) => {
                 document_symbols::handle_via_sidecar(req, runtime, sidecar)
             }
             _ => handlers::handle_document_symbols(req, vfs, parsers, trees),
         },
-        FoldingRangeRequest::METHOD if request_lang(&req) == Some(LangId::Razor) => {
-            razor::handle_folding_ranges(req, runtime, csharp_sidecar)
+        FoldingRangeRequest::METHOD if razor => razor::handle_folding_ranges(req, runtime, csharp),
+        SelectionRangeRequest::METHOD if razor => {
+            razor::handle_selection_ranges(req, runtime, csharp)
         }
-        SelectionRangeRequest::METHOD if request_lang(&req) == Some(LangId::Razor) => {
-            razor::handle_selection_ranges(req, runtime, csharp_sidecar)
-        }
-        LinkedEditingRange::METHOD if request_lang(&req) == Some(LangId::Razor) => {
-            razor::handle_linked_editing_range(req, runtime, csharp_sidecar)
+        LinkedEditingRange::METHOD if razor => {
+            razor::handle_linked_editing_range(req, runtime, csharp)
         }
         FoldingRangeRequest::METHOD => handlers::handle_folding_ranges(req, vfs, parsers, trees),
         SelectionRangeRequest::METHOD => {
@@ -99,7 +152,20 @@ pub(crate) fn handle_request(
         LinkedEditingRange::METHOD => {
             handlers::handle_linked_editing_range(req, vfs, parsers, trees)
         }
-        // Semantic (sidecar)
+        _ => return Err(req),
+    })
+}
+
+/// Completion, tokens, hints, signatures, rename and code actions: the
+/// document's own compiler answers. No formatting route: `CSharpier` and
+/// Fantomas own it (`docs/formatting/README.md`).
+fn semantic_route(
+    req: Request,
+    ctx: RequestContext<'_>,
+    sidecar: Option<&Arc<SidecarManager>>,
+) -> Routed {
+    let RequestContext { vfs, runtime, .. } = ctx;
+    Ok(match req.method.as_str() {
         Completion::METHOD => {
             if serde_json::from_value(req.params.clone())
                 .is_ok_and(|params| razor::is_markup_trigger_outside_razor(&params))
@@ -112,22 +178,34 @@ pub(crate) fn handle_request(
         ResolveCompletionItem::METHOD => {
             semantic::completion::handle_completion_resolve(req, runtime, sidecar)
         }
-        // No formatting route: CSharpier and Fantomas own it (docs/formatting/README.md).
-        // Semantic tokens
         SemanticTokensFullRequest::METHOD => semantic_tokens::handle_full(req, runtime, sidecar),
         SemanticTokensRangeRequest::METHOD => semantic_tokens::handle_range(req, runtime, sidecar),
         SemanticTokensFullDeltaRequest::METHOD => {
             semantic_tokens::handle_delta(req, runtime, sidecar)
         }
-        // Inlay hints
         InlayHintRequest::METHOD => inlay_hints::handle_inlay_hint(req, runtime, sidecar, vfs),
-        // Signature help [SHARPLSP-FEATURES-INTELLIGENCE]
+        // [SHARPLSP-FEATURES-INTELLIGENCE]
         SignatureHelpRequest::METHOD => signature_help::handle(req, runtime, sidecar),
-        // Rename — [RENAME-PREPARE], [RENAME-APPLY], [RENAME-CROSSLANGUAGE].
+        // [RENAME-PREPARE], [RENAME-APPLY], [RENAME-CROSSLANGUAGE]
         PrepareRenameRequest::METHOD => {
             semantic::rename::handle_prepare_rename(req, runtime, sidecar)
         }
-        // Call hierarchy
+        CodeActionRequest::METHOD => code_actions::handle_code_action(req, runtime, sidecar),
+        CodeActionResolveRequest::METHOD => {
+            code_actions::handle_code_action_resolve(req, runtime, sidecar, vfs)
+        }
+        _ => return Err(req),
+    })
+}
+
+/// Call and type hierarchies.
+fn hierarchy_route(
+    req: Request,
+    ctx: RequestContext<'_>,
+    sidecar: Option<&Arc<SidecarManager>>,
+) -> Routed {
+    let runtime = ctx.runtime;
+    Ok(match req.method.as_str() {
         CallHierarchyPrepare::METHOD => {
             hierarchy::handle_prepare(req, runtime, sidecar, call_hierarchy::map_hierarchy_item)
         }
@@ -137,7 +215,6 @@ pub(crate) fn handle_request(
         CallHierarchyOutgoingCalls::METHOD => {
             hierarchy::handle_related(req, runtime, sidecar, call_hierarchy::outgoing_call)
         }
-        // Type hierarchy
         TypeHierarchyPrepare::METHOD => hierarchy::handle_prepare(
             req,
             runtime,
@@ -152,65 +229,42 @@ pub(crate) fn handle_request(
                 type_hierarchy::map_type_hierarchy_item,
             )
         }
-        // Code actions
-        CodeActionRequest::METHOD => code_actions::handle_code_action(req, runtime, sidecar),
-        CodeActionResolveRequest::METHOD => {
-            code_actions::handle_code_action_resolve(req, runtime, sidecar, vfs)
-        }
-        // Standard workspace/symbol
+        _ => return Err(req),
+    })
+}
+
+/// Workspace symbols, the active target framework ([NETFX-CONTEXT]) and
+/// solution loading.
+fn workspace_route(
+    req: Request,
+    ctx: RequestContext<'_>,
+    sidecar: Option<&Arc<SidecarManager>>,
+) -> Routed {
+    let RequestContext {
+        vfs,
+        parsers,
+        connection,
+        runtime,
+        csharp,
+        fsharp,
+        ..
+    } = ctx;
+    Ok(match req.method.as_str() {
         WorkspaceSymbolRequest::METHOD => {
-            workspace_symbol_query::handle(req, parsers, vfs, runtime, fsharp_sidecar)
+            workspace_symbol_query::handle(req, parsers, vfs, runtime, fsharp)
         }
-        // Active target framework [NETFX-CONTEXT]
         "sharplsp/targetFramework" => target_framework::handle_get(req, runtime, sidecar),
         "sharplsp/setTargetFramework" => target_framework::handle_set(req, runtime, sidecar)
             .and_then(|switched| {
                 crate::semantic_memo::memo().invalidate();
-                republish_open_diagnostics(
-                    vfs,
-                    runtime,
-                    csharp_sidecar,
-                    fsharp_sidecar,
-                    connection,
-                );
+                republish_open_diagnostics(vfs, runtime, csharp, fsharp, connection);
                 switched.announce(&connection.sender)
             }),
-        // Solution loading
-        "sharplsp/loadSolution" => solution_load::handle(
-            req,
-            runtime,
-            [csharp_sidecar, fsharp_sidecar],
-            connection,
-            vfs,
-        ),
-        _ => handle_custom_request(
-            req,
-            parsers,
-            vfs,
-            connection,
-            runtime,
-            csharp_sidecar,
-            fsharp_sidecar,
-        ),
-    };
-
-    // BEFORE the response is sent: a semantic answer computed from an
-    // upgraded tier-1 compilation must never reach the editor while the
-    // published diagnostics still show the tier-2 placeholder.
-    // [SCRIPT-FILEBASED-REFERENCES-FALLBACK], [DIAG-PUSH-GATE]
-    if result.is_ok() && reveals_semantic_state(&method) {
-        converge_provisional_publication(
-            document_uri.as_ref(),
-            runtime.handle(),
-            csharp_sidecar,
-            fsharp_sidecar,
-            &connection.sender,
-        );
-    }
-
-    let resp = request_response(id, &method, result);
-    connection.sender.send(Message::Response(resp))?;
-    Ok(())
+        "sharplsp/loadSolution" => {
+            solution_load::handle(req, runtime, [csharp, fsharp], connection, vfs)
+        }
+        _ => return Err(req),
+    })
 }
 
 /// Build the shared success/error response for foreground and background requests.
@@ -279,78 +333,6 @@ pub(crate) fn settled_without_compiler(req: &Request, trees: &Trees) -> Option<s
     })
 }
 
-/// Route custom and profiler requests.
-fn handle_custom_request(
-    req: Request,
-    parsers: &TsParsers,
-    vfs: &Vfs,
-    connection: &Connection,
-    runtime: &tokio::runtime::Runtime,
-    csharp_sidecar: Option<&Arc<SidecarManager>>,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<serde_json::Value> {
-    let engines = [csharp_sidecar, fsharp_sidecar];
-    match req.method.as_str() {
-        "sharplsp/workspaceSymbols" => handle_workspace_symbols(
-            req,
-            parsers,
-            vfs,
-            runtime,
-            csharp_sidecar.or(fsharp_sidecar),
-            fsharp_sidecar,
-        ),
-        "sharplsp/sortMembers" => handle_sort_members(req, parsers, vfs),
-        "sharplsp/statementStop" => handle_statement_stop(req, parsers, vfs),
-        "sharplsp/relatedFiles" => crate::related_files::handle(req),
-        "sharplsp/adjacentMember" => {
-            crate::member_navigation::handle(req, parsers, vfs, runtime, engines)
-        }
-        "sharplsp/hotReload" => hot_reload::handle(req, runtime, csharp_sidecar),
-        razor::HTML_PROJECTION => razor::handle_html_projection(req, runtime, csharp_sidecar),
-        // NuGet package management
-        "sharplsp/nuget/targets" => nuget::handlers::handle_targets(req),
-        "sharplsp/nuget/search" => nuget::handlers::handle_search(req, runtime),
-        "sharplsp/nuget/versions" => nuget::handlers::handle_versions(req, runtime),
-        "sharplsp/nuget/installed" => nuget::handlers::handle_installed(req, runtime),
-        "sharplsp/nuget/updatePreview" => nuget::update::handle_preview(req, runtime),
-        "sharplsp/nuget/install" => {
-            nuget::handlers::handle_install(req, runtime, connection.sender.clone(), engines)
-        }
-        "sharplsp/nuget/uninstall" => {
-            nuget::handlers::handle_uninstall(req, runtime, connection.sender.clone(), engines)
-        }
-        "sharplsp/nuget/unused" => {
-            nuget::handlers::handle_unused(req, runtime, csharp_sidecar, fsharp_sidecar)
-        }
-        "sharplsp/nuget/consolidate" => {
-            nuget::handlers::handle_consolidate(req, runtime, connection.sender.clone(), engines)
-        }
-        // The reference behind an import quick fix ([REFACTOR-IMPORT-REFERENCE])
-        "workspace/executeCommand" if import_command::is_import_command(&req) => {
-            import_command::handle(&req, runtime, connection.sender.clone(), csharp_sidecar)
-        }
-        // The vulnerable-package update quick fix ([PKG-VULN-FIX])
-        "workspace/executeCommand" if nuget::vulnerability::command::is_update_command(&req) => {
-            nuget::vulnerability::command::handle(&req, runtime, connection.sender.clone(), engines)
-        }
-        // Vulnerable-package fix-all and fix-and-enforce ([PKG-VULN-FIX], [FIXALL-ENFORCE])
-        "workspace/executeCommand" if nuget::vulnerability::fix_all::is_fix_all_command(&req) => {
-            nuget::vulnerability::fix_all::handle(&req, vfs, runtime, &connection.sender, engines)
-        }
-        // MSBuild compile-order editing (GitHub #493, [SE-ADD-FILE-REQUEST])
-        method if project_edit::edit_for(method).is_some() => {
-            project_edit::handle(req, runtime, csharp_sidecar)
-        }
-        "sharplsp/project/compileItems" => {
-            project_sources::handle_compile_items(req, runtime, fsharp_sidecar)
-        }
-        _ => {
-            warn!("Unhandled request: {}", req.method);
-            Err(anyhow::anyhow!("method not found"))
-        }
-    }
-}
-
 // ── Language-Based Sidecar Routing ────────────────────────────────
 
 /// Pick the correct sidecar (C# or F#) based on the request's document URI.
@@ -413,49 +395,4 @@ fn nested_uri(params: &serde_json::Value, outer: &str) -> Option<Uri> {
         .and_then(|value| value.get("uri"))
         .and_then(|value| value.as_str())
         .and_then(|raw| raw.parse::<Uri>().ok())
-}
-
-// ── Custom Request Handling ───────────────────────────────────────
-
-/// Handle the custom `sharplsp/workspaceSymbols` request.
-fn handle_workspace_symbols(
-    req: Request,
-    parsers: &TsParsers,
-    vfs: &Vfs,
-    runtime: &tokio::runtime::Runtime,
-    solution_sidecar: Option<&Arc<SidecarManager>>,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<serde_json::Value> {
-    let params: workspace_symbols::WorkspaceSymbolsParams = serde_json::from_value(req.params)?;
-    let response = workspace_symbols::handle(
-        &params,
-        parsers,
-        vfs,
-        runtime,
-        solution_sidecar,
-        fsharp_sidecar,
-    )?;
-    Ok(serde_json::to_value(response)?)
-}
-
-/// Handle the custom `sharplsp/sortMembers` request.
-fn handle_sort_members(req: Request, parsers: &TsParsers, vfs: &Vfs) -> Result<serde_json::Value> {
-    let params: sort_members::SortMembersParams = serde_json::from_value(req.params)?;
-    let response = sort_members::handle(&params, parsers, vfs)?;
-    Ok(serde_json::to_value(response)?)
-}
-
-/// Handle the custom `sharplsp/statementStop` request.
-///
-/// Classifies one debugger stop position as code or as pure block punctuation,
-/// so the DAP router can elide the brace-only stops [DEBUG-FEATURES-STEPPING]
-/// requires a step gesture to walk past.
-fn handle_statement_stop(
-    req: Request,
-    parsers: &TsParsers,
-    vfs: &Vfs,
-) -> Result<serde_json::Value> {
-    let params: statement_stop::StatementStopParams = serde_json::from_value(req.params)?;
-    let response = statement_stop::handle(&params, parsers, vfs)?;
-    Ok(serde_json::to_value(response)?)
 }

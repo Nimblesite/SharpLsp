@@ -52,3 +52,6 @@ Every lint suppression in SharpLsp is either removed with the code fixed, or kep
 - `clippy.toml`: `allow-{expect,indexing-slicing,panic,unwrap}-in-tests` — one documented setting replaces 108 copied `#[expect]`s in `#[cfg(test)]` modules and `#[test]` fns. Production code stays denied; integration-crate helpers outside `#[test]` keep their crate-level expects.
 - `src/sharplsp/src/formatting.rs` `#![allow(dead_code)]` → REMOVED by deleting the dead module and its never-enabled `formatting` feature (dead code is deleted, not suppressed).
 - Remaining (to do): `dispatch.rs` `too_many_arguments` + `too_many_lines` (weak reasons → request-context struct + per-area sub-dispatchers); `tests/e2e_modules/mod.rs` `allow(dead_code)` "future tests" and `allow(too_many_lines)`; `needless_pass_by_value` test helpers; `unused_results` in test crates; C#/F# dead formatting stack (`FormattingResolver`, sidecar handlers, `[ExcludeFromCodeCoverage]`).
+
+### Step 8 — lead: `dispatch.rs`
+- `too_many_arguments` + `too_many_lines` on `handle_request` → REMOVED (fix: one `RequestContext` replaces 8 parameters; the 175-line match is four routers — syntax, semantic, hierarchy, workspace — chained by handing the request on, then custom routes in `dispatch/custom.rs`; telemetry wrapping moved into `dispatch::answer`). 961/961 sharplsp tests pass.
