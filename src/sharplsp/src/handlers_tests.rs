@@ -2,10 +2,6 @@
 //! [REFERENCES-PERFORMANCE] and [HOVER-PERFORMANCE]: a position in a comment or
 //! on a string literal is rejected in under a millisecond, with no sidecar asked,
 //! on a file large enough to make a linear scan visible.
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};

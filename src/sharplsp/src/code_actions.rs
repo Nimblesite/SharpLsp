@@ -325,18 +325,7 @@ fn map_text_changes(edit: &SidecarWorkspaceEdit) -> anyhow::Result<WorkspaceEdit
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests;
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests_fixall;

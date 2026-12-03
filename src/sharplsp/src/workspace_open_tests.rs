@@ -7,10 +7,6 @@ use serde_json::json;
     clippy::panic_in_result_fn,
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
 )]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "serde_json Value indexing returns Null for absent fields, not a panic"
-)]
 mod contract {
     use super::*;
 

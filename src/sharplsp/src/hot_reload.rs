@@ -87,10 +87,6 @@ pub fn handle(
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::panic,
-        reason = "test code — a serialization contract violation must fail the test"
-    )]
 
     use super::*;
 

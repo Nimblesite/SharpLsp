@@ -272,10 +272,6 @@ pub(crate) fn find_config_file(start: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
     use std::fs;

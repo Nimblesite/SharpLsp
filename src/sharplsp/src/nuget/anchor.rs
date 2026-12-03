@@ -111,7 +111,6 @@ fn position(text: &str, offset: usize) -> Position {
 }
 
 #[cfg(test)]
-#[expect(clippy::indexing_slicing, reason = "test fixtures index items")]
 mod tests {
     use super::*;
 

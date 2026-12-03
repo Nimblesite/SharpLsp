@@ -231,10 +231,6 @@ fn to_range(location: &crate::semantic::SidecarLocationResult) -> Range {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "test code — panics are the correct failure mode"
-    )]
     use super::*;
 
     fn completion(uri: &str, trigger: Option<&str>) -> CompletionParams {

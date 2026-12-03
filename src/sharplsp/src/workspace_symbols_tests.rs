@@ -1,9 +1,4 @@
 //! Tests for `sharplsp/workspaceSymbols`. [SE-WORKSPACE-SYMBOLS-REQUEST] [SE-SYMBOL-KINDS]
-#![expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "test code — panics are the correct failure mode"
-)]
 
 use super::file_symbols::reparent_file_scoped_members;
 use super::*;

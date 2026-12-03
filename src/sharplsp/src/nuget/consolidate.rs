@@ -286,11 +286,6 @@ fn cmp_core(a: &str, b: &str) -> Ordering {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
     use std::fmt::Write as _;

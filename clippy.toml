@@ -1,0 +1,9 @@
+# Test code only (#[test], #[cfg(test)] and integration-test crates): a failed
+# unwrap, expect, panic or out-of-range index IS the test's failure report.
+# Production code stays denied by the workspace lint table. One setting here
+# replaces a copied file-level `#[expect]` in every test module.
+# [SHARPLSP-LINTS-MEMORY-SAFETY]
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true

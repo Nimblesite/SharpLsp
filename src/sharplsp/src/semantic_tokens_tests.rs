@@ -1,10 +1,5 @@
 //! Semantic token cache and delta tests.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
-
 use super::*;
 
 /// Whether the delta cache still holds tokens for `uri`.

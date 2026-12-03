@@ -137,10 +137,6 @@ fn bound(text: &str, inclusive: bool, original: &str) -> Result<Option<Bound>> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
 

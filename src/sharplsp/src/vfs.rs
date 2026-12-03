@@ -157,10 +157,6 @@ fn document_denotes_path(uri: &Uri, doc: &DocumentState, path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::unwrap_used,
-        reason = "test code — panics are the correct failure mode"
-    )]
 
     use super::*;
 

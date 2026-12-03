@@ -1,8 +1,4 @@
 //! [PKG-VULN-TESTS] source-resolution unit coverage for `nuget/sources.rs`.
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 
 use super::*;
 

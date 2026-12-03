@@ -227,11 +227,6 @@ pub(crate) struct SidecarDocumentSymbol {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
 

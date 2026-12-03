@@ -1,10 +1,4 @@
 //! Push-pipeline tests: generation gate, provisional convergence, source tags. [DIAG-PUSH-GATE]
-#![expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    reason = "test code — panics are the correct failure mode"
-)]
 
 use super::*;
 use lsp_types::{DiagnosticSeverity, DiagnosticTag, Position};
