@@ -209,7 +209,8 @@ type EngineDiagnosticsFixture() =
         task {
             let method = if defaultArg project false then "workspace/diagnostics/project" else "workspace/diagnostics"
             let! response = this.SendFor(method, path)
-            Assert.Null(response.Error)
+            // The whole error, untruncated, so a failure names its cause (#652).
+            Assert.True(isNull response.Error, $"{method} {path}: {response.Error}")
             return deserialize<DiagnosticResult array>(response.Payload)
         }
 
@@ -217,7 +218,7 @@ type EngineDiagnosticsFixture() =
         task {
             let method = if defaultArg projects false then "workspace/diagnostics/projects" else "workspace/diagnostics/documents"
             let! response = this.Send(method, [||])
-            Assert.Null(response.Error)
+            Assert.True(isNull response.Error, $"{method}: {response.Error}")
             return deserialize<DiagnosticDocument array>(response.Payload)
         }
 
