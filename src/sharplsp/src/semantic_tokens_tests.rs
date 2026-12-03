@@ -17,10 +17,6 @@ fn cached(uri: &str) -> bool {
 /// document must drop its cached tokens; a later delta request for it
 /// starts from a full result anyway. [SHARPLSP-FEATURES-HIGHLIGHTING]
 #[test]
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
 fn closing_a_document_releases_its_cached_semantic_tokens() {
     let closing = "file:///leak/Closing.cs";
     let staying = "file:///leak/Staying.cs";
@@ -36,7 +32,7 @@ fn closing_a_document_releases_its_cached_semantic_tokens() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let vfs = crate::vfs::Vfs::new();
     let parsers = crate::tree_sitter_parse::TsParsers::new();
-    let mut trees = std::collections::HashMap::new();
+    let mut trees = crate::tree_sitter_parse::Trees::new();
     let close = lsp_server::Notification::new(
         "textDocument/didClose".to_string(),
         serde_json::json!({ "textDocument": { "uri": closing } }),

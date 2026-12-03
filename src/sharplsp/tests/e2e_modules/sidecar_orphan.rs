@@ -85,7 +85,7 @@ fn assert_orphan_exits(env_key: &str, language: &str) {
     );
 
     host.kill().unwrap();
-    let _ = host.wait();
+    drop(host.wait());
 
     assert_exits_cleanly(sidecar, language);
 }
@@ -95,8 +95,8 @@ fn assert_exits_cleanly(mut sidecar: std::process::Child, language: &str) {
     let exited = reaped_within(&mut sidecar, Duration::from_secs(10));
     if exited.is_none() {
         // Never leave the orphan behind a failing run.
-        let _ = sidecar.kill();
-        let _ = sidecar.wait();
+        drop(sidecar.kill());
+        drop(sidecar.wait());
     }
     let status = exited.unwrap_or_else(|| {
         panic!("{language} sidecar must exit when its host dies before connecting (GitHub #163)")

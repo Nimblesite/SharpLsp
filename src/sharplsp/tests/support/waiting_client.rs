@@ -19,9 +19,9 @@ use std::path::Path;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::lsp_client::{path_to_file_uri, LspClient};
+use super::lsp_client::{LspClient, path_to_file_uri};
 
 /// Bounded waits and document opening on the shared client.
 pub(super) trait WaitingClient {

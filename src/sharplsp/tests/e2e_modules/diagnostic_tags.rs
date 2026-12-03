@@ -105,7 +105,7 @@ fn unused_code_is_unnecessary_and_obsolete_uses_are_deprecated_in_csharp_and_fsh
         "textDocument": { "diagnostic": { "dynamicRegistration": false } },
         "workspace": { "diagnostics": { "refreshSupport": true } }
     });
-    let _ = client.initialize_with_capabilities(json!(path_to_file_uri(&root)), pulls);
+    drop(client.initialize_with_capabilities(json!(path_to_file_uri(&root)), pulls));
     let fsharp = open_fixture_file(&mut client, &root, "FsTags/Tagged.fs");
     let csharp = open_fixture_file(&mut client, &root, "CsTags/Tagged.cs");
     let fs_found = pull_until(&mut client, &fsharp, &["FS0044", "FS0026", "SLSPF0102"]);

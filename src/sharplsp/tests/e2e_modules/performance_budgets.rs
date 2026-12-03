@@ -4,8 +4,8 @@
 //! lines with `SHARPLSP_BENCH_FILES=1200 SHARPLSP_BENCH_LINES=500`.
 
 use super::navigation_latency::{
-    ask, ask_until_ready, bench_workspace, column, compiler_megabytes, file_count, percentile,
-    size, timed, USED,
+    USED, ask, ask_until_ready, bench_workspace, column, compiler_megabytes, file_count,
+    percentile, size, timed,
 };
 use super::*;
 
@@ -74,15 +74,17 @@ fn hover_completion_and_memory_meet_their_budgets() {
     );
 
     // 2. The first hover after the solution loads.
-    let _ = ask_until_ready(&mut client, &file_uri, at(0, "Shape0()"));
+    drop(ask_until_ready(&mut client, &file_uri, at(0, "Shape0()")));
     let started = Instant::now();
     let cold = ask(&mut client, hover, &file_uri, at(0, "Shape0()"));
     let cold_hover = started.elapsed();
     eprintln!("bench: {files} files, first hover {cold_hover:?}");
     assert_hover_ok(&cold);
-    assert!(cold["result"]["contents"]["value"]
-        .as_str()
-        .is_some_and(|text| text.contains("Shape0")));
+    assert!(
+        cold["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("Shape0"))
+    );
     assert!(
         cold_hover < Duration::from_secs(3),
         "first hover {cold_hover:?}"
@@ -140,9 +142,9 @@ fn hover_completion_and_memory_meet_their_budgets() {
     let before = compiler_megabytes(&client);
     for round in 0..10 {
         client.change_document(&file_uri, 2 + round, &source);
-        let _ = timed(USED, |n| {
+        drop(timed(USED, |n| {
             ask(&mut client, hover, &file_uri, at(n, &format!("Shape{n}()")))
-        });
+        }));
     }
     let (compiler, host) = (compiler_megabytes(&client), host_megabytes(&client));
     eprintln!("bench: compiler {before} MB before, {compiler} MB after 400 hovers; host {host} MB");

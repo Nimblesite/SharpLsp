@@ -28,14 +28,24 @@ pub(super) fn sidecar_launch(
     name: &str,
     socket_path: &str,
 ) -> (String, Vec<String>) {
-    let path_var = std::env::var_os("PATH");
-    sidecar_launch_on(path_var.as_deref(), tool_command, subdir, name, socket_path)
+    sidecar_launch_on(
+        &|key| std::env::var_os(key),
+        tool_command,
+        subdir,
+        name,
+        socket_path,
+    )
 }
 
-/// [`sidecar_launch`] against the `PATH` value `path_var`, so the resolution
-/// order is testable without mutating the process environment.
+/// Reads one environment variable. The process environment in production; a
+/// fixed map in tests, which never mutate the process environment (unsound
+/// while other threads read it).
+pub(super) type EnvLookup<'a> = &'a dyn Fn(&str) -> Option<std::ffi::OsString>;
+
+/// [`sidecar_launch`] against the environment `env`, so the resolution order
+/// is testable without mutating the process environment.
 pub(super) fn sidecar_launch_on(
-    path_var: Option<&std::ffi::OsStr>,
+    env: EnvLookup<'_>,
     tool_command: &str,
     subdir: &str,
     name: &str,
@@ -47,12 +57,14 @@ pub(super) fn sidecar_launch_on(
     );
 
     // [SHARPLSP-ARCHITECTURE-EXTENSIONS-SIDECAR-ENV]: env var override takes absolute priority.
-    if let Some(exe) = env_var_sidecar_override(subdir) {
+    if let Some(exe) = env_var_sidecar_override(env, subdir) {
         info!(exe = %exe.display(), source = "env-var", "Sidecar resolved");
         return (exe.to_string_lossy().to_string(), sidecar_args(socket_path));
     }
 
-    if let Some(found) = path_var.and_then(|path| crate::paths::find_command(tool_command, path)) {
+    if let Some(found) =
+        env("PATH").and_then(|path| crate::paths::find_command(tool_command, &path))
+    {
         info!(tool = %tool_command, path = %found.display(), source = "PATH", "Sidecar resolved");
         return (tool_command.to_string(), sidecar_args(socket_path));
     }
@@ -92,24 +104,20 @@ pub(super) fn sidecar_args(socket_path: &str) -> Vec<String> {
 ///
 /// Converts `sidecar-csharp` → `SHARPLSP_CSHARP_SIDECAR_PATH`,
 /// `sidecar-fsharp` → `SHARPLSP_FSHARP_SIDECAR_PATH`, etc.
-fn env_var_sidecar_override(subdir: &str) -> Option<std::path::PathBuf> {
+fn env_var_sidecar_override(env: EnvLookup<'_>, subdir: &str) -> Option<std::path::PathBuf> {
     let kind = subdir.strip_prefix("sidecar-")?;
     let env_key = format!("SHARPLSP_{}_SIDECAR_PATH", kind.to_ascii_uppercase());
-    match std::env::var(&env_key) {
-        Err(_) => {
-            debug!(env_key = %env_key, "Env var not set — skipping env-var override");
-            None
-        }
-        Ok(val) => {
-            let path = std::path::PathBuf::from(&val);
-            if path.exists() {
-                debug!(env_key = %env_key, path = %val, "Env var sidecar override resolved");
-                Some(path)
-            } else {
-                warn!(env_key = %env_key, path = %val, "Env var sidecar override set but path does not exist — skipping");
-                None
-            }
-        }
+    let Some(val) = env(&env_key) else {
+        debug!(env_key = %env_key, "Env var not set — skipping env-var override");
+        return None;
+    };
+    let path = std::path::PathBuf::from(&val);
+    if path.exists() {
+        debug!(env_key = %env_key, path = %path.display(), "Env var sidecar override resolved");
+        Some(path)
+    } else {
+        warn!(env_key = %env_key, path = %path.display(), "Env var sidecar override set but path does not exist — skipping");
+        None
     }
 }
 

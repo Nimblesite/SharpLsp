@@ -13,9 +13,11 @@ fn session_result(client: &mut LspClient, params: Value, status: &str) -> Value 
     let result = response["result"].clone();
     assert_eq!(result["status"], status, "{response}");
     assert_eq!(result["assemblyName"], "TestHover", "{response}");
-    assert!(result["sessionId"]
-        .as_str()
-        .is_some_and(|id| !id.is_empty()));
+    assert!(
+        result["sessionId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    );
     assert!(result["updates"].is_array(), "{response}");
     assert!(result["diagnostics"].is_array(), "{response}");
     result
@@ -91,9 +93,11 @@ fn real_hot_reload_emits_deltas_discards_commits_and_explains_rude_edits() {
         json!([]),
         "rude edits never produce runtime deltas"
     );
-    assert!(rude["diagnostics"]
-        .as_array()
-        .is_some_and(|messages| !messages.is_empty()));
+    assert!(
+        rude["diagnostics"]
+            .as_array()
+            .is_some_and(|messages| !messages.is_empty())
+    );
     let ended = session_result(
         &mut client,
         json!({"action": "end", "sessionId": id}),
@@ -132,16 +136,20 @@ fn hot_reload_without_csharp_reports_failure_and_preserves_other_lsp_features() 
         let response = client.request("sharplsp/hotReload", params);
         assert_eq!(response["jsonrpc"], "2.0");
         assert!(response["id"].is_number());
-        assert!(response["error"]["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("C# sidecar")));
+        assert!(
+            response["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("C# sidecar"))
+        );
         assert!(response.get("result").is_none());
     }
     client.open_document(TEST_URI, SIMPLE_CLASS);
     let symbols = document_request(&mut client, "textDocument/documentSymbol", TEST_URI);
     assert_rpc_ok(&symbols, "syntax features survive failed hot reload");
-    assert!(symbols["result"]
-        .as_array()
-        .is_some_and(|symbols| !symbols.is_empty()));
+    assert!(
+        symbols["result"]
+            .as_array()
+            .is_some_and(|symbols| !symbols.is_empty())
+    );
     client.shutdown_and_exit();
 }

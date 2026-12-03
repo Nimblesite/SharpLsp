@@ -14,9 +14,9 @@ use lsp_profiler::wire::{AttachErrorKind, CpuCapabilities, StackFrame, ThreadSam
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, error, info};
 
+use crate::profiler::dotnet::RUNTIME_DISPLAY_NAME;
 use crate::profiler::dotnet::engine::{Engine, EngineError, RunningEngine, StopSignal};
 use crate::profiler::dotnet::protocol::{EngineMessage, ErrorKind, FrameRecord, TickRecord};
-use crate::profiler::dotnet::RUNTIME_DISPLAY_NAME;
 
 /// Symbolizing a long trace takes a while; `stop` waits this long for the last tick.
 const FINISH_TIMEOUT: Duration = Duration::from_secs(120);
@@ -126,7 +126,7 @@ async fn forward(
     relay(&mut running, &sink, barriers).await;
     stopper.abort();
     running.finish().await;
-    let _ = done.send(());
+    done.send(()).unwrap_or_default();
 }
 
 /// One owner serializes snapshot barriers and stop on the engine's input.
@@ -152,7 +152,7 @@ impl CpuControl {
                         error!(%error, "cannot flush the .NET profiling engine");
                         break;
                     }
-                    let _ = self.barriers.send(done);
+                    drop(self.barriers.send(done));
                 }
             }
         }
@@ -219,7 +219,7 @@ impl Relay {
         let Some(done) = self.barriers.recv().await else {
             return false;
         };
-        let _ = done.send(());
+        done.send(()).unwrap_or_default();
         true
     }
 }

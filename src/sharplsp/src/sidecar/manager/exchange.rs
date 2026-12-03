@@ -2,12 +2,12 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use lspkit::sidecar::cancellation::{Reply, RequestCancelled};
 use lspkit_server::CancellationToken;
 use tracing::{debug, error, warn};
 
-use super::{SidecarManager, INITIAL_BACKOFF};
+use super::{INITIAL_BACKOFF, SidecarManager};
 use crate::sidecar::protocol::Envelope;
 use crate::sidecar::transport::FramedTransport;
 
@@ -97,10 +97,10 @@ impl SidecarManager {
     /// A failed replay or timed-out exchange cannot leave a usable empty session.
     pub(super) async fn disconnect(&self, connection: &mut Option<FramedTransport>) {
         *connection = None;
-        if let Some(mut child) = self.child.lock().await.take() {
-            if let Err(error) = child.kill().await {
-                warn!(sidecar = %self.name, %error, "Could not terminate disconnected compiler");
-            }
+        if let Some(mut child) = self.child.lock().await.take()
+            && let Err(error) = child.kill().await
+        {
+            warn!(sidecar = %self.name, %error, "Could not terminate disconnected compiler");
         }
     }
 }

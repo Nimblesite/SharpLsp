@@ -58,11 +58,17 @@ fn idle_lines(temp: &std::path::Path, level: &std::ffi::OsStr) -> Vec<(String, S
         ("RUST_LOG", level),
     ];
     let mut client = LspClient::spawn_in_with_env(Stdio::null(), None, &env);
-    let _ = client.initialize_with_root(json!(path_to_file_uri(root.path())));
+    drop(client.initialize_with_root(json!(path_to_file_uri(root.path()))));
     for (name, line, character) in [("FSharp/Library.fs", 1, 6), ("CSharp/Library.cs", 1, 21)] {
         let uri = path_to_file_uri(&root.path().join(name));
         client.open_document(&uri, FILES.iter().find(|f| f.0 == name).expect("file").1);
-        let _ = poll_hover_until_ready(&mut client, &uri, line, character, Duration::from_mins(3));
+        drop(poll_hover_until_ready(
+            &mut client,
+            &uri,
+            line,
+            character,
+            Duration::from_mins(3),
+        ));
     }
     std::thread::sleep(Duration::from_secs(3));
     let before: Vec<(String, usize)> = logs(temp).into_iter().map(|(n, t)| (n, t.len())).collect();
@@ -119,6 +125,16 @@ fn idle_default_logs_omit_health_checks_and_debug_restores_them() {
         !host.1.contains("\"target\":\"salsa::"),
         "bare RUST_LOG=info must quiet salsa revision/query chatter"
     );
+    for noise in [
+        "Opened: ",
+        "Document classified",
+        "enumerated profilable processes",
+    ] {
+        assert!(
+            !host.1.contains(noise),
+            "per-document noise {noise:?} stays debug"
+        );
+    }
     assert!(
         all.iter().filter(|l| l.0.starts_with("sidecar-")).count() == 2,
         "both sidecars log: {:?}",
@@ -131,4 +147,12 @@ fn idle_default_logs_omit_health_checks_and_debug_restores_them() {
     assert!(pings(&lines, "sharplsp.log").len() >= 4, "{lines:#?}");
     assert!(pings(&lines, "sidecar-csharp").len() >= 2, "{lines:#?}");
     assert!(pings(&lines, "sidecar-fsharp").len() >= 2, "{lines:#?}");
+    let debug_host = logs(verbose.path())
+        .into_iter()
+        .find(|l| l.0.starts_with("sharplsp.log"))
+        .expect("host log");
+    assert!(
+        debug_host.1.contains("Opened: "),
+        "debug restores document lines"
+    );
 }

@@ -11,10 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::support::{call, completed, service, Fixture};
+use super::support::{Fixture, call, completed, service};
 use lsp_profiler::wire::methods;
 use lsp_profiler::{ProfilerError, ProfilerService};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
 use super::stopped_process;

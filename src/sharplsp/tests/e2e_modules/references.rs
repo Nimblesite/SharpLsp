@@ -22,7 +22,7 @@ fn test_references_capabilities_advertised() {
 #[test]
 fn test_references_on_comment_returns_null() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "// This is a comment\nnamespace Test { public class Foo { } }\n";
     client.open_document(TEST_URI, code);
@@ -41,7 +41,7 @@ fn test_references_on_comment_returns_null() {
 #[test]
 fn test_references_without_sidecar_returns_null() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
@@ -71,7 +71,7 @@ fn test_document_highlight_on_comment_returns_null() {
 #[test]
 fn test_document_highlight_without_sidecar_returns_null() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
@@ -95,14 +95,20 @@ fn test_full_stack_references_on_method_returns_call_sites() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for sidecar to be ready using Speak on line 5 (interface declaration).
     //     string Speak();
     //     0         1
     //     01234567890123
-    let _ = poll_references_until_ready(&mut client, &file_uri, 5, 11, Duration::from_secs(90));
+    drop(poll_references_until_ready(
+        &mut client,
+        &file_uri,
+        5,
+        11,
+        Duration::from_secs(90),
+    ));
 
     // Find all references to "Speak" from the interface (line 5, col 11).
     let resp = references(&mut client, &file_uri, 5, 11, true);
@@ -135,10 +141,16 @@ fn test_full_stack_references_include_declaration_true() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_references_until_ready(&mut client, &file_uri, 5, 11, Duration::from_secs(90));
+    drop(poll_references_until_ready(
+        &mut client,
+        &file_uri,
+        5,
+        11,
+        Duration::from_secs(90),
+    ));
 
     // "Dog" class on line 14, col 13.
     //     public class Dog : AnimalBase
@@ -170,10 +182,16 @@ fn test_full_stack_references_on_class_returns_type_usages() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_references_until_ready(&mut client, &file_uri, 5, 11, Duration::from_secs(90));
+    drop(poll_references_until_ready(
+        &mut client,
+        &file_uri,
+        5,
+        11,
+        Duration::from_secs(90),
+    ));
 
     // "Dog" on line 14, col 13 — used at line 14 (decl), 28 (field type),
     // 28 (new Dog()), 33 (var dog = MyDog is typed Dog).
@@ -197,10 +215,16 @@ fn test_full_stack_references_response_structure() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_references_until_ready(&mut client, &file_uri, 5, 11, Duration::from_secs(90));
+    drop(poll_references_until_ready(
+        &mut client,
+        &file_uri,
+        5,
+        11,
+        Duration::from_secs(90),
+    ));
 
     // Verify LSP Location[] structure.
     let resp = references(&mut client, &file_uri, 5, 11, true);
@@ -234,11 +258,17 @@ fn test_full_stack_document_highlight_read_write() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for sidecar readiness.
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "message" on line 34 — written on line 34, read on line 35.
     //         var message = dog.Speak();

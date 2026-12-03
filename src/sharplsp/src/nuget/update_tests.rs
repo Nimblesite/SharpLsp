@@ -5,8 +5,8 @@
 )]
 
 use super::{
-    ensure_snapshot, select_bounded, select_explicit, single_declaration, Declaration,
-    UpdateBoundary,
+    Declaration, UpdateBoundary, ensure_snapshot, select_bounded, select_explicit,
+    single_declaration,
 };
 use crate::nuget::types::InstalledPackageInfo;
 
@@ -93,9 +93,11 @@ fn differently_resolved_frameworks_require_explicit_selection() {
 #[test]
 fn absent_package_cannot_be_installed_by_update() {
     let error = single_declaration(Vec::new(), "SharpLsp.Absent").unwrap_err();
-    assert!(error
-        .to_string()
-        .contains("not an installed direct package"));
+    assert!(
+        error
+            .to_string()
+            .contains("not an installed direct package")
+    );
 }
 
 #[test]

@@ -1,13 +1,13 @@
 //! A respawned compiler restores the workspace it had only while that
 //! workspace still exists, and every open buffer it still loads.
 //! [DIAG-TRUTH-RECOVERY]
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use anyhow::{Context, Result};
 
 use crate::paths;
-use crate::sidecar::fake_compiler::{answering, empty, Fake, Fault, Faults};
+use crate::sidecar::fake_compiler::{Fake, Fault, Faults, answering, empty};
 use crate::tree_sitter_parse::LangId;
 use crate::vfs::Vfs;
 

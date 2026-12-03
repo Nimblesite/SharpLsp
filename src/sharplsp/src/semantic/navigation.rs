@@ -13,10 +13,10 @@ use lsp_types::{
 };
 use tracing::debug;
 
-use super::{sidecar_location_to_lsp, Route, SidecarLocationListResult};
-use crate::semantic_memo::{is_empty, memo, Key};
+use super::{Route, SidecarLocationListResult, sidecar_location_to_lsp};
+use crate::semantic_memo::{Key, is_empty, memo};
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{request_sidecar, Caller, SidecarPositionReq};
+use crate::utils::{Caller, SidecarPositionReq, request_sidecar};
 
 /// Dispatch a position-based navigation request to the sidecar and return the
 /// raw location-list result. Returns `Ok(None)` — for which the caller should

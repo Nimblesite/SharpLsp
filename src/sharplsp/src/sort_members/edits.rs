@@ -1,7 +1,7 @@
 //! Turning a sorted member order into the minimal text edits that reorder the
 //! type body in place, preserving each member's leading trivia and separators.
 
-use super::{groups_differ, EditPosition, EditRange, MemberInfo, SortConfig, TextEdit};
+use super::{EditPosition, EditRange, MemberInfo, SortConfig, TextEdit, groups_differ};
 
 /// Build text edits that reorder the members.
 ///

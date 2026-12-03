@@ -287,12 +287,14 @@ impl<'a> Session<'a> {
             &mut self.traffic,
         );
         assert_rpc_ok(&report, "current reference counts");
-        assert!(report["result"]
-            .as_array()
-            .expect("reference lenses")
-            .iter()
-            .any(|lens| lens["range"]["start"]["line"] == 2
-                && lens["command"]["title"] == "2 references"));
+        assert!(
+            report["result"]
+                .as_array()
+                .expect("reference lenses")
+                .iter()
+                .any(|lens| lens["range"]["start"]["line"] == 2
+                    && lens["command"]["title"] == "2 references")
+        );
     }
 
     /// Explicit client cancellation is processed while the real old source remains held.
@@ -340,12 +342,12 @@ impl<'a> Session<'a> {
 
     /// Configuration is unrelated to compiler work and keeps standard client requests answered.
     fn pump(&mut self) {
-        let _ = observed_request(
+        drop(observed_request(
             &mut self.client,
             "sharplsp/configuration",
             json!({}),
             &mut self.traffic,
-        );
+        ));
     }
 
     /// The fixture writes this PID only from the real Roslyn semantic-model callback.
@@ -382,7 +384,7 @@ impl<'a> Session<'a> {
     /// Closing the unsaved repair restores the independent SDK-proven saved error.
     pub fn close(&mut self, previous: &str, code: &str) {
         self.notify_close();
-        let _ = self.pull(Some(code), Some(previous));
+        drop(self.pull(Some(code), Some(previous)));
         assert_eq!(
             std::fs::read_to_string(&self.fixture.source).expect("saved source"),
             self.fixture.saved()

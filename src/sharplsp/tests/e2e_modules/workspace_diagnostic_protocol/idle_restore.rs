@@ -49,7 +49,10 @@ fn compiler_restore_completion_refreshes_idle_client_outside_native_watched_root
         "restore-completed.marker",
         &mut traffic,
     );
-    assert!(traffic.iter().any(is_refresh), "opening inputs must refresh while the genuine restore target is still pending: {traffic:?}");
+    assert!(
+        traffic.iter().any(is_refresh),
+        "opening inputs must refresh while the genuine restore target is still pending: {traffic:?}"
+    );
     traffic.clear();
     await_compiler_refresh(&mut client, &mut traffic);
     let response = observed_request(
@@ -62,9 +65,11 @@ fn compiler_restore_completion_refreshes_idle_client_outside_native_watched_root
         .as_array()
         .expect("restored compiler truth");
     assert_eq!(response["result"]["kind"], "full");
-    assert!(response["result"]["resultId"]
-        .as_str()
-        .is_some_and(|id| !id.is_empty()));
+    assert!(
+        response["result"]["resultId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    );
     assert!(
         diagnostics.iter().all(|item| item["severity"] != 1
             && item["code"] != "SLSPC0002"
@@ -78,9 +83,11 @@ fn compiler_restore_completion_refreshes_idle_client_outside_native_watched_root
         &mut traffic,
     );
     assert_eq!(hover["result"]["contents"]["kind"], "markdown");
-    assert!(hover["result"]["contents"]["value"]
-        .as_str()
-        .is_some_and(|text| text.contains("JsonConvert")));
+    assert!(
+        hover["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("JsonConvert"))
+    );
     assert_eq!(
         hover["result"]["range"]["start"],
         json!({"line":2,"character":12})

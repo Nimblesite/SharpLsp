@@ -37,7 +37,7 @@ fn test_initialize_returns_capabilities() {
 #[test]
 fn test_shutdown_and_exit() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Shutdown should return null result.
     let resp = client.request("shutdown", json!(null));
@@ -52,10 +52,10 @@ fn test_shutdown_and_exit() {
 #[test]
 fn test_request_after_shutdown_returns_error() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Shutdown.
-    let _ = client.request("shutdown", json!(null));
+    drop(client.request("shutdown", json!(null)));
 
     // Any request after shutdown should get InvalidRequest error.
     let resp = client.request(
@@ -75,7 +75,7 @@ fn test_request_after_shutdown_returns_error() {
 #[test]
 fn test_unknown_method_returns_error() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request("textDocument/doesNotExist", json!({}));
     assert!(resp.get("error").is_some(), "unknown method should error");
@@ -87,7 +87,7 @@ fn test_unknown_method_returns_error() {
 #[test]
 fn test_unknown_notification_ignored() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Send a completely unknown notification.
     client.notify("custom/unknownMethod", json!({"foo": "bar"}));
@@ -107,7 +107,7 @@ fn test_unknown_notification_ignored() {
 #[test]
 fn test_unsolicited_response_ignored() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Send a raw JSON-RPC response (not a request or notification).
     // The server should silently ignore it.
@@ -151,14 +151,14 @@ fn test_stdin_close_after_initialize_without_shutdown() {
 #[test]
 fn test_stdin_close_without_exit() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Send shutdown but then close stdin WITHOUT sending exit notification.
     let resp = client.request("shutdown", json!(null));
     assert!(resp.get("error").is_none());
 
     // Drop stdin to close the pipe — the server should exit cleanly.
-    let _ = client.stdin.take();
+    drop(client.stdin.take());
     let result = client
         .child
         .wait_timeout(Duration::from_secs(5))

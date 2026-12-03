@@ -24,7 +24,7 @@ fn test_definition_capabilities_advertised() {
 #[test]
 fn test_definition_after_document_edit() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, "public class Alpha { }");
 
@@ -51,7 +51,7 @@ fn test_full_stack_definition_on_class_name() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // "AnimalBase" in "class Dog : AnimalBase" (line 14, char 23).
@@ -77,10 +77,16 @@ fn test_full_stack_definition_on_method_call() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "Speak" in "dog.Speak()" (line 34, char 26).
     let resp = definition(&mut client, &file_uri, 34, 26);
@@ -107,10 +113,16 @@ fn test_full_stack_definition_on_property_access() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "MyDog" in "var dog = MyDog" (line 33, char 18).
     let resp = definition(&mut client, &file_uri, 33, 18);
@@ -132,10 +144,16 @@ fn test_full_stack_type_definition_on_variable() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "MyDog" in "var dog = MyDog" (line 33, char 18) → type Dog (line 14).
     let resp = type_definition(&mut client, &file_uri, 33, 18);
@@ -160,10 +178,16 @@ fn test_full_stack_declaration_on_override() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "Speak" in Dog's override (line 17, char 27) → AnimalBase.Speak (line 11).
     let resp = declaration(&mut client, &file_uri, 17, 27);
@@ -188,10 +212,16 @@ fn test_full_stack_declaration_on_interface_impl() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "Name" in AnimalBase's abstract prop (line 10, char 27) → IAnimal.Name (line 4).
     let resp = declaration(&mut client, &file_uri, 10, 27);
@@ -216,10 +246,16 @@ fn test_full_stack_implementation_on_interface() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "IAnimal" interface (line 2, char 18).
     let resp = implementation(&mut client, &file_uri, 2, 18);
@@ -252,10 +288,16 @@ fn test_full_stack_implementation_on_virtual_method() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "Speak" virtual in AnimalBase (line 11, char 26).
     let resp =
@@ -299,7 +341,7 @@ fn test_full_stack_definition_response_structure() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     let result =
@@ -333,10 +375,16 @@ fn test_full_stack_definition_on_empty_line() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // Empty line (line 1, char 0).
     let resp = definition(&mut client, &file_uri, 1, 0);
@@ -355,10 +403,16 @@ fn test_full_stack_all_nav_methods_interleaved() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_mins(3));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_mins(3),
+    ));
 
     // 1. definition: "AnimalBase" in Dog's extends (line 14) → line 8
     let r1 = definition(&mut client, &file_uri, 14, 23);
@@ -416,10 +470,16 @@ fn test_full_stack_definition_on_constructor() {
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
 
     // "Dog" in "new Dog()" at line 28, char 36.
     let resp = definition(&mut client, &file_uri, 28, 36);

@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use lsp_server::{Message, Notification};
 use lsp_types::{Diagnostic, NumberOrString, PublishDiagnosticsParams, Uri};
-use tracing::{debug, info, warn};
+use tracing::{debug, warn};
 
 use crate::sidecar::manager::SidecarManager;
 use crate::vfs::Vfs;
@@ -24,11 +24,11 @@ mod restored;
 
 #[cfg(test)]
 use convert::map_severity;
-use convert::{to_lsp_diagnostic, SidecarDiagnostic};
-pub use gate::published_set_is_provisional;
+use convert::{SidecarDiagnostic, to_lsp_diagnostic};
 #[cfg(test)]
 use gate::PROVISIONAL_PUBLISHED;
-use gate::{current_generation, is_current, next_generation, PUSH_GENERATIONS};
+pub use gate::published_set_is_provisional;
+use gate::{PUSH_GENERATIONS, current_generation, is_current, next_generation};
 pub use membership::reconcile;
 pub(crate) use restored::publish_after_restore;
 
@@ -405,7 +405,7 @@ fn publish(
         diagnostics,
         version: None,
     };
-    info!(
+    debug!(
         uri = params.uri.as_str(),
         count = params.diagnostics.len(),
         codes = ?params

@@ -134,11 +134,13 @@ fn legacy_publish_only_editor_receives_closed_errors_and_clears_them_after_disk_
         let publication =
             last_push(&repaired_traffic, uri).expect("repair must publish a replacement");
         assert_eq!(publication["params"]["uri"], *uri);
-        assert!(publication["params"]["diagnostics"]
-            .as_array()
-            .expect("clear payload")
-            .iter()
-            .all(|diagnostic| diagnostic["severity"] != 1));
+        assert!(
+            publication["params"]["diagnostics"]
+                .as_array()
+                .expect("clear payload")
+                .iter()
+                .all(|diagnostic| diagnostic["severity"] != 1)
+        );
     }
     client.shutdown_and_exit();
 }
@@ -162,13 +164,13 @@ fn poll_pushes(
         // The pull only pumps the pushes; a completed watched-file mutation may
         // correctly supersede it, and the standard retrigger is retried.
         // [DIAG-LSP-REFRESH]
-        let _ = completed_pull_before(
+        drop(completed_pull_before(
             client,
             "workspace/diagnostic",
             json!({"previousResultIds":[]}),
             traffic,
             deadline,
-        );
+        ));
         if uris.iter().all(|uri| {
             last_push(traffic, uri).is_some_and(|message| {
                 message["params"]["diagnostics"]
@@ -329,13 +331,17 @@ pub(super) fn assert_repaired(response: &Value, original: &[Value], uris: &[Stri
         let repaired = report_for(items, uri);
         assert_eq!(repaired["kind"], "full");
         assert_ne!(repaired["resultId"], report_for(original, uri)["resultId"]);
-        assert!(repaired["resultId"]
-            .as_str()
-            .is_some_and(|id| !id.is_empty()));
-        assert!(repaired["items"]
-            .as_array()
-            .expect("repaired diagnostics")
-            .iter()
-            .all(|diagnostic| diagnostic["severity"] != 1));
+        assert!(
+            repaired["resultId"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty())
+        );
+        assert!(
+            repaired["items"]
+                .as_array()
+                .expect("repaired diagnostics")
+                .iter()
+                .all(|diagnostic| diagnostic["severity"] != 1)
+        );
     }
 }

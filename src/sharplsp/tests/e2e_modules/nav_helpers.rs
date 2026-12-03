@@ -89,7 +89,7 @@ pub fn assert_nav_null_no_sidecar(
     msg: &str,
 ) {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, code);
     let resp = nav(&mut client, TEST_URI, line, character);
     assert_nav_ok(&resp);
@@ -103,7 +103,7 @@ pub fn assert_nav_null_no_sidecar(
 /// requests in one session (and therefore can't use [`assert_no_sidecar_request`]).
 pub fn open_no_sidecar(code: &str) -> LspClient {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, code);
     client
 }
@@ -201,7 +201,7 @@ pub fn assert_no_sidecar_request(
     label: &str,
 ) {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, code);
 
     let resp = client.request(method, params);
@@ -471,7 +471,7 @@ pub fn default_sort_config() -> Value {
 pub fn sort_members_new_text(source: &str, range: (u32, u32, u32, u32)) -> String {
     let (_tmp, _path, uri) = create_sort_members_file(source);
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "sharplsp/sortMembers",

@@ -34,11 +34,13 @@ fn assert_respawned(client: &LspClient, original: sysinfo::Pid) {
 
 /// The original editor-facing native server remains alive throughout recovery.
 pub(super) fn assert_host_alive(client: &mut LspClient) {
-    assert!(client
-        .child
-        .try_wait()
-        .expect("same native host stays alive")
-        .is_none());
+    assert!(
+        client
+            .child
+            .try_wait()
+            .expect("same native host stays alive")
+            .is_none()
+    );
 }
 
 /// The same verified process ownership contract protects both compiler crash cases.

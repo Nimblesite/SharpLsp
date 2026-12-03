@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn test_document_symbols_class_with_members() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
     let resp = client.request(
@@ -39,7 +39,7 @@ fn test_document_symbols_class_with_members() {
 #[test]
 fn test_document_symbols_complex_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, COMPLEX_CLASS);
 
     let resp = client.request(
@@ -115,7 +115,7 @@ fn test_document_symbols_complex_file() {
 #[test]
 fn test_document_symbols_empty_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, EMPTY_FILE);
 
     let resp = client.request(
@@ -132,7 +132,7 @@ fn test_document_symbols_empty_file() {
 #[test]
 fn test_document_symbols_symbol_ranges() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     // 0-indexed: class is on line 0.
     client.open_document(TEST_URI, "public class Foo\n{\n}\n");
 
@@ -162,7 +162,7 @@ fn test_document_symbols_symbol_ranges() {
 #[test]
 fn test_enum_members_in_symbols() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "public enum Color\n{\n    Red,\n    Green,\n    Blue\n}\n";
     client.open_document(TEST_URI, code);
@@ -192,7 +192,7 @@ fn test_enum_members_in_symbols() {
 #[test]
 fn test_file_scoped_namespace() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "namespace MyApp;\n\npublic class Widget {}\n";
     client.open_document(TEST_URI, code);
@@ -215,7 +215,7 @@ fn test_file_scoped_namespace() {
 #[test]
 fn test_all_features_on_complex_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, COMPLEX_CLASS);
 
     // Document symbols.
@@ -271,7 +271,7 @@ fn test_all_features_on_complex_file() {
 #[test]
 fn test_event_declaration_symbol() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Use event with add/remove accessors.
     let code = "public class Foo\n{\n    public event System.EventHandler OnClick\n    {\n        add { }\n        remove { }\n    }\n}\n";

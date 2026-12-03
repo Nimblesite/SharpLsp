@@ -71,7 +71,7 @@ fn test_cross_language_definition_csharp_to_fsharp() {
 
     let (tmp, root_uri, file_uri, source) = create_cross_language_cs_to_fs_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // `Shape` is defined in the F# project; the cursor sits on it in
@@ -155,14 +155,20 @@ fn test_cross_language_definition_fsharp_to_csharp() {
     )
     .unwrap();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Readiness: hover on the purely-local `localName` binding (line 4) — this
     // depends only on the F# project loading, not on the C# reference.
     //     `let localName = "World"`
     //      0123456789012
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 4, 8, Duration::from_mins(3));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        4,
+        8,
+        Duration::from_mins(3),
+    ));
 
     // `Greeter` is defined in the C# project; the cursor sits on it in
     //     `let greeter = Greeter()`  (line 5)

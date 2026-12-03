@@ -56,10 +56,10 @@ impl Stopped {
 
 impl Drop for Stopped {
     fn drop(&mut self) {
-        if let Some(pid) = self.0.take() {
-            if let Err(error) = signal(pid, "-CONT") {
-                tracing::error!(%error, "Owned native reference resume failed");
-            }
+        if let Some(pid) = self.0.take()
+            && let Err(error) = signal(pid, "-CONT")
+        {
+            tracing::error!(%error, "Owned native reference resume failed");
         }
     }
 }

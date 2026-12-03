@@ -30,7 +30,15 @@ pub(crate) fn handle(
         .context("sharplsp/loadSolution requires { solutionPath: string }")?;
 
     info!("Loading solution: {sln_path}");
-    let running: Vec<_> = sidecars.into_iter().flatten().collect();
+    // Only the compilers whose language the solution holds start (#662); one
+    // already holding a workspace reopens on the pick, so the previous
+    // solution's documents leave it. Implements [SIDECAR-LANGUAGE-GATE].
+    let (roslyn, fcs) = crate::workspace_targets::languages_of(std::path::Path::new(sln_path));
+    let [csharp, fsharp] = sidecars;
+    let running: Vec<_> = [wanted(csharp, roslyn), wanted(fsharp, fcs)]
+        .into_iter()
+        .flatten()
+        .collect();
     // Counted before selection supersedes anything, so no pull sees a gap.
     for _ in &running {
         pull_diagnostics::state::load_started();
@@ -50,6 +58,12 @@ pub(crate) fn handle(
         }));
     }
     Ok(serde_json::json!({ "success": true }))
+}
+
+/// A compiler opens the pick when the solution holds its language, or when it
+/// already holds a workspace the pick replaces. [SIDECAR-LANGUAGE-GATE]
+fn wanted(sidecar: Option<&Arc<SidecarManager>>, language: bool) -> Option<&Arc<SidecarManager>> {
+    sidecar.filter(|sidecar| language || sidecar.has_workspace())
 }
 
 /// Open `target` in one sidecar, then configure its diagnostics and either

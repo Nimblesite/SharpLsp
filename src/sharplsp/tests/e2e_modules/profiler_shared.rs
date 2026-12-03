@@ -50,7 +50,7 @@ fn install_atomically(from: &std::path::Path, to: &std::path::Path) {
     let staged = to.with_file_name(format!(".{name}.{}.staged", std::process::id()));
     let _ = std::fs::copy(from, &staged).expect("stage engine file");
     if let Err(error) = std::fs::rename(&staged, to) {
-        let _ = std::fs::remove_file(&staged);
+        drop(std::fs::remove_file(&staged));
         // Windows refuses to replace a file a running engine holds open; that is
         // fine only when another test already installed the same bytes.
         assert!(
@@ -117,8 +117,8 @@ impl Target {
 
 impl Drop for Target {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        drop(self.child.kill());
+        drop(self.child.wait());
     }
 }
 
@@ -388,9 +388,11 @@ fn profiler_argument_failures_and_stale_cancellations_preserve_the_session() {
             -32602
         );
         assert!(response.get("result").is_none());
-        assert!(response["error"]["message"]
-            .as_str()
-            .is_some_and(|message| !message.is_empty()));
+        assert!(
+            response["error"]["message"]
+                .as_str()
+                .is_some_and(|message| !message.is_empty())
+        );
         let valid = command(&mut client, "cpu.list", json!({}));
         assert_rpc_ok(&valid, "a malformed command leaves the profiler usable");
         assert_eq!(valid["result"]["sessions"], json!([]));

@@ -13,12 +13,12 @@ mod graph_retention;
 use std::path::PathBuf;
 
 use super::support::{
-    assert_only_busy_threads_count, call, completed, cpu_samples_exceed, cpu_session_ended, engine,
-    memory_count_exceed, service, Fixture,
+    Fixture, assert_only_busy_threads_count, call, completed, cpu_samples_exceed,
+    cpu_session_ended, engine, memory_count_exceed, service,
 };
-use lsp_profiler::wire::methods;
 use lsp_profiler::ProfilerService;
-use serde_json::{json, Value};
+use lsp_profiler::wire::methods;
+use serde_json::{Value, json};
 
 const FIXTURE: &str = "HotLeakApp";
 const FIXTURE_TYPE: &str = "HotLeakApp.LeakedPayload";
@@ -319,12 +319,14 @@ async fn a_named_runtime_is_resolved_before_the_pid_is_found_busy() {
         error_code(&service, methods::CPU_START, again).await,
         -32004
     );
-    let _ = call(
-        &service,
-        methods::CPU_STOP,
-        json!({ "session_id": started["session_id"] }),
-    )
-    .await;
+    drop(
+        call(
+            &service,
+            methods::CPU_STOP,
+            json!({ "session_id": started["session_id"] }),
+        )
+        .await,
+    );
     service.shutdown().await;
 }
 
@@ -342,8 +344,8 @@ async fn a_memory_step_on_an_exited_program_is_process_not_found() {
     )
     .await;
     let session = json!({ "memory_session_id": started["memory_session_id"] });
-    let _ = fixture.child.kill();
-    let _ = fixture.child.wait();
+    drop(fixture.child.kill());
+    drop(fixture.child.wait());
     assert_eq!(
         error_code(&service, methods::MEMORY_SNAPSHOT, session).await,
         -32001
@@ -366,8 +368,8 @@ async fn a_target_that_exits_mid_session_keeps_its_samples() {
         0,
     )
     .await;
-    let _ = fixture.child.kill();
-    let _ = fixture.child.wait();
+    drop(fixture.child.kill());
+    drop(fixture.child.wait());
     // The session ends itself once the engine notices the exit; only a session
     // that ended keeps its recording for the stop below ([PROF-CPU-SESSIONS]).
     cpu_session_ended(
@@ -408,12 +410,14 @@ async fn cpu_start_reports_the_runtime_version_the_listing_knows() {
     assert!(listed.as_str().is_some_and(|v| !v.is_empty()), "{list}");
     let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
     assert_eq!(started["runtime_version"], listed, "{started}");
-    let _ = call(
-        &service,
-        methods::CPU_STOP,
-        json!({ "session_id": started["session_id"] }),
-    )
-    .await;
+    drop(
+        call(
+            &service,
+            methods::CPU_STOP,
+            json!({ "session_id": started["session_id"] }),
+        )
+        .await,
+    );
     service.shutdown().await;
 }
 
@@ -482,7 +486,7 @@ async fn a_mid_session_snapshot_reports_the_samples_so_far() {
     )
     .await;
     let snapshot = call(&service, methods::CPU_SNAPSHOT, session.clone()).await;
-    let _ = call(&service, methods::CPU_STOP, session).await;
+    drop(call(&service, methods::CPU_STOP, session).await);
     assert!(
         snapshot["total_samples"].as_i64().unwrap_or(0) > 0,
         "two seconds in, the snapshot has samples: {snapshot}"
@@ -510,7 +514,7 @@ async fn a_snapshot_that_loses_events_fails_instead_of_misreporting_the_heap() {
     .await;
     let session = json!({ "memory_session_id": started["memory_session_id"] });
     memory_count_exceed(&service, &session, FIXTURE_TYPE, HEAP_BURST_PAYLOADS).await;
-    let _ = call(&service, methods::MEMORY_STOP, session).await;
+    drop(call(&service, methods::MEMORY_STOP, session).await);
     service.shutdown().await;
     let dir = tempfile::tempdir().expect("tempdir");
     let graph = dir.path().join("snapshot.heapgraph.json");
@@ -578,9 +582,9 @@ async fn objects_of_a_small_type_keep_its_own_summary_row() {
         .map(|row| row["size_bytes"].as_i64().expect("bytes"))
         .collect();
     assert!(
-        sizes.windows(2).all(|pair| pair[0] >= pair[1]),
+        sizes.is_sorted_by(|larger, smaller| larger >= smaller),
         "still largest first: {sizes:?}"
     );
-    let _ = call(&service, methods::MEMORY_STOP, session).await;
+    drop(call(&service, methods::MEMORY_STOP, session).await);
     service.shutdown().await;
 }

@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use tree_sitter::Point;
 
 use crate::paths::uri_to_path;
-use crate::tree_sitter_parse::{parse_file, TsParsers};
+use crate::tree_sitter_parse::{TsParsers, parse_file};
 use crate::vfs::Vfs;
 
 /// Request params for `sharplsp/statementStop`.

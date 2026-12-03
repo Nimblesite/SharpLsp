@@ -1291,7 +1291,6 @@ _clean-rider:
 setup:
 	@echo "==> Setting up development environment..."
 	node tools/vsix/resolve-symlink-stubs.mjs .claude/skills
-	rustup component add clippy rustfmt llvm-tools-preview
 	cargo install cargo-llvm-cov || true
 	cargo install cargo-audit --locked || true
 	npm install --prefix $(VSCODE_DIR)

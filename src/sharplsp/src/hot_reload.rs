@@ -170,9 +170,10 @@ mod tests {
             delta.get("metadataDelta"),
             Some(&serde_json::json!("metadata"))
         );
-        assert!(json
-            .get("diagnostics")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(Vec::is_empty));
+        assert!(
+            json.get("diagnostics")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(Vec::is_empty)
+        );
     }
 }

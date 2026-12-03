@@ -15,7 +15,7 @@ fn code_action_resolve_unknown_id_answers_error_with_sidecar_reason() {
     require_dotnet();
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Readiness: the sidecar must hold the solution, or the resolve fails with

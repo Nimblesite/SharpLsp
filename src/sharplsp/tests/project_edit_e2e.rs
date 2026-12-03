@@ -24,13 +24,13 @@
     reason = "test code — initialize() return values are intentionally discarded"
 )]
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 #[path = "support/lsp_client.rs"]
 mod lsp_client;
 
-use lsp_client::{require_dotnet, LspClient};
+use lsp_client::{LspClient, require_dotnet};
 
 /// A realistic F# project: explicit compile order, entry point last, CRLF and
 /// a comment that must survive the edit byte-for-byte.

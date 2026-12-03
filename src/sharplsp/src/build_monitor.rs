@@ -8,8 +8,8 @@ use lspkit_server::live::{ChangeEvent, FileWatcher};
 use serde::Deserialize;
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
-use tokio::time::{sleep_until, Instant};
-use tracing::{info, warn};
+use tokio::time::{Instant, sleep_until};
+use tracing::{debug, warn};
 
 use crate::paths;
 
@@ -95,7 +95,7 @@ async fn settled(deadline: Option<Instant>) {
 /// Publish one settled output revision for every editor, independent of VS Code tasks.
 fn publish(root: &std::path::Path, sender: &Sender<Message>) -> bool {
     let params = serde_json::json!({ "root": paths::path_to_uri(&root.to_string_lossy()).ok() });
-    info!("Build outputs settled; invalidating test discovery");
+    debug!("Build outputs settled; invalidating test discovery");
     sender
         .send(Message::Notification(Notification::new(
             "sharplsp/buildCompleted".to_string(),

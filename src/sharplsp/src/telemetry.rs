@@ -10,12 +10,12 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use opentelemetry::trace::TracerProvider as _;
-use opentelemetry::KeyValue;
+use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::{SdkTracerProvider, Tracer};
-use opentelemetry_sdk::Resource;
 
 /// The service and instrumentation scope every signal is reported under.
 const SERVICE: &str = "sharplsp";
@@ -89,17 +89,19 @@ impl Telemetry {
             .build();
         opentelemetry::global::set_meter_provider(metrics.clone());
         let meter = opentelemetry::global::meter(SERVICE);
-        let _ = INSTRUMENTS.set(Instruments {
-            duration: meter
-                .f64_histogram("sharplsp.request.duration")
-                .with_unit("ms")
-                .with_description("How long an LSP request took to answer")
-                .build(),
-            requests: meter
-                .u64_counter("sharplsp.requests")
-                .with_description("LSP requests answered")
-                .build(),
-        });
+        drop(
+            INSTRUMENTS.set(Instruments {
+                duration: meter
+                    .f64_histogram("sharplsp.request.duration")
+                    .with_unit("ms")
+                    .with_description("How long an LSP request took to answer")
+                    .build(),
+                requests: meter
+                    .u64_counter("sharplsp.requests")
+                    .with_description("LSP requests answered")
+                    .build(),
+            }),
+        );
         Ok(Self { traces, metrics })
     }
 

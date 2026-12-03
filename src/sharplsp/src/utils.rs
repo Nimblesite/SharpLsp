@@ -224,9 +224,10 @@ pub fn hide_console_window_tokio(command: &mut tokio::process::Command) {
 }
 
 /// The level when `RUST_LOG` is unset or bare `info`: lifecycle and problems,
-/// never per-request IPC or Salsa's revision and query lines (#564).
+/// never per-request IPC, Salsa's revision and query lines (#564) or the
+/// profiler's process-list polling (#666).
 /// [SIDECAR-OBSERVABILITY]
-pub const DEFAULT_LOG_FILTER: &str = "info,salsa=warn";
+pub const DEFAULT_LOG_FILTER: &str = "info,salsa=warn,lsp_profiler::process=warn";
 
 /// Resolve the tracing filter from `RUST_LOG`.
 ///
@@ -291,10 +292,22 @@ mod tests {
     /// overrides pass through unchanged (#564). [SIDECAR-OBSERVABILITY]
     #[test]
     fn log_filter_directive_quiets_salsa_for_default_and_bare_info() {
-        assert_eq!(log_filter_directive(None), "info,salsa=warn");
-        assert_eq!(log_filter_directive(Some("")), "info,salsa=warn");
-        assert_eq!(log_filter_directive(Some("info")), "info,salsa=warn");
-        assert_eq!(log_filter_directive(Some(" INFO ")), "info,salsa=warn");
+        assert_eq!(
+            log_filter_directive(None),
+            "info,salsa=warn,lsp_profiler::process=warn"
+        );
+        assert_eq!(
+            log_filter_directive(Some("")),
+            "info,salsa=warn,lsp_profiler::process=warn"
+        );
+        assert_eq!(
+            log_filter_directive(Some("info")),
+            "info,salsa=warn,lsp_profiler::process=warn"
+        );
+        assert_eq!(
+            log_filter_directive(Some(" INFO ")),
+            "info,salsa=warn,lsp_profiler::process=warn"
+        );
         assert_eq!(log_filter_directive(Some("debug")), "debug");
         assert_eq!(
             log_filter_directive(Some("info,salsa=debug")),

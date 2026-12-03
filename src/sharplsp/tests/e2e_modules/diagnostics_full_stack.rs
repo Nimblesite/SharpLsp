@@ -60,7 +60,7 @@ EndGlobal"#,
     let bad_uri = path_to_file_uri(&bad_path);
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
 
     // Open the bad file to trigger per-file diagnostics.
     client.open_document(&bad_uri, bad_source);
@@ -169,7 +169,7 @@ EndGlobal"#,
     let file_uri = path_to_file_uri(&file_path);
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, clean_source);
 
     // [HOVER-ERRORS] refuses a hover on whitespace with `null`, so the readiness
@@ -491,7 +491,7 @@ fn test_full_stack_diagnostics_refreshed_on_did_change() {
     let (_tmp, root_uri, file_path, file_uri, clean_source) = create_change_test_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, clean_source);
 
     // Wait for sidecar readiness via hover polling. [HOVER-ERRORS] answers a
@@ -648,7 +648,7 @@ EndGlobal"#,
 
     // ── Initialize — sidecar loads the broken compilation ───────
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
 
     // Do NOT open the file via didOpen — we want the solution-wide scan
     // to be the ONLY source of diagnostics. No editor interaction.
@@ -928,7 +928,7 @@ EndGlobal
 
     // ── Initialize ──────────────────────────────────────────────
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
 
     // Do NOT open Consumer.cs via didOpen — we want the solution-wide scan
     // to be the source of truth. The solution compiles fine; the scan must
@@ -1080,7 +1080,7 @@ EndGlobal"#,
     let file_uri = path_to_file_uri(&file_path);
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, syntax_error_source);
 
     // Poll for syntax error diagnostics (CS1002, CS1513, CS1514 etc).

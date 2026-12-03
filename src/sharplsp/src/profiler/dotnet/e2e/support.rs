@@ -12,7 +12,7 @@ use crate::profiler::dotnet::{DotNetConfig, DotNetRuntime};
 use async_trait::async_trait;
 use lsp_profiler::wire::methods;
 use lsp_profiler::{ProfilerConfig, ProfilerEvents, ProfilerService};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -100,10 +100,10 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         if let Some(mut stdin) = self.stdin.take() {
-            let _ = stdin.write_all(b"\n");
+            drop(stdin.write_all(b"\n"));
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        drop(self.child.kill());
+        drop(self.child.wait());
     }
 }
 

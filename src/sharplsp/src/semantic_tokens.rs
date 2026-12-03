@@ -13,7 +13,7 @@ use lsp_types::{
 use tracing::debug;
 
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{request_sidecar, with_sidecar, SidecarFileReq, SidecarRangeReq};
+use crate::utils::{SidecarFileReq, SidecarRangeReq, request_sidecar, with_sidecar};
 
 /// Cache of previous semantic token results per document URI.
 static TOKEN_CACHE: std::sync::LazyLock<Mutex<TokenCache>> =
@@ -193,7 +193,7 @@ fn remember_tokens(uri: &str, data: &[i32]) -> Option<String> {
 /// result, so nothing a client can still quote is lost.
 pub fn forget(uri: &str) {
     if let Ok(mut cache) = TOKEN_CACHE.lock() {
-        let _ = cache.entries.remove(uri);
+        drop(cache.entries.remove(uri));
     }
 }
 

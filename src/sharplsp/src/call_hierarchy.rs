@@ -8,7 +8,7 @@ use lsp_types::{
 };
 
 use crate::document_symbols::hierarchy_symbol_kind;
-use crate::hierarchy::{hierarchy_item_location, SidecarCallHierarchyCall, SidecarHierarchyItem};
+use crate::hierarchy::{SidecarCallHierarchyCall, SidecarHierarchyItem, hierarchy_item_location};
 
 /// An incoming call (`callHierarchy/incomingCalls`): the caller, and where it calls.
 pub fn incoming_call(call: &SidecarCallHierarchyCall) -> Option<CallHierarchyIncomingCall> {

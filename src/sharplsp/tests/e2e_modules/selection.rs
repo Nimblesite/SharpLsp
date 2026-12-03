@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn test_selection_ranges_basic() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
     let resp = client.request(
@@ -31,7 +31,7 @@ fn test_selection_ranges_basic() {
 #[test]
 fn test_selection_ranges_multiple_positions() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
     let resp = client.request(
@@ -55,7 +55,7 @@ fn test_selection_ranges_multiple_positions() {
 #[test]
 fn test_selection_ranges_at_start() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, "public class Foo {}");
 
     let resp = client.request(
@@ -75,7 +75,7 @@ fn test_selection_ranges_at_start() {
 #[test]
 fn test_selection_range_on_unopened_document() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "textDocument/selectionRange",
@@ -93,7 +93,7 @@ fn test_selection_range_on_unopened_document() {
 #[test]
 fn test_linked_editing_range_no_xml() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     // Plain code without XML doc comments.
     client.open_document(TEST_URI, "public class Foo {}");
 
@@ -114,7 +114,7 @@ fn test_linked_editing_range_no_xml() {
 #[test]
 fn test_linked_editing_range_on_unopened_document() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "textDocument/linkedEditingRange",
@@ -132,7 +132,7 @@ fn test_linked_editing_range_on_unopened_document() {
 #[test]
 fn test_linked_editing_range_with_xml_doc_comment() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // XML doc comments with <summary> tags.
     let code = "/// <summary>Hello</summary>\npublic class Foo {}\n";
@@ -157,7 +157,7 @@ fn test_linked_editing_range_with_xml_doc_comment() {
 #[test]
 fn test_selection_range_on_fsharp_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Module.fs";
     client.notify(
@@ -221,7 +221,7 @@ fn test_selection_range_on_fsharp_file() {
 #[test]
 fn test_linked_editing_range_on_fsharp_file() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Module.fs";
     client.notify(

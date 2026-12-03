@@ -47,7 +47,7 @@ fn related_files_are_the_siblings_sharing_the_name_up_to_its_first_dot() {
     // A directory of the same family is not a file to open.
     std::fs::create_dir(root.join("Form1.Assets")).unwrap();
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Interaction 1 — a form finds its designer and resources, not Form10.
     assert_eq!(
@@ -152,7 +152,7 @@ const MEMBERS_CS: &str = "namespace N;\npublic class A\n{\n    public int F;\n  
 #[test]
 fn adjacent_member_walks_the_csharp_outline_in_both_directions() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
     let uri = "file:///test/Members.cs";
     client.open_document(uri, MEMBERS_CS);
     let starts = outline_starts(&mut client, uri);
@@ -232,7 +232,7 @@ fn adjacent_member_walks_the_fsharp_outline_in_both_directions() {
     );
     let root = std::fs::canonicalize(tmp.path()).unwrap();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let uri = path_to_file_uri(&root.join("Order").join("Members.fs"));
     client.open_document(&uri, MEMBERS_FS);
     let deadline = Instant::now() + Duration::from_secs(150);

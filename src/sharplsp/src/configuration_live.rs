@@ -12,16 +12,16 @@ use anyhow::Result;
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
 use lsp_types::MessageType;
-use lspkit_server::live::{watcher::CoalescedWatcher, ChangeEvent, FileWatcher, ScheduleConfig};
+use lspkit_server::live::{ChangeEvent, FileWatcher, ScheduleConfig, watcher::CoalescedWatcher};
 use serde::Serialize;
 use serde_json::Value;
 use tracing::{info, warn};
 
-use crate::config::{find_config_file, SharpLspConfig, CONFIG_FILE_NAME};
+use crate::config::{CONFIG_FILE_NAME, SharpLspConfig, find_config_file};
 use crate::configuration::user_config_file;
 use crate::sidecar::manager::SidecarManager;
 use crate::vfs::Vfs;
-use crate::{paths, pull_diagnostics, workspace_open, HostServices};
+use crate::{HostServices, paths, pull_diagnostics, workspace_open};
 
 /// The loop-internal notice that a watched configuration file changed.
 pub(crate) const CONFIGURATION_FILES_CHANGED: &str = "sharplsp/configurationFilesChanged";

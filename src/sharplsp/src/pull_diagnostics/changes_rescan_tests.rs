@@ -12,7 +12,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::contract::{apply_over, graph, pull_session_over, rescan, select_and_open};
-use crate::sidecar::fake_compiler::{answering, Fake};
+use crate::sidecar::fake_compiler::{Fake, answering};
 use crate::tree_sitter_parse::LangId;
 use crate::vfs::Vfs;
 

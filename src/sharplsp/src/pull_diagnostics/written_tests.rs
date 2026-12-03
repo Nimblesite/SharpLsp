@@ -13,7 +13,7 @@ mod contract {
 
     use super::*;
     use crate::config::DiagnosticsConfig;
-    use crate::sidecar::fake_compiler::{answering, empty, Fake};
+    use crate::sidecar::fake_compiler::{Fake, answering, empty};
 
     /// The `didChangeWatchedFiles` notifications waiting on `receiver`.
     fn announced(receiver: &crossbeam_channel::Receiver<Message>) -> Vec<serde_json::Value> {

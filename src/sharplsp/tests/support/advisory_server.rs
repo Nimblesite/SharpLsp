@@ -25,10 +25,10 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// One package the fixture feed advertises.
 #[derive(Clone)]
@@ -89,11 +89,13 @@ impl AdvisoryServer {
                     let fixture = state.1.clone();
                     let port = state.0.local_addr().map_or(0u16, |addr| addr.port());
                     let hits = Arc::clone(&hits);
-                    let _ = std::thread::spawn(move || answer(stream, &fixture, port, &hits));
+                    drop(std::thread::spawn(move || {
+                        answer(stream, &fixture, port, &hits);
+                    }));
                 }
             }
         };
-        let _ = std::thread::spawn(run);
+        drop(std::thread::spawn(run));
         Self {
             port,
             stopping,
@@ -116,7 +118,7 @@ impl Drop for AdvisoryServer {
     fn drop(&mut self) {
         self.stopping.store(true, Ordering::Release);
         // Wake the accept loop so it observes the stop flag.
-        let _ = TcpStream::connect(("127.0.0.1", self.port));
+        drop(TcpStream::connect(("127.0.0.1", self.port)));
     }
 }
 
@@ -147,14 +149,14 @@ fn answer(mut stream: TcpStream, fixture: &Fixture, port: u16, index_hits: &Atom
             |host| format!("http://{host}"),
         );
     let Some(body) = route(&path, &base, fixture) else {
-        let _ = write_response(&mut stream, 404, b"{\"error\":404}", None);
+        drop(write_response(&mut stream, 404, b"{\"error\":404}", None));
         return;
     };
-    let _ = if path.starts_with("/v3-vulnerabilities/") {
+    drop(if path.starts_with("/v3-vulnerabilities/") {
         write_response(&mut stream, 200, &gzip(&body), Some("gzip"))
     } else {
         write_response(&mut stream, 200, body.as_bytes(), None)
-    };
+    });
 }
 
 /// `body` gzip-compressed, as nuget.org stores its advisory blobs.
@@ -273,7 +275,9 @@ fn write_response(
     let head = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n",
         if status == 200 { "OK" } else { "Not Found" },
-        encoding.map_or_else(String::new, |encoding| format!("Content-Encoding: {encoding}\r\n")),
+        encoding.map_or_else(String::new, |encoding| format!(
+            "Content-Encoding: {encoding}\r\n"
+        )),
         body.len()
     );
     stream.write_all(head.as_bytes())?;

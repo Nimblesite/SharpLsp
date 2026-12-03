@@ -155,7 +155,9 @@ fn apply(
 
     for pkg in shared {
         let version = pkg.version.clone().unwrap_or_default();
-        let _ = edit::add_package(sidecar, runtime, &props_str, &pkg.id, &version, element)?;
+        drop(edit::add_package(
+            sidecar, runtime, &props_str, &pkg.id, &version, element,
+        )?);
         let from_projects =
             strip_from_projects(&pkg.projects, &pkg.id, &mut modified, sidecar, runtime)?;
         moved.push(MovedPackage {
@@ -298,10 +300,11 @@ mod tests {
     fn write_project(dir: &Path, name: &str, refs: &[(&str, &str)]) -> PathBuf {
         let mut body = String::from("<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n");
         for (id, version) in refs {
-            let _ = writeln!(
+            writeln!(
                 body,
                 "    <PackageReference Include=\"{id}\" Version=\"{version}\" />"
-            );
+            )
+            .unwrap_or_default();
         }
         body.push_str("  </ItemGroup>\n</Project>\n");
         let path = dir.join(format!("{name}.csproj"));

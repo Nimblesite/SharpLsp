@@ -7,11 +7,11 @@ use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
 use tracing::warn;
 
+use crate::HostServices;
 use crate::build_monitor::handle_build_watch;
-use crate::configuration_live::{self, Compilers, CONFIGURATION_FILES_CHANGED};
+use crate::configuration_live::{self, CONFIGURATION_FILES_CHANGED, Compilers};
 use crate::pull_diagnostics;
 use crate::vfs::Vfs;
-use crate::HostServices;
 
 /// Route `notif` to the service it belongs to, and give it back when it is not a service's.
 pub(crate) fn route(

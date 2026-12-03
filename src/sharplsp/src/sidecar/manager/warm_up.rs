@@ -6,8 +6,8 @@
 //! work; the walk retries that project after a pause, from the checks the
 //! compiler already holds. A newer open abandons the walk for its own.
 //! Implements [SHARPLSP-FEATURES-WARM-UP].
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::Result;

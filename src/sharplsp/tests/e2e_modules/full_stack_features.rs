@@ -12,11 +12,17 @@ fn test_full_stack_semantic_tokens_full() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for sidecar to be ready via hover poll.
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "textDocument/semanticTokens/full",
@@ -48,10 +54,16 @@ fn test_full_stack_semantic_tokens_range() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "textDocument/semanticTokens/range",
@@ -85,10 +97,16 @@ fn test_full_stack_semantic_tokens_delta() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // First request full tokens to get a result_id.
     let full_resp = client.request(
@@ -133,10 +151,16 @@ fn test_full_stack_code_lens_returns_lenses() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "textDocument/codeLens",
@@ -172,10 +196,16 @@ fn test_full_stack_inlay_hints_returns_hints() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "textDocument/inlayHint",
@@ -218,10 +248,16 @@ fn test_full_stack_code_actions_on_class() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "textDocument/codeAction",
@@ -261,10 +297,16 @@ fn test_full_stack_prepare_call_hierarchy() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // Prepare on Calculator.Add method (line 9, char 16).
     let resp = client.request(
@@ -305,10 +347,16 @@ fn test_full_stack_call_hierarchy_incoming_calls() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "callHierarchy/incomingCalls",
@@ -351,11 +399,17 @@ fn test_full_stack_prepare_rename_returns_range() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for sidecar readiness.
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // Position on "Calculator" class name — line 3, character 13 in test workspace source.
     let resp = client.request(
@@ -396,10 +450,16 @@ fn test_full_stack_rename_renames_symbol_across_usages() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // Rename "Calculator" at line 3, character 13 to "MyCalculator".
     let resp = client.request(

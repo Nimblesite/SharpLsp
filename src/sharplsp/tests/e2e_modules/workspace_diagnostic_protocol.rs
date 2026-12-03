@@ -108,9 +108,11 @@ fn assert_fresh(client: &mut LspClient, uri: &str, traffic: &mut Vec<Value>) {
         traffic,
     );
     assert_eq!(fresh["result"]["kind"], "full");
-    assert!(fresh["result"]["resultId"]
-        .as_str()
-        .is_some_and(|id| !id.is_empty()));
+    assert!(
+        fresh["result"]["resultId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    );
     assert_error(
         fresh["result"]["items"]
             .as_array()
@@ -129,7 +131,9 @@ fn assert_invalid(client: &mut LspClient, method: &str, params: Value, traffic: 
         "invalid parameters: {response}"
     );
     assert!(response.get("result").is_none());
-    assert!(response["error"]["message"]
-        .as_str()
-        .is_some_and(|message| !message.is_empty()));
+    assert!(
+        response["error"]["message"]
+            .as_str()
+            .is_some_and(|message| !message.is_empty())
+    );
 }

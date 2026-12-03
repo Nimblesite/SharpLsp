@@ -12,7 +12,7 @@ const MAX_DEPTH: usize = 64;
 
 /// Recursively collect the files `keep` accepts, skipping build output.
 pub(crate) fn collect_files(dir: &Path, keep: fn(&Path) -> bool, files: &mut Vec<String>) {
-    let _ = visit_files(dir, &mut |path| {
+    visit_files(dir, &mut |path| {
         if keep(path) {
             files.push(path.to_string_lossy().to_string());
         }
@@ -27,11 +27,10 @@ pub(crate) fn collect_files(dir: &Path, keep: fn(&Path) -> bool, files: &mut Vec
 /// mirrors and cloud-sync shims create them — made the walk descend the same tree
 /// again and again, listing its files at every level and, with two such links,
 /// never finishing (GitHub #169).
-pub(crate) fn visit_files(
-    dir: &Path,
-    visit: &mut dyn FnMut(&Path) -> ControlFlow<()>,
-) -> ControlFlow<()> {
-    walk(dir, visit, &mut HashSet::new(), 0)
+pub(crate) fn visit_files(dir: &Path, visit: &mut dyn FnMut(&Path) -> ControlFlow<()>) {
+    // A `Break` only ends the walk early; either outcome is complete.
+    let (ControlFlow::Break(()) | ControlFlow::Continue(())) =
+        walk(dir, visit, &mut HashSet::new(), 0);
 }
 
 /// One directory of the walk, unless it was walked already or is too deep.

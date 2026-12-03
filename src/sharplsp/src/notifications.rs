@@ -1,22 +1,20 @@
 //! Document lifecycle notifications (open, change, save, close) and the lazy
 //! single-file workspace open that precedes the first one.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use lsp_server::{Connection, Notification};
+use lsp_types::Uri;
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument,
     Notification as _,
 };
-use lsp_types::Uri;
-use tracing::{info, warn};
-use tree_sitter::Tree;
+use tracing::{debug, info, warn};
 
 use crate::diagnostic_publish::{sidecar_for_uri, trigger_diagnostics};
 use crate::document_kind::{DocumentKind, Engine};
 use crate::sidecar::manager::SidecarManager;
-use crate::tree_sitter_parse::{LangId, TsParsers};
+use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::vfs::Vfs;
 use crate::{diagnostics, paths, pull_diagnostics, semantic, semantic_tokens, workspace_open};
 
@@ -28,7 +26,7 @@ pub(crate) struct DocumentContext<'a> {
     /// Tree-sitter parsers for the host's syntax features.
     pub(crate) parsers: &'a TsParsers,
     /// Cached syntax trees per open document.
-    pub(crate) trees: &'a mut HashMap<Uri, Tree>,
+    pub(crate) trees: &'a mut Trees,
     /// Cached navigation answers, cleared whenever any text moves.
     /// The client connection diagnostics publish to.
     pub(crate) connection: &'a Connection,
@@ -55,7 +53,7 @@ pub(crate) fn handle(notif: Notification, ctx: &mut DocumentContext<'_>) {
             if let Ok(params) =
                 serde_json::from_value::<lsp_types::DidSaveTextDocumentParams>(notif.params)
             {
-                info!("Saved: {}", params.text_document.uri.as_str());
+                debug!("Saved: {}", params.text_document.uri.as_str());
                 trigger(&params.text_document.uri, ctx);
             }
         }
@@ -75,7 +73,7 @@ pub(crate) fn handle(notif: Notification, ctx: &mut DocumentContext<'_>) {
 /// A document opened: record its text and sync it everywhere.
 fn opened(params: lsp_types::DidOpenTextDocumentParams, ctx: &mut DocumentContext<'_>) {
     let doc = params.text_document;
-    info!("Opened: {}", doc.uri.as_str());
+    debug!("Opened: {}", doc.uri.as_str());
     pull_diagnostics::state::begin_change();
     ctx.vfs.open(doc.uri.clone(), doc.version, doc.text.clone());
     sync_document(&doc.uri, &doc.text, ctx);
@@ -85,7 +83,7 @@ fn opened(params: lsp_types::DidOpenTextDocumentParams, ctx: &mut DocumentContex
 fn changed(params: lsp_types::DidChangeTextDocumentParams, ctx: &mut DocumentContext<'_>) {
     let uri = params.text_document.uri;
     let version = params.text_document.version;
-    info!("Changed: {} (v{version})", uri.as_str());
+    debug!("Changed: {} (v{version})", uri.as_str());
     let Some(change) = params.content_changes.into_iter().next_back() else {
         return;
     };
@@ -120,10 +118,10 @@ fn trigger(uri: &Uri, ctx: &DocumentContext<'_>) {
 /// Forget a closed document, then reload its disk text and refresh its
 /// diagnostics under the pull model, or clear what the push model published.
 fn closed(uri: Uri, ctx: &mut DocumentContext<'_>) {
-    info!("Closed: {}", uri.as_str());
+    debug!("Closed: {}", uri.as_str());
     pull_diagnostics::state::release_closed(&uri);
     ctx.vfs.close(&uri);
-    let _ = ctx.trees.remove(&uri);
+    drop(ctx.trees.remove(&uri));
     semantic_tokens::forget(uri.as_str());
     if pull_diagnostics::state::is_pull() {
         if let Err(error) = pull_diagnostics::changes::closed(&uri, ctx.runtime, ctx.sidecars) {
@@ -142,22 +140,18 @@ fn closed(uri: Uri, ctx: &mut DocumentContext<'_>) {
 /// without calling `tree.edit()` causes tree-sitter to reuse invalid byte
 /// ranges — producing wrong results for longer content and panicking
 /// (index out of bounds) for shorter content.
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
-fn reparse(parsers: &TsParsers, trees: &mut HashMap<Uri, Tree>, uri: &Uri, source: &str) {
+fn reparse(parsers: &TsParsers, trees: &mut Trees, uri: &Uri, source: &str) {
     let Some(lang) = LangId::from_uri(uri).filter(|lang| lang.has_grammar()) else {
         return;
     };
     match parsers.parse(lang, source, None) {
         Ok(tree) => {
-            let _ = trees.insert(uri.clone(), tree);
+            drop(trees.insert(uri, tree));
         }
         Err(e) => {
             // Remove stale tree so request handlers don't use a mismatched
             // old tree with the updated VFS content.
-            let _ = trees.remove(uri);
+            drop(trees.remove(uri));
             warn!("tree-sitter parse failed for {}: {e:#}", uri.as_str());
         }
     }
@@ -210,7 +204,7 @@ fn sidecar_for_path<'a>(
     [csharp, fsharp]: [Option<&'a Arc<SidecarManager>>; 2],
 ) -> Option<&'a Arc<SidecarManager>> {
     let kind = DocumentKind::of(std::path::Path::new(file_path), None);
-    info!(?kind, "Document classified");
+    debug!(?kind, "Document classified");
     match kind.engine()? {
         Engine::CSharp => csharp,
         Engine::FSharp => fsharp,

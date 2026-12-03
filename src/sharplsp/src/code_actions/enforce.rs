@@ -86,14 +86,14 @@ pub fn annotate_scope_edit(edit: WorkspaceEdit, scope: &str, title: &str) -> Wor
         })
         .collect();
     let mut annotations = edit.change_annotations.unwrap_or_default();
-    let _ = annotations.insert(
+    drop(annotations.insert(
         id,
         ChangeAnnotation {
             label: title.to_string(),
             needs_confirmation: Some(true),
             description: Some(format!("Apply fix across {scope}")),
         },
-    );
+    ));
     WorkspaceEdit {
         changes: None,
         document_changes: Some(DocumentChanges::Operations(ops)),
@@ -122,14 +122,14 @@ pub fn build_enforcement_edit(
     append_toml_ops(anchor, &settings, &annotation_id, &mut ops)?;
 
     let mut annotations = HashMap::new();
-    let _ = annotations.insert(
+    drop(annotations.insert(
         annotation_id,
         ChangeAnnotation {
             label,
             needs_confirmation: Some(true),
             description: Some("Writes rule enforcement configuration".to_string()),
         },
-    );
+    ));
 
     Ok(WorkspaceEdit {
         document_changes: Some(DocumentChanges::Operations(ops)),
@@ -313,7 +313,7 @@ fn set_dotted_toml(root: &mut toml::Table, dotted_key: &str, value: toml::Value)
             return;
         }
     }
-    let _ = cursor.insert((*last).to_string(), value);
+    drop(cursor.insert((*last).to_string(), value));
 }
 
 /// Resolve and merge rule enforcement for `fix_key` anchored at `anchor_path`.
@@ -449,15 +449,21 @@ mod tests {
                 DocumentChangeOperation::Op(_) => None,
             })
             .collect();
-        assert!(texts
-            .iter()
-            .any(|t| t.contains("dotnet_diagnostic.IDE0007.severity = error")));
-        assert!(texts
-            .iter()
-            .any(|t| t.contains("dotnet_diagnostic.IDE0008.severity = none")));
-        assert!(texts
-            .iter()
-            .any(|t| t.contains("<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>")));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("dotnet_diagnostic.IDE0007.severity = error"))
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("dotnet_diagnostic.IDE0008.severity = none"))
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>"))
+        );
     }
 
     #[test]
@@ -483,9 +489,11 @@ mod tests {
             },
             DocumentChangeOperation::Op(_) => None,
         });
-        assert!(rendered
-            .unwrap()
-            .contains("[*.{fs,fsi,fsx}]\ndotnet_diagnostic.SLSPF0102.severity = error"));
+        assert!(
+            rendered
+                .unwrap()
+                .contains("[*.{fs,fsi,fsx}]\ndotnet_diagnostic.SLSPF0102.severity = error")
+        );
     }
 
     /// An existing config the host cannot read (here Latin-1, not UTF-8) is

@@ -168,7 +168,7 @@ fn navigation_meets_its_latency_and_memory_budgets_on_a_thousand_files() {
     let (tmp, root_uri, file_uri, source) = bench_workspace(files);
     let mut client = LspClient::start_verbose();
     let pulls = json!({"textDocument": {"diagnostic": {}}});
-    let _ = client.initialize_with_capabilities(json!(root_uri), pulls);
+    drop(client.initialize_with_capabilities(json!(root_uri), pulls));
     client.open_document(&file_uri, &source);
     let shape = |n: usize| {
         let line = u32::try_from(7 + n).unwrap();
@@ -213,7 +213,7 @@ fn navigation_meets_its_latency_and_memory_budgets_on_a_thousand_files() {
     let hub_uri = file_uri.replace("Program.cs", "Hub.cs");
     let hub = std::fs::read_to_string(tmp.path().join("Bench/Hub.cs")).unwrap();
     client.open_document(&hub_uri, &hub);
-    let _ = ask(&mut client, implementation, &hub_uri, (7, 17));
+    drop(ask(&mut client, implementation, &hub_uri, (7, 17)));
     let started = Instant::now();
     let implementations = ask(&mut client, implementation, &hub_uri, (7, 17));
     let implementing = started.elapsed();
@@ -231,7 +231,7 @@ fn navigation_meets_its_latency_and_memory_budgets_on_a_thousand_files() {
     //    edit makes the timed request a fresh compiler round trip, and the
     //    pause lets the debounce window pass.
     let references = "textDocument/references";
-    let _ = ask(&mut client, references, &hub_uri, (4, 22));
+    drop(ask(&mut client, references, &hub_uri, (4, 22)));
     client.change_document(&hub_uri, 2, &hub);
     std::thread::sleep(Duration::from_millis(300));
     let started = Instant::now();
@@ -278,7 +278,9 @@ fn navigation_meets_its_latency_and_memory_budgets_on_a_thousand_files() {
     let before = compiler_megabytes(&client);
     for round in 0..10 {
         client.change_document(&file_uri, 2 + round, &source);
-        let _ = timed(USED, |n| ask(&mut client, definition, &file_uri, shape(n)));
+        drop(timed(USED, |n| {
+            ask(&mut client, definition, &file_uri, shape(n))
+        }));
     }
     let after = compiler_megabytes(&client);
     eprintln!("bench: compiler {before} MB before, {after} MB after 400 definitions");
@@ -296,12 +298,18 @@ fn references_on_a_small_solution_answer_within_half_a_second() {
     require_dotnet();
     let (_tmp, root_uri, file_uri, source) = create_definition_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
-    let _ = poll_definition_until_ready(&mut client, &file_uri, 14, 23, Duration::from_secs(90));
+    drop(poll_definition_until_ready(
+        &mut client,
+        &file_uri,
+        14,
+        23,
+        Duration::from_secs(90),
+    ));
     // `AnimalBase` (line 8), `Speak` (line 11) and `Dog` (line 14): three
     // symbols, each asked once warm and never memoized. [REFERENCES-PERFORMANCE]
-    let _ = references(&mut client, &file_uri, 2, 17, true);
+    drop(references(&mut client, &file_uri, 2, 17, true));
     let positions = [(8, 22), (11, 26), (14, 13)];
     let times = timed(positions.len(), |n| {
         let (line, character) = positions[n];

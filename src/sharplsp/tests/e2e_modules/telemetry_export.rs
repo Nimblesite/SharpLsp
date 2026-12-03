@@ -71,9 +71,9 @@ fn accept(mut stream: TcpStream, sink: &Received) {
     if stream.read_exact(&mut body).is_ok() {
         sink.lock().unwrap().push((path, body));
     }
-    let _ = stream.write_all(
+    drop(stream.write_all(
         b"HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-    );
+    ));
 }
 
 /// Whether `bytes` holds `text`: OTLP protobuf carries strings verbatim.
@@ -86,7 +86,7 @@ fn holds(bytes: &[u8], text: &str) -> bool {
 /// One short session: open a document and ask syntax requests about it.
 fn session(environment: &[(&str, &OsStr)]) {
     let mut client = LspClient::spawn_in_with_env(Stdio::null(), None, environment);
-    let _ = client.initialize();
+    drop(client.initialize());
     let uri = "file:///telemetry/Program.cs";
     client.open_document(uri, "namespace Telemetry;\n\npublic class SecretMarker123\n{\n    public int Value { get; set; }\n}\n");
     for _ in 0..3 {

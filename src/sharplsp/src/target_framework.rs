@@ -59,7 +59,7 @@ static NEXT_REFRESH: AtomicU64 = AtomicU64::new(0);
 
 /// Remember which refresh requests the client declared support for.
 pub fn remember_client(capabilities: &ClientCapabilities) {
-    let _ = REFRESHES.set(refreshes_supported(capabilities));
+    drop(REFRESHES.set(refreshes_supported(capabilities)));
 }
 
 /// The refresh methods whose `refreshSupport` the client declared.

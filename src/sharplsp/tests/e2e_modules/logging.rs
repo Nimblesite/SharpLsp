@@ -14,7 +14,7 @@ use super::*;
 #[test]
 fn test_server_stderr_has_no_ansi_escape_codes() {
     let mut client = LspClient::start_capture_stderr();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.shutdown_and_exit();
     client.wait_with_timeout();
 

@@ -16,14 +16,14 @@ use lsp_types::Location;
 use tracing::debug;
 
 use crate::semantic::rename::{
-    request_symbol_identity, sidecar_workspace_loaded, SidecarRenameIdentityResult,
+    SidecarRenameIdentityResult, request_symbol_identity, sidecar_workspace_loaded,
 };
 use crate::semantic::{
-    sidecar_location_to_lsp, SidecarDidChangeReq, SidecarLocationListResult, SidecarLocationResult,
+    SidecarDidChangeReq, SidecarLocationListResult, SidecarLocationResult, sidecar_location_to_lsp,
 };
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::LangId;
-use crate::utils::{request_sidecar, Caller, SidecarPositionReq};
+use crate::utils::{Caller, SidecarPositionReq, request_sidecar};
 use crate::vfs::Vfs;
 
 /// The request naming a symbol by identity, matching the sidecars'

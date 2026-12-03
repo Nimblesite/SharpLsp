@@ -15,7 +15,7 @@ use crate::paths::uri_to_path;
 use crate::postfix_completion::get_postfix_completions;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::LangId;
-use crate::utils::{map_text_edit, map_text_edits, request_sidecar, SidecarTextEdit};
+use crate::utils::{SidecarTextEdit, map_text_edit, map_text_edits, request_sidecar};
 use crate::vfs::Vfs;
 
 /// Handle `textDocument/completion` via the .NET sidecar + postfix templates.
@@ -226,10 +226,12 @@ mod tests {
         assert!(resolve_request(None).is_none());
         assert!(resolve_request(Some(&serde_json::json!({"index": 3}))).is_none());
         assert!(resolve_request(Some(&serde_json::json!({"file_path": "", "index": 3}))).is_none());
-        assert!(resolve_request(Some(
-            &serde_json::json!({"file_path": "/a.cs", "index": -1})
-        ))
-        .is_none());
+        assert!(
+            resolve_request(Some(
+                &serde_json::json!({"file_path": "/a.cs", "index": -1})
+            ))
+            .is_none()
+        );
         let request = resolve_request(Some(&serde_json::json!({"file_path": "/a.cs", "index": 7})));
         assert!(request.is_some_and(|r| r.file_path == "/a.cs" && r.index == 7));
     }

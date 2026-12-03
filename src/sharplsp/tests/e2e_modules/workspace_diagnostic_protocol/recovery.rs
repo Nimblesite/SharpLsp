@@ -209,11 +209,13 @@ fn assert_fsharp_overlay(fs: &Value) {
         "FS0039",
         "sharplsp-fsharp",
     );
-    assert!(fs["items"]
-        .as_array()
-        .expect("overlay errors")
-        .iter()
-        .any(|item| item["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("onlyUnsavedDuringRecovery"))));
+    assert!(
+        fs["items"]
+            .as_array()
+            .expect("overlay errors")
+            .iter()
+            .any(|item| item["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("onlyUnsavedDuringRecovery")))
+    );
 }

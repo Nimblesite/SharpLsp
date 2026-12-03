@@ -207,7 +207,7 @@ mod tests {
 
     fn write_runtimeconfig(dir: &Path, body: &str) -> PathBuf {
         let path = dir.join("App.runtimeconfig.json");
-        let _ = std::fs::write(&path, body);
+        drop(std::fs::write(&path, body));
         path
     }
 
@@ -218,10 +218,10 @@ mod tests {
         let Some(dir) = dir else {
             return;
         };
-        let _ = write_runtimeconfig(
+        drop(write_runtimeconfig(
             dir.path(),
             r#"{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.7"}}}"#,
-        );
+        ));
         let dll = dir.path().join("App.dll").display().to_string();
         let found = classify_all(&[candidate("/usr/share/dotnet/dotnet", &["dotnet", &dll])]);
         let version = found.first().and_then(|(_, c)| c.runtime_version.clone());
@@ -249,7 +249,10 @@ mod tests {
         };
         let exe = dir.path().join("App").display().to_string();
         assert_eq!(classify_all(&[candidate(&exe, &[&exe])]).len(), 0);
-        let _ = write_runtimeconfig(dir.path(), r#"{"runtimeOptions":{"tfm":"net8.0"}}"#);
+        drop(write_runtimeconfig(
+            dir.path(),
+            r#"{"runtimeOptions":{"tfm":"net8.0"}}"#,
+        ));
         let found = classify_all(&[candidate(&exe, &[&exe])]);
         assert_eq!(
             found.first().and_then(|(_, c)| c.runtime_version.clone()),

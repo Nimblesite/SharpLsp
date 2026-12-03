@@ -26,7 +26,7 @@ fn test_full_stack_csharp_user_session_medium_codebase() {
     require_dotnet();
     let ws = create_medium_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(ws.root_uri()));
+    drop(client.initialize_with_root(json!(ws.root_uri())));
     let (entities_uri, service_uri, processor_uri) = open_csharp_session_docs(&mut client, &ws);
 
     // ── Readiness: hover on `Customer` through the percent-encoded URI ──
@@ -240,13 +240,13 @@ fn test_full_stack_csharp_user_session_medium_codebase() {
 
     // ── Live edit: inject CS0029, pull diagnostics, then fix it ──
     client.change_document(&processor_uri, 3, ORDER_PROCESSOR_CS);
-    let _ = poll_error_diagnostics_until(
+    drop(poll_error_diagnostics_until(
         &mut client,
         &processor_uri,
         "diagnostics(clean baseline)",
         Duration::from_mins(1),
         <[Value]>::is_empty,
-    );
+    ));
     let broken_source = replace_line(
         ORDER_PROCESSOR_CS,
         cs_med_pos::BALANCE_ASSIGN_LINE,
@@ -260,21 +260,21 @@ fn test_full_stack_csharp_user_session_medium_codebase() {
                     == u64::try_from(cs_med_pos::BALANCE_ASSIGN_LINE).ok()
         })
     };
-    let _ = poll_error_diagnostics_until(
+    drop(poll_error_diagnostics_until(
         &mut client,
         &processor_uri,
         "diagnostics(CS0029 on the Balance assignment)",
         Duration::from_mins(1),
         cs0029_on_assign_line,
-    );
+    ));
     client.change_document(&processor_uri, 5, ORDER_PROCESSOR_CS);
-    let _ = poll_error_diagnostics_until(
+    drop(poll_error_diagnostics_until(
         &mut client,
         &processor_uri,
         "diagnostics(clean after fix)",
         Duration::from_mins(1),
         <[Value]>::is_empty,
-    );
+    ));
 
     // ── Rename Customer → Client across the whole workspace ──
     let (rc_line, rc_char) = cs_med_pos::CUSTOMER_CLASS;

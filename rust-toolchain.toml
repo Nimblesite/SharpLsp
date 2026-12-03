@@ -1,0 +1,7 @@
+# The one Rust toolchain for every build: local, devcontainer, CI and release.
+# rustup installs it (and these components) on first use. CI's toolchain steps,
+# the devcontainer and every Cargo.toml `rust-version` pin the same version.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "llvm-tools-preview", "rustfmt"]
+profile = "minimal"

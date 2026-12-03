@@ -9,8 +9,8 @@ use anyhow::{Context, Result};
 use lspkit::sidecar::cancellation::RequestCancelled;
 use lspkit_server::CancellationToken;
 
-use super::test_compiler::{polling_waits, preempts, Compiler};
 use super::SidecarManager;
+use super::test_compiler::{Compiler, polling_waits, preempts};
 use crate::sidecar::protocol::Envelope;
 
 /// A code lens asked for by `client`, as the code lens handler asks for one.

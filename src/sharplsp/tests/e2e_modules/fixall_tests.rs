@@ -35,7 +35,7 @@ fn fix_all_use_implicit_type_document_project_solution_scope() {
     require_dotnet();
     let ws = create_fixall_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(ws.root_uri()));
+    drop(client.initialize_with_root(json!(ws.root_uri())));
     let inventory_uri = path_to_file_uri(&ws.inventory_path());
     client.open_document(&inventory_uri, FIXALL_INVENTORY_CS);
 
@@ -173,7 +173,7 @@ fn fix_all_resolve_failures_are_never_silent() {
 
     // Without a sidecar: the reason names the missing service.
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, SIMPLE_CLASS);
     let no_sidecar = client.request(
         "codeAction/resolve",
@@ -201,7 +201,7 @@ fn fix_all_resolve_failures_are_never_silent() {
     // With the sidecar: an unknown fix key answers the sidecar's reason.
     let ws = create_fixall_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(ws.root_uri()));
+    drop(client.initialize_with_root(json!(ws.root_uri())));
     let inventory_uri = path_to_file_uri(&ws.inventory_path());
     client.open_document(&inventory_uri, FIXALL_INVENTORY_CS);
     let _ready =

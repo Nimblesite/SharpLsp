@@ -3,8 +3,6 @@ set -euo pipefail
 
 echo "==> Post-create setup for SharpLsp development..."
 
-# Rust components
-rustup component add clippy rustfmt llvm-tools-preview
 cargo install cargo-llvm-cov
 
 # .NET tools

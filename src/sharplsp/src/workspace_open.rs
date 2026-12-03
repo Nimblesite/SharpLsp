@@ -11,7 +11,7 @@ use lsp_server::{Message, Notification};
 use lsp_types::notification::{Notification as _, ShowMessage};
 use lsp_types::{MessageType, ShowMessageParams};
 use serde_json::Value;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::config::{AnalyzersConfig, SharpLspConfig};
 use crate::configuration::Configuration;
@@ -124,7 +124,7 @@ async fn open_and_follow_up(
         return true;
     }
     if let Some((sender, project_filter)) = follow_up.diagnostics {
-        info!("Starting solution-wide diagnostics scan");
+        debug!("Starting solution-wide diagnostics scan");
         diagnostics::request_solution_in_background(
             Arc::clone(sidecar),
             sender,
@@ -172,7 +172,7 @@ pub(crate) async fn open_workspace_locked(
     )
     .await?;
     let payload = rmp_serde::to_vec(target).context("serialize workspace path")?;
-    let _ = sidecar.request("workspace/open", payload).await?;
+    drop(sidecar.request("workspace/open", payload).await?);
     opened.settled = Some(SystemTime::now());
     sidecar.workspace_opened();
     info!("Workspace opened in {} sidecar", sidecar.name());
@@ -350,17 +350,12 @@ impl SolutionChoice {
     /// starts it lazily ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
         let [csharp, fsharp] = self.workspace_targets();
-        let folder = self
+        let (roslyn, fcs) = self
             .configured()
-            .map_or(self.root.as_deref(), |configured| {
-                if configured.is_dir() {
-                    Some(configured.as_path())
-                } else {
-                    configured.parent()
-                }
+            .or(self.root.as_ref())
+            .map_or((false, false), |target| {
+                crate::workspace_targets::languages_of(target)
             });
-        let (roslyn, fcs) =
-            folder.map_or((false, false), crate::workspace_targets::languages_under);
         [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
     }
 

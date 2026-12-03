@@ -50,9 +50,11 @@ mod contract {
         let mut config = Configuration::new(dir.path().to_path_buf());
         config.update(&json!({"sharplsp":{"testing":{"configuration":"Release"}}}))?;
         for invalid in ["", " ", "Debug;Optimize=true", "Debug\n", "Debug,Release"] {
-            assert!(config
-                .update(&json!({"sharplsp":{"testing":{"configuration":invalid}}}))
-                .is_err());
+            assert!(
+                config
+                    .update(&json!({"sharplsp":{"testing":{"configuration":invalid}}}))
+                    .is_err()
+            );
             assert_eq!(config.client["testing"]["configuration"], "Release");
         }
         config.update(&json!({"sharplsp":{}}))?;
@@ -73,9 +75,11 @@ mod contract {
         let dir = tempfile::tempdir()?;
         let mut config = Configuration::new(dir.path().to_path_buf());
         config.update(&json!({"sharplsp":{"debug":{"exceptions":{"break_on":"all"}}}}))?;
-        assert!(config
-            .update(&json!({"sharplsp":{"debug":{"exceptions":{"break_on":"invalid"}}}}))
-            .is_err());
+        assert!(
+            config
+                .update(&json!({"sharplsp":{"debug":{"exceptions":{"break_on":"invalid"}}}}))
+                .is_err()
+        );
         assert_eq!(config.client["debug"]["exceptions"]["break_on"], "all");
         let effective = resolve(
             dir.path(),
@@ -225,12 +229,14 @@ mod contract {
         let response = serde_json::to_value(response)?;
         assert!(response.get("error").is_none());
         assert_eq!(response["result"]["debug"]["exceptions"]["break_on"], "all");
-        assert!(config
-            .effective(ResolveParams {
-                scope_uri: Some("https://example.com".into()),
-                overrides: None
-            })
-            .is_err());
+        assert!(
+            config
+                .effective(ResolveParams {
+                    scope_uri: Some("https://example.com".into()),
+                    overrides: None
+                })
+                .is_err()
+        );
         Ok(())
     }
 

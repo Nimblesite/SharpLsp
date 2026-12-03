@@ -18,6 +18,24 @@ use crate::paths::test_paths::path_var_of;
 
 const SOCKET: &str = "/tmp/sharplsp-path-test.sock";
 
+/// An environment holding nothing.
+pub(super) fn no_env(_: &str) -> Option<std::ffi::OsString> {
+    None
+}
+
+/// An environment holding only `PATH`.
+fn path_env(path: &std::ffi::OsStr) -> impl Fn(&str) -> Option<std::ffi::OsString> + '_ {
+    move |key| (key == "PATH").then(|| path.to_owned())
+}
+
+/// An environment holding only `key`.
+pub(super) fn env_of<'a>(
+    key: &'a str,
+    value: &'a Path,
+) -> impl Fn(&str) -> Option<std::ffi::OsString> + 'a {
+    move |asked| (asked == key).then(|| value.as_os_str().to_owned())
+}
+
 /// Writes the empty file `name` into `dir`.
 fn touch(dir: &Path, name: &str) -> Result<()> {
     std::fs::write(dir.join(name), b"").context("write PATH fixture")
@@ -42,7 +60,7 @@ fn windows_path_shims_fall_through_to_the_next_candidate() -> Result<()> {
     let vsix = create_vsix_sidecar(&subdir, &name)?;
 
     // 1. Shims only on PATH: the VSIX sidecar is launched, not the shim.
-    let (command, args) = sidecar_launch_on(Some(&only_shims), &tool, &subdir, &name, SOCKET);
+    let (command, args) = sidecar_launch_on(&path_env(&only_shims), &tool, &subdir, &name, SOCKET);
     assert_ne!(
         command, tool,
         "a .cmd/.bat/extensionless shim must not resolve"
@@ -55,14 +73,14 @@ fn windows_path_shims_fall_through_to_the_next_candidate() -> Result<()> {
     let real = tempfile::tempdir().context("real PATH dir")?;
     touch(real.path(), &format!("{tool}.exe"))?;
     let both = path_var_of(&[shims.path(), real.path()])?;
-    let (command, args) = sidecar_launch_on(Some(&both), &tool, &subdir, &name, SOCKET);
+    let (command, args) = sidecar_launch_on(&path_env(&both), &tool, &subdir, &name, SOCKET);
     assert_eq!(command, tool);
     assert_ne!(PathBuf::from(&command), vsix);
     assert_eq!(args, launched_with(SOCKET));
 
     // 3. Shims only and no installed layout: the dev `dotnet run` fallback.
     remove_vsix_sidecar(&subdir, &name)?;
-    let (command, args) = sidecar_launch_on(Some(&only_shims), &tool, &subdir, &name, SOCKET);
+    let (command, args) = sidecar_launch_on(&path_env(&only_shims), &tool, &subdir, &name, SOCKET);
     assert_eq!(command, "dotnet");
     assert_eq!(args.first().map(String::as_str), Some("run"));
     assert!(args.contains(&format!("src/sidecars/{name}")));
@@ -78,7 +96,7 @@ fn missing_path_skips_to_the_installed_sidecar() -> Result<()> {
     let name = format!("SharpLsp.Sidecar.NoPath{pid}");
     let vsix = create_vsix_sidecar(&subdir, &name)?;
 
-    let (command, args) = sidecar_launch_on(None, "dotnet", &subdir, &name, SOCKET);
+    let (command, args) = sidecar_launch_on(&no_env, "dotnet", &subdir, &name, SOCKET);
     assert_eq!(PathBuf::from(&command), vsix);
     assert_ne!(command, "dotnet");
     assert_eq!(args, launched_with(SOCKET));
@@ -104,12 +122,13 @@ fn each_path_shim_alone_falls_through_to_the_vsix_sidecar() -> Result<()> {
         touch(dir.path(), &format!("{tool}{suffix}"))?;
         let path_var = path_var_of(&[dir.path()])?;
 
-        let (command, args) = sidecar_launch_on(Some(&path_var), &tool, &subdir, &name, SOCKET);
+        let (command, args) =
+            sidecar_launch_on(&path_env(&path_var), &tool, &subdir, &name, SOCKET);
         assert_eq!(PathBuf::from(&command), vsix, "{suffix} must fall through");
         assert_eq!(args, launched_with(SOCKET), "{suffix}");
 
         touch(dir.path(), &crate::paths::executable_name(&tool))?;
-        let (command, _) = sidecar_launch_on(Some(&path_var), &tool, &subdir, &name, SOCKET);
+        let (command, _) = sidecar_launch_on(&path_env(&path_var), &tool, &subdir, &name, SOCKET);
         assert_eq!(
             command, tool,
             "{suffix}: the real executable beside it wins"
@@ -129,7 +148,7 @@ fn place_sidecar(dir: &Path, name: &str) -> Result<PathBuf> {
 
 /// The command `sidecar_launch_on` picks with no `PATH`.
 fn launch_without_path(subdir: &str, name: &str) -> String {
-    sidecar_launch_on(None, "unused-tool", subdir, name, SOCKET).0
+    sidecar_launch_on(&no_env, "unused-tool", subdir, name, SOCKET).0
 }
 
 /// The installed layouts resolve in priority order — VSIX, then `make install`,
@@ -183,17 +202,19 @@ fn env_override_is_skipped_until_its_file_exists() -> Result<()> {
     let key = format!("SHARPLSP_ENVTEST{pid}_SIDECAR_PATH");
     let dir = tempfile::tempdir().context("override dir")?;
     let override_exe = dir.path().join(crate::paths::executable_name(&name));
-    std::env::set_var(&key, &override_exe);
     let vsix = create_vsix_sidecar(&subdir, &name)?;
+    let env = env_of(&key, &override_exe);
+    let launch = |env: super::launch::EnvLookup<'_>| {
+        sidecar_launch_on(env, "unused-tool", &subdir, &name, SOCKET)
+    };
 
     assert!(!override_exe.exists());
-    assert_eq!(PathBuf::from(launch_without_path(&subdir, &name)), vsix);
+    assert_eq!(PathBuf::from(launch(&env).0), vsix);
     std::fs::write(&override_exe, b"").context("write override exe")?;
-    let (command, args) = sidecar_launch_on(None, "unused-tool", &subdir, &name, SOCKET);
+    let (command, args) = launch(&env);
     assert_eq!(PathBuf::from(command), override_exe);
     assert_eq!(args, launched_with(SOCKET));
 
-    std::env::remove_var(&key);
-    assert_eq!(PathBuf::from(launch_without_path(&subdir, &name)), vsix);
+    assert_eq!(PathBuf::from(launch(&no_env).0), vsix);
     remove_vsix_sidecar(&subdir, &name)
 }

@@ -1,15 +1,15 @@
 //! Sidecar lifecycle manager — spawn, health monitoring, crash recovery.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use tokio::io::AsyncBufReadExt;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
-use tracing::{debug, error, info, warn, Instrument as _};
+use tracing::{Instrument as _, debug, error, info, warn};
 
 use super::protocol::Envelope;
 use super::transport::FramedTransport;
@@ -17,7 +17,7 @@ use super::transport::FramedTransport;
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
 mod launch;
-use launch::{connect_transport, ipc_path, sidecar_launch, sidecar_log_level, LOG_LEVEL_VAR};
+use launch::{LOG_LEVEL_VAR, connect_transport, ipc_path, sidecar_launch, sidecar_log_level};
 #[cfg(test)]
 use launch::{fxhash, installed_sidecar_exe, sidecar_launch_on};
 mod preemption;
@@ -322,7 +322,8 @@ impl SidecarManager {
     /// Without this, `request` would relaunch a doomed sidecar with zero delay
     /// on every semantic LSP request (#152).
     async fn enforce_spawn_backoff(&self) -> Result<()> {
-        if let Some(until) = *self.spawn_retry_after.lock().await {
+        let retry_after = *self.spawn_retry_after.lock().await;
+        if let Some(until) = retry_after {
             let now = Instant::now();
             if now < until {
                 let remaining = (until - now).as_millis();
@@ -410,9 +411,12 @@ impl SidecarManager {
         let fresh = transport_guard.is_none();
         self.connect_if_needed(&mut transport_guard).await?;
         let exported = crate::telemetry::sidecar_span(&self.name, method);
-        self.request_connected(&mut transport_guard, method, payload, budget, fresh, cancel)
+        let response = self
+            .request_connected(&mut transport_guard, method, payload, budget, fresh, cancel)
             .instrument(exported)
-            .await
+            .await;
+        drop(transport_guard);
+        response
     }
 
     /// Tear down the connection after a request timeout. The late response
@@ -447,7 +451,7 @@ impl SidecarManager {
 
         // TODO [SIDECAR-STARTUP-ENDPOINT]: never unlink a pre-existing unowned socket.
         #[cfg(unix)]
-        let _ = tokio::fs::remove_file(&self.socket_path).await;
+        drop(tokio::fs::remove_file(&self.socket_path).await);
 
         info!(
             sidecar = %self.name,
@@ -484,7 +488,7 @@ impl SidecarManager {
         let mut reader = tokio::io::BufReader::new(stdout);
         let mut line = String::new();
 
-        let ready = tokio::time::timeout(READY_TIMEOUT, async {
+        tokio::time::timeout(READY_TIMEOUT, async {
             loop {
                 line.clear();
                 let bytes = reader.read_line(&mut line).await.context("read stdout")?;
@@ -522,9 +526,7 @@ impl SidecarManager {
             }
         })
         .await
-        .context("timeout waiting for sidecar READY")?;
-
-        ready
+        .context("timeout waiting for sidecar READY")?
     }
 
     /// Send a ping and verify the response.

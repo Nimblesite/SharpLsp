@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::exchange::CompilerRefusal;
-use super::{request_budget, SidecarManager};
+use super::{SidecarManager, request_budget};
 use crate::paths;
 use crate::pull_diagnostics::DiagnosticDocument;
 use crate::semantic::SidecarDidChangeReq;
@@ -59,6 +59,7 @@ impl SessionInputs {
             "diagnostics/configure" => inputs.diagnostics = Some(payload.to_vec()),
             _ => {}
         }
+        drop(inputs);
         Ok(())
     }
 
@@ -117,11 +118,11 @@ impl SidecarManager {
         method: &str,
         recovered: bool,
     ) -> Result<()> {
-        if method == "workspace/open" {
-            if let Err(error) = self.replay_overlays(connection, true).await {
-                self.disconnect(connection).await;
-                return Err(error);
-            }
+        if method == "workspace/open"
+            && let Err(error) = self.replay_overlays(connection, true).await
+        {
+            self.disconnect(connection).await;
+            return Err(error);
         }
         if recovered {
             self.session.pending.store(false, Ordering::Release);
@@ -203,7 +204,7 @@ impl SidecarManager {
             None
         };
         let overlays = self.overlay_snapshot(&documents, scope.as_ref());
-        info!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
+        debug!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
         for overlay in overlays {
             self.replay_overlay(connection, &overlay).await?;
         }

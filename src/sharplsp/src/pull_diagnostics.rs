@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use lsp_server::Request;
 use lsp_types::{DocumentDiagnosticParams, WorkspaceDiagnosticParams};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::paths;
 use crate::sidecar::manager::SidecarManager;
@@ -161,8 +161,8 @@ fn workspace_report(
     let fields = report
         .as_object_mut()
         .context("diagnostic report must be an object")?;
-    let _ = fields.insert("uri".to_owned(), json!(uri));
-    let _ = fields.insert("version".to_owned(), json!(version));
+    drop(fields.insert("uri".to_owned(), json!(uri)));
+    drop(fields.insert("version".to_owned(), json!(version)));
     Ok(report)
 }
 

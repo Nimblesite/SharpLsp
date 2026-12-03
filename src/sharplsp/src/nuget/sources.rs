@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use serde::Deserialize;
-use tracing::{info, warn};
+use tracing::{debug, warn};
 
-use super::version_range::{parse_range, VersionRangeSpec};
+use super::version_range::{VersionRangeSpec, parse_range};
 use crate::paths::SourceLocation;
 
 /// How long fetched source data (service indexes, advisory pages, version
@@ -359,17 +359,17 @@ where
     if let Ok(mut entries) = cache.lock() {
         let now = Instant::now();
         entries.retain(|_, (expires, _)| *expires > now);
-        let _ = entries.insert(
+        drop(entries.insert(
             key.to_string(),
             (Instant::now() + CACHE_TTL, Arc::clone(&value)),
-        );
+        ));
     }
     Ok(value)
 }
 
 /// Fetch `url`'s body.
 async fn fetch_text(url: &str) -> Result<String> {
-    info!("nuget/source: fetching {url}");
+    debug!("nuget/source: fetching {url}");
     Ok(super::cache::http_client()
         .get(url)
         .send()

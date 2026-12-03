@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use tokio::process::Child;
 use tracing::{info, warn};
 
@@ -35,7 +35,8 @@ impl SidecarManager {
         self.preemption.preempt_all();
         let started = Instant::now();
         let acknowledged = self.request_shutdown_ack().await;
-        if let Some(mut child) = self.child.lock().await.take() {
+        let child = self.child.lock().await.take();
+        if let Some(mut child) = child {
             let remaining = GRACEFUL_BUDGET.saturating_sub(started.elapsed());
             reap(&self.name, &mut child, acknowledged, remaining).await;
         }
@@ -249,7 +250,7 @@ mod tests {
             let (mut host, sidecar) = connected();
             let peer = tokio::spawn(answer(sidecar, move |_| response(id, word, error)));
             let refused = request_ack(&mut host, 7).await.unwrap_err();
-            let _ = peer.await.unwrap();
+            drop(peer.await.unwrap());
             assert!(
                 format!("{refused:#}").contains(why),
                 "{refused:#} must say {why}"
@@ -274,7 +275,7 @@ mod tests {
         let (mut host, sidecar) = connected();
         let peer = tokio::spawn(async move {
             let mut sidecar = sidecar;
-            let _ = sidecar.read_envelope().await.unwrap();
+            drop(sidecar.read_envelope().await.unwrap());
         });
         let closed = request_ack(&mut host, 2).await.unwrap_err();
         peer.await.unwrap();

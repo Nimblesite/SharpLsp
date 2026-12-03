@@ -262,17 +262,15 @@ fn sidecar_launch_uses_env_var_override() {
     fs::write(&exe, b"").unwrap();
 
     // Implements [SHARPLSP-ARCHITECTURE-EXTENSIONS-SIDECAR-ENV]: SHARPLSP_CSHARP_SIDECAR_PATH overrides all other resolution.
-    std::env::set_var("SHARPLSP_CSHARP_SIDECAR_PATH", exe.to_str().unwrap());
-
-    let (command, args) = sidecar_launch(
+    let (command, args) = sidecar_launch_on(
+        &super::path_tests::env_of("SHARPLSP_CSHARP_SIDECAR_PATH", &exe),
         "sharplsp-missing-tool",
         "sidecar-csharp",
         "SharpLsp.Sidecar.CSharp",
         "/tmp/sharplsp-test-env.sock",
     );
 
-    std::env::remove_var("SHARPLSP_CSHARP_SIDECAR_PATH");
-    let _ = fs::remove_file(&exe);
+    drop(fs::remove_file(&exe));
 
     assert_eq!(
         PathBuf::from(&command),

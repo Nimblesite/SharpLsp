@@ -60,7 +60,7 @@ fn fsharp_fix_all_command_asks_scope_and_enforce_then_applies_and_reports() {
     require_dotnet();
     let (_tmp, root) = create_fsharp_fixall_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(path_to_file_uri(&root)));
+    drop(client.initialize_with_root(json!(path_to_file_uri(&root))));
     let alpha = root.join("Core").join("Alpha.fs");
     let alpha_uri = path_to_file_uri(&alpha);
     client.open_document(&alpha_uri, &unused_open_source("Core.Alpha"));
@@ -91,9 +91,11 @@ fn fsharp_fix_all_command_asks_scope_and_enforce_then_applies_and_reports() {
         json!([{"title": "Document"}, {"title": "Project"}, {"title": "Solution"}]),
         "every supported scope is offered"
     );
-    assert!(questions[0]["params"]["message"]
-        .as_str()
-        .is_some_and(|m| m.contains("Remove unused open")));
+    assert!(
+        questions[0]["params"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("Remove unused open"))
+    );
     assert!(
         of(&seen, "workspace/applyEdit").is_empty(),
         "nothing is applied: {seen:?}"
@@ -107,14 +109,14 @@ fn fsharp_fix_all_command_asks_scope_and_enforce_then_applies_and_reports() {
     assert_eq!(read_all(), original, "no file changed");
 
     // Interaction 2 — Solution, fix only; the editor declines the edit.
-    let (resp, seen) = run_command(&mut client, &command, |_, request| {
-        match request["method"].as_str() {
-            Some("window/showMessageRequest") => Some(choose(request, "Solution", "Fix only")),
-            Some("workspace/applyEdit") => {
-                Some(json!({"applied": false, "failureReason": "declined in preview"}))
-            }
-            _ => None,
+    let (resp, seen) = run_command(&mut client, &command, |_, request| match request["method"]
+        .as_str()
+    {
+        Some("window/showMessageRequest") => Some(choose(request, "Solution", "Fix only")),
+        Some("workspace/applyEdit") => {
+            Some(json!({"applied": false, "failureReason": "declined in preview"}))
         }
+        _ => None,
     });
     let questions = of(&seen, "window/showMessageRequest");
     assert_eq!(questions.len(), 2, "scope, then enforcement: {seen:?}");
@@ -161,19 +163,21 @@ fn fsharp_fix_all_command_asks_scope_and_enforce_then_applies_and_reports() {
     // report counts what was fixed and what remains.
     let alpha_for_editor = alpha.clone();
     let uri_for_editor = alpha_uri.clone();
-    let (resp, seen) = run_command(&mut client, &command, move |client, request| match request
-        ["method"]
-        .as_str()
-    {
-        Some("window/showMessageRequest") => Some(choose(request, "Solution", "Fix only")),
-        Some("workspace/applyEdit") => {
-            apply_edit_to_disk(&request["params"]["edit"]);
-            let edited = std::fs::read_to_string(&alpha_for_editor).expect("read Alpha.fs");
-            client.change_document(&uri_for_editor, 2, &edited);
-            Some(json!({"applied": true}))
-        }
-        _ => None,
-    });
+    let (resp, seen) =
+        run_command(
+            &mut client,
+            &command,
+            move |client, request| match request["method"].as_str() {
+                Some("window/showMessageRequest") => Some(choose(request, "Solution", "Fix only")),
+                Some("workspace/applyEdit") => {
+                    apply_edit_to_disk(&request["params"]["edit"]);
+                    let edited = std::fs::read_to_string(&alpha_for_editor).expect("read Alpha.fs");
+                    client.change_document(&uri_for_editor, 2, &edited);
+                    Some(json!({"applied": true}))
+                }
+                _ => None,
+            },
+        );
     assert!(
         resp.get("error").is_none(),
         "the applied fix succeeds: {resp}"

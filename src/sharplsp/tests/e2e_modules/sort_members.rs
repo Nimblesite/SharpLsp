@@ -40,7 +40,7 @@ fn test_sort_members_already_sorted_returns_no_edits() {
     let source = "namespace Test\n{\n    public class Sorted\n    {\n        public int Alpha;\n        public int Beta;\n    }\n}\n";
     let (_tmp, _path, uri) = create_sort_members_file(source);
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "sharplsp/sortMembers",
@@ -69,7 +69,7 @@ fn test_sort_members_single_member_returns_no_edits() {
     let source = "namespace Test\n{\n    public class OneMember\n    {\n        public void Only() { }\n    }\n}\n";
     let (_tmp, _path, uri) = create_sort_members_file(source);
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "sharplsp/sortMembers",
@@ -98,7 +98,7 @@ fn test_sort_members_custom_hierarchy_category_first() {
     let source = "namespace Test\n{\n    public class Custom\n    {\n        public void PublicMethod() { }\n        private int _privateField;\n    }\n}\n";
     let (_tmp, _path, uri) = create_sort_members_file(source);
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "sharplsp/sortMembers",
@@ -193,7 +193,7 @@ fn test_sort_members_uses_unsaved_buffer_over_disk() {
     let vscode_uri = path_to_vscode_uri(std::path::Path::new(&path));
 
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(&vscode_uri, buffer_source);
 
     let resp = client.request(

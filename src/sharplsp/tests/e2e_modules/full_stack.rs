@@ -11,7 +11,7 @@ fn test_full_stack_hover_class_method_property() {
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for the sidecar to load Roslyn + MSBuild (may take 30-60s).
@@ -94,10 +94,10 @@ fn test_full_stack_hover_class_method_property() {
     );
 
     // ASSERT: COMMENT → null (tree-sitter pre-validation still works)
-    let _ = client.request(
+    drop(client.request(
         "textDocument/documentSymbol",
         json!({ "textDocument": { "uri": file_uri } }),
-    );
+    ));
     let comment_hover = hover(&mut client, &file_uri, 2, 10);
     assert_hover_ok(&comment_hover);
     assert!(
@@ -118,11 +118,17 @@ fn test_full_stack_hover_struct_enum_interface() {
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for sidecar — poll on Calculator class.
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // STRUCT
     let struct_hover = hover(&mut client, &file_uri, 20, 14);
@@ -182,7 +188,7 @@ fn test_full_stack_hover_after_edit() {
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for sidecar to be ready.
@@ -238,11 +244,17 @@ fn test_full_stack_hover_var_keyword() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for sidecar.
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 13, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        13,
+        Duration::from_secs(90),
+    ));
 
     // Hover on `var` at line 42, char 8 ("var calc = new Calculator()")
     let var_hover = hover(&mut client, &file_uri, 42, 8);
@@ -267,10 +279,16 @@ fn test_full_stack_hover_xml_documentation() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 13, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        13,
+        Duration::from_secs(90),
+    ));
 
     // Hover on Add method (line 9, char 15) — has <summary>, <param>, <returns>.
     let h = hover(&mut client, &file_uri, 9, 15);
@@ -304,10 +322,16 @@ fn test_full_stack_hover_obsolete_deprecation() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 13, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        13,
+        Duration::from_secs(90),
+    ));
 
     // Hover on OldAdd (line 15, char 15) — marked [System.Obsolete("Use Add instead")]
     let h = hover(&mut client, &file_uri, 15, 15);
@@ -337,7 +361,7 @@ fn test_full_stack_hover_cache_hit_latency() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // First hover — warm the cache.
@@ -376,10 +400,16 @@ fn test_full_stack_hover_latency_benchmark() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 13, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        13,
+        Duration::from_secs(90),
+    ));
 
     // Measure latency across distinct positions.
     let positions: [(u32, u32); 6] = [
@@ -423,7 +453,7 @@ fn test_full_stack_hover_crash_recovery() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // First hover — sidecar is healthy.

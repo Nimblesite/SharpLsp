@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use lspkit_server::CancellationToken;
-use tracing::info;
+use tracing::debug;
 
 use super::warm_up::WARM_UP;
 
@@ -90,7 +90,7 @@ impl Preemption {
             token.cancel();
         }
         if !preempted.is_empty() {
-            info!(
+            debug!(
                 method,
                 count = preempted.len(),
                 "Background compiler work preempted"

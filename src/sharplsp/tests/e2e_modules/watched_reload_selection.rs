@@ -51,7 +51,7 @@ fn test_reload_cannot_reopen_a_superseded_solution() {
     let superseded_fs_uri = path_to_file_uri(&real_root.join("a/FsA/ProbeA.fs"));
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
 
     // Arm the native watcher and let both sidecars begin loading A.
     std::thread::sleep(Duration::from_millis(500));
@@ -222,10 +222,11 @@ fn solution(projects: &[(String, String, String)]) -> String {
     let mut body = String::from("Microsoft Visual Studio Solution File, Format Version 12.00\n");
     for (index, (kind, name, path)) in projects.iter().enumerate() {
         let guid = format!("{{00000000-0000-0000-0000-{:012}}}", index + 1);
-        let _ = write!(
+        write!(
             body,
             "Project(\"{kind}\") = \"{name}\", \"{path}\", \"{guid}\"\nEndProject\n"
-        );
+        )
+        .unwrap_or_default();
     }
     body.push_str("Global\nEndGlobal\n");
     body

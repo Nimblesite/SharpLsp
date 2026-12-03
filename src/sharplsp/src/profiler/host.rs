@@ -18,7 +18,7 @@ use lsp_profiler::{ProfilerConfig, ProfilerEvents, ProfilerService};
 use lsp_server::{Message, Notification, Request, RequestId, Response};
 use serde_json::Value;
 use tokio::sync::oneshot;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 /// The host prefix of every profiler command: `sharplsp.lspProfiler.<area>.<action>`.
 pub const COMMAND_PREFIX: &str = "sharplsp";
@@ -73,9 +73,10 @@ impl ProfilerHost {
         sender: crossbeam_channel::Sender<Message>,
         runtime: &tokio::runtime::Runtime,
     ) -> Self {
+        // Heap graphs are engine working data, kept out of the workspace (#664).
         let dotnet = DotNetRuntime::new(DotNetConfig {
             engine: None,
-            output_dir: output_dir.clone(),
+            output_dir: super::artifacts::heap_graph_directory(),
         });
         let config = ProfilerConfig {
             output_dir,
@@ -118,7 +119,7 @@ impl ProfilerHost {
         }
         self.pending.retain(|_, cancel| !cancel.is_closed());
         let (cancel, cancelled) = oneshot::channel();
-        let _ = self.pending.insert(req.id.clone(), cancel);
+        drop(self.pending.insert(req.id.clone(), cancel));
         let service = Arc::clone(&self.service);
         let (id, sender) = (req.id.clone(), sender.clone());
         drop(runtime.spawn(complete(service, id, method, params, cancelled, sender)));
@@ -134,7 +135,7 @@ impl ProfilerHost {
             return;
         };
         if let Some(cancel) = self.pending.remove(&id) {
-            let _ = cancel.send(());
+            cancel.send(()).unwrap_or_default();
         }
     }
 
@@ -222,7 +223,7 @@ async fn complete(
             }
         },
     };
-    info!(
+    debug!(
         method,
         ms = started.elapsed().as_millis(),
         "profiler request finished"

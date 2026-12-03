@@ -56,7 +56,7 @@ fn statement_at(client: &mut LspClient, uri: &str, line: u32, character: u32) ->
 #[test]
 fn csharp_braces_are_not_statements_and_code_is() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, BRACED_CSHARP);
 
     assert!(
@@ -106,7 +106,7 @@ fn csharp_braces_are_not_statements_and_code_is() {
 fn fsharp_one_character_expression_is_a_statement() {
     let mut client = LspClient::start();
     let fs_uri = "file:///test/Probe.fs";
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(fs_uri, ONE_CHARACTER_FSHARP);
 
     assert!(
@@ -134,7 +134,7 @@ fn fsharp_one_character_expression_is_a_statement() {
 #[test]
 fn an_unresolvable_position_is_reported_as_a_statement() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, BRACED_CSHARP);
 
     assert!(

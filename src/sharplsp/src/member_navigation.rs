@@ -13,11 +13,11 @@ use lsp_types::{DocumentSymbol, Position, SymbolKind, TextDocumentIdentifier};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::runtime::Runtime;
-use tracing::info;
+use tracing::debug;
 
 use crate::document_symbols;
 use crate::sidecar::manager::SidecarManager;
-use crate::tree_sitter_parse::{parse_file, LangId, TsParsers};
+use crate::tree_sitter_parse::{LangId, TsParsers, parse_file};
 use crate::vfs::Vfs;
 
 /// Which neighbour is wanted.
@@ -69,7 +69,7 @@ pub fn handle(
     collect_starts(&symbols, &mut starts);
     starts.sort_unstable();
     let position = adjacent(&starts, params.position, params.direction);
-    info!(method = "sharplsp/adjacentMember", uri = %params.text_document.uri.as_str(), members = starts.len(), found = position.is_some(), "adjacent member resolved");
+    debug!(method = "sharplsp/adjacentMember", uri = %params.text_document.uri.as_str(), members = starts.len(), found = position.is_some(), "adjacent member resolved");
     Ok(serde_json::to_value(AdjacentMemberResponse { position })?)
 }
 

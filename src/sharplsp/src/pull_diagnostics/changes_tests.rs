@@ -21,9 +21,9 @@ mod contract {
     use crate::config::DiagnosticsConfig;
     use crate::configuration::Configuration;
     use crate::pull_diagnostics::state;
-    use crate::sidecar::fake_compiler::{answering, empty, Fake};
+    use crate::sidecar::fake_compiler::{Fake, answering, empty};
     use crate::tree_sitter_parse::LangId;
-    use crate::workspace_open::{open_workspace, SolutionChoice};
+    use crate::workspace_open::{SolutionChoice, open_workspace};
 
     /// A compiler graph holding `paths`, as `workspace/diagnostics/documents` reports it.
     fn documents(paths: &[&str]) -> Vec<u8> {

@@ -27,7 +27,7 @@ fn test_definition_cache_returns_same_result() {
 #[test]
 fn test_definition_cache_invalidated_on_change() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "namespace T { class F { void M() { } } }\n";
     client.open_document(TEST_URI, code);
@@ -157,7 +157,7 @@ fn test_definition_on_identifier_without_sidecar() {
 #[test]
 fn test_did_change_then_definition_exercises_notify_path() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code_v1 = "namespace N { class A { void Foo() { } } }\n";
     let code_v2 = "namespace N { class B { void Bar() { } } }\n";
@@ -209,7 +209,7 @@ fn test_declaration_on_identifier_without_sidecar() {
 #[test]
 fn test_all_nav_methods_on_same_position_without_sidecar() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "namespace N { class C { void M() { var x = new C(); } } }\n";
     client.open_document(TEST_URI, code);
@@ -240,7 +240,7 @@ fn test_all_nav_methods_on_same_position_without_sidecar() {
 #[test]
 fn test_definition_cache_different_positions() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "namespace N\n{\n    class A { }\n    class B { }\n}\n";
     client.open_document(TEST_URI, code);

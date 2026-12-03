@@ -23,9 +23,9 @@ pub struct PackageItem {
 
 use anyhow::Result;
 use quick_xml::{
+    Reader,
     encoding::Decoder,
     events::{BytesRef, BytesStart, Event},
-    Reader,
 };
 
 /// Extract a decoded attribute from an XML element, regardless of quote style.

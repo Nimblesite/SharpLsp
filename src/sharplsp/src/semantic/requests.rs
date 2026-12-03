@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use lsp_server::{Message, Request};
-use lsp_types::request::{GotoImplementation, References, Request as _};
 use lsp_types::ProgressToken;
+use lsp_types::request::{GotoImplementation, References, Request as _};
 use lspkit_server::{CancellationToken, HandlerResult, JsonRpcError};
 use serde_json::Value;
 
@@ -77,7 +77,7 @@ fn next() -> u64 {
 pub fn arrived(request: &Request, key: &str) {
     let entry = (next(), key.to_owned());
     let mut arrivals = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    let _ = arrivals.insert(request.id.to_string(), entry);
+    drop(arrivals.insert(request.id.to_string(), entry));
 }
 
 /// The protocol reader saw the document `key` open, change or close.
@@ -89,7 +89,7 @@ pub fn document_changed(key: &str) {
 /// `request` was answered; it is no longer in flight.
 pub fn finished(request: &Request) {
     let mut arrivals = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    let _ = arrivals.remove(&request.id.to_string());
+    drop(arrivals.remove(&request.id.to_string()));
 }
 
 /// Whether a superseded request is asked again: its document has not changed
@@ -101,11 +101,14 @@ pub fn asks_again(request: &Request, result: &HandlerResult) -> bool {
         return false;
     }
     let arrivals = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some((arrival, key)) = arrivals.get(&request.id.to_string()) else {
+    let Some((arrival, key)) = arrivals.get(&request.id.to_string()).cloned() else {
         return false;
     };
+    drop(arrivals);
     let changes = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
-    changes.get(key).is_none_or(|changed| changed < arrival)
+    let unchanged = changes.get(&key).is_none_or(|changed| *changed < arrival);
+    drop(changes);
+    unchanged
 }
 
 /// Whether `method` is a user's own position request — one of [`METHODS`] or
@@ -364,10 +367,11 @@ mod tests {
             .map(|(_, chunk)| chunk.as_array().map_or(0, Vec::len))
             .collect();
         assert_eq!(sizes, [200, 200, 50]);
-        assert!(sent
-            .borrow()
-            .iter()
-            .all(|(sent_under, _)| *sent_under == token));
+        assert!(
+            sent.borrow()
+                .iter()
+                .all(|(sent_under, _)| *sent_under == token)
+        );
         let all: Vec<Value> = sent
             .borrow()
             .iter()

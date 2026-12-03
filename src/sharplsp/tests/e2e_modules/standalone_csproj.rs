@@ -13,7 +13,7 @@ fn test_full_stack_hover_standalone_csproj_no_sln() {
     let (_tmp, root_uri, file_uri, source) = create_standalone_csproj_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Hover on "Calculator" class name (line 2, char 14).
@@ -40,11 +40,17 @@ fn test_full_stack_definition_standalone_csproj_no_sln() {
     let (_tmp, root_uri, file_uri, source) = create_standalone_csproj_workspace();
 
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait for sidecar to load before requesting definition.
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 2, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        2,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // Definition on "Add" method name (line 4, char 16).
     let resp = definition(&mut client, &file_uri, 4, 16);

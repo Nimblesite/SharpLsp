@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn test_did_open_then_document_symbol() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
@@ -31,7 +31,7 @@ fn test_did_open_then_document_symbol() {
 #[test]
 fn test_did_change_updates_document() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Open with simple class.
     client.open_document(TEST_URI, "public class Foo {}");
@@ -69,7 +69,7 @@ fn test_did_change_updates_document() {
 #[test]
 fn test_did_close_removes_document() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, SIMPLE_CLASS);
     client.close_document(TEST_URI);
@@ -91,7 +91,7 @@ fn test_did_close_removes_document() {
 #[test]
 fn test_did_save_is_handled() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, SIMPLE_CLASS);
     // Save should not crash — it's a no-op notification.
@@ -111,7 +111,7 @@ fn test_did_save_is_handled() {
 #[test]
 fn test_request_on_unopened_document() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Request symbols without opening the document first.
     let resp = client.request(
@@ -130,7 +130,7 @@ fn test_request_on_unopened_document() {
 #[test]
 fn test_request_on_unsupported_file_type() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Open a .txt file — unsupported extension.
     let txt_uri = "file:///test/readme.txt";
@@ -162,7 +162,7 @@ fn test_request_on_unsupported_file_type() {
 #[test]
 fn test_open_change_close_reopen() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Open → symbols.
     client.open_document(TEST_URI, "public class First {}");
@@ -193,7 +193,7 @@ fn test_open_change_close_reopen() {
 #[test]
 fn test_multiple_documents_simultaneously() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let uri1 = "file:///test/File1.cs";
     let uri2 = "file:///test/File2.cs";
@@ -231,7 +231,7 @@ fn test_multiple_documents_simultaneously() {
 #[test]
 fn test_rapid_changes() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, "public class V1 {}");
     client.change_document(TEST_URI, 2, "public class V2 {}");
@@ -255,7 +255,7 @@ fn test_rapid_changes() {
 #[test]
 fn test_malformed_did_open_params() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Send didOpen with garbage params — should not crash.
     client.notify("textDocument/didOpen", json!({ "garbage": true }));
@@ -275,7 +275,7 @@ fn test_malformed_did_open_params() {
 #[test]
 fn test_malformed_did_change_params() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     client.open_document(TEST_URI, "public class Foo {}");
 
@@ -300,7 +300,7 @@ fn test_malformed_did_change_params() {
 #[test]
 fn test_malformed_did_save_params() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Send didSave with garbage params — should not crash.
     client.notify("textDocument/didSave", json!({ "bad": "data" }));
@@ -319,7 +319,7 @@ fn test_malformed_did_save_params() {
 #[test]
 fn test_malformed_did_close_params() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Send didClose with garbage params — should not crash.
     client.notify("textDocument/didClose", json!({ "nonsense": 42 }));

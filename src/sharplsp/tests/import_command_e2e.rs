@@ -22,13 +22,13 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 #[path = "support/lsp_client.rs"]
 mod lsp_client;
 
-use lsp_client::{require_dotnet, LspClient};
+use lsp_client::{LspClient, require_dotnet};
 
 /// The command under test.
 const COMMAND: &str = "sharplsp.addReferenceAndImport";

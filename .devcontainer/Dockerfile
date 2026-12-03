@@ -20,5 +20,8 @@ RUN dotnet tool install -g dotnet-trace \
     && dotnet tool install -g dotnet-dump
 ENV PATH="${PATH}:/root/.dotnet/tools"
 
-# Rust components
-RUN rustup component add clippy rustfmt
+# Rust: the pinned toolchain only (rust-toolchain.toml), every other one removed
+ARG RUST_VERSION=1.100.1
+RUN rustup toolchain install "${RUST_VERSION}" --profile minimal -c clippy,llvm-tools-preview,rustfmt \
+    && rustup default "${RUST_VERSION}" \
+    && rustup toolchain list | cut -d' ' -f1 | grep -v "^${RUST_VERSION}-" | xargs -r -n1 rustup toolchain uninstall

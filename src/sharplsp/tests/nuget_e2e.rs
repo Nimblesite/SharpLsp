@@ -23,13 +23,13 @@
 
 use std::path::Path;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 #[path = "support/lsp_client.rs"]
 mod lsp_client;
 
-use lsp_client::{require_dotnet, LspClient};
+use lsp_client::{LspClient, require_dotnet};
 
 /// Absolute path to the `NuGetTest` test fixture project (read-only — never mutate).
 ///

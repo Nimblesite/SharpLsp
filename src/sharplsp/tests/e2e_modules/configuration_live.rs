@@ -97,7 +97,14 @@ fn a_public_csharp_type_another_project_uses_is_not_dead_in_a_monorepo() {
         ["<OutputType>Library</OutputType>", ""],
         "namespace Lib;\n\npublic sealed class Used { }\n\npublic sealed class Orphan { }\n",
     );
-    let _app = write_project(root, "App", "cs", ["<OutputType>Exe</OutputType>", r#"<ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>"#],
+    let _app = write_project(
+        root,
+        "App",
+        "cs",
+        [
+            "<OutputType>Exe</OutputType>",
+            r#"<ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>"#,
+        ],
         "internal static class Program\n{\n    private static void Main() => _ = new Lib.Used();\n}\n",
     );
     std::fs::write(
@@ -327,12 +334,12 @@ impl LiveSession {
         let deadline = Instant::now() + limit;
         while !done(self) {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            let _ = observed_request(
+            drop(observed_request(
                 &mut self.client,
                 "sharplsp/configuration",
                 json!({}),
                 &mut self.traffic,
-            );
+            ));
             std::thread::sleep(Duration::from_millis(200));
         }
     }

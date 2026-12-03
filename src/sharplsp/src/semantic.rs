@@ -11,7 +11,7 @@ mod navigation;
 pub(crate) mod rename;
 pub(crate) mod requests;
 
-use navigation::{locations_with_fallback, memoized, or_fallback, NavRoute};
+use navigation::{NavRoute, locations_with_fallback, memoized, or_fallback};
 
 use rename::SidecarRenameIdentityResult;
 
@@ -32,7 +32,7 @@ use tracing::{debug, warn};
 
 use crate::paths::path_to_lsp_uri;
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{request_sidecar, with_sidecar, Caller, SidecarPositionReq};
+use crate::utils::{Caller, SidecarPositionReq, request_sidecar, with_sidecar};
 use crate::vfs::Vfs;
 
 /// What one semantic request runs with: owned, so the semantic memo can run

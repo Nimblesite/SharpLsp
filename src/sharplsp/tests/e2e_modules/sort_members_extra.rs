@@ -9,7 +9,7 @@ fn test_sort_members_invalid_range_returns_error() {
     let source = "namespace Test { }\n";
     let (_tmp, _path, uri) = create_sort_members_file(source);
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "sharplsp/sortMembers",

@@ -18,9 +18,11 @@ fn legacy_error_only_policy_hides_pending_notice_without_losing_restored_compile
         json!({"textDocument":{"publishDiagnostics":{"versionSupport":true}}}),
     );
     assert_rpc_ok(&initialized, "initialize error-only legacy editor");
-    assert!(initialized["result"]["capabilities"]
-        .get("diagnosticProvider")
-        .is_none());
+    assert!(
+        initialized["result"]["capabilities"]
+            .get("diagnosticProvider")
+            .is_none()
+    );
     client.notify("workspace/didChangeConfiguration", json!({"settings":{"sharplsp":{"diagnostics":{"min_severity":"error","analyzers_enabled":false}}}}));
     let mut traffic = Vec::new();
     let config = observed_request(
@@ -59,9 +61,11 @@ fn legacy_error_only_policy_hides_pending_notice_without_losing_restored_compile
         &mut traffic,
     );
     assert_eq!(hover["result"]["contents"]["kind"], "markdown");
-    assert!(hover["result"]["contents"]["value"]
-        .as_str()
-        .is_some_and(|text| text.contains("JsonConvert")));
+    assert!(
+        hover["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("JsonConvert"))
+    );
     assert_eq!(
         hover["result"]["range"]["start"],
         json!({"line":2,"character":12})
@@ -143,8 +147,10 @@ fn assert_hidden_notices(traffic: &[Value], uri: &str) {
             diagnostics.iter().all(|item| item["severity"] == 1),
             "error-only policy hides informational notices: {publication}"
         );
-        assert!(diagnostics
-            .iter()
-            .all(|item| item["code"] != "SLSPC0002" && item["code"] != "SLSPC0001"));
+        assert!(
+            diagnostics
+                .iter()
+                .all(|item| item["code"] != "SLSPC0002" && item["code"] != "SLSPC0001")
+        );
     }
 }

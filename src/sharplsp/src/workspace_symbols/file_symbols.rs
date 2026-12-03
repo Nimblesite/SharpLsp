@@ -11,7 +11,7 @@ use tree_sitter::Node;
 use super::{FileSymbol, SymbolNode, SymbolRange};
 use crate::sidecar::manager::SidecarManager;
 use crate::syntax::collect_declarations;
-use crate::tree_sitter_parse::{parse_file, LangId, TsParsers};
+use crate::tree_sitter_parse::{LangId, TsParsers, parse_file};
 use crate::utils::usize_to_u32;
 use crate::vfs::Vfs;
 

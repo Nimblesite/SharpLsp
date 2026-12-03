@@ -19,7 +19,7 @@ fn test_inlay_hint_without_sidecar_returns_null() {
 #[test]
 fn test_inlay_hint_on_unopened_document_returns_error_or_null() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Request inlay hints without opening the document first.
     let resp = client.request(

@@ -79,13 +79,17 @@ fn reject_missing_edits(client: &mut LspClient, missing: &Path) {
         );
         assert_rpc_ok(&response, "missing project remains an actionable result");
         assert_eq!(response["result"]["success"], false);
-        assert!(response["result"]["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("target not found")));
+        assert!(
+            response["result"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("target not found"))
+        );
         assert!(response["result"].get("modifiedFiles").is_none());
-        assert!(traffic
-            .iter()
-            .all(|message| message["method"] != "sharplsp/nuget/restoreProgress"));
+        assert!(
+            traffic
+                .iter()
+                .all(|message| message["method"] != "sharplsp/nuget/restoreProgress")
+        );
     }
 }
 
@@ -134,9 +138,11 @@ fn reject_unavailable_edits(client: &mut LspClient, project: &Path) {
                 "packageId":"Newtonsoft.Json","version":"13.0.3"}),
         );
         assert_unavailable_package_editor(&response);
-        assert!(traffic
-            .iter()
-            .all(|message| message["method"] != "sharplsp/nuget/restoreProgress"));
+        assert!(
+            traffic
+                .iter()
+                .all(|message| message["method"] != "sharplsp/nuget/restoreProgress")
+        );
     }
 }
 

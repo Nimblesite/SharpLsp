@@ -2,8 +2,8 @@
 //! cancellation and retry codes, and a compiler's refusal with its cause.
 //! [DIAG-ANALYSIS-CANCELLATION] [DIAG-TRUTH-GUARANTEES]
 
-use lspkit_server::pull::{AnalysisError, PullError};
 use lspkit_server::JsonRpcError;
+use lspkit_server::pull::{AnalysisError, PullError};
 use serde_json::json;
 
 use crate::sidecar::manager::CompilerRefusal;

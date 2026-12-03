@@ -29,7 +29,7 @@ pub use inputs::{
     is_project_graph_file, is_unwalked_directory, is_user_diagnostic_source, output_owner,
     path_within, vanished_container,
 };
-pub use nuget::{nuget_config_chain, source_location, SourceLocation};
+pub use nuget::{SourceLocation, nuget_config_chain, source_location};
 pub use runtime::{beside_current_exe, has_name_suffix, has_stem, resolve_against};
 
 /// Convert a `file://` URI string to a native filesystem path string.

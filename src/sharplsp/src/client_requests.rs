@@ -5,11 +5,11 @@
 
 use std::sync::LazyLock;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Request, Response};
 use lspkit_server::Outbound;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// The connection's only outbound correlator.
 static OUTBOUND: LazyLock<Outbound> = LazyLock::new(Outbound::new);
@@ -32,9 +32,11 @@ pub fn deliver(response: &Response) -> bool {
     serde_json::to_value(response)
         .ok()
         .and_then(|mut frame| {
-            let _ = frame
-                .as_object_mut()?
-                .insert("jsonrpc".to_string(), json!("2.0"));
+            drop(
+                frame
+                    .as_object_mut()?
+                    .insert("jsonrpc".to_string(), json!("2.0")),
+            );
             Some(frame)
         })
         .and_then(|frame| serde_json::from_value(frame).ok())
@@ -90,10 +92,12 @@ mod tests {
             assert!(deliver(&refused));
             (first.await.unwrap(), second.await.unwrap())
         });
-        assert!(first
-            .unwrap_err()
-            .to_string()
-            .contains("window/showMessageRequest"));
+        assert!(
+            first
+                .unwrap_err()
+                .to_string()
+                .contains("window/showMessageRequest")
+        );
         assert_eq!(second.unwrap(), json!({"applied": true}));
     }
 }

@@ -65,9 +65,11 @@ fn cancelling_a_partial_workspace_pull_does_not_block_hover_or_publish_stale_edi
         &mut traffic,
     );
     assert_eq!(fresh["result"]["kind"], "full");
-    assert!(fresh["result"]["resultId"]
-        .as_str()
-        .is_some_and(|id| !id.is_empty()));
+    assert!(
+        fresh["result"]["resultId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    );
     assert_error(
         fresh["result"]["items"]
             .as_array()
@@ -125,7 +127,12 @@ pub(super) fn cancellation_response(
             Instant::now() < deadline,
             "workspace cancellation must settle promptly"
         );
-        let _ = observed_request(client, "sharplsp/configuration", json!({}), traffic);
+        drop(observed_request(
+            client,
+            "sharplsp/configuration",
+            json!({}),
+            traffic,
+        ));
         std::thread::sleep(Duration::from_millis(10));
     }
 }

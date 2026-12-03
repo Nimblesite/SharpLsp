@@ -4,8 +4,8 @@
 //! Both maps hold only documents in play: a close retires the document, and
 //! a settled set leaves the provisional set, so neither outlives its files.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dashmap::{DashMap, DashSet};
 use lsp_types::Uri;
@@ -51,7 +51,7 @@ pub(super) fn current_generation(uri: &Uri) -> Option<u64> {
 
 /// Forget a closed document: every fetch begun for it is superseded.
 pub(super) fn retire(uri: &Uri) {
-    let _ = PUSH_GENERATIONS.remove(uri.as_str());
+    drop(PUSH_GENERATIONS.remove(uri.as_str()));
 }
 
 /// Record whether `uri`'s latest publication is provisional.
@@ -59,7 +59,7 @@ pub(super) fn mark_published(uri: &Uri, provisional: bool) {
     if provisional {
         let _ = PROVISIONAL_PUBLISHED.insert(uri.to_string());
     } else {
-        let _ = PROVISIONAL_PUBLISHED.remove(uri.as_str());
+        drop(PROVISIONAL_PUBLISHED.remove(uri.as_str()));
     }
 }
 

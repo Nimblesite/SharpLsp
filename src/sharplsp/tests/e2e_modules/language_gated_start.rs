@@ -18,6 +18,8 @@ const FSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetF
 const CS_LIB: &str =
     "namespace Gate;\npublic static class Library { public static int Value => 42; }\n";
 const FS_LIB: &str = "module Gate\nlet value = 42\n";
+const SLN: &str = r#"<Solution><Project Path="App/App.csproj" /></Solution>"#;
+const FS_SLN: &str = r#"<Solution><Project Path="Lib/Lib.fsproj" /></Solution>"#;
 const SCRIPT: &str = "let add a b = a + b\nprintfn \"%d\" (add 1 2)\n";
 
 /// A canonical workspace folder seeded with `files`.
@@ -109,9 +111,158 @@ fn a_folder_with_no_dotnet_starts_no_compiler() {
     ]);
     let mut client = opened(&root);
 
-    let _ = open_loose(&mut client, &root, "notes.md", "# Notes\n");
+    drop(open_loose(&mut client, &root, "notes.md", "# Notes\n"));
     std::thread::sleep(SETTLE);
     assert_eq!(running(&client, CSHARP), 0, "#662: no C# code, no Roslyn");
     assert_eq!(running(&client, FSHARP), 0, "#662: no F# code, no FCS");
+    close(client);
+}
+
+/// Pick `solution` as the editor does once it finds or remembers it.
+fn pick(client: &mut LspClient, solution: &Path) {
+    let picked = client.request(
+        "sharplsp/loadSolution",
+        json!({ "solutionPath": solution.to_string_lossy() }),
+    );
+    assert_rpc_ok(&picked, "loadSolution");
+    assert_eq!(picked["result"]["success"], true, "{picked}");
+}
+
+#[test]
+fn a_picked_solution_starts_only_the_compilers_its_folder_needs() {
+    require_dotnet();
+
+    // Interaction 1 — the editor picks a C#-only solution: Roslyn loads it, FCS stays down.
+    let (_dir, root) = workspace(&[
+        ("App.slnx", SLN),
+        ("App/App.csproj", CSPROJ),
+        ("App/Library.cs", CS_LIB),
+    ]);
+    let mut client = opened(&root);
+    pick(&mut client, &root.join("App.slnx"));
+    let uri = path_to_file_uri(&root.join("App/Library.cs"));
+    client.open_document(&uri, CS_LIB);
+    let text = hover_answered(&mut client, &uri, 1, 48);
+    assert!(
+        text.contains("Value"),
+        "Roslyn answers the picked solution: {text}"
+    );
+    std::thread::sleep(SETTLE);
+    assert_eq!(running(&client, CSHARP), 1, "Roslyn serves the solution");
+    assert_eq!(
+        running(&client, FSHARP),
+        0,
+        "#662: picking a C# solution never starts FCS"
+    );
+    close(client);
+
+    // Interaction 2 — an F#-only solution: FCS loads it, Roslyn stays down.
+    let (_dir, root) = workspace(&[
+        ("Lib.slnx", FS_SLN),
+        ("Lib/Lib.fsproj", FSPROJ),
+        ("Lib/Library.fs", FS_LIB),
+    ]);
+    let mut client = opened(&root);
+    pick(&mut client, &root.join("Lib.slnx"));
+    let uri = path_to_file_uri(&root.join("Lib/Library.fs"));
+    client.open_document(&uri, FS_LIB);
+    let text = hover_answered(&mut client, &uri, 1, 4);
+    assert!(
+        text.contains("value"),
+        "FCS answers the picked solution: {text}"
+    );
+    std::thread::sleep(SETTLE);
+    assert_eq!(running(&client, FSHARP), 1, "FCS serves the solution");
+    assert_eq!(
+        running(&client, CSHARP),
+        0,
+        "#662: picking an F# solution never starts Roslyn"
+    );
+    close(client);
+}
+
+const BROKEN_CS: &str =
+    "namespace Gate;\npublic static class Broken {\n public static int Value => \"oops\";\n}\n";
+
+/// Pull the whole workspace until `done` holds for its reports, as VS Code does.
+fn workspace_until(
+    client: &mut LspClient,
+    what: &str,
+    done: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    use super::workspace_diagnostic_support::{completed_pull, workspace_reports};
+    let deadline = std::time::Instant::now() + Duration::from_mins(2);
+    let mut traffic = Vec::new();
+    loop {
+        let params = json!({"previousResultIds":[]});
+        let response = completed_pull(client, "workspace/diagnostic", params, &mut traffic);
+        let items = workspace_reports(&response).to_vec();
+        if done(&items) {
+            return items;
+        }
+        assert!(std::time::Instant::now() < deadline, "{what}: {items:?}");
+        std::thread::sleep(Duration::from_secs(2));
+    }
+}
+
+/// Error codes the workspace report holds for `uri`.
+fn errors_for(items: &[Value], uri: &str) -> Vec<String> {
+    items
+        .iter()
+        .filter(|item| item["uri"] == uri)
+        .flat_map(|item| item["items"].as_array().cloned().unwrap_or_default())
+        .filter(|d| d["severity"] == 1)
+        .map(|d| d["code"].to_string())
+        .collect()
+}
+
+#[test]
+fn switching_to_an_fsharp_solution_drops_the_previous_csharp_solution() {
+    require_dotnet();
+    let (_dir, root) = workspace(&[
+        ("cs/App.slnx", SLN),
+        ("cs/App/App.csproj", CSPROJ),
+        ("cs/App/Broken.cs", BROKEN_CS),
+        ("fs/Lib.slnx", FS_SLN),
+        ("fs/Lib/Lib.fsproj", FSPROJ),
+        ("fs/Lib/Library.fs", FS_LIB),
+    ]);
+    let mut client = LspClient::spawn_in(Stdio::null(), Some(&root.join("cs")));
+    let initialized = client.initialize_with_capabilities(
+        json!(path_to_file_uri(&root.join("cs"))),
+        json!({"textDocument":{"diagnostic":{}},"workspace":{"diagnostics":{"refreshSupport":true}}}),
+    );
+    assert_rpc_ok(&initialized, "initialize a pull session");
+    let broken = path_to_file_uri(&root.join("cs/App/Broken.cs"));
+    let library = path_to_file_uri(&root.join("fs/Lib/Library.fs"));
+
+    // Interaction 1 — the C# solution reports its closed file's compiler error.
+    pick(&mut client, &root.join("cs/App.slnx"));
+    let items = workspace_until(&mut client, "C# error reported", |items| {
+        errors_for(items, &broken)
+            .iter()
+            .any(|code| code.contains("CS0029"))
+    });
+    assert!(errors_for(&items, &library).is_empty(), "no F# loaded yet");
+
+    // Interaction 2 — the F#-only pick replaces the workspace: the C# solution's
+    // errors leave the report instead of lingering from a stale Roslyn workspace.
+    pick(&mut client, &root.join("fs/Lib.slnx"));
+    let items = workspace_until(&mut client, "F# solution reported alone", |items| {
+        items.iter().any(|item| item["uri"] == library) && errors_for(items, &broken).is_empty()
+    });
+    assert!(
+        items.iter().all(|item| item["uri"] != broken),
+        "the unselected C# solution is out of the workspace: {items:?}"
+    );
+    assert!(
+        errors_for(&items, &library).is_empty(),
+        "the F# solution is clean"
+    );
+    assert_eq!(
+        running(&client, FSHARP),
+        1,
+        "FCS serves the picked solution"
+    );
     close(client);
 }

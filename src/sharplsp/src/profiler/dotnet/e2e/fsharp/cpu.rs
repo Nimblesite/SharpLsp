@@ -1,15 +1,15 @@
 //! Process recognition, CPU profiling and CPU session steps on the F# fixture.
 
 use lsp_profiler::wire::methods;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::super::support::{
-    assert_only_busy_threads_count, call, cpu_samples_exceed, service, Fixture,
+    Fixture, assert_only_busy_threads_count, call, cpu_samples_exceed, service,
 };
 use super::harness::{
-    artifact, count, error_code, harness, in_file, in_program_fs, site, snapshot, start, stop,
-    CLASSIFY_COUNT, ENTRY_POINT, FIXTURE, HOT_FUNCTION, MATCHING_FS, MATCH_FUNCTION, MATCH_LINES,
-    ORDER_TYPE,
+    CLASSIFY_COUNT, ENTRY_POINT, FIXTURE, HOT_FUNCTION, MATCH_FUNCTION, MATCH_LINES, MATCHING_FS,
+    ORDER_TYPE, artifact, count, error_code, harness, in_file, in_program_fs, site, snapshot,
+    start, stop,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -106,7 +106,7 @@ async fn cpu_profiling_finds_the_fsharp_hot_function_and_its_lines() {
         .map(|f| f["percentage"].as_f64().unwrap_or(0.0))
         .collect();
     assert!(
-        shares.windows(2).all(|pair| pair[0] >= pair[1]),
+        shares.is_sorted_by(|larger, smaller| larger >= smaller),
         "[PROF-INVARIANTS] shares arrive ranked: {shares:?}"
     );
     for line in report["hot_lines"].as_array().expect("hot_lines") {
@@ -283,7 +283,7 @@ async fn a_dead_pid_is_process_not_found_and_a_non_dotnet_pid_is_unsupported() {
 /// [PROF-EXPORT]: each export is written and names the F# hot function.
 fn assert_every_export_names_the_fsharp_function(report: &Value) {
     for key in ["speedscope_path", "flamegraph_path", "cpuprofile_path"] {
-        let _ = artifact(report, key);
+        drop(artifact(report, key));
     }
     let speedscope: Value = serde_json::from_str(
         &std::fs::read_to_string(artifact(report, "speedscope_path")).unwrap(),
@@ -327,7 +327,7 @@ fn assert_every_export_names_the_fsharp_function(report: &Value) {
 #[tokio::test(flavor = "multi_thread")]
 async fn heap_snapshots_during_a_cpu_session_name_every_type() {
     let mut h = harness().await;
-    let _ = h.fixture.send("work on");
+    drop(h.fixture.send("work on"));
     let cpu = call(
         &h.service,
         methods::CPU_START,

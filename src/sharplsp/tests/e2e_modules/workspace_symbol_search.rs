@@ -42,7 +42,13 @@ fn workspace_symbol_search_follows_fsharp_functions_csharp_delegates_and_closed_
             "uri": fsharp_uri, "languageId": "fsharp", "version": 1, "text": FSHARP
         }}),
     );
-    let _ = poll_hover_until_ready(&mut client, &fsharp_uri, 2, 8, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &fsharp_uri,
+        2,
+        8,
+        Duration::from_secs(90),
+    ));
     client.open_document(&csharp_uri, COMPLEX_CLASS);
     assert_search(&mut client, "ADD", "add", &fsharp_uri, 12);
     assert_search(&mut client, "TWICE", "twice", &fsharp_uri, 12);

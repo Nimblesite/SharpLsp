@@ -84,7 +84,7 @@ fn an_fsharp_script_binds_the_symbols_of_its_nuget_reference() {
 
     let mut client = LspClient::start_verbose();
     let pulls = json!({"textDocument": {"diagnostic": {}}});
-    let _ = client.initialize_with_capabilities(json!(path_to_file_uri(&scripts)), pulls);
+    drop(client.initialize_with_capabilities(json!(path_to_file_uri(&scripts)), pulls));
     client.open_document(&uri, &text);
 
     // 1. The package's method binds: its signature comes from the package.

@@ -12,7 +12,7 @@ use lspkit::sidecar::cancellation::RequestCancelled;
 use tracing::{debug, warn};
 
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{with_sidecar, SidecarFileReq};
+use crate::utils::{SidecarFileReq, with_sidecar};
 
 /// Handle `textDocument/codeLens` — returns reference/implementation count lenses.
 pub fn handle_code_lens(
@@ -118,7 +118,7 @@ mod tests {
     use lspkit::sidecar::cancellation::RequestCancelled;
     use lspkit_server::CancellationToken;
 
-    use super::{preempted_or, LensPreempted};
+    use super::{LensPreempted, preempted_or};
 
     /// What `error` became under `cancel`, and how many refreshes it asked for
     /// when each one `succeeds`.

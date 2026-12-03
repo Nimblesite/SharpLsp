@@ -10,7 +10,7 @@ use lspkit_server::pull::PullStore;
 use lspkit_server::{
     CancellationHandle, CancellationToken, Dispatcher, HandlerResult, JsonRpcError, ReplyGate,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tracing::warn;
 
 use crate::sidecar::manager::SidecarManager;
@@ -21,7 +21,7 @@ mod queued;
 mod refusal;
 
 pub(super) use refusal::settled_refusal;
-use refusal::{rpc_error, Interrupted};
+use refusal::{Interrupted, rpc_error};
 
 #[cfg(test)]
 mod rpc_error_tests;

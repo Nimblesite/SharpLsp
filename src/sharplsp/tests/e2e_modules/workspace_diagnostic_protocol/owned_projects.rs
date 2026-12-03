@@ -176,9 +176,11 @@ fn assert_owned_report(report: &Value, code: &str, source: &str, broken: bool) {
     if broken {
         assert_error(diagnostics, code, source);
     } else {
-        assert!(diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic["severity"] != 1));
+        assert!(
+            diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic["severity"] != 1)
+        );
     }
 }
 

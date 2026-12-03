@@ -404,6 +404,14 @@ The Rust binary MUST have a test that proves:
 | [notify](https://crates.io/crates/notify) | 7.x | Cross-platform filesystem watcher |
 | [dashmap](https://crates.io/crates/dashmap) | 6.x | Concurrent runtime state; MUST NOT store memoized feature results |
 
+#### [SHARPLSP-LINTS-MEMORY-SAFETY] Memory-Safety Lints
+
+Every Rust manifest (the workspace root and the Zed extension) carries one block of rustc and clippy memory-safety lints: unsafe code, raw pointers, transmutes, uninitialised or dangling memory, FFI and layout, drop and forget order, locks, reference counting and memory footprint. Every entry is `deny`, so a violation fails clippy and CI. Rust is pinned to 1.100.1 (`rust-toolchain.toml`, CI, the devcontainer).
+
+- The block is the same list, in the same alphabetical order, as in lspkit, Deslop and Osprey. Lints are only ever added, and to every workspace at once.
+- The Zed crate repeats the list in full, because it is not a member of the workspace.
+- Code satisfies a lint; it does not suppress it. For example, a guard is released with an explicit `drop(guard)` after its last use, and a discarded value is consumed with `drop(value)`, never `let _ = value`.
+
 ### [SHARPLSP-TECHNOLOGY-TELEMETRY] OpenTelemetry Export
 
 The Rust host exports request spans and metrics over OTLP/HTTP (binary protobuf) to a collector the operator names: a collector on the developer's machine, or a team's own backend.

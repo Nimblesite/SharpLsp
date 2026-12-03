@@ -156,11 +156,11 @@ pub use session_helpers::*;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use wait_timeout::ChildExt;
 
 // ── Test Harness ──────────────────────────────────────────────────
@@ -235,7 +235,7 @@ impl LspClient {
     pub fn read_stderr_to_string(&mut self) -> String {
         let mut buf = String::new();
         if let Some(mut stderr) = self.stderr.take() {
-            let _ = stderr.read_to_string(&mut buf);
+            drop(stderr.read_to_string(&mut buf));
         }
         buf
     }
@@ -446,7 +446,7 @@ impl LspClient {
     /// Wait for the process to exit (with timeout).
     pub fn wait_with_timeout(&mut self) {
         // Close stdin so the server's IO reader thread gets EOF and can finish.
-        let _ = self.stdin.take();
+        drop(self.stdin.take());
         // Graceful shutdown tears down the Roslyn/MSBuild sidecar, whose exit can
         // take several seconds on a loaded CI runner. The budget only needs to be
         // generous enough to distinguish a slow-but-clean exit from a genuine hang,
@@ -465,8 +465,8 @@ impl LspClient {
 
 impl Drop for LspClient {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        drop(self.child.kill());
+        drop(self.child.wait());
     }
 }
 

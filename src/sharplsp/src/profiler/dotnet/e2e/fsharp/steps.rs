@@ -3,18 +3,18 @@
 use std::path::PathBuf;
 
 use lsp_profiler::wire::methods;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::super::support::{call, completed};
 use super::harness::{
-    count, error_code, harness, site, snapshot, start, stop, ORDER_TYPE, RECORD_TYPE,
+    ORDER_TYPE, RECORD_TYPE, count, error_code, harness, site, snapshot, start, stop,
 };
 
 #[tokio::test(flavor = "multi_thread")]
 async fn objects_by_type_honours_every_limit_and_ranks_the_largest_types() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 200");
-    let _ = h.fixture.send("grow 200");
+    drop(h.fixture.send("payload 200"));
+    drop(h.fixture.send("grow 200"));
     let session = start(&h).await;
     let snapshot = snapshot(&h, &session).await;
     let recorded = site(&snapshot, ORDER_TYPE)["count"].as_i64().unwrap_or(0);
@@ -57,7 +57,7 @@ async fn objects_by_type_honours_every_limit_and_ranks_the_largest_types() {
             .map(|stat| stat["size_bytes"].as_i64().unwrap_or(0))
             .collect();
         assert!(
-            sizes.windows(2).all(|pair| pair[0] >= pair[1]),
+            sizes.is_sorted_by(|larger, smaller| larger >= smaller),
             "the summary is ranked largest first: {sizes:?}"
         );
         assert!(
@@ -99,10 +99,10 @@ async fn objects_by_type_honours_every_limit_and_ranks_the_largest_types() {
 #[tokio::test(flavor = "multi_thread")]
 async fn references_honour_depth_and_budget_and_the_snapshot_survives_the_target() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 100");
-    let _ = h.fixture.send("grow 100");
+    drop(h.fixture.send("payload 100"));
+    drop(h.fixture.send("grow 100"));
     let session = start(&h).await;
-    let _ = snapshot(&h, &session).await;
+    drop(snapshot(&h, &session).await);
 
     for (depth, limit) in [(1, 5), (3, 20), (8, 60)] {
         let refs = call(
@@ -146,8 +146,8 @@ async fn references_honour_depth_and_budget_and_the_snapshot_survives_the_target
     // [PROF-DOTNET-MEMORY] refs and objects re-open the kept graph, so they still
     // answer after the program is gone; a new capture does not.
     let mut fixture = h.fixture;
-    let _ = fixture.child.kill();
-    let _ = fixture.child.wait();
+    drop(fixture.child.kill());
+    drop(fixture.child.wait());
     let refs = call(
         &h.service,
         methods::MEMORY_REFERENCES,
@@ -185,7 +185,7 @@ async fn references_honour_depth_and_budget_and_the_snapshot_survives_the_target
         -32001,
         "[PROF-ERRORS] a new capture on an exited program is PROCESS_NOT_FOUND"
     );
-    let _ = call(&h.service, methods::MEMORY_STOP, session.clone()).await;
+    drop(call(&h.service, methods::MEMORY_STOP, session.clone()).await);
     h.service.shutdown().await;
 }
 
@@ -233,7 +233,7 @@ async fn every_fsharp_step_refuses_before_a_snapshot_and_after_a_stop() {
         -32000,
         "an unknown session is OTHER"
     );
-    let _ = snapshot(&h, &session).await;
+    drop(snapshot(&h, &session).await);
     stop(&h, &session).await;
     for method in [
         methods::MEMORY_SNAPSHOT,
@@ -259,7 +259,7 @@ async fn every_fsharp_step_refuses_before_a_snapshot_and_after_a_stop() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_timeline_and_heapprofile_are_written_for_every_fsharp_snapshot() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 50");
+    drop(h.fixture.send("payload 50"));
     let session = start(&h).await;
     let first = snapshot(&h, &session).await;
     let first_outcome = completed(
@@ -283,7 +283,7 @@ async fn the_timeline_and_heapprofile_are_written_for_every_fsharp_snapshot() {
     );
     assert!(profile["samples"].is_array(), "V8 samples: {profile}");
 
-    let _ = h.fixture.send("payload 50");
+    drop(h.fixture.send("payload 50"));
     let second_outcome = completed(
         &call(
             &h.service,
@@ -353,8 +353,8 @@ async fn the_timeline_and_heapprofile_are_written_for_every_fsharp_snapshot() {
 #[tokio::test(flavor = "multi_thread")]
 async fn traceback_depth_and_max_sites_cap_an_fsharp_snapshot() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 200");
-    let _ = h.fixture.send("grow 100");
+    drop(h.fixture.send("payload 200"));
+    drop(h.fixture.send("grow 100"));
     let started = call(
         &h.service,
         methods::MEMORY_START,
@@ -386,14 +386,14 @@ async fn traceback_depth_and_max_sites_cap_an_fsharp_snapshot() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_release_and_a_collection_never_lower_the_peak() {
     let mut h = harness().await;
-    let _ = h.fixture.send("grow 300");
+    drop(h.fixture.send("grow 300"));
     let retained = h.fixture.send("blob 16");
     assert_eq!(count(&retained, "blobs"), 16, "{retained}");
     let session = start(&h).await;
     let before = snapshot(&h, &session).await;
     let released = h.fixture.send("release all");
     assert_eq!(count(&released, "blobs"), 0, "{released}");
-    let _ = call(&h.service, methods::MEMORY_GC_COLLECT, session.clone()).await;
+    drop(call(&h.service, methods::MEMORY_GC_COLLECT, session.clone()).await);
     let step = call(&h.service, methods::MEMORY_SNAPSHOT, session.clone()).await;
     let outcome = &completed(&step)["outcome"];
     let after = &outcome["snapshot"];

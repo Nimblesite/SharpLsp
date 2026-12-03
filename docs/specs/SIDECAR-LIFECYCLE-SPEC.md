@@ -112,6 +112,7 @@ Mechanical failure may advance to the next non-explicit candidate. Listener, han
 A compiler process exists only for a workspace that holds its language (GitHub #662). No F# code means no F# sidecar; no C# code means no C# sidecar; a workspace with no .NET code starts neither.
 
 - **Eager open:** at startup the host walks the configured solution's folder, or else the workspace root, once (build output skipped, stopping at the first file of each language). C# code is any `.cs`, `.csx`, `.csproj`, `.razor` or `.cshtml`; F# code is any `.fs`, `.fsi`, `.fsx`, `.fsscript` or `.fsproj`. A compiler whose language has no file there is not opened eagerly.
+- **Picked solution:** `sharplsp/loadSolution` (the editor's solution pick) applies the same walk to the picked solution's folder and opens only the compilers whose language it finds there. A compiler already holding a workspace also reopens on the pick, so the previous solution's documents and diagnostics leave it.
 - **Lazy open:** that compiler still starts on its language's first `didOpen` ([SCRIPT-ROUTE-LAZY]).
 - **Routing:** an F# source reaches only FCS. A C# source, and every other compiler input (project, `.props`, `.targets`, `.editorconfig`, `global.json`), reaches only Roslyn, which owns project-file and package diagnostics. A file that is no compiler's input (Markdown, Rust, plain JSON) reaches neither.
 - **Never spawned by asking:** a compiler nothing was opened in is never asked anything that would start it. Diagnostic enumeration treats it as having no documents, and cross-language navigation does not fall back to it.
@@ -365,7 +366,7 @@ Shutdown is idempotent. Calling it in `Stopped` succeeds. Host teardown waits fo
 
 ### Structured Lifecycle Logs `[SIDECAR-OBSERVABILITY]`
 
-Lifecycle logs include `language`, `generation`, `state_from`, `state_to`, `attempt`, `launch_source`, `pid`, `endpoint_fingerprint`, `request_id`, `method`, `failure_category`, `elapsed_ms`, and `retry_after_ms` where applicable. Routine requests and pings are debug-level; transitions, recovery, and graceful shutdown are information-level; failures are warning/error-level once per event. The host's default filter is `info,salsa=warn`; each sidecar takes the host's level at spawn through `SHARPLSP_LOG_LEVEL` and defaults to `Information`.
+Lifecycle logs include `language`, `generation`, `state_from`, `state_to`, `attempt`, `launch_source`, `pid`, `endpoint_fingerprint`, `request_id`, `method`, `failure_category`, `elapsed_ms`, and `retry_after_ms` where applicable. Routine requests and pings are debug-level; transitions, recovery, and graceful shutdown are information-level; failures are warning/error-level once per event. Document open/change/close, per-request handler entry, NuGet cache and fetch lines, and the profiler's process-list polling are debug-level too. The host's default filter is `info,salsa=warn,lsp_profiler::process=warn`; each sidecar takes the host's level at spawn through `SHARPLSP_LOG_LEVEL` and defaults to `Information`.
 
 The host and sidecar use their existing structured logging systems. Source text, MessagePack payloads, environment secrets, raw workspace paths at normal log levels, and unbounded exception repetition are forbidden. The error surfaced for pre-READY exit always names the sidecar log directory.
 

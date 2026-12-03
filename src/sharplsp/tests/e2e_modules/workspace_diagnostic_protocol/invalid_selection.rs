@@ -55,7 +55,12 @@ fn missing_selected_solution_does_not_watch_or_refresh_for_its_unrelated_parent(
     );
     assert_eq!(config["result"]["fsharp"]["enabled"], false);
     assert_eq!(config["result"]["csharp"]["enabled"], false);
-    assert!(!traffic.iter().any(|message| message["method"] == "workspace/diagnostic/refresh"), "a nonexistent selection must not watch its unrelated parent and invalidate on genuine SDK source edits: {traffic:?}");
+    assert!(
+        !traffic
+            .iter()
+            .any(|message| message["method"] == "workspace/diagnostic/refresh"),
+        "a nonexistent selection must not watch its unrelated parent and invalidate on genuine SDK source edits: {traffic:?}"
+    );
     assert_no_push(&traffic);
     client.shutdown_and_exit();
 }

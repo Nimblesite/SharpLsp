@@ -2,7 +2,7 @@
 //! static class whose extension methods are called only through extension
 //! syntax is used — the call binds to the member and never names the type —
 //! including when the method's body lives in another partial declaration.
-use super::configuration_live::{write_project, LiveSession};
+use super::configuration_live::{LiveSession, write_project};
 use super::*;
 
 /// Two extension classes: `Log` used only as `21.Twice()`, its body in a second

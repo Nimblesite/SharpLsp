@@ -38,13 +38,13 @@ fn dedicated_formatters_remain_in_charge_for_fsharp_and_csharp() {
         } else {
             (3, 14)
         };
-        let _ = poll_hover_until_ready(
+        drop(poll_hover_until_ready(
             &mut client,
             &uri,
             position.0,
             position.1,
             Duration::from_secs(90),
-        );
+        ));
         for method in [
             "textDocument/formatting",
             "textDocument/rangeFormatting",
@@ -67,9 +67,11 @@ fn dedicated_formatters_remain_in_charge_for_fsharp_and_csharp() {
         }
         let symbols = document_request(&mut client, "textDocument/documentSymbol", &uri);
         assert_rpc_ok(&symbols, "language features survive refused formatting");
-        assert!(symbols["result"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty()));
+        assert!(
+            symbols["result"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        );
     }
     client.shutdown_and_exit();
 }

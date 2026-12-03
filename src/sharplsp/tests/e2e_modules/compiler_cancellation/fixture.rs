@@ -23,11 +23,15 @@ const PROJECT: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
 const ANALYZER_FILES: [(&str, &str); 2] = [
     (
         "CooperativeAnalyzer.cs",
-        include_str!("../../../../editors/vscode/test-fixtures/diagnostic-cancellation/CooperativeAnalyzer.cs"),
+        include_str!(
+            "../../../../editors/vscode/test-fixtures/diagnostic-cancellation/CooperativeAnalyzer.cs"
+        ),
     ),
     (
         "CooperativeAnalyzer.csproj",
-        include_str!("../../../../editors/vscode/test-fixtures/diagnostic-cancellation/CooperativeAnalyzer.csproj"),
+        include_str!(
+            "../../../../editors/vscode/test-fixtures/diagnostic-cancellation/CooperativeAnalyzer.csproj"
+        ),
     ),
 ];
 /// Complete source and the independently expected SDK compiler failure, or success.
@@ -115,11 +119,7 @@ impl Fixture {
 
     /// The companion is SDK-compiled in both languages and never introduces another error.
     pub fn other_saved(&self) -> &'static str {
-        if self.fsharp {
-            OTHER_FS
-        } else {
-            OTHER_CS
-        }
+        if self.fsharp { OTHER_FS } else { OTHER_CS }
     }
 
     /// Match the selected language's actual compiled companion.
@@ -132,11 +132,7 @@ impl Fixture {
     }
 
     pub fn saved(&self) -> &'static str {
-        if self.fsharp {
-            OLD_FS
-        } else {
-            OLD_CS
-        }
+        if self.fsharp { OLD_FS } else { OLD_CS }
     }
 
     pub fn tag(&self) -> &'static str {

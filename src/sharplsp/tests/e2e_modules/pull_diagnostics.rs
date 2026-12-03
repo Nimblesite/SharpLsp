@@ -42,7 +42,7 @@ fn test_pull_diagnostics_document_request_is_handled() {
 #[test]
 fn test_pull_diagnostics_workspace_request_is_handled() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let resp = client.request(
         "workspace/diagnostic",

@@ -101,7 +101,13 @@ fn call_hierarchy_follows_real_fsharp_and_csharp_chains_with_repeated_calls() {
         "textDocument/didOpen",
         json!({"textDocument":{"uri":uri,"languageId":"fsharp","version":1,"text":FSHARP_CALLS}}),
     );
-    let _ = poll_hover_until_ready(&mut client, &uri, 3, 5, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &uri,
+        3,
+        5,
+        Duration::from_secs(90),
+    ));
     assert_call_graph(&mut client, &uri, (3, 5), 12);
     client.shutdown_and_exit();
     let (csharp, root, uri, _) = create_test_workspace();
@@ -113,7 +119,13 @@ fn call_hierarchy_follows_real_fsharp_and_csharp_chains_with_repeated_calls() {
         "initialize C# graph",
     );
     client.open_document(&uri, CSHARP_CALLS);
-    let _ = poll_hover_until_ready(&mut client, &uri, 5, 23, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &uri,
+        5,
+        23,
+        Duration::from_secs(90),
+    ));
     assert_call_graph(&mut client, &uri, (5, 23), 6);
     client.shutdown_and_exit();
 }

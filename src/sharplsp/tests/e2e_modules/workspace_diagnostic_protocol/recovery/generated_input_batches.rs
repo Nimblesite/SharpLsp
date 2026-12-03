@@ -75,9 +75,11 @@ fn assert_batch_truth(
     let report = complete_workspace_pull(client, traffic);
     let items = workspace_reports(&report);
     assert_repaired_reports(items, uris);
-    assert!(!items
-        .iter()
-        .any(|item| item["uri"] == path_to_file_uri(generated)));
+    assert!(
+        !items
+            .iter()
+            .any(|item| item["uri"] == path_to_file_uri(generated))
+    );
 }
 
 /// Independent invalidation preserves unsaved F# truth and applies the closed C# repair.

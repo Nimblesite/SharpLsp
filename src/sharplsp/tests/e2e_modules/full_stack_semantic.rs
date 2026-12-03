@@ -11,10 +11,16 @@ fn test_full_stack_completion_returns_items() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // Request completion inside the Run() method body.
     // Line 37 (0-indexed): "        var name = calc.Name;" — position after "calc."
@@ -63,11 +69,17 @@ fn test_member_completion_replaces_identifier_not_appends_issue_178() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
     // Wait until the sidecar has loaded the workspace (hover answers).
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // `        var name = calc.Name;` is 0-based line 43; char 24 is right after
     // `calc.`, with the existing `Name` identifier immediately following the caret.
@@ -137,7 +149,7 @@ fn test_full_stack_completion_no_sidecar_returns_postfix_or_null() {
     // Without a workspace root the C# sidecar is not started; completion
     // should still work for postfix templates and never error.
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code = "namespace T; public class X { void M() { var x = 42; x. } }";
     client.open_document(TEST_URI, code);
@@ -162,10 +174,16 @@ fn test_full_stack_completion_resolve_with_valid_item() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // First, get completions so we have a real item with data.
     // Line 37 (0-indexed): "        var name = calc.Name;" — position after "calc."
@@ -227,7 +245,7 @@ fn test_full_stack_completion_resolve_with_valid_item() {
 fn test_full_stack_completion_resolve_no_sidecar_returns_item() {
     // Without sidecar, completionItem/resolve should return the item unchanged.
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let item = json!({
         "label": "Console",
@@ -255,10 +273,16 @@ fn test_full_stack_document_highlight_returns_results() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // Highlight "Name" property at line 12 (the property declaration).
     let resp = document_highlight(&mut client, &file_uri, 12, 18);
@@ -287,10 +311,16 @@ fn test_full_stack_document_highlight_caches_second_request() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // First request — populates cache.
     let resp1 = document_highlight(&mut client, &file_uri, 12, 18);
@@ -316,7 +346,7 @@ fn test_full_stack_document_highlight_caches_second_request() {
 fn test_standard_workspace_symbol_returns_results() {
     // workspace/symbol is handled via tree-sitter (no sidecar needed).
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code =
         "namespace MyApp; public class Calculator { public int Add(int a, int b) => a + b; }";
@@ -345,7 +375,7 @@ fn test_standard_workspace_symbol_returns_results() {
 #[test]
 fn test_standard_workspace_symbol_query_matches_class() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let code =
         "namespace MyApp; public class Calculator { public int Add(int a, int b) => a + b; }";
@@ -381,10 +411,16 @@ fn test_full_stack_pull_diagnostics_document_returns_report() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     let resp = client.request(
         "textDocument/diagnostic",
@@ -416,10 +452,16 @@ fn test_full_stack_load_solution_with_sidecar() {
 
     let (_tmp, root_uri, file_uri, source) = create_test_workspace();
     let mut client = LspClient::start_verbose();
-    let _ = client.initialize_with_root(json!(root_uri));
+    drop(client.initialize_with_root(json!(root_uri)));
     client.open_document(&file_uri, &source);
 
-    let _ = poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+    drop(poll_hover_until_ready(
+        &mut client,
+        &file_uri,
+        3,
+        14,
+        Duration::from_secs(90),
+    ));
 
     // Derive the solution path from the root URI.
     let root_path = root_uri.strip_prefix("file://").unwrap_or(&root_uri);
@@ -440,7 +482,7 @@ fn test_full_stack_load_solution_with_sidecar() {
 #[test]
 fn test_load_solution_missing_param_returns_error() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Missing solutionPath — should return an error.
     let resp = client.request("sharplsp/loadSolution", json!({}));

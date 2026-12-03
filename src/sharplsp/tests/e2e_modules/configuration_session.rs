@@ -105,10 +105,12 @@ fn assert_unavailable_edits(client: &mut LspClient, project: &std::path::Path) {
             response["result"].get("modifiedFiles").is_none(),
             "the wire contract omits an empty modifiedFiles list"
         );
-        assert!(response["result"]["message"]
-            .as_str()
-            .expect("actionable edit failure")
-            .contains("not available"));
+        assert!(
+            response["result"]["message"]
+                .as_str()
+                .expect("actionable edit failure")
+                .contains("not available")
+        );
         assert!(
             !notifications
                 .iter()

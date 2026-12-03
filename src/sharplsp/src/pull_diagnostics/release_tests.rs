@@ -15,7 +15,7 @@ mod contract {
 
     use super::*;
     use crate::config::DiagnosticsConfig;
-    use crate::sidecar::fake_compiler::{answering, empty, Fake};
+    use crate::sidecar::fake_compiler::{Fake, answering, empty};
 
     /// Pull every one of `count` C# sources once and keep only weak handles to
     /// what each pull produced; the store's memo is then the only owner.

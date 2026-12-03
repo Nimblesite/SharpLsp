@@ -1,20 +1,20 @@
 //! What an F# heap snapshot reports: anchors, roots, the leak ladder, releases and package PDBs.
 
 use lsp_profiler::wire::methods;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::super::support::{call, completed};
 use super::harness::{
-    count, diff, harness, in_program_fs, leak_type, site, snapshot, start, stop, CUSTOMER_TYPE,
-    EXPRESS_TYPE, GENERIC_RECORD_CONSTRUCTED_AT, GENERIC_RECORD_TYPE, NODE_TYPE, ORDER_LINE_TYPE,
-    ORDER_TYPE, QUOTE_TYPE, RECORD_CONSTRUCTED_AT, RECORD_TYPE, UNION_CASE_CONSTRUCTED_AT,
-    UNION_CASE_TYPE,
+    CUSTOMER_TYPE, EXPRESS_TYPE, GENERIC_RECORD_CONSTRUCTED_AT, GENERIC_RECORD_TYPE, NODE_TYPE,
+    ORDER_LINE_TYPE, ORDER_TYPE, QUOTE_TYPE, RECORD_CONSTRUCTED_AT, RECORD_TYPE,
+    UNION_CASE_CONSTRUCTED_AT, UNION_CASE_TYPE, count, diff, harness, in_program_fs, leak_type,
+    site, snapshot, start, stop,
 };
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fsharp_records_and_unions_anchor_where_each_shape_is_constructed() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 100");
+    drop(h.fixture.send("payload 100"));
     let grown = h.fixture.send("grow 300");
     assert_eq!(count(&grown, "orders"), 300, "{grown}");
     assert_eq!(
@@ -115,10 +115,10 @@ async fn a_fsharp_records_and_unions_anchor_where_each_shape_is_constructed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fsharp_leak_roots_are_module_values_under_their_source_names() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 100");
-    let _ = h.fixture.send("grow 100");
+    drop(h.fixture.send("payload 100"));
+    drop(h.fixture.send("grow 100"));
     let session = start(&h).await;
-    let _ = snapshot(&h, &session).await;
+    drop(snapshot(&h, &session).await);
 
     for (type_name, expected_root) in [
         (RECORD_TYPE, "static items"),
@@ -180,13 +180,13 @@ async fn the_fsharp_leak_roots_are_module_values_under_their_source_names() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fsharp_leak_ladder_is_low_then_medium_then_high() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 100");
+    drop(h.fixture.send("payload 100"));
     let session = start(&h).await;
-    let _ = snapshot(&h, &session).await;
+    drop(snapshot(&h, &session).await);
 
     let mut bands = Vec::new();
     for _ in 0..3 {
-        let _ = h.fixture.send("payload 100");
+        drop(h.fixture.send("payload 100"));
         let outcome = diff(&h, &session).await;
         let leak = leak_type(&outcome, RECORD_TYPE);
         assert!(leak["count_growth"].as_i64().unwrap_or(0) > 0, "{leak}");
@@ -215,9 +215,9 @@ async fn the_fsharp_leak_ladder_is_low_then_medium_then_high() {
 #[tokio::test(flavor = "multi_thread")]
 async fn one_growth_over_ten_mebibytes_is_medium_and_arrays_stay_unlocated() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 10");
+    drop(h.fixture.send("payload 10"));
     let session = start(&h).await;
-    let _ = snapshot(&h, &session).await;
+    drop(snapshot(&h, &session).await);
     let added = h.fixture.send("blob 12");
     assert_eq!(count(&added, "blobs"), 12, "{added}");
     let outcome = diff(&h, &session).await;
@@ -242,10 +242,10 @@ async fn one_growth_over_ten_mebibytes_is_medium_and_arrays_stay_unlocated() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_release_resets_the_streak_and_a_collection_frees_bytes() {
     let mut h = harness().await;
-    let _ = h.fixture.send("payload 100");
+    drop(h.fixture.send("payload 100"));
     let session = start(&h).await;
-    let _ = snapshot(&h, &session).await;
-    let _ = h.fixture.send("payload 100");
+    drop(snapshot(&h, &session).await);
+    drop(h.fixture.send("payload 100"));
     let low = diff(&h, &session).await;
     assert_eq!(leak_type(&low, RECORD_TYPE)["confidence"]["kind"], "Low");
 
@@ -282,7 +282,7 @@ async fn a_release_resets_the_streak_and_a_collection_frees_bytes() {
         "{collected}"
     );
 
-    let _ = h.fixture.send("payload 100");
+    drop(h.fixture.send("payload 100"));
     let again = diff(&h, &session).await;
     assert_eq!(
         leak_type(&again, RECORD_TYPE)["confidence"]["kind"],

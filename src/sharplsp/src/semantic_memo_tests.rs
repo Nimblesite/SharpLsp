@@ -1,10 +1,10 @@
 //! The semantic memo answers a repeat without the compiler and asks again
 //! whenever an input moved. [DEFINITION-CACHE] [REFERENCES-SALSA] [HOVER-CACHING]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::{Key, Memo};
 
@@ -119,7 +119,7 @@ fn releasing_drops_every_answer_and_input() {
     let (memo, asked) = (Memo::default(), Arc::new(AtomicUsize::new(0)));
     let keys: Vec<Key> = (0..8).map(|line| key("textDocument/hover", line)).collect();
     for each in &keys {
-        let _ = ask(&memo, each, 1, &asked, json!("hover"), true);
+        drop(ask(&memo, each, 1, &asked, json!("hover"), true));
     }
     assert_eq!(memo.state().questions.len(), 8);
     let before = memo.generation();
@@ -142,24 +142,24 @@ fn releasing_drops_every_answer_and_input() {
 fn the_question_table_is_bounded() {
     let (memo, asked) = (Memo::default(), Arc::new(AtomicUsize::new(0)));
     for line in 0..u32::try_from(super::QUESTION_LIMIT).unwrap_or(u32::MAX) {
-        let _ = ask(
+        drop(ask(
             &memo,
             &key("textDocument/hover", line),
             1,
             &asked,
             json!("h"),
             true,
-        );
+        ));
     }
     assert_eq!(memo.state().questions.len(), super::QUESTION_LIMIT);
-    let _ = ask(
+    drop(ask(
         &memo,
         &key("textDocument/hover", 1),
         1,
         &asked,
         json!("h"),
         true,
-    );
+    ));
     assert_eq!(memo.state().questions.len(), 1, "the table was replaced");
 }
 

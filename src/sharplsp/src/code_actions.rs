@@ -31,7 +31,7 @@ use tracing::debug;
 
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{
-    map_text_edit, request_sidecar, request_sidecar_strict, with_sidecar, SidecarRangeReq,
+    SidecarRangeReq, map_text_edit, request_sidecar, request_sidecar_strict, with_sidecar,
 };
 
 /// The plain-words reason a C# resolve answers with when no C# sidecar runs.
@@ -316,7 +316,7 @@ fn map_text_changes(edit: &SidecarWorkspaceEdit) -> anyhow::Result<WorkspaceEdit
     for doc_edit in &edit.document_changes {
         let uri = uri_of(&doc_edit.file_path)?;
         let edits: Vec<TextEdit> = doc_edit.edits.iter().map(map_text_edit).collect();
-        let _ = changes.insert(uri, edits);
+        drop(changes.insert(uri, edits));
     }
     Ok(WorkspaceEdit {
         changes: Some(changes),

@@ -28,7 +28,7 @@ fn test_completion_resolve_without_sidecar_returns_item_unchanged() {
 #[test]
 fn test_completion_resolve_with_empty_data_returns_item() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
     // completionItem/resolve with empty data field exercises the early-return path.
@@ -54,7 +54,7 @@ fn test_completion_resolve_with_empty_data_returns_item() {
 #[test]
 fn test_completion_resolve_with_no_data_field_returns_item() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
     // completionItem/resolve with no data field at all.
@@ -103,7 +103,7 @@ fn test_document_highlight_complex_class_without_sidecar() {
 #[test]
 fn test_document_highlight_repeated_caches_result() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     client.open_document(TEST_URI, SIMPLE_CLASS);
 
     let resp1 = client.request("textDocument/documentHighlight", position_params(5, 18));
@@ -127,7 +127,7 @@ fn test_document_highlight_repeated_caches_result() {
 #[test]
 fn test_completion_on_cs_file_with_content_returns_null_or_items() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // Open a C# file with code that triggers postfix completion analysis.
     let code = "
@@ -174,7 +174,7 @@ namespace Test
 #[test]
 fn test_completion_on_fsharp_file_uses_fsharp_sidecar_route() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Library.fs";
     let fs_code = "
@@ -210,7 +210,7 @@ let result = add 1 2
 #[test]
 fn test_load_solution_without_sidecar_returns_success() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     // sharplsp/loadSolution with no sidecar — must return { success: true }.
     let resp = client.request(
@@ -239,7 +239,7 @@ fn test_load_solution_without_sidecar_returns_success() {
 #[test]
 fn test_definition_on_fsharp_file_without_sidecar_returns_null() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Module.fs";
     let fs_code = "module M\nlet foo x = x + 1\nlet bar = foo 5\n";
@@ -272,7 +272,7 @@ fn test_definition_on_fsharp_file_without_sidecar_returns_null() {
 #[test]
 fn test_references_on_fsharp_file_without_sidecar_returns_null() {
     let mut client = LspClient::start_without_sidecars();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Refs.fs";
     let fs_code = "module Refs\nlet greet name = printfn \"Hello %s\" name\n";
@@ -305,7 +305,7 @@ fn test_references_on_fsharp_file_without_sidecar_returns_null() {
 #[test]
 fn test_implementation_on_fsharp_file_without_sidecar_returns_null() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
 
     let fs_uri = "file:///test/Impl.fs";
     let fs_code = "module Impl\ntype IFoo = interface end\n";

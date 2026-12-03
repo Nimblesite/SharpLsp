@@ -191,7 +191,7 @@ fn test_inlay_hints_capabilities_advertised() {
 #[test]
 fn test_inlay_hints_on_unopened_document_errors() {
     let mut client = LspClient::start();
-    let _ = client.initialize();
+    drop(client.initialize());
     // Do NOT open the document — server should error.
 
     let resp = client.request("textDocument/inlayHint", range_params(0, 0, 10, 0));
