@@ -43,3 +43,7 @@ Every lint suppression in SharpLsp is either removed with the code fixed, or kep
 - KEPT (2, external type): `code_actions.rs:311`, `code_actions/tests.rs:108` — `WorkspaceEdit.changes` is `HashMap<Uri, Vec<TextEdit>>` in lsp-types; the map is stored into that field, so its key type cannot change.
 - `cargo fmt` + `cargo clippy -p sharplsp --all-targets` clean. Affected tests pass: `tree_sitter_parse::tests::trees_are_keyed…`, `semantic_tokens::tests::closing_a_document…`, `handlers::tests::…` (2). Crate total suppressions 143 → 128.
 - LEAD: `run_server` split accepted; next move start-up phase fns + `SessionConfig`/`HostHandles` into new `startup.rs` so main.rs < 500 LOC (move, not copy).
+
+### Step 6 — `startup.rs` (lead)
+- Start-up and shutdown phases moved (not copied) from `main.rs` to `src/sharplsp/src/startup.rs`: main.rs 712 → 396 lines, startup.rs 336. Explicit imports; helpers only `startup` uses are private. Clippy clean; 444 bin tests pass.
+- Pi paused: `zai/glm-5.4` and `kimi-coding/k3.1-pro` both out of quota (429); the lead continues the audit.
