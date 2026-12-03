@@ -73,9 +73,10 @@ impl ProfilerHost {
         sender: crossbeam_channel::Sender<Message>,
         runtime: &tokio::runtime::Runtime,
     ) -> Self {
+        // Heap graphs are engine working data, kept out of the workspace (#664).
         let dotnet = DotNetRuntime::new(DotNetConfig {
             engine: None,
-            output_dir: output_dir.clone(),
+            output_dir: super::artifacts::heap_graph_directory(),
         });
         let config = ProfilerConfig {
             output_dir,
