@@ -7,7 +7,7 @@ use anyhow::Result;
 use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, Uri, WorkspaceEdit};
 
 use super::wire::{SidecarCodeActionItem, SidecarFixAllReq, SidecarWorkspaceEdit};
-use super::{command, enforce, map_action_kind, map_workspace_edit, refused, MISSING_ID};
+use super::{MISSING_ID, command, enforce, map_action_kind, map_workspace_edit, refused};
 use crate::sidecar::manager::SidecarManager;
 
 /// The `FixAllRequest` a fix-all action carries in its `data`, when it has one.

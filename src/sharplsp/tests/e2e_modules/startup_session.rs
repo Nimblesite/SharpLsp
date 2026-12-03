@@ -48,9 +48,11 @@ fn assert_unavailable_diagnostics(client: &mut LspClient, uri: &str) {
             response.get("result").is_none(),
             "no false clean report: {response}"
         );
-        assert!(response["error"]["message"]
-            .as_str()
-            .is_some_and(|message| !message.is_empty()));
+        assert!(
+            response["error"]["message"]
+                .as_str()
+                .is_some_and(|message| !message.is_empty())
+        );
     }
 }
 

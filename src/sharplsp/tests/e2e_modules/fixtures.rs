@@ -224,8 +224,8 @@ EndGlobal"#,
 /// never uses it — so a real Roslyn `GetUsedAssemblyReferences` pass flags the
 /// package as unused. Returns `(TempDir, root_uri, sln_path, csproj_path,
 /// file_uri, source)`. Used by the `sharplsp/nuget/unused` full-stack test.
-pub fn create_unused_packages_workspace(
-) -> (tempfile::TempDir, String, String, String, String, String) {
+pub fn create_unused_packages_workspace()
+-> (tempfile::TempDir, String, String, String, String, String) {
     let tmp = tempfile::tempdir().unwrap();
     let proj_dir = tmp.path().join("UnusedPkg");
     std::fs::create_dir_all(&proj_dir).unwrap();

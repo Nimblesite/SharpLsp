@@ -74,6 +74,7 @@ pub fn initialize(
         .map_err(|error| anyhow::anyhow!("diagnostics session lock poisoned: {error}"))?;
     anyhow::ensure!(current.is_none(), "diagnostics session already initialized");
     *current = Some(session);
+    drop(current);
     PULL.store(supports_pull(capabilities), Ordering::Release);
     Ok(())
 }
@@ -186,7 +187,12 @@ pub async fn load_finished() {
         Ok(Ok(())) => {}
     }
     // Invalidation completes before the load can appear settled.
-    let _ = LOADS.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+    if LOADS
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+        .is_err()
+    {
+        tracing::debug!("Load finished with no load counted");
+    }
 }
 
 /// Whether any compiler is still loading a selected solution.

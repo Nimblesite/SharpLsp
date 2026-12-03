@@ -300,10 +300,11 @@ mod tests {
     fn write_project(dir: &Path, name: &str, refs: &[(&str, &str)]) -> PathBuf {
         let mut body = String::from("<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n");
         for (id, version) in refs {
-            let _ = writeln!(
+            writeln!(
                 body,
                 "    <PackageReference Include=\"{id}\" Version=\"{version}\" />"
-            );
+            )
+            .unwrap_or_default();
         }
         body.push_str("  </ItemGroup>\n</Project>\n");
         let path = dir.join(format!("{name}.csproj"));

@@ -47,9 +47,11 @@ fn fsharp_completion_resolves_without_a_csharp_sidecar() {
         .find(|item| item["label"] == "StringBuilder")
         .expect("F# framework type completion");
     assert!(item["data"]["file_path"].is_string());
-    assert!(item["data"]["index"]
-        .as_i64()
-        .is_some_and(|index| index >= 0));
+    assert!(
+        item["data"]["index"]
+            .as_i64()
+            .is_some_and(|index| index >= 0)
+    );
     assert!(item["textEdit"].is_object());
     let resolved = client.request("completionItem/resolve", item.clone());
     assert_rpc_ok(&resolved, "F# resolve is served by FCS");
@@ -59,9 +61,11 @@ fn fsharp_completion_resolves_without_a_csharp_sidecar() {
     );
     let again = position_request(&mut client, "textDocument/completion", &uri, (1, 24));
     assert_rpc_ok(&again, "F# completion remains usable after resolve");
-    assert!(again["result"]
-        .as_array()
-        .is_some_and(|items| !items.is_empty()));
+    assert!(
+        again["result"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+    );
     client.shutdown_and_exit();
 }
 
@@ -90,9 +94,11 @@ fn resolved_auto_import_completion_produces_a_real_compilable_project() {
         .iter()
         .find(|item| item["label"] == "StringBuilder")
         .expect("System.Text.StringBuilder is offered without an existing using");
-    assert!(item["data"]["index"]
-        .as_i64()
-        .is_some_and(|index| index >= 0));
+    assert!(
+        item["data"]["index"]
+            .as_i64()
+            .is_some_and(|index| index >= 0)
+    );
     assert!(item["data"]["file_path"].is_string());
     assert_eq!(item["textEdit"]["newText"], "StringBuilder");
     assert_eq!(

@@ -287,12 +287,14 @@ impl<'a> Session<'a> {
             &mut self.traffic,
         );
         assert_rpc_ok(&report, "current reference counts");
-        assert!(report["result"]
-            .as_array()
-            .expect("reference lenses")
-            .iter()
-            .any(|lens| lens["range"]["start"]["line"] == 2
-                && lens["command"]["title"] == "2 references"));
+        assert!(
+            report["result"]
+                .as_array()
+                .expect("reference lenses")
+                .iter()
+                .any(|lens| lens["range"]["start"]["line"] == 2
+                    && lens["command"]["title"] == "2 references")
+        );
     }
 
     /// Explicit client cancellation is processed while the real old source remains held.

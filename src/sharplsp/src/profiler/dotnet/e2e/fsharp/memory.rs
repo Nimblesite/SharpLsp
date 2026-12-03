@@ -1,14 +1,14 @@
 //! What an F# heap snapshot reports: anchors, roots, the leak ladder, releases and package PDBs.
 
 use lsp_profiler::wire::methods;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::super::support::{call, completed};
 use super::harness::{
-    count, diff, harness, in_program_fs, leak_type, site, snapshot, start, stop, CUSTOMER_TYPE,
-    EXPRESS_TYPE, GENERIC_RECORD_CONSTRUCTED_AT, GENERIC_RECORD_TYPE, NODE_TYPE, ORDER_LINE_TYPE,
-    ORDER_TYPE, QUOTE_TYPE, RECORD_CONSTRUCTED_AT, RECORD_TYPE, UNION_CASE_CONSTRUCTED_AT,
-    UNION_CASE_TYPE,
+    CUSTOMER_TYPE, EXPRESS_TYPE, GENERIC_RECORD_CONSTRUCTED_AT, GENERIC_RECORD_TYPE, NODE_TYPE,
+    ORDER_LINE_TYPE, ORDER_TYPE, QUOTE_TYPE, RECORD_CONSTRUCTED_AT, RECORD_TYPE,
+    UNION_CASE_CONSTRUCTED_AT, UNION_CASE_TYPE, count, diff, harness, in_program_fs, leak_type,
+    site, snapshot, start, stop,
 };
 
 #[tokio::test(flavor = "multi_thread")]

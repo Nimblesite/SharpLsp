@@ -3,11 +3,11 @@
 use std::path::PathBuf;
 
 use lsp_profiler::wire::methods;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::super::support::{call, completed};
 use super::harness::{
-    count, error_code, harness, site, snapshot, start, stop, ORDER_TYPE, RECORD_TYPE,
+    ORDER_TYPE, RECORD_TYPE, count, error_code, harness, site, snapshot, start, stop,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -57,7 +57,7 @@ async fn objects_by_type_honours_every_limit_and_ranks_the_largest_types() {
             .map(|stat| stat["size_bytes"].as_i64().unwrap_or(0))
             .collect();
         assert!(
-            sizes.windows(2).all(|pair| pair[0] >= pair[1]),
+            sizes.is_sorted_by(|larger, smaller| larger >= smaller),
             "the summary is ranked largest first: {sizes:?}"
         );
         assert!(

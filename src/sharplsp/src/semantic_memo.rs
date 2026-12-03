@@ -84,7 +84,7 @@ impl SemanticDb for Database {
     fn ask(&self) -> Outcome {
         let mut flight = self.flight.lock().unwrap_or_else(PoisonError::into_inner);
         let asked = flight.ask.take().map(|ask| ask());
-        match asked {
+        let outcome = match asked {
             Some(Ok((value, settled))) => Outcome {
                 keep: settled && !is_empty(&value),
                 value: Arc::new(value),
@@ -94,7 +94,9 @@ impl SemanticDb for Database {
                 unanswered()
             }
             None => unanswered(),
-        }
+        };
+        drop(flight);
+        outcome
     }
 }
 

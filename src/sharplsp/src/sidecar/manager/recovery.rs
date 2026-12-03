@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use tracing::{debug, info, warn};
 
 use super::exchange::CompilerRefusal;
-use super::{request_budget, SidecarManager};
+use super::{SidecarManager, request_budget};
 use crate::paths;
 use crate::pull_diagnostics::DiagnosticDocument;
 use crate::semantic::SidecarDidChangeReq;
@@ -59,6 +59,7 @@ impl SessionInputs {
             "diagnostics/configure" => inputs.diagnostics = Some(payload.to_vec()),
             _ => {}
         }
+        drop(inputs);
         Ok(())
     }
 
@@ -117,11 +118,11 @@ impl SidecarManager {
         method: &str,
         recovered: bool,
     ) -> Result<()> {
-        if method == "workspace/open" {
-            if let Err(error) = self.replay_overlays(connection, true).await {
-                self.disconnect(connection).await;
-                return Err(error);
-            }
+        if method == "workspace/open"
+            && let Err(error) = self.replay_overlays(connection, true).await
+        {
+            self.disconnect(connection).await;
+            return Err(error);
         }
         if recovered {
             self.session.pending.store(false, Ordering::Release);

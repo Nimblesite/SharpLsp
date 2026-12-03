@@ -17,7 +17,7 @@ use tracing::debug;
 
 use crate::document_symbols;
 use crate::sidecar::manager::SidecarManager;
-use crate::tree_sitter_parse::{parse_file, LangId, TsParsers};
+use crate::tree_sitter_parse::{LangId, TsParsers, parse_file};
 use crate::vfs::Vfs;
 
 /// Which neighbour is wanted.

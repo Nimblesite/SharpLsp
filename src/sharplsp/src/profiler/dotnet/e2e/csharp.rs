@@ -13,12 +13,12 @@ mod graph_retention;
 use std::path::PathBuf;
 
 use super::support::{
-    assert_only_busy_threads_count, call, completed, cpu_samples_exceed, cpu_session_ended, engine,
-    memory_count_exceed, service, Fixture,
+    Fixture, assert_only_busy_threads_count, call, completed, cpu_samples_exceed,
+    cpu_session_ended, engine, memory_count_exceed, service,
 };
-use lsp_profiler::wire::methods;
 use lsp_profiler::ProfilerService;
-use serde_json::{json, Value};
+use lsp_profiler::wire::methods;
+use serde_json::{Value, json};
 
 const FIXTURE: &str = "HotLeakApp";
 const FIXTURE_TYPE: &str = "HotLeakApp.LeakedPayload";
@@ -582,7 +582,7 @@ async fn objects_of_a_small_type_keep_its_own_summary_row() {
         .map(|row| row["size_bytes"].as_i64().expect("bytes"))
         .collect();
     assert!(
-        sizes.windows(2).all(|pair| pair[0] >= pair[1]),
+        sizes.is_sorted_by(|larger, smaller| larger >= smaller),
         "still largest first: {sizes:?}"
     );
     drop(call(&service, methods::MEMORY_STOP, session).await);

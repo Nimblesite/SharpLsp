@@ -253,6 +253,8 @@ async fn reopen(sidecar: &SidecarManager, vfs: &Vfs, restore: bool) -> Result<()
         let payload = rmp_serde::to_vec(&overlay)?;
         let _response = sidecar.request("textDocument/didChange", payload).await?;
     }
+    // Held through the overlay replay, so no switch interleaves. [DIAG-LSP-REFRESH]
+    drop(opened);
     Ok(())
 }
 

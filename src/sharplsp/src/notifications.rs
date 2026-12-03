@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use lsp_server::{Connection, Notification};
+use lsp_types::Uri;
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument,
     Notification as _,
 };
-use lsp_types::Uri;
 use tracing::{debug, info, warn};
 use tree_sitter::Tree;
 

@@ -31,7 +31,7 @@ use tracing::debug;
 
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{
-    map_text_edit, request_sidecar, request_sidecar_strict, with_sidecar, SidecarRangeReq,
+    SidecarRangeReq, map_text_edit, request_sidecar, request_sidecar_strict, with_sidecar,
 };
 
 /// The plain-words reason a C# resolve answers with when no C# sidecar runs.

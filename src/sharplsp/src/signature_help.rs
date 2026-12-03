@@ -15,7 +15,7 @@ use lsp_types::{
 };
 
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{request_sidecar, with_sidecar, SidecarPositionReq};
+use crate::utils::{SidecarPositionReq, request_sidecar, with_sidecar};
 
 /// Handle `textDocument/signatureHelp` by delegating to the sidecar.
 pub fn handle(

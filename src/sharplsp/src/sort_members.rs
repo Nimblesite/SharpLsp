@@ -10,7 +10,7 @@ use tracing::debug;
 use tree_sitter::Node;
 
 use crate::paths::uri_to_path;
-use crate::tree_sitter_parse::{parse_file, TsParsers};
+use crate::tree_sitter_parse::{TsParsers, parse_file};
 use crate::utils::usize_to_u32;
 
 mod edits;
@@ -233,17 +233,17 @@ fn find_body_node(type_node: Node<'_>) -> Option<Node<'_>> {
     let is_body = |child: &Node<'_>| {
         child.kind() == "declaration_list" || child.kind() == "enum_member_declaration_list"
     };
-    let body = type_node.children(&mut cursor).find(is_body);
-    body
+
+    type_node.children(&mut cursor).find(is_body)
 }
 
 /// Check whether a node's modifier list contains a specific keyword.
 fn has_modifier(node: &Node<'_>, source: &[u8], modifier: &str) -> bool {
     let mut cursor = node.walk();
-    let found = node.children(&mut cursor).any(|child| {
+
+    node.children(&mut cursor).any(|child| {
         child.kind() == "modifier" && child.utf8_text(source).is_ok_and(|text| text == modifier)
-    });
-    found
+    })
 }
 
 /// Map tree-sitter node kinds to sort categories.
@@ -317,12 +317,11 @@ pub(crate) fn extract_access_modifiers(node: &Node<'_>, source: &[u8]) -> Option
     let mut cursor = node.walk();
     let mut parts: Vec<&str> = Vec::new();
     for child in node.children(&mut cursor) {
-        if child.kind() == "modifier" {
-            if let Ok(text) = child.utf8_text(source) {
-                if matches!(text, "public" | "private" | "protected" | "internal") {
-                    parts.push(text);
-                }
-            }
+        if child.kind() == "modifier"
+            && let Ok(text) = child.utf8_text(source)
+            && matches!(text, "public" | "private" | "protected" | "internal")
+        {
+            parts.push(text);
         }
     }
     if parts.is_empty() {

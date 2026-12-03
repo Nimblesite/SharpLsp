@@ -67,9 +67,11 @@ fn dedicated_formatters_remain_in_charge_for_fsharp_and_csharp() {
         }
         let symbols = document_request(&mut client, "textDocument/documentSymbol", &uri);
         assert_rpc_ok(&symbols, "language features survive refused formatting");
-        assert!(symbols["result"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty()));
+        assert!(
+            symbols["result"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        );
     }
     client.shutdown_and_exit();
 }

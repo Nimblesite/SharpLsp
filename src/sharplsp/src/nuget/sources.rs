@@ -13,7 +13,7 @@ use anyhow::Result;
 use serde::Deserialize;
 use tracing::{debug, warn};
 
-use super::version_range::{parse_range, VersionRangeSpec};
+use super::version_range::{VersionRangeSpec, parse_range};
 use crate::paths::SourceLocation;
 
 /// How long fetched source data (service indexes, advisory pages, version

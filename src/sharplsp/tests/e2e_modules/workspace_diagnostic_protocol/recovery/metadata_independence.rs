@@ -4,7 +4,7 @@
 use super::*;
 use analyzer_replay::{assert_host_alive, crash_csharp, owned_csharp};
 use fixtures_medium::cs_med_pos::ICUSTOMER_REPOSITORY_DECL;
-use fixtures_medium::{create_medium_workspace, MediumWorkspace};
+use fixtures_medium::{MediumWorkspace, create_medium_workspace};
 use workspace_diagnostic_session::warm_clean_documents;
 
 #[test]

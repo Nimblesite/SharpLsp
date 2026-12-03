@@ -84,9 +84,11 @@ fn semantic_memo_repeats_answers_and_edits_end_the_requests_before_them() {
     );
     let hovered = hover(&mut client, &file_uri, 14, 23);
     assert_hover_ok(&hovered);
-    assert!(hovered["result"]["contents"]["value"]
-        .as_str()
-        .is_some_and(|text| text.contains("AnimalBase")));
+    assert!(
+        hovered["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("AnimalBase"))
+    );
     assert_eq!(
         hover(&mut client, &file_uri, 14, 23)["result"],
         hovered["result"]

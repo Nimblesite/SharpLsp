@@ -1,6 +1,6 @@
 //! Real compiler oracles and observable protocol traffic. [DIAG-LSP-PULL]
 use super::*;
-use fixtures_medium::{create_medium_workspace, MediumWorkspace, CALCULATIONS_FS};
+use fixtures_medium::{CALCULATIONS_FS, MediumWorkspace, create_medium_workspace};
 
 /// The same real clean compiler inputs and load-bearing coordinates serve every mixed session.
 pub type CleanEntry = (std::path::PathBuf, &'static str, &'static str, (u32, u32));
@@ -255,9 +255,11 @@ pub fn assert_error(items: &[Value], code: &str, source: &str) {
     assert!(
         error["range"]["end"]["character"].as_u64() > error["range"]["start"]["character"].as_u64()
     );
-    assert!(error["message"]
-        .as_str()
-        .is_some_and(|message| !message.is_empty()));
+    assert!(
+        error["message"]
+            .as_str()
+            .is_some_and(|message| !message.is_empty())
+    );
 }
 
 /// Pull clients must receive diagnostics through only their negotiated model.

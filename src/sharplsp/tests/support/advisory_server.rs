@@ -25,10 +25,10 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// One package the fixture feed advertises.
 #[derive(Clone)]
@@ -275,7 +275,9 @@ fn write_response(
     let head = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n",
         if status == 200 { "OK" } else { "Not Found" },
-        encoding.map_or_else(String::new, |encoding| format!("Content-Encoding: {encoding}\r\n")),
+        encoding.map_or_else(String::new, |encoding| format!(
+            "Content-Encoding: {encoding}\r\n"
+        )),
         body.len()
     );
     stream.write_all(head.as_bytes())?;

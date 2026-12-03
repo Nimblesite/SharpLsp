@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 /// The lane one directory's restores take in turn.
 pub type Lane = Arc<tokio::sync::Mutex<()>>;

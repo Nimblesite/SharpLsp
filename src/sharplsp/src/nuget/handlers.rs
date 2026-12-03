@@ -12,7 +12,7 @@ use tracing::{debug, info};
 
 use crate::sidecar::manager::SidecarManager;
 
-use super::restore_job::{spawn_restore, Engines};
+use super::restore_job::{Engines, spawn_restore};
 use super::{cli, consolidate, edit, lanes, parse, search, targets, types, unused, update};
 
 /// Handle `sharplsp/nuget/targets` — enumerate projects and props files.

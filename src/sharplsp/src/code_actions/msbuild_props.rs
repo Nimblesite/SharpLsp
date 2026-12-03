@@ -3,8 +3,8 @@
 
 use anyhow::{Context, Result};
 use quick_xml::{
-    events::{BytesEnd, BytesStart, BytesText, Event},
     Reader, Writer,
+    events::{BytesEnd, BytesStart, BytesText, Event},
 };
 
 use crate::config_nuget::{MappedSeverity, VulnerabilityConfig};

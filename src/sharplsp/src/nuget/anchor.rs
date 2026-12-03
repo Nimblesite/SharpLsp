@@ -8,7 +8,7 @@
 
 use anyhow::Result;
 use lsp_types::{Position, Range};
-use quick_xml::{events::Event, Reader};
+use quick_xml::{Reader, events::Event};
 
 /// A package item with the range of its declaring element.
 #[derive(Debug, Clone, PartialEq, Eq)]

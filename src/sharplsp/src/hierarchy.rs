@@ -11,7 +11,7 @@ use tracing::debug;
 
 use crate::paths::path_to_lsp_uri;
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{request_sidecar, with_sidecar, SidecarPositionReq};
+use crate::utils::{SidecarPositionReq, request_sidecar, with_sidecar};
 
 /// A hierarchy item returned by the sidecar for call- and type-hierarchy
 /// requests. Shared by `call_hierarchy` and `type_hierarchy`, which map it

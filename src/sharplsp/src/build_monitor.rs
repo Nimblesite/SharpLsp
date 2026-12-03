@@ -8,7 +8,7 @@ use lspkit_server::live::{ChangeEvent, FileWatcher};
 use serde::Deserialize;
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
-use tokio::time::{sleep_until, Instant};
+use tokio::time::{Instant, sleep_until};
 use tracing::{debug, warn};
 
 use crate::paths;

@@ -449,15 +449,21 @@ mod tests {
                 DocumentChangeOperation::Op(_) => None,
             })
             .collect();
-        assert!(texts
-            .iter()
-            .any(|t| t.contains("dotnet_diagnostic.IDE0007.severity = error")));
-        assert!(texts
-            .iter()
-            .any(|t| t.contains("dotnet_diagnostic.IDE0008.severity = none")));
-        assert!(texts
-            .iter()
-            .any(|t| t.contains("<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>")));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("dotnet_diagnostic.IDE0007.severity = error"))
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("dotnet_diagnostic.IDE0008.severity = none"))
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>"))
+        );
     }
 
     #[test]
@@ -483,9 +489,11 @@ mod tests {
             },
             DocumentChangeOperation::Op(_) => None,
         });
-        assert!(rendered
-            .unwrap()
-            .contains("[*.{fs,fsi,fsx}]\ndotnet_diagnostic.SLSPF0102.severity = error"));
+        assert!(
+            rendered
+                .unwrap()
+                .contains("[*.{fs,fsi,fsx}]\ndotnet_diagnostic.SLSPF0102.severity = error")
+        );
     }
 
     /// An existing config the host cannot read (here Latin-1, not UTF-8) is

@@ -2,11 +2,11 @@
 
 use std::path::PathBuf;
 
-use lsp_profiler::wire::methods;
 use lsp_profiler::ProfilerService;
-use serde_json::{json, Value};
+use lsp_profiler::wire::methods;
+use serde_json::{Value, json};
 
-use super::super::support::{call, completed, service, Fixture};
+use super::super::support::{Fixture, call, completed, service};
 
 pub(crate) const FIXTURE: &str = "HotLeakAppFs";
 pub(crate) const RECORD_TYPE: &str = "HotLeakAppFs.LeakedPayload";

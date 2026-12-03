@@ -11,8 +11,7 @@ const USES: &str = "module Order.Uses\n\nlet total = Defs.value + 1\n";
 /// Compiled second, declares what `Uses` needs.
 const DEFS: &str = "module Order.Defs\n\nlet value = 41\n";
 /// The move's exact title.
-const MOVE: &str =
-    "Move Defs.fs above Uses.fs in Order.fsproj — Defs.fs declares 'Defs' but compiles after Uses.fs";
+const MOVE: &str = "Move Defs.fs above Uses.fs in Order.fsproj — Defs.fs declares 'Defs' but compiles after Uses.fs";
 
 /// The code actions on `Defs` in `let total = Defs.value + 1`.
 fn actions_on_defs(client: &mut LspClient, uri: &str) -> Vec<Value> {

@@ -134,7 +134,7 @@ impl ProfilerHost {
             return;
         };
         if let Some(cancel) = self.pending.remove(&id) {
-            let _ = cancel.send(());
+            cancel.send(()).unwrap_or_default();
         }
     }
 

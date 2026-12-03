@@ -20,7 +20,10 @@ fn live_configuration_during_real_workspace_scan_keeps_fsharp_hover_responsive()
         assert_warm_hover(&workspace, &mut client, &mut traffic);
         let terminal = cancellation_response(&mut client, scan_id, &mut traffic);
         assert_superseded(&terminal);
-        assert!(changed_at.elapsed() < Duration::from_secs(5), "configuration and unrelated warm F# hover cannot wait for a full 128-document compiler scan");
+        assert!(
+            changed_at.elapsed() < Duration::from_secs(5),
+            "configuration and unrelated warm F# hover cannot wait for a full 128-document compiler scan"
+        );
         let configuration = observed_request(
             &mut client,
             "sharplsp/configuration",
@@ -56,7 +59,9 @@ fn assert_warm_hover(
         "unrelated F# hover remains available: {hover}"
     );
     assert_eq!(hover["result"]["contents"]["kind"], "markdown");
-    assert!(hover["result"]["contents"]["value"]
-        .as_str()
-        .is_some_and(|text| text.contains("Product")));
+    assert!(
+        hover["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("Product"))
+    );
 }

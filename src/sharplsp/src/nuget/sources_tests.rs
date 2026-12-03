@@ -85,7 +85,9 @@ fn chain_merges_clears_overrides_and_disables() {
 fn undeclared_package_sources_default_to_nuget_org() {
     for configs in [
         &[][..],
-        &["<configuration><auditSources><add key=\"a\" value=\"https://a/v3/index.json\" /></auditSources></configuration>"][..],
+        &[
+            "<configuration><auditSources><add key=\"a\" value=\"https://a/v3/index.json\" /></auditSources></configuration>",
+        ][..],
     ] {
         let (_dir, sources) = merged(configs);
         assert_eq!(sources.http, vec!["https://api.nuget.org/v3/index.json"]);
@@ -169,7 +171,10 @@ fn caching_a_document_drops_every_expired_one() {
         ["https://feed/v3-flatcontainer/xunit/index.json"],
         "only the fresh document stays cached"
     );
-    assert!(entries
-        .values()
-        .all(|(expires, _)| *expires > Instant::now()));
+    assert!(
+        entries
+            .values()
+            .all(|(expires, _)| *expires > Instant::now())
+    );
+    drop(entries);
 }

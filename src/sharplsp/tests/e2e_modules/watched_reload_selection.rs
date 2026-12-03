@@ -222,10 +222,11 @@ fn solution(projects: &[(String, String, String)]) -> String {
     let mut body = String::from("Microsoft Visual Studio Solution File, Format Version 12.00\n");
     for (index, (kind, name, path)) in projects.iter().enumerate() {
         let guid = format!("{{00000000-0000-0000-0000-{:012}}}", index + 1);
-        let _ = write!(
+        write!(
             body,
             "Project(\"{kind}\") = \"{name}\", \"{path}\", \"{guid}\"\nEndProject\n"
-        );
+        )
+        .unwrap_or_default();
     }
     body.push_str("Global\nEndGlobal\n");
     body

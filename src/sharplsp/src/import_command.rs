@@ -8,11 +8,11 @@
 
 use std::sync::Arc;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Request};
 use lsp_types::Command;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use tracing::{info, warn};
 

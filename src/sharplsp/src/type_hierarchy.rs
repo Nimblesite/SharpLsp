@@ -5,7 +5,7 @@
 use lsp_types::{SymbolKind, TypeHierarchyItem};
 
 use crate::document_symbols::hierarchy_symbol_kind;
-use crate::hierarchy::{hierarchy_item_location, SidecarHierarchyItem};
+use crate::hierarchy::{SidecarHierarchyItem, hierarchy_item_location};
 
 // ── Helpers ────────────────────────────────────────────────────────
 

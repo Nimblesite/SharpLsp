@@ -118,7 +118,10 @@ fn await_refresh(
     let deadline =
         changed_at + Duration::from_millis(if milliseconds == 100 { 1500 } else { 3500 });
     while refreshes(traffic).is_empty() {
-        assert!(Instant::now() < deadline, "actual input refresh must honor {milliseconds}ms rather than a hardcoded two-second delay: {traffic:?}");
+        assert!(
+            Instant::now() < deadline,
+            "actual input refresh must honor {milliseconds}ms rather than a hardcoded two-second delay: {traffic:?}"
+        );
         let _config = observed_request(client, "sharplsp/configuration", json!({}), traffic);
         std::thread::sleep(Duration::from_millis(10));
     }

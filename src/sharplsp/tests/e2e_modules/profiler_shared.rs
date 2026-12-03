@@ -388,9 +388,11 @@ fn profiler_argument_failures_and_stale_cancellations_preserve_the_session() {
             -32602
         );
         assert!(response.get("result").is_none());
-        assert!(response["error"]["message"]
-            .as_str()
-            .is_some_and(|message| !message.is_empty()));
+        assert!(
+            response["error"]["message"]
+                .as_str()
+                .is_some_and(|message| !message.is_empty())
+        );
         let valid = command(&mut client, "cpu.list", json!({}));
         assert_rpc_ok(&valid, "a malformed command leaves the profiler usable");
         assert_eq!(valid["result"]["sessions"], json!([]));

@@ -5,11 +5,11 @@
 //! that is not F#'s never warms. [SHARPLSP-FEATURES-WARM-UP]
 use std::sync::Arc;
 
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 
-use super::test_compiler::{polling_waits, preempts, Compiler};
-use super::warm_up::WARM_UP;
 use super::SidecarManager;
+use super::test_compiler::{Compiler, polling_waits, preempts};
+use super::warm_up::WARM_UP;
 use crate::sidecar::protocol::Envelope;
 use crate::tree_sitter_parse::LangId;
 

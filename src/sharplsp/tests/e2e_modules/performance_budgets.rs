@@ -4,8 +4,8 @@
 //! lines with `SHARPLSP_BENCH_FILES=1200 SHARPLSP_BENCH_LINES=500`.
 
 use super::navigation_latency::{
-    ask, ask_until_ready, bench_workspace, column, compiler_megabytes, file_count, percentile,
-    size, timed, USED,
+    USED, ask, ask_until_ready, bench_workspace, column, compiler_megabytes, file_count,
+    percentile, size, timed,
 };
 use super::*;
 
@@ -80,9 +80,11 @@ fn hover_completion_and_memory_meet_their_budgets() {
     let cold_hover = started.elapsed();
     eprintln!("bench: {files} files, first hover {cold_hover:?}");
     assert_hover_ok(&cold);
-    assert!(cold["result"]["contents"]["value"]
-        .as_str()
-        .is_some_and(|text| text.contains("Shape0")));
+    assert!(
+        cold["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("Shape0"))
+    );
     assert!(
         cold_hover < Duration::from_secs(3),
         "first hover {cold_hover:?}"

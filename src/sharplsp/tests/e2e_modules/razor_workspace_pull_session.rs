@@ -58,9 +58,11 @@ fn initialized(workspace: &RazorWorkspace) -> LspClient {
     let uri = workspace.uri(counter);
     client.open_document(&uri, &workspace.text(counter));
     let hover = poll_hover_until_ready(&mut client, &uri, 7, 35, Duration::from_mins(3));
-    assert!(hover["contents"]["value"]
-        .as_str()
-        .is_some_and(|text| text.contains("currentCount")));
+    assert!(
+        hover["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("currentCount"))
+    );
     client
 }
 
@@ -150,11 +152,13 @@ fn assert_repaired(response: &Value, previous: &[Value], uri: &str) {
     assert_eq!(closed["kind"], "full");
     assert_ne!(closed["resultId"], old["value"]);
     assert!(closed["resultId"].as_str().is_some_and(|id| !id.is_empty()));
-    assert!(closed["items"]
-        .as_array()
-        .expect("explicit repaired diagnostics")
-        .iter()
-        .all(|item| item["severity"] != 1));
+    assert!(
+        closed["items"]
+            .as_array()
+            .expect("explicit repaired diagnostics")
+            .iter()
+            .all(|item| item["severity"] != 1)
+    );
 }
 
 /// Unavailable compiler ownership cannot be memoized as a clean Razor document.
@@ -187,9 +191,11 @@ fn assert_document_error(response: &Value) {
         "selected Razor owner reports actual compiler truth",
     );
     assert_eq!(response["result"]["kind"], "full");
-    assert!(response["result"]["resultId"]
-        .as_str()
-        .is_some_and(|id| !id.is_empty()));
+    assert!(
+        response["result"]["resultId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    );
     assert_error(
         response["result"]["items"]
             .as_array()

@@ -4,8 +4,8 @@
 //! Both maps hold only documents in play: a close retires the document, and
 //! a settled set leaves the provisional set, so neither outlives its files.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dashmap::{DashMap, DashSet};
 use lsp_types::Uri;

@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use tokio::process::Child;
 use tracing::{info, warn};
 
@@ -35,7 +35,8 @@ impl SidecarManager {
         self.preemption.preempt_all();
         let started = Instant::now();
         let acknowledged = self.request_shutdown_ack().await;
-        if let Some(mut child) = self.child.lock().await.take() {
+        let child = self.child.lock().await.take();
+        if let Some(mut child) = child {
             let remaining = GRACEFUL_BUDGET.saturating_sub(started.elapsed());
             reap(&self.name, &mut child, acknowledged, remaining).await;
         }

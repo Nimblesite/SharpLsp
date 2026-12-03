@@ -8,6 +8,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use lsp_server::{Connection, Message, Request, Response};
 use lsp_types::{
+    Uri,
     request::{
         CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, CallHierarchyPrepare,
         CodeActionRequest, CodeActionResolveRequest, Completion, DocumentDiagnosticRequest,
@@ -18,7 +19,6 @@ use lsp_types::{
         TypeHierarchySubtypes, TypeHierarchySupertypes, WorkspaceDiagnosticRequest,
         WorkspaceSymbolRequest,
     },
-    Uri,
 };
 use tracing::{debug, error, warn};
 use tree_sitter::Tree;

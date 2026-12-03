@@ -25,10 +25,10 @@ const MEMBERS: u32 = 4_000;
 fn large_source() -> String {
     let mut source = String::from("namespace Bench;\npublic static class Large\n{\n");
     for index in 0..MEMBERS {
-        let _ = write!(
+        write!(
             source,
             "    // member {index} documents itself\n    public static string Member{index}()\n    {{\n        return @\"value {index}\";\n    }}\n"
-        );
+        ).unwrap_or_default();
     }
     source.push_str("}\n");
     source
@@ -149,7 +149,7 @@ fn comments_and_every_string_shape_are_rejected_and_names_never_are() {
         (LangId::CSharp, "Shapes.cs", CSHARP_SHAPES),
     ] {
         let source: String = shapes.iter().fold(String::new(), |mut text, (line, _, _)| {
-            let _ = writeln!(text, "{line}");
+            writeln!(text, "{line}").unwrap_or_default();
             text
         });
         let uri: Uri = format!("file:///shapes/{name}").parse().unwrap();

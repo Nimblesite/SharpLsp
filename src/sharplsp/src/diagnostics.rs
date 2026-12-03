@@ -24,11 +24,11 @@ mod restored;
 
 #[cfg(test)]
 use convert::map_severity;
-use convert::{to_lsp_diagnostic, SidecarDiagnostic};
-pub use gate::published_set_is_provisional;
+use convert::{SidecarDiagnostic, to_lsp_diagnostic};
 #[cfg(test)]
 use gate::PROVISIONAL_PUBLISHED;
-use gate::{current_generation, is_current, next_generation, PUSH_GENERATIONS};
+pub use gate::published_set_is_provisional;
+use gate::{PUSH_GENERATIONS, current_generation, is_current, next_generation};
 pub use membership::reconcile;
 pub(crate) use restored::publish_after_restore;
 

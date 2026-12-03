@@ -49,7 +49,7 @@ pub(crate) fn languages_of(target: &Path) -> (bool, bool) {
 /// (#662). Implements [SIDECAR-LANGUAGE-GATE].
 fn languages_under(folder: &Path) -> (bool, bool) {
     let (mut csharp, mut fsharp) = (false, false);
-    let _ = visit_files(folder, &mut |path| {
+    visit_files(folder, &mut |path| {
         match Engine::of_file(path) {
             Some(Engine::CSharp) => csharp = true,
             Some(Engine::FSharp) => fsharp = true,

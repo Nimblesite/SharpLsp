@@ -1,12 +1,12 @@
 //! Shared configuration resolution and LSP access. Implements [CONFIG-RESOLUTION].
 use std::path::{Path, PathBuf};
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use lsp_server::{Connection, Message, Request, Response};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::config::{find_config_file, load_config, SharpLspConfig};
+use crate::config::{SharpLspConfig, find_config_file, load_config};
 
 /// Merge objects recursively; arrays and scalars replace, including empty arrays.
 fn merge(base: &mut Value, overlay: Value) {

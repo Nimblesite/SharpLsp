@@ -39,9 +39,11 @@ fn file_based_restore_replaces_provisional_diagnostics_before_semantic_answers()
         }),
     );
     assert_rpc_ok(&initialized, "initialize a push-diagnostic editor");
-    assert!(initialized["result"]["capabilities"]
-        .get("diagnosticProvider")
-        .is_none());
+    assert!(
+        initialized["result"]["capabilities"]
+            .get("diagnosticProvider")
+            .is_none()
+    );
     client.open_document(&uri, SOURCE);
     let deadline = Instant::now() + Duration::from_secs(90);
     let mut publications = Vec::new();
@@ -92,9 +94,11 @@ fn file_based_restore_replaces_provisional_diagnostics_before_semantic_answers()
         "a resolved external type cannot coexist with phantom compiler errors: {latest}"
     );
     assert_eq!(resolved["result"]["contents"]["kind"], "markdown");
-    assert!(resolved["result"]["contents"]["value"]
-        .as_str()
-        .is_some_and(|value| value.contains("JsonConvert")));
+    assert!(
+        resolved["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|value| value.contains("JsonConvert"))
+    );
     assert_eq!(
         resolved["result"]["range"]["start"],
         json!({"line": 2, "character": 12})
@@ -109,8 +113,10 @@ fn file_based_restore_replaces_provisional_diagnostics_before_semantic_answers()
         &completion,
         "the restored package remains usable after save",
     );
-    assert!(completion["result"]
-        .as_array()
-        .is_some_and(|items| { items.iter().any(|item| item["label"] == "SerializeObject") }));
+    assert!(
+        completion["result"]
+            .as_array()
+            .is_some_and(|items| { items.iter().any(|item| item["label"] == "SerializeObject") })
+    );
     client.shutdown_and_exit();
 }

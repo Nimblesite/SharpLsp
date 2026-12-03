@@ -132,7 +132,9 @@ impl DotNetMemory {
         let mut sessions = self.sessions.lock().await;
         let state = sessions.entry(session_id.to_owned()).or_default();
         state.snapshots += 1;
-        Ok(dir.join(format!("snapshot-{}.heapgraph.json", state.snapshots)))
+        let snapshot = state.snapshots;
+        drop(sessions);
+        Ok(dir.join(format!("snapshot-{snapshot}.heapgraph.json")))
     }
 
     /// Apply one atomic state update while holding the session map lock.
@@ -289,10 +291,10 @@ impl MemoryBackend for DotNetMemory {
 
 /// Delete a graph a newer snapshot replaced: only the latest is ever read.
 async fn discard(superseded: Option<PathBuf>) {
-    if let Some(graph) = superseded {
-        if let Err(error) = tokio::fs::remove_file(&graph).await {
-            warn!(%error, "cannot remove a superseded heap graph");
-        }
+    if let Some(graph) = superseded
+        && let Err(error) = tokio::fs::remove_file(&graph).await
+    {
+        warn!(%error, "cannot remove a superseded heap graph");
     }
 }
 

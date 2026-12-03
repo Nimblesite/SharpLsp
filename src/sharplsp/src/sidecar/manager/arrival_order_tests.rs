@@ -74,7 +74,7 @@ async fn round(manager: &Arc<SidecarManager>, sidecar: &mut FramedTransport) -> 
     let (started, asking) = tokio::sync::oneshot::channel();
     let read = std::thread::spawn(move || {
         let _logging = tracing::subscriber::set_default(logged_like_production());
-        let _ = started.send(());
+        started.send(()).unwrap_or_default();
         drop(runtime.block_on(reader.request("solution/read", Vec::new())));
     });
     // Queued behind the open well before the open completes.

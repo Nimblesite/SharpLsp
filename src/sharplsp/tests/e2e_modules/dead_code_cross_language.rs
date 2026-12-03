@@ -2,7 +2,7 @@
 //! neither compiler sees the other language's callers, so a project the other
 //! language references reports no unused PUBLIC code — at open, and as project
 //! references are added or removed later.
-use super::configuration_live::{write_configuration, write_project, LiveSession};
+use super::configuration_live::{LiveSession, write_configuration, write_project};
 use super::*;
 
 /// [ANALYZERS-TRUTH]: a public F# function that only C# calls is live.
@@ -96,7 +96,13 @@ fn a_csharp_reference_added_or_removed_later_moves_fsharp_public_dead_code() {
     session.await_dead(&[("orphan", 1), ("used", 1)]);
 
     // 2. The C# app now references and calls it: F# cannot see that caller, so silence.
-    let _app = mixed_app(root, "cs", "fs", "internal static class Program\n{\n    private static int Main() => Lib.Values.used();\n}\n", true);
+    let _app = mixed_app(
+        root,
+        "cs",
+        "fs",
+        "internal static class Program\n{\n    private static int Main() => Lib.Values.used();\n}\n",
+        true,
+    );
     session.await_dead(&[]);
 
     // 3. The reference is removed again: the errors come back.

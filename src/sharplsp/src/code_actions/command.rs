@@ -8,15 +8,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification, Request, Response};
 use lsp_types::{CodeAction, Command};
 use lspkit_server::CancellationToken;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tracing::{info, warn};
 
-use super::fix_all::{compute_fix_all, fix_all_request, FixAllData};
+use super::fix_all::{FixAllData, compute_fix_all, fix_all_request};
 use super::wire::SidecarWorkspaceEdit;
 use super::{enforce, rules_generated};
 use crate::sidecar::manager::SidecarManager;

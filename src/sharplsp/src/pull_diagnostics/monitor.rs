@@ -7,9 +7,9 @@ use std::time::Duration;
 use anyhow::Result;
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
-use lspkit_server::live::{ChangeEvent, FileWatcher, ScheduleConfig, Trigger};
 use lspkit_server::CancellationHandle;
-use serde_json::{json, Value};
+use lspkit_server::live::{ChangeEvent, FileWatcher, ScheduleConfig, Trigger};
+use serde_json::{Value, json};
 
 use crate::paths;
 
@@ -155,13 +155,13 @@ pub fn written(paths: &[&str]) -> anyhow::Result<()> {
         .map(|uri| json!({ "uri": uri, "type": 2 }))
         .collect();
     let inbound = super::state::inbound()?;
-    if let Some(inbound) = inbound.filter(|_| !changes.is_empty()) {
-        if !notify_changes(&inbound, &changes, false) {
-            tracing::warn!(
-                count = changes.len(),
-                "written files not announced: dispatch queue closed"
-            );
-        }
+    if let Some(inbound) = inbound.filter(|_| !changes.is_empty())
+        && !notify_changes(&inbound, &changes, false)
+    {
+        tracing::warn!(
+            count = changes.len(),
+            "written files not announced: dispatch queue closed"
+        );
     }
     Ok(())
 }

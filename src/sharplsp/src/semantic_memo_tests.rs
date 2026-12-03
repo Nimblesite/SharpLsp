@@ -1,10 +1,10 @@
 //! The semantic memo answers a repeat without the compiler and asks again
 //! whenever an input moved. [DEFINITION-CACHE] [REFERENCES-SALSA] [HOVER-CACHING]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::{Key, Memo};
 

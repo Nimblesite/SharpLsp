@@ -3,7 +3,7 @@
 //! and a real edit reaching the main loop. Implements [CONFIG-RESOLUTION-LIVE].
 use super::*;
 
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use serde_json::json;
 
 /// How long a real native change may take to arrive before the test fails.

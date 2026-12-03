@@ -15,13 +15,13 @@ pub(super) fn unused_open_source(module: &str) -> String {
 /// A project file compiling `files`, referencing `references`.
 fn fsproj(files: &[&str], references: &[&str]) -> String {
     let compiles = files.iter().fold(String::new(), |mut items, file| {
-        let _ = writeln!(items, "    <Compile Include=\"{file}\" />");
+        writeln!(items, "    <Compile Include=\"{file}\" />").unwrap_or_default();
         items
     });
     let refs = references
         .iter()
         .fold(String::new(), |mut items, reference| {
-            let _ = writeln!(items, "    <ProjectReference Include=\"{reference}\" />");
+            writeln!(items, "    <ProjectReference Include=\"{reference}\" />").unwrap_or_default();
             items
         });
     format!(

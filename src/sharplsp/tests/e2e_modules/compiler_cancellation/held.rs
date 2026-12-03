@@ -2,7 +2,7 @@
 use super::*;
 use std::io;
 use std::sync::atomic::AtomicBool;
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 
 /// Opening the real file is permanent evidence; the active hold can later end.
 type Flags = (Arc<AtomicBool>, Arc<AtomicBool>);
@@ -58,7 +58,9 @@ impl Barrier {
             seen.store(true, Ordering::SeqCst);
             held.store(true, Ordering::SeqCst);
             signal.send(()).map_err(io::Error::other)?;
-            let _ = receive.recv_timeout(Duration::from_secs(20));
+            receive
+                .recv_timeout(Duration::from_secs(20))
+                .unwrap_or_default();
             held.store(false, Ordering::SeqCst);
             reader.release()
         })
@@ -105,7 +107,7 @@ impl Barrier {
 
     fn finish(&mut self, verify: bool) {
         if let Some(release) = self.release.take() {
-            let _ = release.send(());
+            release.send(()).unwrap_or_default();
         }
         if let Some(worker) = self
             .worker

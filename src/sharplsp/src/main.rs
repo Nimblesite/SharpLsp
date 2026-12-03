@@ -72,15 +72,15 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use lsp_server::{Connection, Message, Response};
 use lsp_types::{
-    notification::{DidOpenTextDocument, Notification as _},
     InitializeParams, Uri,
+    notification::{DidOpenTextDocument, Notification as _},
 };
 use tracing::{error, info, warn};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tree_sitter::Tree;
 
-use crate::inbound::{diagnostic_requests, inbound_with_inputs, SHUTDOWN_ANSWERED};
+use crate::inbound::{SHUTDOWN_ANSWERED, diagnostic_requests, inbound_with_inputs};
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::TsParsers;
 use crate::vfs::Vfs;

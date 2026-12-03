@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::{call, completed, methods, service, Fixture, FIXTURE, FIXTURE_TYPE};
+use super::{FIXTURE, FIXTURE_TYPE, Fixture, call, completed, methods, service};
 use serde_json::json;
 
 /// Graph-capturing steps, each superseding the graph before it.

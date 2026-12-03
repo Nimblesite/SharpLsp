@@ -20,11 +20,13 @@ fn changing_selected_solution_replaces_closed_errors_and_retires_previous_report
         previous = assert_selected(&mut client, selected, &previous, &mut traffic);
     }
     assert_no_push(&traffic);
-    assert!(client
-        .child
-        .try_wait()
-        .expect("same native host remains alive")
-        .is_none());
+    assert!(
+        client
+            .child
+            .try_wait()
+            .expect("same native host remains alive")
+            .is_none()
+    );
     client.shutdown_and_exit();
 }
 

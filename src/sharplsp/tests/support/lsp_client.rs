@@ -27,7 +27,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::Receiver;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[path = "built_binary.rs"]
 mod built_binary;

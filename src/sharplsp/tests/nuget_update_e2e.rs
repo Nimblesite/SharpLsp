@@ -16,8 +16,8 @@ use tempfile::TempDir;
 
 #[path = "support/lsp_client.rs"]
 mod lsp_client;
-use lsp_client::{require_dotnet, LspClient};
-use serde_json::{json, Value};
+use lsp_client::{LspClient, require_dotnet};
+use serde_json::{Value, json};
 
 const PACKAGE: &str = "SharpLsp.Controlled";
 
@@ -149,7 +149,10 @@ fn no_candidate_and_unavailable_feed_never_edit_the_project() {
     assert_eq!(std::fs::read(&current).unwrap(), before);
     let unavailable = project(&feed, "UnavailableFeed", "csproj", "1.0.0");
     let unavailable_before = std::fs::read(&unavailable).unwrap();
-    write(&feed.root.join("NuGet.Config"), "<configuration><packageSources><clear /><add key=\"missing\" value=\"missing-feed\" /></packageSources></configuration>");
+    write(
+        &feed.root.join("NuGet.Config"),
+        "<configuration><packageSources><clear /><add key=\"missing\" value=\"missing-feed\" /></packageSources></configuration>",
+    );
     let failure = preview(&mut client, &unavailable);
     assert!(
         failure.get("error").is_some(),
@@ -166,15 +169,27 @@ fn cpm_preview_and_install_update_only_the_owning_props_version() {
     };
     let directory = feed.root.join("CpmUpdate");
     let path = directory.join("CpmUpdate.fsproj");
-    write(&path, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Library.fs\" /><PackageReference Include=\"SharpLsp.Controlled\" /></ItemGroup></Project>");
+    write(
+        &path,
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Library.fs\" /><PackageReference Include=\"SharpLsp.Controlled\" /></ItemGroup></Project>",
+    );
     write(&directory.join("Library.fs"), "namespace Cpm\n");
     let props = directory.join("Directory.Packages.props");
-    write(&props, "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include=\"SharpLsp.Controlled\" Version=\"1.0.0\" /></ItemGroup></Project>");
+    write(
+        &props,
+        "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include=\"SharpLsp.Controlled\" Version=\"1.0.0\" /></ItemGroup></Project>",
+    );
     // One project shares the central version; one does not use the package.
     let sibling = directory.join("Sibling").join("Sibling.csproj");
-    write(&sibling, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"SharpLsp.Controlled\" /></ItemGroup></Project>");
+    write(
+        &sibling,
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"SharpLsp.Controlled\" /></ItemGroup></Project>",
+    );
     let unrelated = directory.join("Unrelated").join("Unrelated.csproj");
-    write(&unrelated, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+    write(
+        &unrelated,
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
+    );
     let project_before = std::fs::read(&path).unwrap();
     let mut client = LspClient::start();
     client.initialize_with_root(&feed.root);
@@ -211,14 +226,18 @@ fn cpm_preview_and_install_update_only_the_owning_props_version() {
         Some(true),
         "{install}"
     );
-    assert!(install["result"]["modifiedFiles"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|file| file.as_str() == props.to_str()));
-    assert!(std::fs::read_to_string(&props)
-        .unwrap()
-        .contains("Version=\"1.2.0\""));
+    assert!(
+        install["result"]["modifiedFiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|file| file.as_str() == props.to_str())
+    );
+    assert!(
+        std::fs::read_to_string(&props)
+            .unwrap()
+            .contains("Version=\"1.2.0\"")
+    );
     assert_eq!(
         std::fs::read(&path).unwrap(),
         project_before,
@@ -269,11 +288,24 @@ fn stage_props_scenario(directory: &Path, name: &str, tag: &str, entry: &str) ->
         directory.join("CSharp/App.csproj"),
     ];
     for consumer in &consumers {
-        write(consumer, &format!("<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>{reference}</Project>"));
+        write(
+            consumer,
+            &format!(
+                "<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>{reference}</Project>"
+            ),
+        );
     }
-    write(&directory.join("App.slnx"), "<Solution><Project Path='FSharp/App.fsproj' /><Project Path='CSharp/App.csproj' /></Solution>");
+    write(
+        &directory.join("App.slnx"),
+        "<Solution><Project Path='FSharp/App.fsproj' /><Project Path='CSharp/App.csproj' /></Solution>",
+    );
     write(&directory.join("Shadow").join(name), &props_text);
-    write(&directory.join("Shadow/Shadow.csproj"), &format!("<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>{reference}</Project>"));
+    write(
+        &directory.join("Shadow/Shadow.csproj"),
+        &format!(
+            "<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>{reference}</Project>"
+        ),
+    );
     consumers.to_vec()
 }
 
@@ -500,10 +532,12 @@ fn stale_preview_is_rejected_before_install_or_sidecar_edit() {
         install.get("error").is_some(),
         "stale apply must fail: {install}"
     );
-    assert!(install["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("refresh the update preview"));
+    assert!(
+        install["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("refresh the update preview")
+    );
     assert_eq!(
         std::fs::read(&path).unwrap(),
         before,

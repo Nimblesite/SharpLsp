@@ -159,15 +159,14 @@ impl EditorConfigDoc {
                     key: existing_key,
                     value: existing_val,
                 } = line
+                    && existing_key.eq_ignore_ascii_case(key)
                 {
-                    if existing_key.eq_ignore_ascii_case(key) {
-                        if existing_val == value {
-                            return false;
-                        }
-                        *raw = rendered;
-                        *existing_val = value.to_string();
-                        return true;
+                    if existing_val == value {
+                        return false;
                     }
+                    *raw = rendered;
+                    *existing_val = value.to_string();
+                    return true;
                 }
             }
         }

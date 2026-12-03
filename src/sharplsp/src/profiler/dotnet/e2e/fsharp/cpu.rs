@@ -1,15 +1,15 @@
 //! Process recognition, CPU profiling and CPU session steps on the F# fixture.
 
 use lsp_profiler::wire::methods;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::super::support::{
-    assert_only_busy_threads_count, call, cpu_samples_exceed, service, Fixture,
+    Fixture, assert_only_busy_threads_count, call, cpu_samples_exceed, service,
 };
 use super::harness::{
-    artifact, count, error_code, harness, in_file, in_program_fs, site, snapshot, start, stop,
-    CLASSIFY_COUNT, ENTRY_POINT, FIXTURE, HOT_FUNCTION, MATCHING_FS, MATCH_FUNCTION, MATCH_LINES,
-    ORDER_TYPE,
+    CLASSIFY_COUNT, ENTRY_POINT, FIXTURE, HOT_FUNCTION, MATCH_FUNCTION, MATCH_LINES, MATCHING_FS,
+    ORDER_TYPE, artifact, count, error_code, harness, in_file, in_program_fs, site, snapshot,
+    start, stop,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -106,7 +106,7 @@ async fn cpu_profiling_finds_the_fsharp_hot_function_and_its_lines() {
         .map(|f| f["percentage"].as_f64().unwrap_or(0.0))
         .collect();
     assert!(
-        shares.windows(2).all(|pair| pair[0] >= pair[1]),
+        shares.is_sorted_by(|larger, smaller| larger >= smaller),
         "[PROF-INVARIANTS] shares arrive ranked: {shares:?}"
     );
     for line in report["hot_lines"].as_array().expect("hot_lines") {

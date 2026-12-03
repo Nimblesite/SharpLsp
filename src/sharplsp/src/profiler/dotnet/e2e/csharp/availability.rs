@@ -1,6 +1,6 @@
 //! Actual runtime negotiation and rejected requests must leave no active sessions.
 
-use super::{call, methods, service, ProfilerService, Value};
+use super::{ProfilerService, Value, call, methods, service};
 use serde_json::json;
 
 #[tokio::test]

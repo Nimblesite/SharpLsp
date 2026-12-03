@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 
 use serde_json::Value;
 
-use super::super::support::{engine, fixture_executable, ready_pid, Fixture};
+use super::super::support::{Fixture, engine, fixture_executable, ready_pid};
 use super::harness::FIXTURE;
 
 struct ProcessChurn {
@@ -112,16 +112,20 @@ fn explicit_pid_attachment_never_reads_unrelated_process_status() {
     assert_eq!(report["kind"], "gc");
     assert_eq!(report["observed"], true);
     assert_complete_heap(&report);
-    assert!(target
-        .child
-        .try_wait()
-        .expect("target remains alive")
-        .is_none());
-    assert!(unrelated
-        .child
-        .try_wait()
-        .expect("other runtime remains alive")
-        .is_none());
+    assert!(
+        target
+            .child
+            .try_wait()
+            .expect("target remains alive")
+            .is_none()
+    );
+    assert!(
+        unrelated
+            .child
+            .try_wait()
+            .expect("other runtime remains alive")
+            .is_none()
+    );
     let accesses = std::fs::read_to_string(trace).expect("actual filtered kernel operations");
     assert!(
         accesses.is_empty(),

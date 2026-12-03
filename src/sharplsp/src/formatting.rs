@@ -23,7 +23,7 @@ use lsp_types::{
 use tracing::{debug, warn};
 
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{map_text_edits, SidecarTextEdit};
+use crate::utils::{SidecarTextEdit, map_text_edits};
 
 /// Handle `textDocument/formatting`.
 pub fn handle_formatting(
