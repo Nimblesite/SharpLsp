@@ -2,7 +2,6 @@
 //! request is matched here and handed to its feature module, with the
 //! sidecar chosen by the document's language. [SHARPLSP-ARCHITECTURE-ROUTING]
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -21,13 +20,12 @@ use lsp_types::{
     },
 };
 use tracing::{debug, error, warn};
-use tree_sitter::Tree;
 
 use crate::diagnostic_publish::{
     converge_provisional_publication, republish_open_diagnostics, sidecar_for_uri,
 };
 use crate::sidecar::manager::SidecarManager;
-use crate::tree_sitter_parse::{LangId, TsParsers};
+use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::vfs::Vfs;
 use crate::{
     call_hierarchy, code_actions, document_symbols, handlers, hierarchy, hot_reload,
@@ -37,7 +35,6 @@ use crate::{
 };
 
 /// Dispatch an incoming LSP request to the appropriate handler.
-#[expect(clippy::mutable_key_type, reason = "see main_loop")]
 #[expect(
     clippy::too_many_arguments,
     reason = "dispatcher passes per-request context; extracting a struct adds indirection for no benefit"
@@ -50,7 +47,7 @@ pub(crate) fn handle_request(
     req: Request,
     vfs: &Arc<Vfs>,
     parsers: &TsParsers,
-    trees: &HashMap<Uri, Tree>,
+    trees: &Trees,
     connection: &Connection,
     runtime: &tokio::runtime::Runtime,
     csharp_sidecar: Option<&Arc<SidecarManager>>,
@@ -270,11 +267,7 @@ fn reveals_semantic_state(method: &str) -> bool {
 /// `null` where the position holds no symbol, so no compiler is asked. Hover
 /// rejects whitespace and comments; navigation rejects comments and strings.
 /// [REFERENCES-ROUTING] [DEFINITION-ROUTING] [HOVER-ROUTING]
-#[expect(clippy::mutable_key_type, reason = "see main_loop")]
-pub(crate) fn settled_without_compiler(
-    req: &Request,
-    trees: &HashMap<Uri, Tree>,
-) -> Option<serde_json::Value> {
+pub(crate) fn settled_without_compiler(req: &Request, trees: &Trees) -> Option<serde_json::Value> {
     let no_symbol = match req.method.as_str() {
         HoverRequest::METHOD => handlers::hover_has_no_symbol(req, trees),
         method if semantic::requests::handles(method) => {

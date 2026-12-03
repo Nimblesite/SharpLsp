@@ -1,5 +1,6 @@
 //! Tree-sitter integration for incremental parsing of C# and F#.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -105,6 +106,44 @@ pub fn parse_file(file_path: &str, parsers: &TsParsers, vfs: &Vfs) -> Result<(St
     let lang = LangId::from_path(Path::new(file_path)).context("unsupported file type")?;
     let tree = parsers.parse(lang, &source, None)?;
     Ok((source, tree))
+}
+
+/// Parsed syntax trees keyed by document URI. The key is the URI's string
+/// form: `lsp_types::Uri` carries an interior-mutable cache, so a map keyed
+/// by the struct trips `clippy::mutable_key_type`; lookups still take `&Uri`.
+#[derive(Debug, Default)]
+pub(crate) struct Trees(HashMap<String, Tree>);
+
+impl Trees {
+    /// Create an empty store.
+    pub(crate) fn new() -> Self {
+        Self(HashMap::new())
+    }
+
+    /// The cached tree for `uri`, if it has been parsed.
+    pub(crate) fn get(&self, uri: &Uri) -> Option<&Tree> {
+        self.0.get(uri.as_str())
+    }
+
+    /// Cache `tree` for `uri`, returning the tree it replaces.
+    pub(crate) fn insert(&mut self, uri: &Uri, tree: Tree) -> Option<Tree> {
+        self.0.insert(uri.as_str().to_owned(), tree)
+    }
+
+    /// Drop the cached tree for `uri`, returning it.
+    pub(crate) fn remove(&mut self, uri: &Uri) -> Option<Tree> {
+        self.0.remove(uri.as_str())
+    }
+}
+
+impl FromIterator<(Uri, Tree)> for Trees {
+    fn from_iter<I: IntoIterator<Item = (Uri, Tree)>>(iter: I) -> Self {
+        Self(
+            iter.into_iter()
+                .map(|(uri, tree)| (uri.as_str().to_owned(), tree))
+                .collect(),
+        )
+    }
 }
 
 #[cfg(test)]

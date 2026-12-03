@@ -3,8 +3,6 @@
 //! These handlers are dispatched from the main loop for requests that
 //! can be answered entirely in Rust (no sidecar round-trip).
 
-use std::collections::HashMap;
-
 use anyhow::{Context, Result};
 use lsp_server::Request;
 use lsp_types::{
@@ -15,21 +13,17 @@ use tree_sitter::Tree;
 
 use crate::folding;
 use crate::syntax;
-use crate::tree_sitter_parse::{LangId, TsParsers};
+use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::vfs::Vfs;
 
 // ── Syntax-only request handlers ─────────────────────────────────
 
 /// Handle `textDocument/documentSymbol` using tree-sitter.
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
 pub fn handle_document_symbols(
     req: Request,
     vfs: &Vfs,
     parsers: &TsParsers,
-    trees: &HashMap<Uri, Tree>,
+    trees: &Trees,
 ) -> Result<serde_json::Value> {
     let params: DocumentSymbolParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document.uri;
@@ -42,15 +36,11 @@ pub fn handle_document_symbols(
 }
 
 /// Handle `textDocument/foldingRange` using tree-sitter.
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
 pub fn handle_folding_ranges(
     req: Request,
     vfs: &Vfs,
     parsers: &TsParsers,
-    trees: &HashMap<Uri, Tree>,
+    trees: &Trees,
 ) -> Result<serde_json::Value> {
     let params: FoldingRangeParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document.uri;
@@ -62,15 +52,11 @@ pub fn handle_folding_ranges(
 }
 
 /// Handle `textDocument/selectionRange` using tree-sitter.
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
 pub fn handle_selection_ranges(
     req: Request,
     vfs: &Vfs,
     parsers: &TsParsers,
-    trees: &HashMap<Uri, Tree>,
+    trees: &Trees,
 ) -> Result<serde_json::Value> {
     let params: SelectionRangeParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document.uri;
@@ -82,15 +68,11 @@ pub fn handle_selection_ranges(
 }
 
 /// Handle `textDocument/linkedEditingRange` using tree-sitter.
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
 pub fn handle_linked_editing_range(
     req: Request,
     vfs: &Vfs,
     parsers: &TsParsers,
-    trees: &HashMap<Uri, Tree>,
+    trees: &Trees,
 ) -> Result<serde_json::Value> {
     let params: LinkedEditingRangeParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document_position_params.text_document.uri;
@@ -107,22 +89,14 @@ pub fn handle_linked_editing_range(
 /// Return `true` if the hover position holds no symbol: whitespace, or a
 /// comment. Both are [HOVER-ERRORS] refusals, answered from the syntax tree so
 /// neither costs a sidecar round trip ([HOVER-ROUTING]).
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
-pub fn hover_has_no_symbol(req: &Request, trees: &HashMap<Uri, Tree>) -> bool {
+pub fn hover_has_no_symbol(req: &Request, trees: &Trees) -> bool {
     extract_position::<HoverParams>(req)
         .and_then(|(uri, pos)| trees.get(&uri).map(|tree| (tree, pos)))
         .is_some_and(|(tree, pos)| syntax::has_no_symbol_at_position(tree, pos))
 }
 
 /// Return `true` if position is a comment or string literal.
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
-pub fn is_non_symbol_position(req: &Request, trees: &HashMap<Uri, Tree>) -> bool {
+pub fn is_non_symbol_position(req: &Request, trees: &Trees) -> bool {
     extract_position::<GotoDefinitionParams>(req)
         .and_then(|(uri, pos)| trees.get(&uri).map(|tree| (tree, pos)))
         .is_some_and(|(tree, pos)| {
@@ -135,15 +109,11 @@ pub fn is_non_symbol_position(req: &Request, trees: &HashMap<Uri, Tree>) -> bool
 /// The document's source and its tree (cached or parsed fresh), or `None` for
 /// a synced project or props file: it has no syntax answer, so the request
 /// answers nothing rather than failing (#578). Any other file type is an error.
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
 fn parsed(
     uri: &Uri,
     vfs: &Vfs,
     parsers: &TsParsers,
-    trees: &HashMap<Uri, Tree>,
+    trees: &Trees,
 ) -> Result<Option<(String, Tree)>> {
     let Some(lang) = LangId::from_uri(uri) else {
         return is_msbuild_document(uri)

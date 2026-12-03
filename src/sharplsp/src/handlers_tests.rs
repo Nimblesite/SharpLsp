@@ -62,10 +62,6 @@ fn median_latency(samples: usize, expected: bool, probe: impl Fn() -> bool) -> D
 }
 
 #[test]
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
 fn non_symbol_positions_are_rejected_in_under_a_millisecond_on_a_large_file() {
     let source = large_source();
     assert!(source.lines().count() > 20_000, "a file worth measuring");
@@ -77,7 +73,7 @@ fn non_symbol_positions_are_rejected_in_under_a_millisecond_on_a_large_file() {
         !tree.root_node().has_error(),
         "the benchmark file parses clean"
     );
-    let trees = HashMap::from([(uri.clone(), tree)]);
+    let trees = Trees::from_iter([(uri.clone(), tree)]);
 
     // The last member, the worst case for anything that walks from the top.
     let member = 3 + (MEMBERS - 1) * MEMBER_LINES;
@@ -139,10 +135,6 @@ const FSHARP_SHAPES: &[(&str, u32, bool)] = &[
 /// F# first: comments and every string shape are rejected in both grammars,
 /// while a name — in code, or in an interpolation hole — is never rejected.
 #[test]
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
 fn comments_and_every_string_shape_are_rejected_and_names_never_are() {
     for (language, name, shapes) in [
         (LangId::FSharp, "Shapes.fs", FSHARP_SHAPES),
@@ -158,7 +150,7 @@ fn comments_and_every_string_shape_are_rejected_and_names_never_are() {
             !tree.root_node().has_error(),
             "{name} parses clean:\n{source}"
         );
-        let trees = HashMap::from([(uri.clone(), tree)]);
+        let trees = Trees::from_iter([(uri.clone(), tree)]);
         for (line, (text, character, rejected)) in (0_u32..).zip(shapes) {
             assert_eq!(
                 is_non_symbol_position(&request_at(&uri, line, *character), &trees),

@@ -1,7 +1,6 @@
 //! Document lifecycle notifications (open, change, save, close) and the lazy
 //! single-file workspace open that precedes the first one.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use lsp_server::{Connection, Notification};
@@ -11,12 +10,11 @@ use lsp_types::notification::{
     Notification as _,
 };
 use tracing::{debug, info, warn};
-use tree_sitter::Tree;
 
 use crate::diagnostic_publish::{sidecar_for_uri, trigger_diagnostics};
 use crate::document_kind::{DocumentKind, Engine};
 use crate::sidecar::manager::SidecarManager;
-use crate::tree_sitter_parse::{LangId, TsParsers};
+use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::vfs::Vfs;
 use crate::{diagnostics, paths, pull_diagnostics, semantic, semantic_tokens, workspace_open};
 
@@ -28,7 +26,7 @@ pub(crate) struct DocumentContext<'a> {
     /// Tree-sitter parsers for the host's syntax features.
     pub(crate) parsers: &'a TsParsers,
     /// Cached syntax trees per open document.
-    pub(crate) trees: &'a mut HashMap<Uri, Tree>,
+    pub(crate) trees: &'a mut Trees,
     /// Cached navigation answers, cleared whenever any text moves.
     /// The client connection diagnostics publish to.
     pub(crate) connection: &'a Connection,
@@ -142,17 +140,13 @@ fn closed(uri: Uri, ctx: &mut DocumentContext<'_>) {
 /// without calling `tree.edit()` causes tree-sitter to reuse invalid byte
 /// ranges — producing wrong results for longer content and panicking
 /// (index out of bounds) for shorter content.
-#[expect(
-    clippy::mutable_key_type,
-    reason = "lsp_types::Uri Hash/Eq use string repr only"
-)]
-fn reparse(parsers: &TsParsers, trees: &mut HashMap<Uri, Tree>, uri: &Uri, source: &str) {
+fn reparse(parsers: &TsParsers, trees: &mut Trees, uri: &Uri, source: &str) {
     let Some(lang) = LangId::from_uri(uri).filter(|lang| lang.has_grammar()) else {
         return;
     };
     match parsers.parse(lang, source, None) {
         Ok(tree) => {
-            drop(trees.insert(uri.clone(), tree));
+            drop(trees.insert(uri, tree));
         }
         Err(e) => {
             // Remove stale tree so request handlers don't use a mismatched
