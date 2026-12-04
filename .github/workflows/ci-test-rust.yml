@@ -19,10 +19,11 @@ permissions:
   contents: read
 jobs:
   test-rust:
-    name: Shard ${{ matrix.shard }}/2
+    name: Shard ${{ matrix.shard }}/4
     # The e2e suite runs single-threaded (tests spawn real Roslyn/FCS sidecars),
-    # so wall time scales with test count, not cores. Two nextest hash
-    # partitions halve the ~11-minute serial run. Each shard exports lcov; the
+    # so wall time scales with test count, not cores. Four nextest hash
+    # partitions keep each shard well inside the job timeout (two drifted to
+    # 27-30 minutes and were cancelled). Each shard exports lcov; the
     # single ratcheted gate runs over the union in PHASE 5 (ci-coverage.yml),
     # because no partition can meet the full-suite threshold on its own.
     runs-on: ${{ vars.UBUNTU_RUNNER || 'ubuntu-latest' }}
@@ -30,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [ 1, 2 ]
+        shard: [ 1, 2, 3, 4 ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # toolchain pinned below, as in rust-toolchain.toml
@@ -82,7 +83,7 @@ jobs:
       - name: Restore static fixture binaries
         run: tar -xzf target/rust-fixtures.tar.gz
       - name: Test Rust shard with coverage
-        run: env VSIX_PREBUILT=1 CARGO_TESTS_PREBUILT=1 make _test-rust-shard SHARD=${{ matrix.shard }} SHARD_COUNT=2
+        run: env VSIX_PREBUILT=1 CARGO_TESTS_PREBUILT=1 make _test-rust-shard SHARD=${{ matrix.shard }} SHARD_COUNT=4
       - name: Upload sidecar logs
         # The e2e sidecars log beneath the temp folder. A failing shard keeps them,
         # so a compiler failure only this runner shows is read, not guessed.

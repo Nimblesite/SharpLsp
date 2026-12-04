@@ -23,10 +23,6 @@ use crate::vfs::Vfs;
 /// What follows a sidecar's `workspace/open`: its analyzers, the solution-wide
 /// diagnostics scan, and where a failure is shown.
 pub(crate) struct OpenFollowUp {
-    /// Standard and static analyzer opt-out applies before the first pull.
-    analyzers_enabled: bool,
-    /// Workspace restore opt-out must reach the compiler before loading projects.
-    auto_restore_on_open: bool,
     /// Pushed to the sidecar once the workspace opens.
     analyzers: AnalyzersConfig,
     /// Where solution-wide diagnostics publish, and the projects they cover;
@@ -51,8 +47,6 @@ impl OpenFollowUp {
             .filter(|_| config.diagnostics.solution_wide_analysis)
             .map(|sender| (sender.clone(), config.diagnostics.project_filter.clone()));
         Self {
-            analyzers_enabled: config.diagnostics.analyzers_enabled,
-            auto_restore_on_open: config.diagnostics.auto_restore_on_open,
             analyzers: config.analyzers.clone(),
             diagnostics,
             report: report.cloned(),
@@ -109,16 +103,8 @@ async fn open_and_follow_up(
         }
         return false;
     }
+    // The open applied the live diagnostic policy before loading. [DIAG-RESTORE]
     configure_analyzers(sidecar, &follow_up.analyzers).await;
-    if let Err(error) = configure_diagnostics(
-        sidecar,
-        follow_up.analyzers_enabled,
-        follow_up.auto_restore_on_open,
-    )
-    .await
-    {
-        warn!(%error, "Diagnostic analyzer configuration failed");
-    }
     if crate::pull_diagnostics::state::is_pull() {
         crate::pull_diagnostics::state::engine_changed();
         return true;

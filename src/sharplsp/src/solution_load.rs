@@ -8,9 +8,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use lsp_server::{Connection, Message, Request};
-use tracing::{error, info, warn};
+use tracing::{error, info};
 
-use crate::config::DiagnosticsConfig;
 use crate::sidecar::manager::SidecarManager;
 use crate::vfs::Vfs;
 use crate::{diagnostics, pull_diagnostics, workspace_open};
@@ -45,7 +44,6 @@ pub(crate) fn handle(
         pull_diagnostics::state::load_started();
     }
     pull_diagnostics::state::select_workspace(sln_path)?;
-    let config = pull_diagnostics::state::configuration()?;
 
     for sidecar in running {
         let _already = sidecar.request_workspace_open();
@@ -53,9 +51,8 @@ pub(crate) fn handle(
         let target = sln_path.to_owned();
         let sender = connection.sender.clone();
         let vfs = Arc::clone(vfs);
-        let config = config.clone();
         drop(runtime.spawn(async move {
-            open_solution(sidecar, &target, &config, sender, vfs).await;
+            open_solution(sidecar, &target, sender, vfs).await;
         }));
     }
     Ok(serde_json::json!({ "success": true }))
@@ -67,12 +64,11 @@ fn wanted(sidecar: Option<&Arc<SidecarManager>>, language: bool) -> Option<&Arc<
     sidecar.filter(|sidecar| language || sidecar.has_workspace())
 }
 
-/// Open `target` in one sidecar, then configure its diagnostics and either
+/// Open `target` in one sidecar, under the live diagnostic policy, then either
 /// hand the pull store the loaded engine or start the push-model solution scan.
-async fn open_solution(
+pub(crate) async fn open_solution(
     sidecar: Arc<SidecarManager>,
     target: &str,
-    config: &DiagnosticsConfig,
     sender: crossbeam_channel::Sender<Message>,
     vfs: Arc<Vfs>,
 ) {
@@ -83,16 +79,9 @@ async fn open_solution(
         error!("{} sidecar workspace/open failed: {err:#}", sidecar.name());
         return;
     }
+    // The open applied the live diagnostic policy before loading; the policy
+    // captured at the pick is stale by now and never reapplied. [DIAG-RESTORE]
     info!("Solution loaded in {} sidecar", sidecar.name());
-    if let Err(error) = workspace_open::configure_diagnostics(
-        &sidecar,
-        config.analyzers_enabled,
-        config.auto_restore_on_open,
-    )
-    .await
-    {
-        warn!(%error, sidecar = sidecar.name(), "Diagnostic configuration failed");
-    }
     // The selection may be this compiler's first open. [SCRIPT-ROUTE-HEALTH]
     drop(tokio::spawn(workspace_open::watch(Arc::clone(&sidecar))));
     if pull_diagnostics::state::is_pull() {
