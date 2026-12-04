@@ -37,7 +37,12 @@ internal sealed partial class WorkspaceManager : IDisposable
     private MSBuildWorkspace? _workspace;
     private WorkspaceEventRegistration? _workspaceFailedRegistration;
     private Solution? _solution;
+    /// <summary>No project is loaded: each loose document that arrives loads as its own app.</summary>
     private bool _isProjectless;
+
+    /// <summary>The project-less workspace is a folder, so a source a project owns opens that
+    /// project in its place (#470). One opened on a file keeps its apps (#673).</summary>
+    private bool _isProjectlessDirectory;
     private int _disposeState;
     private readonly CodeActionResolver _codeActionResolver = new();
 
@@ -351,6 +356,7 @@ internal sealed partial class WorkspaceManager : IDisposable
                 // We cannot load a directory as a file-based app. Instead, we succeed
                 // initialization but defer actual workspace creation until a file is opened.
                 _isProjectless = true;
+                _isProjectlessDirectory = true;
                 return new VoidResult.Ok<Unit, string>(Unit.Value);
             }
 

@@ -457,6 +457,7 @@ internal sealed partial class WorkspaceManager
             _adhocWorkspace?.Dispose();
             _adhocWorkspace = null;
             _isProjectless = false;
+            _isProjectlessDirectory = false;
         }
         finally
         {
