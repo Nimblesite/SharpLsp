@@ -142,6 +142,7 @@ pub(crate) fn start_diagnostic_pumps(
     )?;
     nuget::vulnerability::configure(&config.nuget.vulnerabilities);
     nuget::vulnerability::attach_documents(host.vfs);
+    crate::templates::configure(&config.templates.extensions);
     pull_diagnostics::events::start(
         [host.fsharp, host.csharp],
         host.runtime,

@@ -171,6 +171,7 @@ pub(crate) fn reconfigure(
     // Both travel to the compilers with the diagnostic configuration below.
     crate::semantic::requests::configure(config.server.debounce_ms);
     workspace_open::configure_scripts(&config.fsharp.script_arguments);
+    crate::templates::configure(&config.templates.extensions);
     if let Err(error) = pull_diagnostics::state::configure(&config.diagnostics) {
         warn!(%error, "Diagnostic configuration could not be applied");
     }

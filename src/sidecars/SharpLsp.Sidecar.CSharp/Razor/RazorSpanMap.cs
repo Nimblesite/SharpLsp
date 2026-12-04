@@ -34,8 +34,7 @@ internal sealed class RazorSpanMap(ImmutableArray<RazorMapping> mappings)
         return new([
             .. tree.GetLineMappings()
                 .Where(mapping => Targets(mapping, razorPath))
-                .Select(mapping => Measure(mapping, generated, razor))
-                .OfType<RazorMapping>()
+                .SelectMany(mapping => MeasureAll(mapping, generated, razor))
                 .OrderBy(mapping => mapping.RazorStart),
         ]);
     }
@@ -148,6 +147,74 @@ internal sealed class RazorSpanMap(ImmutableArray<RazorMapping> mappings)
         return !mapping.IsHidden
             && mapping.MappedSpan.HasMappedPath
             && NativePaths.AreEqual(mapping.MappedSpan.Path, razorPath);
+    }
+
+    private static IEnumerable<RazorMapping> MeasureAll(
+        LineMapping mapping,
+        SourceText generated,
+        SourceText razor
+    )
+    {
+        return mapping.CharacterOffset is null && mapping.MappedSpan.Span.Start.Character == 0
+            ? MeasureClassicLines(mapping, generated, razor)
+            : Measure(mapping, generated, razor) is { } single
+                ? [single]
+                : [];
+    }
+
+    private static IEnumerable<RazorMapping> MeasureClassicLines(
+        LineMapping mapping,
+        SourceText generated,
+        SourceText razor
+    )
+    {
+        var genStart = mapping.Span.Start.Line;
+        var genEnd = mapping.Span.End.Character == 0 ? mapping.Span.End.Line - 1 : mapping.Span.End.Line;
+        var srcStart = mapping.MappedSpan.Span.Start.Line;
+        for (var i = 0; genStart + i <= genEnd; i++)
+        {
+            if (MeasureClassicLine(generated, razor, genStart + i, srcStart + i) is { } entry)
+            {
+                yield return entry;
+            }
+        }
+    }
+
+    private static RazorMapping? MeasureClassicLine(
+        SourceText generated,
+        SourceText razor,
+        int genLineIndex,
+        int srcLineIndex
+    )
+    {
+        if (genLineIndex >= generated.Lines.Count || srcLineIndex >= razor.Lines.Count)
+        {
+            return null;
+        }
+        var gLine = generated.Lines[genLineIndex];
+        var sLine = razor.Lines[srcLineIndex];
+        var indent = FirstNonWhitespace(generated, gLine);
+        var fullLen = CommonLength(razor, sLine.Start, generated, gLine.Start, sLine.SpanIncludingLineBreak.Length);
+        if (fullLen > indent)
+        {
+            return new RazorMapping(sLine.Start, gLine.Start, fullLen);
+        }
+        if (indent >= gLine.Span.Length || indent >= sLine.Span.Length)
+        {
+            return null;
+        }
+        var paddedLen = CommonLength(razor, sLine.Start + indent, generated, gLine.Start + indent, sLine.Span.Length - indent);
+        return paddedLen > 0 ? new RazorMapping(sLine.Start + indent, gLine.Start + indent, paddedLen) : null;
+    }
+
+    private static int FirstNonWhitespace(SourceText text, TextLine line)
+    {
+        var offset = 0;
+        while (offset < line.Span.Length && char.IsWhiteSpace(text[line.Start + offset]))
+        {
+            offset++;
+        }
+        return offset;
     }
 
     private static RazorMapping? Measure(

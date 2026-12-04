@@ -72,6 +72,21 @@ export const DOCUMENT_SELECTOR = [
   { scheme: 'file', pattern: '**/*.{csproj,fsproj,props}' },
 ];
 
+/** Build the LSP document selector including any configured `#line`-mapped template extensions (#619). */
+export function documentSelectorFor(
+  templateExtensions: readonly string[],
+): readonly (
+  | { readonly scheme: string; readonly language: string }
+  | { readonly scheme: string; readonly pattern: string }
+)[] {
+  const seen = new Set<string>();
+  const extra = templateExtensions
+    .map((raw) => raw.trim().replace(/^\.+/, '').toLowerCase())
+    .filter((ext) => ext.length > 0 && !seen.has(ext) && (seen.add(ext), true))
+    .map((ext) => ({ scheme: 'file', pattern: `**/*.${ext}` }));
+  return [...DOCUMENT_SELECTOR, ...extra];
+}
+
 export interface DeploymentPaths {
   readonly serverPath?: string;
   readonly csharpSidecarPath?: string;
@@ -111,18 +126,25 @@ export async function start(
   };
 
   const serverOptions: ServerOptions = { run, debug: run };
-  const openSync = createOpenSync(DOCUMENT_SELECTOR);
+  const templateExts = config.templateExtensions();
+  const documentSelector = [...documentSelectorFor(templateExts)];
+  const openSync = createOpenSync(documentSelector);
   // The middleware is built before the client it forwards for, and asks it for
   // projections only once requests flow through it. [RAZOR-FEATURES-HTML]
   const razorHtml = createRazorHtml(serverProjection(() => client));
 
+  const initializationOptions =
+    templateExts.length > 0
+      ? { solutionPicker: true, sharplsp: { templates: { extensions: [...templateExts] } } }
+      : { solutionPicker: true };
+
   const clientOptions: LanguageClientOptions = {
-    documentSelector: DOCUMENT_SELECTOR,
+    documentSelector,
     diagnosticPullOptions: { onChange: true, onSave: true, onFocus: true },
     // The Solution Explorer's picker settles a root holding several solutions,
     // so the server shows no error for one
     // ([SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]).
-    initializationOptions: { solutionPicker: true },
+    initializationOptions,
     // Never auto-reveal / steal focus to the Output panel when the server logs an
     // error. vscode-languageclient defaults this to RevealOutputChannelOn.Error,
     // which yanks the user's focus on every server-side diagnostic — intrusive UX,

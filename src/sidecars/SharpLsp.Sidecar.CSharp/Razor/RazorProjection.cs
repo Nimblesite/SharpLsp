@@ -38,32 +38,85 @@ internal sealed record RazorProjection(
         var generatedDocuments = await razor
             .Project.GetSourceGeneratedDocumentsAsync(ct)
             .ConfigureAwait(false);
+        var byLine = (SourceGeneratedDocument?)null;
+        var byLineRoot = (SyntaxNode?)null;
+        var isRazor = NativePaths.IsRazor(razor.FilePath);
         foreach (var generated in generatedDocuments)
         {
             var root = await generated.GetSyntaxRootAsync(ct).ConfigureAwait(false);
-            if (NativePaths.AreEqual(ChecksumPath(root), razor.FilePath))
+            if (isRazor && NativePaths.AreEqual(ChecksumPath(root), razor.FilePath))
             {
                 return await CreateAsync(razor, generated, root!, ct).ConfigureAwait(false);
             }
+            if (!isRazor && byLine is null && MapsTo(root, razor.FilePath))
+            {
+                (byLine, byLineRoot) = (generated, root);
+            }
         }
 
-        return null;
+        return byLine is null
+            ? null
+            : await CreateAsync(razor, byLine, byLineRoot!, ct).ConfigureAwait(false);
     }
 
-    /// <summary>The projection that <paramref name="generated"/> is, or null when it names no Razor file.</summary>
+    /// <summary>The projection that <paramref name="generated"/> is, or null when it maps no additional document.</summary>
     public static async Task<RazorProjection?> ForGeneratedAsync(
         SourceGeneratedDocument generated,
         CancellationToken ct
     )
     {
         var root = await generated.GetSyntaxRootAsync(ct).ConfigureAwait(false);
-        var path = ChecksumPath(root);
-        var razor = generated.Project.AdditionalDocuments.FirstOrDefault(document =>
-            NativePaths.IsRazor(path) && NativePaths.AreEqual(document.FilePath, path)
-        );
-        return razor is null
+        var target = FindAdditionalByChecksum(generated.Project, root)
+            ?? FindAdditionalByLineMapping(generated.Project, root);
+        return target is null
             ? null
-            : await CreateAsync(razor, generated, root!, ct).ConfigureAwait(false);
+            : await CreateAsync(target, generated, root!, ct).ConfigureAwait(false);
+    }
+
+    private static TextDocument? FindAdditionalByChecksum(Project project, SyntaxNode? root)
+    {
+        var path = ChecksumPath(root);
+        return string.IsNullOrEmpty(path) || !NativePaths.IsRazor(path)
+            ? null
+            : project.AdditionalDocuments.FirstOrDefault(document =>
+                NativePaths.AreEqual(document.FilePath, path)
+            );
+    }
+
+    private static TextDocument? FindAdditionalByLineMapping(Project project, SyntaxNode? root)
+    {
+        if (root is null)
+        {
+            return null;
+        }
+        foreach (var mapping in root.SyntaxTree.GetLineMappings())
+        {
+            if (mapping.IsHidden || !mapping.MappedSpan.HasMappedPath)
+            {
+                continue;
+            }
+            var found = project.AdditionalDocuments.FirstOrDefault(document =>
+                !NativePaths.IsRazor(document.FilePath)
+                && NativePaths.AreEqual(document.FilePath, mapping.MappedSpan.Path)
+            );
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static bool MapsTo(SyntaxNode? root, string? path)
+    {
+        return root is not null
+            && !string.IsNullOrEmpty(path)
+            && root.SyntaxTree.GetLineMappings()
+                .Any(mapping =>
+                    !mapping.IsHidden
+                    && mapping.MappedSpan.HasMappedPath
+                    && NativePaths.AreEqual(mapping.MappedSpan.Path, path)
+                );
     }
 
     /// <summary>The file a generated document's <c>#pragma checksum</c> names.</summary>

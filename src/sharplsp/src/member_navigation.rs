@@ -63,7 +63,7 @@ pub fn handle(
         Some(LangId::CSharp) => syntax_symbols(&path, parsers, vfs)?,
         Some(LangId::Razor) => sidecar_symbols(runtime, engines[0], path)?,
         Some(LangId::FSharp) => sidecar_symbols(runtime, engines[1], path)?,
-        None => anyhow::bail!("unsupported file type"),
+        Some(LangId::Template) | None => anyhow::bail!("unsupported file type"),
     };
     let mut starts = Vec::new();
     collect_starts(&symbols, &mut starts);

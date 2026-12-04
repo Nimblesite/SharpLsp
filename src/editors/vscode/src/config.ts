@@ -80,3 +80,8 @@ export function nugetIncludePrerelease(): boolean {
 export function hotReloadOnSave(): boolean {
   return section().get<boolean>('hotReload.onSave') ?? false;
 }
+
+/** Additional template file extensions mapped to C# by source-generator `#line` directives (#619). */
+export function templateExtensions(): readonly string[] {
+  return section().get<string[]>('templates.extensions') ?? [];
+}

@@ -81,7 +81,7 @@ internal static class RazorLocations
             return null;
         }
 
-        foreach (var project in SolutionPaths.RazorProjects(solution))
+        foreach (var project in SolutionPaths.ProjectsWithAdditionalDocuments(solution))
         {
             var generated = await project
                 .GetSourceGeneratedDocumentsAsync(ct)

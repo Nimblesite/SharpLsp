@@ -111,16 +111,18 @@ internal sealed partial class WorkspaceManager
     {
         return NativePaths.IsRazor(filePath)
             ? await DiagnoseRazorAsync(filePath, ct).ConfigureAwait(false)
-            : await DiagnoseAsync(
-                    filePath,
-                    await (
-                        settled
-                            ? CaptureSettledDiagnosticsStateAsync(filePath, ct)
-                            : CaptureDiagnosticsStateAsync(filePath, ct)
-                    ).ConfigureAwait(false),
-                    ct
-                )
-                .ConfigureAwait(false);
+            : FindRazorDocument(filePath) is not null
+                ? await DiagnoseProjectionAsync(filePath, ct).ConfigureAwait(false)
+                : await DiagnoseAsync(
+                        filePath,
+                        await (
+                            settled
+                                ? CaptureSettledDiagnosticsStateAsync(filePath, ct)
+                                : CaptureDiagnosticsStateAsync(filePath, ct)
+                        ).ConfigureAwait(false),
+                        ct
+                    )
+                    .ConfigureAwait(false);
     }
 
     /// <summary>

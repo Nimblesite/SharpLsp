@@ -51,6 +51,7 @@ mod statement_stop;
 mod syntax;
 mod target_framework;
 mod telemetry;
+mod templates;
 mod tree_sitter_parse;
 mod type_hierarchy;
 mod utils;

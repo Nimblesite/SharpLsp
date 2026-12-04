@@ -57,6 +57,18 @@ internal static class SolutionPaths
         return RazorProjects(solution).Any();
     }
 
+    /// <summary>The projects that list any additional document (Razor or generic <c>#line</c>-mapped template).</summary>
+    internal static IEnumerable<Project> ProjectsWithAdditionalDocuments(Solution solution)
+    {
+        return solution.Projects.Where(project => project.AdditionalDocuments.Any());
+    }
+
+    /// <summary>Whether any project lists an additional document.</summary>
+    internal static bool HasAdditionalDocuments(Solution solution)
+    {
+        return ProjectsWithAdditionalDocuments(solution).Any();
+    }
+
     /// <summary>Find a loaded project by its project-file path.</summary>
     internal static Project? FindProject(Solution solution, string projectPath)
     {

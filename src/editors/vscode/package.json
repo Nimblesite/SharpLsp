@@ -201,6 +201,16 @@
           "scope": "resource",
           "order": 16
         },
+        "sharplsp.templates.extensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "%setting.templates.extensions%",
+          "scope": "resource",
+          "order": 17
+        },
         "sharplsp.testLens.enabled": {
           "type": "boolean",
           "default": true,
