@@ -43,6 +43,18 @@ pub(crate) fn languages_of(target: &Path) -> (bool, bool) {
     folder.map_or((false, false), languages_under)
 }
 
+/// Which compilers `solution` needs, as (C#, F#): the languages beside it, else
+/// under `root` (a solution in `build/` listing `../src` projects), else both,
+/// as before the gate: a solution is never left unloaded. Implements
+/// [SIDECAR-LANGUAGE-GATE].
+pub(crate) fn solution_languages(solution: &Path, root: Option<&Path>) -> (bool, bool) {
+    std::iter::once(solution)
+        .chain(root)
+        .map(languages_of)
+        .find(|&(csharp, fsharp)| csharp || fsharp)
+        .unwrap_or((true, true))
+}
+
 /// Which compilers have code under `folder`, as (C#, F#): any project, source,
 /// script or view of the language, build output skipped. The walk stops at the
 /// first file of each. A compiler with no code here never starts eagerly

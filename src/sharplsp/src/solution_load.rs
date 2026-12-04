@@ -33,7 +33,8 @@ pub(crate) fn handle(
     // Only the compilers whose language the solution holds start (#662); one
     // already holding a workspace reopens on the pick, so the previous
     // solution's documents leave it. Implements [SIDECAR-LANGUAGE-GATE].
-    let (roslyn, fcs) = crate::workspace_targets::languages_of(std::path::Path::new(sln_path));
+    let (roslyn, fcs) =
+        crate::workspace_targets::solution_languages(std::path::Path::new(sln_path), None);
     let [csharp, fsharp] = sidecars;
     let running: Vec<_> = [wanted(csharp, roslyn), wanted(fsharp, fcs)]
         .into_iter()

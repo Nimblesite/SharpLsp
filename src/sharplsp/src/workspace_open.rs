@@ -345,17 +345,20 @@ impl SolutionChoice {
     /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] and
     /// [PERF-PROGRESSIVE-LOAD].
     ///
-    /// A compiler whose language has no code in the configured solution's folder,
-    /// or under the root, opens nothing and so never spawns; its first document
-    /// starts it lazily ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
+    /// A compiler whose language has no code for the configured solution
+    /// ([`crate::workspace_targets::solution_languages`]) or under the root opens
+    /// nothing and so never spawns; its first document starts it lazily
+    /// ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
         let [csharp, fsharp] = self.workspace_targets();
-        let (roslyn, fcs) = self
-            .configured()
-            .or(self.root.as_ref())
-            .map_or((false, false), |target| {
-                crate::workspace_targets::languages_of(target)
-            });
+        let (roslyn, fcs) = match self.configured() {
+            Some(solution) => {
+                crate::workspace_targets::solution_languages(solution, self.root.as_deref())
+            }
+            None => self.root.as_ref().map_or((false, false), |root| {
+                crate::workspace_targets::languages_of(root)
+            }),
+        };
         [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
     }
 
