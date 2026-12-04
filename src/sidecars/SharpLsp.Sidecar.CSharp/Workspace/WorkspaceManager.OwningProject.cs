@@ -77,14 +77,21 @@ internal sealed partial class WorkspaceManager
         };
     }
 
-    /// <summary>Whether <paramref name="text"/> has a shebang or a <c>#:</c> directive, read from the CST.</summary>
+    /// <summary>
+    /// Whether <paramref name="text"/> opens with a shebang or a <c>#:</c> directive, read
+    /// from the CST of its leading trivia only: a directive counts before the first token
+    /// alone ([SCRIPT-FILEBASED-DIRECTIVES]), and this runs on every edit of a source kept
+    /// outside the workspace, so the rest of the file is never parsed (#677).
+    /// </summary>
     private static bool DeclaresFileBasedApp(string text)
     {
-        return CSharpSyntaxTree
-            .ParseText(text)
-            .GetRoot()
-            .DescendantNodes(descendIntoTrivia: true)
-            .Any(node => node is IgnoredDirectiveTriviaSyntax or ShebangDirectiveTriviaSyntax);
+        return SyntaxFactory
+            .ParseLeadingTrivia(text)
+            .Any(trivia =>
+                trivia.GetStructure()
+                    is IgnoredDirectiveTriviaSyntax
+                        or ShebangDirectiveTriviaSyntax
+            );
     }
 
     /// <summary>Whether <paramref name="owner"/> was restored: opening a file never restores ([DIAG-RESTORE]).</summary>
