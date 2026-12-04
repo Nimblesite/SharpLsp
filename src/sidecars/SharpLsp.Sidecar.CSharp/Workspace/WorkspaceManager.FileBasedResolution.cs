@@ -456,7 +456,7 @@ internal sealed partial class WorkspaceManager
             _packageResolutionCancellation = new CancellationTokenSource();
             _adhocWorkspace?.Dispose();
             _adhocWorkspace = null;
-            _isProjectlessDirectory = false;
+            _isProjectless = false;
         }
         finally
         {

@@ -1,9 +1,10 @@
-//! A folder holding only file-based apps, opened as the editor's workspace
-//! root the way VS Code opens a folder, loads every app the editor opens
-//! (GitHub #673). The project-less root lists no documents
-//! ([SCRIPT-DEGRADE]), so the opens must still reach the compiler that the
-//! first open started lazily ([SCRIPT-ROUTE-LAZY]); each app stays its own
-//! compilation ([SCRIPT-MULTIROOT]).
+//! Every file-based app the editor opens loads, whether the editor opened
+//! their folder as the workspace root, as VS Code does, or no folder at all
+//! (GitHub #673). A project-less root lists no documents ([SCRIPT-DEGRADE]),
+//! so the opens must still reach the compiler the first open started lazily
+//! ([SCRIPT-ROUTE-LAZY]); a compiler opened on the first app alone still
+//! loads each later one; each app stays its own compilation
+//! ([SCRIPT-MULTIROOT]).
 use super::*;
 
 /// The app in `app<index>/App.cs`, as its URI and on-disk text.
@@ -17,16 +18,27 @@ fn write_app(folder: &Path, index: usize) -> (String, String) {
 
 #[test]
 fn file_based_apps_load_when_their_folder_is_the_workspace_root() {
+    every_opened_app_loads(true);
+}
+
+#[test]
+fn every_file_based_app_loads_when_no_folder_is_open() {
+    every_opened_app_loads(false);
+}
+
+/// Open three apps, with their folder as the workspace root or with none, and
+/// prove each loads, compiles alone and takes edits.
+fn every_opened_app_loads(folder_is_root: bool) {
     require_dotnet();
     let folder = tempfile::tempdir().expect("folder of file-based apps");
-    let apps: Vec<(String, String)> = (0..2)
+    let apps: Vec<(String, String)> = (0..3)
         .map(|index| write_app(folder.path(), index))
         .collect();
     let mut client = LspClient::spawn_in(Stdio::null(), Some(folder.path()));
-    let root = path_to_file_uri(folder.path());
+    let root = folder_is_root.then(|| json!(path_to_file_uri(folder.path())));
     assert_rpc_ok(
-        &client.initialize_with_root(json!(root)),
-        "initialize with the folder as the workspace root",
+        &client.initialize_with_root(root.unwrap_or(Value::Null)),
+        "initialize with the folder as the root, or none",
     );
 
     // Interaction 1 — the editor opens every app in the folder.
