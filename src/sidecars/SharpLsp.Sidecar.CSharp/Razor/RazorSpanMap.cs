@@ -156,10 +156,9 @@ internal sealed class RazorSpanMap(ImmutableArray<RazorMapping> mappings)
     )
     {
         return mapping.CharacterOffset is null && mapping.MappedSpan.Span.Start.Character == 0
-            ? MeasureClassicLines(mapping, generated, razor)
-            : Measure(mapping, generated, razor) is { } single
-                ? [single]
-                : [];
+                ? MeasureClassicLines(mapping, generated, razor)
+            : Measure(mapping, generated, razor) is { } single ? [single]
+            : [];
     }
 
     private static IEnumerable<RazorMapping> MeasureClassicLines(
@@ -169,7 +168,8 @@ internal sealed class RazorSpanMap(ImmutableArray<RazorMapping> mappings)
     )
     {
         var genStart = mapping.Span.Start.Line;
-        var genEnd = mapping.Span.End.Character == 0 ? mapping.Span.End.Line - 1 : mapping.Span.End.Line;
+        var genEnd =
+            mapping.Span.End.Character == 0 ? mapping.Span.End.Line - 1 : mapping.Span.End.Line;
         var srcStart = mapping.MappedSpan.Span.Start.Line;
         for (var i = 0; genStart + i <= genEnd; i++)
         {
@@ -194,7 +194,13 @@ internal sealed class RazorSpanMap(ImmutableArray<RazorMapping> mappings)
         var gLine = generated.Lines[genLineIndex];
         var sLine = razor.Lines[srcLineIndex];
         var indent = FirstNonWhitespace(generated, gLine);
-        var fullLen = CommonLength(razor, sLine.Start, generated, gLine.Start, sLine.SpanIncludingLineBreak.Length);
+        var fullLen = CommonLength(
+            razor,
+            sLine.Start,
+            generated,
+            gLine.Start,
+            sLine.SpanIncludingLineBreak.Length
+        );
         if (fullLen > indent)
         {
             return new RazorMapping(sLine.Start, gLine.Start, fullLen);
@@ -203,8 +209,16 @@ internal sealed class RazorSpanMap(ImmutableArray<RazorMapping> mappings)
         {
             return null;
         }
-        var paddedLen = CommonLength(razor, sLine.Start + indent, generated, gLine.Start + indent, sLine.Span.Length - indent);
-        return paddedLen > 0 ? new RazorMapping(sLine.Start + indent, gLine.Start + indent, paddedLen) : null;
+        var paddedLen = CommonLength(
+            razor,
+            sLine.Start + indent,
+            generated,
+            gLine.Start + indent,
+            sLine.Span.Length - indent
+        );
+        return paddedLen > 0
+            ? new RazorMapping(sLine.Start + indent, gLine.Start + indent, paddedLen)
+            : null;
     }
 
     private static int FirstNonWhitespace(SourceText text, TextLine line)

@@ -91,14 +91,22 @@ public sealed class LineMappedAdditionalFileTests
 
         var defs = await manager.GetDefinitionAsync(layout.NwuiPath, 0, 12);
         Assert.False(defs.IsError, defs.Match(_ => "ok", error => error));
-        Assert.Contains((+defs).Locations, loc => NativePaths.AreEqual(loc.FilePath, layout.ServicePath));
+        Assert.Contains((+defs).Locations, loc =>
+            NativePaths.AreEqual(loc.FilePath, layout.ServicePath)
+        );
 
-        var refs = await manager.GetReferencesAsync(layout.ServicePath, 4, 21, includeDeclaration: false);
+        var refs = await manager.GetReferencesAsync(
+            layout.ServicePath,
+            4,
+            21,
+            includeDeclaration: false
+        );
         Assert.False(refs.IsError, refs.Match(_ => "ok", error => error));
-        Assert.Contains((+refs).Locations, loc => NativePaths.AreEqual(loc.FilePath, layout.NwuiPath));
-        Assert.DoesNotContain(
-            (+refs).Locations,
-            loc => loc.FilePath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
+        Assert.Contains((+refs).Locations, loc =>
+            NativePaths.AreEqual(loc.FilePath, layout.NwuiPath)
+        );
+        Assert.DoesNotContain((+refs).Locations, loc =>
+            loc.FilePath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
         );
     }
 
@@ -109,8 +117,12 @@ public sealed class LineMappedAdditionalFileTests
     {
         var rename = await manager.RenameAsync(layout.NwuiPath, 0, 12, "Describe");
         Assert.False(rename.IsError, rename.Match(_ => "ok", error => error));
-        Assert.Contains((+rename).DocumentChanges, edit => NativePaths.AreEqual(edit.FilePath, layout.ServicePath));
-        Assert.Contains((+rename).DocumentChanges, edit => NativePaths.AreEqual(edit.FilePath, layout.NwuiPath));
+        Assert.Contains((+rename).DocumentChanges, edit =>
+            NativePaths.AreEqual(edit.FilePath, layout.ServicePath)
+        );
+        Assert.Contains((+rename).DocumentChanges, edit =>
+            NativePaths.AreEqual(edit.FilePath, layout.NwuiPath)
+        );
 
         // Initial template has an intentional CS0029 (`public int broken = "bad";` on line 3).
         var initialDiags = await manager.GetDiagnosticsAsync(layout.NwuiPath);
