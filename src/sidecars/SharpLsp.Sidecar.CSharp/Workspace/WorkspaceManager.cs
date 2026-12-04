@@ -37,6 +37,7 @@ internal sealed partial class WorkspaceManager : IDisposable
     private MSBuildWorkspace? _workspace;
     private WorkspaceEventRegistration? _workspaceFailedRegistration;
     private Solution? _solution;
+
     /// <summary>No project is loaded: each loose document that arrives loads as its own app.</summary>
     private bool _isProjectless;
 
