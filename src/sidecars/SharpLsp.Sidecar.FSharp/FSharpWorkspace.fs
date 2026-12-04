@@ -268,7 +268,14 @@ let private buildsCompiling (state: FSharpWorkspaceState) (filePath: string) =
 let private invalidate (state: FSharpWorkspaceState) normalizedPath =
     for options in buildsCompiling state normalizedPath do
         match FSharpWorkspaceRuntime.tryProjectSourcePath options normalizedPath with
-        | Some projectPath -> FSharpWorkspaceRuntime.notifyFileChanged state.Checker projectPath options
+        | Some projectPath ->
+            // The checker can build the project's incremental builder before it marks the
+            // file stale, on the request path: a slow one is logged by build. (#678)
+            let started = Diagnostics.Stopwatch.GetTimestamp()
+            FSharpWorkspaceRuntime.notifyFileChanged state.Checker projectPath options
+            let elapsed = Diagnostics.Stopwatch.GetElapsedTime(started)
+            if elapsed > TimeSpan.FromSeconds 1.0 then
+                Log.Warning("F# invalidation of {Path} in {Project} took {Ms} ms", normalizedPath, options.ProjectFileName, int elapsed.TotalMilliseconds)
         | None -> ()
 
 /// Record the editor's in-memory buffer and invalidate the file in every build that
