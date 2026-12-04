@@ -363,10 +363,13 @@ internal sealed partial class WorkspaceManager : IDisposable
 
             // No solution or project owns this path: load it as a file-based app or script.
             // Every later loose document loads as its own app too, as in a project-less
-            // folder, or the second app opened without a folder is never loaded (#673).
+            // folder, or the second app opened without a folder is never loaded (#673). The
+            // picked app is the workspace now, so a project's source no longer opens in its
+            // place. A failed open changes nothing: a project-less folder keeps loading its apps.
             // Implements [SCRIPT-DETECT] and [SCRIPT-MULTIROOT].
             var opened = await OpenProjectlessAsync(path, ct).ConfigureAwait(false);
-            _isProjectless = !opened.IsError;
+            _isProjectless |= !opened.IsError;
+            _isProjectlessDirectory &= opened.IsError;
             return opened;
         }
 

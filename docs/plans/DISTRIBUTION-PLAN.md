@@ -189,7 +189,7 @@ CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separat
 - [x] Union-merge shard lcov + single ratchet gate (`coverage-rust` job, `tools/coverage/merge-lcov.mjs`)
 - [x] Move the `--version` contract checks to a dedicated `version-contract` job
 - [x] Run test jobs concurrently with `lint` (removed `needs: lint`)
-- [ ] Confirm shard wall times on a real PR run; rebalance `SHARD_COUNT` if a shard drifts past ~6 min
+- [x] Confirm shard wall times on a real PR run; rebalance `SHARD_COUNT` if a shard drifts past ~6 min (2 shards hit 27-30 min → 4)
 
 ### Windows VS Code feature chunks ([DIST-CI-WIN-VSIX])
 

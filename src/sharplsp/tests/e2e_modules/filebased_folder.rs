@@ -207,6 +207,19 @@ fn picking_a_neighbouring_app_leaves_an_open_packaged_app_bound() {
 /// [SCRIPT-MULTIROOT] [SHARPLSP-ARCHITECTURE-PROJECTS-CSHARP-OWNING]
 #[test]
 fn a_project_source_opened_beside_a_picked_app_never_replaces_it() {
+    a_project_source_leaves_the_picked_app(false);
+}
+
+/// The same with the app's folder, which holds no project, open as the root
+/// first: picking the app ends the folder's trade of itself for a project.
+#[test]
+fn a_project_source_opened_beside_an_app_picked_in_a_projectless_folder_never_replaces_it() {
+    a_project_source_leaves_the_picked_app(true);
+}
+
+/// Pick a packaged app, with or without its folder open first, then open a
+/// source a restored project owns, and prove the app stays loaded and bound.
+fn a_project_source_leaves_the_picked_app(folder_is_root: bool) {
     require_dotnet();
     let (project, _root, owned_uri, owned_source) = create_test_workspace();
     let restored = std::process::Command::new("dotnet")
@@ -217,7 +230,11 @@ fn a_project_source_opened_beside_a_picked_app_never_replaces_it() {
     assert!(restored.success(), "the owning project restores");
     let folder = tempfile::tempdir().expect("folder of file-based apps");
     let mut client = LspClient::spawn_in(Stdio::null(), Some(folder.path()));
-    assert_rpc_ok(&client.initialize(), "initialize with no folder");
+    let root = folder_is_root.then(|| json!(path_to_file_uri(folder.path())));
+    assert_rpc_ok(
+        &client.initialize_with_root(root.unwrap_or(Value::Null)),
+        "initialize with the app's folder as the root, or none",
+    );
 
     // Interaction 1 — the packaged app is picked, opened and binds its package.
     let packaged_uri = open_bound_packaged_app(&mut client, folder.path());
@@ -244,6 +261,88 @@ fn a_project_source_opened_beside_a_picked_app_never_replaces_it() {
             .is_some_and(|text| text.contains("Missing"))),
         "the edit reaches the app's own compilation: {errors:?}"
     );
+
+    client.shutdown_and_exit();
+    client.wait_with_timeout();
+}
+
+/// A pick that fails to load — here an app the compiler cannot read — leaves
+/// a project-less folder loading each later app it opens, as before the pick
+/// (#673). [SCRIPT-DEGRADE]
+#[cfg(unix)]
+#[test]
+fn a_failed_pick_in_a_folder_with_no_project_keeps_loading_its_apps() {
+    use std::os::unix::fs::PermissionsExt;
+    require_dotnet();
+    let folder = tempfile::tempdir().expect("folder of file-based apps");
+    let first = write_app(folder.path(), 0);
+    let unreadable = folder.path().join("Unreadable.cs");
+    std::fs::write(&unreadable, "System.Console.WriteLine(9);\n").expect("write app");
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000))
+        .expect("make the app unreadable");
+    assert!(
+        std::fs::read(&unreadable).is_err(),
+        "the picked app must be unreadable to this user, or the pick cannot fail"
+    );
+    let mut client = LspClient::spawn_in(Stdio::null(), Some(folder.path()));
+    let root = path_to_file_uri(folder.path());
+    assert_rpc_ok(
+        &client.initialize_with_root(json!(root)),
+        "initialize on the folder",
+    );
+
+    // Interaction 1 — the folder's first app loads.
+    client.open_document(&first.0, &first.1);
+    let hover = poll_hover_until_ready(&mut client, &first.0, 0, 10, Duration::from_secs(90));
+    assert!(
+        hover["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("Console"))
+    );
+
+    // Interaction 2 — the user picks an app the compiler cannot read.
+    let picked = client.request(
+        "sharplsp/loadSolution",
+        json!({ "solutionPath": unreadable.to_string_lossy() }),
+    );
+    assert!(picked.get("id").is_some(), "the pick is answered: {picked}");
+    // A pull waits out the pick's load, so the failed open has settled before
+    // the next app opens; the app loaded before it is untouched.
+    let kept = poll_error_diagnostics_until(
+        &mut client,
+        &first.0,
+        "the first app after the failed pick",
+        Duration::from_mins(1),
+        <[Value]>::is_empty,
+    );
+    assert!(
+        kept.is_empty(),
+        "the failed pick leaves the first app clean"
+    );
+
+    // Interaction 3 — the next app opened in the folder still loads and compiles.
+    let second = write_app(folder.path(), 1);
+    client.open_document(&second.0, &second.1);
+    let hover = poll_hover_until_ready(&mut client, &second.0, 0, 10, Duration::from_secs(90));
+    assert!(
+        hover["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains("Console")),
+        "a later app still loads: {hover}"
+    );
+    let errors = poll_error_diagnostics_until(
+        &mut client,
+        &second.0,
+        "the later app",
+        Duration::from_mins(1),
+        <[Value]>::is_empty,
+    );
+    assert!(
+        errors.is_empty(),
+        "the later app compiles clean: {errors:?}"
+    );
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o644))
+        .expect("restore permissions for cleanup");
 
     client.shutdown_and_exit();
     client.wait_with_timeout();

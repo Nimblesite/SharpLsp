@@ -26,7 +26,12 @@ import {
   removeDirRecursive,
   requireWorkspaceRoot,
 } from './test-helpers';
-import { DEBUG_SESSION_MS, FIXTURE_BUILD_MS, POLL_INTERVAL_MS } from './test-timeouts';
+import {
+  DEBUG_SESSION_MS,
+  FIXTURE_BUILD_MS,
+  POLL_INTERVAL_MS,
+  PROCESS_START_MS,
+} from './test-timeouts';
 
 /** The Blazor WebAssembly fixture in the repository. */
 const SOURCE = path.resolve(__dirname, '../../../../../sharplsp/tests/fixtures/blazor-wasm');
@@ -60,7 +65,12 @@ async function writeFixture(root: string): Promise<void> {
   await dotnet(['build', '--nologo'], root);
 }
 
-/** An HTTP status for `url`, or undefined when nothing answers. */
+/**
+ * An HTTP status for `url`, or undefined when nothing answers. The DevServer
+ * starts its debug proxy PROCESS on the first `/_framework/debug` request, so
+ * that request waits a process start: a cold Windows agent overran a 5-second
+ * wait while the server was listening.
+ */
 function statusOf(url: string): Promise<number | undefined> {
   return new Promise((resolve) => {
     const request = http.get(url, (response) => {
@@ -70,7 +80,7 @@ function statusOf(url: string): Promise<number | undefined> {
     request.on('error', () => {
       resolve(undefined);
     });
-    request.setTimeout(5_000, () => {
+    request.setTimeout(PROCESS_START_MS, () => {
       request.destroy();
       resolve(undefined);
     });

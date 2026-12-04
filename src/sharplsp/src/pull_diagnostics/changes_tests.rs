@@ -417,6 +417,44 @@ mod contract {
         Ok(())
     }
 
+    /// A picked solution whose open finishes after the policy changed leaves the
+    /// compiler on the live policy, never the one captured when it was picked:
+    /// a stale opt-in restored the next pick despite an opt-out. [DIAG-RESTORE] [DIAG-CONFIG]
+    #[test]
+    fn a_pick_finishing_after_a_policy_change_keeps_the_live_policy() -> Result<()> {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let compiler = Fake::connect(&runtime, answering(empty()));
+        pull_session(&runtime, &compiler)?;
+        for live in [false, true, false] {
+            let captured = state::configuration()?;
+            let changed = DiagnosticsConfig {
+                auto_restore_on_open: live,
+                analyzers_enabled: live,
+                ..captured.clone()
+            };
+            state::configure(&changed)?;
+            let mark = compiler.mark()?;
+            let (sender, _receiver) = crossbeam_channel::unbounded();
+            let picked = Arc::clone(&compiler.manager);
+            let vfs = Arc::new(Vfs::new());
+            runtime.block_on(crate::solution_load::open_solution(
+                picked,
+                "/w/Picked.sln",
+                sender,
+                vfs,
+            ));
+            assert_eq!(compiler.opened(mark)?, ["/w/Picked.sln"], "the pick opens");
+            let configured = compiler.since(mark, "diagnostics/configure")?;
+            let (analyzers, _, restores, _, _) =
+                rmp_serde::from_slice::<(bool, bool, bool, u64, Vec<String>)>(
+                    configured.last().context("the pick configures")?,
+                )?;
+            assert_eq!(restores, live, "the compiler keeps the live restore policy");
+            assert_eq!(analyzers, live, "and the live analyzer policy");
+        }
+        Ok(())
+    }
+
     /// A batch of `changes`, with the restore requirement the watcher computes.
     fn batch_of(changes: &[FileEvent]) -> Result<ReloadBatch> {
         Ok(ReloadBatch {

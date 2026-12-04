@@ -1088,7 +1088,7 @@ Stable toolchain. Cross-compilation targets must be added via `dtolnay/rust-tool
 
 ### [DIST-CI-RUST-SHARDS] Rust Test Shards
 
-The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (2) nextest **hash partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition hash:<n>/<count>`), run as the `test-rust` job matrix.
+The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (4) nextest **hash partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition hash:<n>/<count>`), run as the `test-rust` job matrix.
 
 Invariants:
 
