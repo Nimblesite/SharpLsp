@@ -1,8 +1,4 @@
 //! What the push gate keeps after a document closes. [DIAG-PUSH-GATE]
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 
 use super::*;
 

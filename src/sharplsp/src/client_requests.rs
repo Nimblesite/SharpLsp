@@ -44,10 +44,6 @@ pub fn deliver(response: &Response) -> bool {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
 

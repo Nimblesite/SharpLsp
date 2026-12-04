@@ -177,7 +177,7 @@ pub mod inventory_pos {
 /// duration of the test — dropping it deletes the temp directory.
 pub struct FixAllWorkspace {
     /// Owns the temp directory backing the workspace.
-    pub tmp: tempfile::TempDir,
+    pub _tmp: tempfile::TempDir,
     /// Canonicalized workspace root.
     pub root: PathBuf,
 }
@@ -189,18 +189,6 @@ impl FixAllWorkspace {
 
     pub fn inventory_path(&self) -> PathBuf {
         self.core_path("Inventory.cs")
-    }
-
-    pub fn warehouse_path(&self) -> PathBuf {
-        self.core_path("Warehouse.cs")
-    }
-
-    pub fn settings_path(&self) -> PathBuf {
-        self.core_path("Settings.cs")
-    }
-
-    pub fn invoice_path(&self) -> PathBuf {
-        self.root.join("Billing").join("Invoice.cs")
     }
 
     fn core_path(&self, name: &str) -> PathBuf {
@@ -218,7 +206,7 @@ pub fn create_fixall_workspace() -> FixAllWorkspace {
     // Restoring Billing restores Core transitively via the ProjectReference.
     restore_project(&tmp.path().join("Billing"));
     let root = std::fs::canonicalize(tmp.path()).unwrap();
-    FixAllWorkspace { tmp, root }
+    FixAllWorkspace { _tmp: tmp, root }
 }
 
 /// Promoting the var styles is what makes IDE0007 report, so the fix — with its

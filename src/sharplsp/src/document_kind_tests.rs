@@ -1,9 +1,5 @@
 //! Every row of the [SCRIPT-DETECT] table and every stop of the [SCRIPT-CONE]
 //! walk, on real directories.
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 
 use std::path::{Path, PathBuf};
 

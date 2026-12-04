@@ -63,10 +63,6 @@ fn first_visit(dir: &Path, walked: &mut HashSet<PathBuf>) -> bool {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
 

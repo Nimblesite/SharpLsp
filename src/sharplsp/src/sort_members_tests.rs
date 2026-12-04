@@ -1,8 +1,4 @@
 //! Member sorting tests for `sharplsp/sortMembers`.
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 
 use super::*;
 

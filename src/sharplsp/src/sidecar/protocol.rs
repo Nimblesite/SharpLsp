@@ -31,10 +31,6 @@ impl Envelope {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     // Contract tests for [SIDECAR-IPC-FRAMING].
     use super::*;

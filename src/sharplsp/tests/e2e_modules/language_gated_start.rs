@@ -195,7 +195,7 @@ fn workspace_until(
     let mut traffic = Vec::new();
     loop {
         let params = json!({"previousResultIds":[]});
-        let response = completed_pull(client, "workspace/diagnostic", params, &mut traffic);
+        let response = completed_pull(client, "workspace/diagnostic", &params, &mut traffic);
         let items = workspace_reports(&response).to_vec();
         if done(&items) {
             return items;
@@ -263,6 +263,58 @@ fn switching_to_an_fsharp_solution_drops_the_previous_csharp_solution() {
         running(&client, FSHARP),
         1,
         "FCS serves the picked solution"
+    );
+    close(client);
+}
+
+const OUTSIDE_SLN: &str = r#"<Solution><Project Path="../src/App/App.csproj" /></Solution>"#;
+const CONFIG: &str = "[csharp]\nsolution_path = \"build/All.slnx\"\n";
+
+#[test]
+fn a_configured_solution_whose_projects_sit_outside_its_folder_still_opens_eagerly() {
+    require_dotnet();
+    // `build/All.slnx` lists `../src/App/App.csproj`: no code beside the solution.
+    let (_dir, root) = workspace(&[
+        ("sharplsp.toml", CONFIG),
+        ("build/All.slnx", OUTSIDE_SLN),
+        ("src/App/App.csproj", CSPROJ),
+        ("src/App/Library.cs", CS_LIB),
+    ]);
+    let client = opened(&root);
+
+    // Interaction 1 — with no document open, the configured solution loads as
+    // it did in v0.37.0: Roslyn starts for it, FCS does not.
+    std::thread::sleep(SETTLE);
+    assert_eq!(
+        running(&client, CSHARP),
+        1,
+        "the configured C# solution opens before any document"
+    );
+    assert_eq!(running(&client, FSHARP), 0, "#662: no F# project, no FCS");
+    let mut client = client;
+
+    // Interaction 2 — the solution's project answers for a document under `src`.
+    let uri = path_to_file_uri(&root.join("src/App/Library.cs"));
+    client.open_document(&uri, CS_LIB);
+    let text = hover_answered(&mut client, &uri, 1, 48);
+    assert!(
+        text.contains("Value"),
+        "Roslyn answers from the solution: {text}"
+    );
+    assert_eq!(running(&client, CSHARP), 1, "still the one C# compiler");
+
+    // Interaction 3 — the editor picks the same solution: it reloads in Roslyn
+    // rather than starting no compiler at all.
+    pick(&mut client, &root.join("build/All.slnx"));
+    let text = hover_answered(&mut client, &uri, 1, 48);
+    assert!(
+        text.contains("Value"),
+        "the picked solution still answers: {text}"
+    );
+    assert_eq!(
+        running(&client, CSHARP),
+        1,
+        "the pick reopens the one Roslyn"
     );
     close(client);
 }

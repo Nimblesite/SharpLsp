@@ -218,10 +218,6 @@ fn send_refresh(sender: &crossbeam_channel::Sender<Message>, method: &str) -> Re
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::unwrap_used,
-        reason = "test code — a serialization contract violation must fail the test"
-    )]
 
     use super::*;
 

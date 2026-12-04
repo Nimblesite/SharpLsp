@@ -1,8 +1,4 @@
 //! Unit tests of the host's one path module. Implements [SHARPLSP-ARCHITECTURE-PATHS].
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 
 use super::*;
 

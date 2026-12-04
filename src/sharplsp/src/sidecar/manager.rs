@@ -26,10 +26,6 @@ mod shutdown;
 mod warm_up;
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod arrival_order_tests;
 
 #[cfg(test)]

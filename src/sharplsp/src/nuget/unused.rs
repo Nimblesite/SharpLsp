@@ -91,10 +91,6 @@ fn first_segment(rest: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
 

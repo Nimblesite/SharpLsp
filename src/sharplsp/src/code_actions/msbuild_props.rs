@@ -197,10 +197,6 @@ fn write_new_property_group(writer: &mut Writer<Vec<u8>>, name: &str, value: &st
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
 

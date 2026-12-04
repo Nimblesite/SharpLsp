@@ -143,6 +143,12 @@ async fn open_and_follow_up(
 pub(crate) struct OpenedWorkspace {
     /// The solution, project, folder or file the last open sent.
     pub(crate) target: Option<String>,
+    /// When the last open began: every input written before it was read by
+    /// that open, so a watcher event for one reloads nothing. [DIAG-LSP-REFRESH]
+    pub(crate) started: Option<SystemTime>,
+    /// The project and configuration files that open read, by content, so a
+    /// restored timestamp never hides an edit. [DIAG-LSP-REFRESH]
+    pub(crate) read: std::collections::HashMap<String, u64>,
     /// When the last open completed: restore outputs written before it were
     /// consumed by that open's own restore. [DIAG-RESTORE]
     pub(crate) settled: Option<SystemTime>,
@@ -164,6 +170,7 @@ pub(crate) async fn open_workspace_locked(
     restore_stale_inputs: bool,
 ) -> Result<()> {
     opened.target = Some(target.to_owned());
+    opened.started = Some(SystemTime::now());
     let config = crate::pull_diagnostics::state::configuration()?;
     configure_diagnostics(
         sidecar,
@@ -175,6 +182,7 @@ pub(crate) async fn open_workspace_locked(
     drop(sidecar.request("workspace/open", payload).await?);
     opened.settled = Some(SystemTime::now());
     sidecar.workspace_opened();
+    opened.read = crate::pull_diagnostics::read_inputs(sidecar, target).await;
     info!("Workspace opened in {} sidecar", sidecar.name());
     Ok(())
 }
@@ -345,17 +353,20 @@ impl SolutionChoice {
     /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] and
     /// [PERF-PROGRESSIVE-LOAD].
     ///
-    /// A compiler whose language has no code in the configured solution's folder,
-    /// or under the root, opens nothing and so never spawns; its first document
-    /// starts it lazily ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
+    /// A compiler whose language has no code for the configured solution
+    /// ([`crate::workspace_targets::solution_languages`]) or under the root opens
+    /// nothing and so never spawns; its first document starts it lazily
+    /// ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
         let [csharp, fsharp] = self.workspace_targets();
-        let (roslyn, fcs) = self
-            .configured()
-            .or(self.root.as_ref())
-            .map_or((false, false), |target| {
-                crate::workspace_targets::languages_of(target)
-            });
+        let (roslyn, fcs) = match self.configured() {
+            Some(solution) => {
+                crate::workspace_targets::solution_languages(solution, self.root.as_deref())
+            }
+            None => self.root.as_ref().map_or((false, false), |root| {
+                crate::workspace_targets::languages_of(root)
+            }),
+        };
         [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
     }
 

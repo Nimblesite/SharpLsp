@@ -140,10 +140,6 @@ async fn exits_on_its_own(name: &str, child: &mut Child, remaining: Duration) ->
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use std::process::Stdio;
 

@@ -414,11 +414,6 @@ fn push_file_replace(
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
     use crate::code_actions::rules_generated::find_association;

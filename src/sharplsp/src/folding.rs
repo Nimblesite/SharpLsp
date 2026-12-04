@@ -226,10 +226,6 @@ fn is_structural(kind: &str) -> bool {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::*;
     use crate::tree_sitter_parse::{LangId, TsParsers};

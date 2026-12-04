@@ -463,9 +463,4 @@ async fn created(sender: &Sender<Message>) -> Option<Value> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests;

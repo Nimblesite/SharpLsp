@@ -157,11 +157,6 @@ fn fuzzy_match_subsequence(name: &str, query: &str) -> bool {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "test assertions on deterministic inputs"
-)]
 mod tests {
     use super::*;
 

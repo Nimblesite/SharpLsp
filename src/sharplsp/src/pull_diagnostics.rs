@@ -20,6 +20,8 @@ mod relevance;
 pub(crate) mod requests;
 pub(crate) mod state;
 
+pub(crate) use relevance::read_inputs;
+
 /// Source metadata; enumeration never eagerly compiles the solution.
 #[derive(Deserialize)]
 pub(crate) struct DiagnosticDocument {

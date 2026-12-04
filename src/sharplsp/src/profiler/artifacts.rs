@@ -16,10 +16,6 @@ pub fn heap_graph_directory() -> PathBuf {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    reason = "test code — panics are the correct failure mode"
-)]
 mod tests {
     use super::heap_graph_directory;
     use crate::config::ProfilerConfig;

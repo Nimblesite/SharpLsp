@@ -104,7 +104,7 @@ let answer = 42
     let owned = workspace_diagnostic_support::completed_pull(
         &mut client,
         "textDocument/diagnostic",
-        json!({ "textDocument": { "uri": file_uri } }),
+        &json!({ "textDocument": { "uri": file_uri } }),
         &mut traffic,
     );
     assert_eq!(
@@ -114,7 +114,7 @@ let answer = 42
     let pulled = workspace_diagnostic_support::completed_pull(
         &mut client,
         "workspace/diagnostic",
-        json!({ "previousResultIds": [] }),
+        &json!({ "previousResultIds": [] }),
         &mut traffic,
     );
     assert!(

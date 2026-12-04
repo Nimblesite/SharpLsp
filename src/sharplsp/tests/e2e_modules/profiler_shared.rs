@@ -125,7 +125,11 @@ impl Drop for Target {
 fn command(client: &mut LspClient, name: &str, params: Value) -> Value {
     client.request(
         "workspace/executeCommand",
-        json!({ "command": format!("sharplsp.lspProfiler.{name}"), "arguments": [params] }),
+        with_member(
+            json!({ "command": format!("sharplsp.lspProfiler.{name}") }),
+            "arguments",
+            Value::Array(vec![params]),
+        ),
     )
 }
 

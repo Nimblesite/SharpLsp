@@ -2,7 +2,8 @@
 //! a touched path belongs to, so a project no compiler loaded never reloads one.
 //! [DIAG-LSP-REFRESH] [DIAG-ARCHITECTURE-SCOPE] [DIAG-RESTORE]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -105,6 +106,10 @@ struct LoadedGraph {
     files: Vec<String>,
     /// The workspace it opened; a folder discovers new projects beneath it.
     target: Option<String>,
+    /// When its last open began.
+    started: Option<SystemTime>,
+    /// The project and configuration files that open read, by content.
+    read: HashMap<String, u64>,
     /// When its last open completed.
     settled: Option<SystemTime>,
     /// The project-file kinds its language loads.
@@ -114,9 +119,10 @@ struct LoadedGraph {
 impl LoadedGraph {
     /// Read once any open in progress completes, so it is the graph it loaded.
     async fn of(sidecar: &SidecarManager, kinds: &'static [&'static str]) -> Result<Self> {
-        let (target, settled) = {
+        let (target, started, settled, read) = {
             let opened = sidecar.lock_workspace().await;
-            (opened.target.clone(), opened.settled)
+            let read = opened.read.clone();
+            (opened.target.clone(), opened.started, opened.settled, read)
         };
         let documents = super::engine_documents(sidecar).await?;
         let files: Vec<String> = documents
@@ -132,31 +138,66 @@ impl LoadedGraph {
                 .collect(),
             files,
             target,
+            started,
+            read,
             settled,
             kinds,
         })
     }
 
-    /// Whether `touched` can change what this compiler compiles.
+    /// Whether `touched` can change what this compiler compiles. What the last
+    /// open already read concerns it no more: an editor reports a freshly written
+    /// solution's files after opening it, and a reload for them retired every
+    /// offered code action (#660). A loaded source that still exists needs no
+    /// reload, since closed-file sync hands over its text. Restore outputs count
+    /// from when the open completed, since its own restore wrote them.
     fn concerns(&self, touched: &Touched) -> bool {
         match touched {
-            Touched::Graph(path) => self.loads_project_file(path),
-            Touched::Config(path) => paths::directory_of(path).is_some_and(|directory| {
-                let directory = directory.to_string_lossy();
-                self.any_project(|project| paths::path_within(&directory, project))
-            }),
-            Touched::Output(path) => {
-                paths::output_owner(path).is_some_and(|owner| {
-                    self.any_project(|project| paths::native_paths_equal(project, &owner))
-                }) && written_after(path, self.settled)
-            }
-            Touched::Moved(path) => self.any_project(|project| paths::path_within(project, path)),
-            Touched::Edited(path) => {
-                self.any_project(|project| paths::path_within(project, path))
-                    && !self.inputs.contains(&paths::comparison_key(path))
-            }
+            Touched::Output(path) => self.owns_output(path) && written_after(path, self.settled),
             Touched::Vanished(path) => self.files.iter().any(|file| paths::path_within(path, file)),
+            Touched::Graph(path) => self.loads_project_file(path) && self.unread(path),
+            Touched::Config(path) => self.configures(path) && self.unread(path),
+            Touched::Moved(path) => {
+                self.contains(path) && !(self.knows(path) && paths::exists(path))
+            }
+            Touched::Edited(path) => self.contains(path) && !self.knows(path),
         }
+    }
+
+    /// Whether the project or configuration file at `path` differs from what the
+    /// open read: other content, a write once the open began, or a file it never
+    /// read. Content, not a timestamp, decides: a restored time hides no edit.
+    fn unread(&self, path: &str) -> bool {
+        self.read
+            .get(&paths::comparison_key(path))
+            .is_none_or(|read| {
+                fingerprint(path) != Some(*read) || written_after(path, self.started)
+            })
+    }
+
+    /// Whether the compiler loaded the source or project file at `path`.
+    fn knows(&self, path: &str) -> bool {
+        self.inputs.contains(&paths::comparison_key(path))
+    }
+
+    /// Whether configuration at `path` governs one of its projects.
+    fn configures(&self, path: &str) -> bool {
+        paths::directory_of(path).is_some_and(|directory| {
+            let directory = directory.to_string_lossy();
+            self.any_project(|project| paths::path_within(&directory, project))
+        })
+    }
+
+    /// Whether `path` lies in one of its projects.
+    fn contains(&self, path: &str) -> bool {
+        self.any_project(|project| paths::path_within(project, path))
+    }
+
+    /// Whether `path` is the SDK output of a project it loaded.
+    fn owns_output(&self, path: &str) -> bool {
+        paths::output_owner(path).is_some_and(|owner| {
+            self.any_project(|project| paths::native_paths_equal(project, &owner))
+        })
     }
 
     /// Whether anything it opened or loaded changed after its last open: a source or
@@ -225,4 +266,41 @@ fn written_after(path: impl AsRef<Path>, settled: Option<SystemTime>) -> bool {
         (Ok(modified), Some(settled)) => modified > settled,
         _ => true,
     }
+}
+
+/// The content of `path` as a hash, or `None` when it cannot be read.
+fn fingerprint(path: impl AsRef<Path>) -> Option<u64> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    Some(hasher.finish())
+}
+
+/// What an open just read, by content: every project file of the graph it
+/// loaded, the solution or project it opened, and the configuration around
+/// each project. Recorded once the open completes. [DIAG-LSP-REFRESH] (#660)
+pub(crate) async fn read_inputs(sidecar: &SidecarManager, target: &str) -> HashMap<String, u64> {
+    let documents = match super::engine_documents(sidecar).await {
+        Ok(documents) => documents,
+        Err(error) => {
+            tracing::warn!(%error, "Opened inputs not fingerprinted; every watched input reloads");
+            return HashMap::new();
+        }
+    };
+    let projects = project_directories(&documents);
+    let ambient = projects
+        .iter()
+        .flat_map(|project| paths::project_ambient_inputs(Path::new(project)).collect::<Vec<_>>());
+    documents
+        .iter()
+        .map(|document| std::path::PathBuf::from(&document.project_path))
+        .chain([std::path::PathBuf::from(target)])
+        .chain(ambient)
+        .filter_map(|path| {
+            Some((
+                paths::comparison_key(&path.to_string_lossy()),
+                fingerprint(&path)?,
+            ))
+        })
+        .collect()
 }

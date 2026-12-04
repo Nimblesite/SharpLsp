@@ -137,7 +137,7 @@ fn observed_response(
 pub fn completed_pull(
     client: &mut LspClient,
     method: &str,
-    params: Value,
+    params: &Value,
     traffic: &mut Vec<Value>,
 ) -> Value {
     let deadline = std::time::Instant::now() + Duration::from_mins(1);
@@ -148,7 +148,7 @@ pub fn completed_pull(
 pub fn completed_pull_before(
     client: &mut LspClient,
     method: &str,
-    params: Value,
+    params: &Value,
     traffic: &mut Vec<Value>,
     deadline: Instant,
 ) -> Value {

@@ -10,7 +10,6 @@
     clippy::expect_used,
     reason = "test code — panics are the correct failure mode"
 )]
-#![allow(dead_code, reason = "test helper methods may be used by future tests")]
 #![expect(
     clippy::indexing_slicing,
     reason = "test code — JSON indexing panics are acceptable test failures"
@@ -20,13 +19,16 @@
     reason = "test code — panics are the correct failure mode"
 )]
 #![expect(
-    clippy::needless_pass_by_value,
-    reason = "test helper ergonomics — Value args are consumed"
-)]
-#![allow(
     clippy::too_many_lines,
-    reason = "full-stack e2e tests are inherently long"
+    reason = "repo test policy (AGENTS.md Testing): long use-case tests, 2-3 user interactions with 3+ assertions each"
 )]
+
+/// `object` with `value` moved in as its `key` member, so a JSON argument is
+/// handed on rather than copied.
+pub fn with_member(mut object: Value, key: &str, value: Value) -> Value {
+    object[key] = value;
+    object
+}
 
 // ── Infrastructure sub-modules ────────────────────────────────────
 #[path = "../support/built_binary.rs"]
@@ -46,6 +48,7 @@ pub mod session_helpers;
 pub mod build_monitor;
 pub mod call_hierarchy_tests;
 pub mod code_action_never_silent;
+pub mod code_action_watched_reload;
 pub mod code_actions_tests;
 pub mod compiler_cancellation;
 pub mod completion_acceptance;
@@ -277,12 +280,11 @@ impl LspClient {
     /// server-initiated notifications (e.g. `publishDiagnostics`).
     pub fn request(&mut self, method: &str, params: Value) -> Value {
         let id = next_id();
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }));
+        self.send(&with_member(
+            json!({"jsonrpc": "2.0", "id": id, "method": method}),
+            "params",
+            params,
+        ));
         loop {
             let msg = self.recv();
             // Notifications have no "id" field — skip them.
@@ -294,11 +296,11 @@ impl LspClient {
 
     /// Send a notification (no response expected).
     pub fn notify(&mut self, method: &str, params: Value) {
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        }));
+        self.send(&with_member(
+            json!({"jsonrpc": "2.0", "method": method}),
+            "params",
+            params,
+        ));
     }
 
     /// Perform the LSP initialize handshake (no workspace root).
@@ -316,23 +318,20 @@ impl LspClient {
     /// declares `textDocument.publishDiagnostics` is not offered the pull
     /// diagnostic provider. [DIAG-LSP-CAPABILITIES-EXCLUSIVE]
     pub fn initialize_with_capabilities(&mut self, root_uri: Value, capabilities: Value) -> Value {
-        self.initialize_with_params(json!({
-            "processId": null,
-            "capabilities": capabilities,
-            "rootUri": root_uri,
-        }))
+        let params = with_member(json!({"processId": null}), "capabilities", capabilities);
+        self.initialize_with_params(with_member(params, "rootUri", root_uri))
     }
 
     /// Perform the LSP initialize handshake sending `initializationOptions`:
     /// the editor settings a client hands over before any workspace opens.
     /// [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]
     pub fn initialize_with_options(&mut self, root_uri: Value, options: Value) -> Value {
-        self.initialize_with_params(json!({
-            "processId": null,
-            "capabilities": {},
-            "rootUri": root_uri,
-            "initializationOptions": options,
-        }))
+        let params = with_member(
+            json!({"processId": null, "capabilities": {}}),
+            "rootUri",
+            root_uri,
+        );
+        self.initialize_with_params(with_member(params, "initializationOptions", options))
     }
 
     /// Send `initialize` with `params`, then the `initialized` notification.
@@ -408,12 +407,11 @@ impl LspClient {
         params: Value,
     ) -> (Value, Vec<Value>) {
         let id = next_id();
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }));
+        self.send(&with_member(
+            json!({"jsonrpc": "2.0", "id": id, "method": method}),
+            "params",
+            params,
+        ));
         let mut notifications = Vec::new();
         loop {
             let msg = self.recv();

@@ -1,5 +1,4 @@
 #![expect(
-    clippy::unwrap_used,
     clippy::panic_in_result_fn,
     reason = "test code — panics are the correct failure mode; returning Err \
               instead would hide which condition broke"

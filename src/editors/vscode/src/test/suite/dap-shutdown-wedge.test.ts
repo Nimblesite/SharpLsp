@@ -96,6 +96,27 @@ suite('An adapter that stops answering the request to stop', () => {
       eq(driver.console(), '', 'a session that ended cleanly reports no failure');
     }));
 
+  // A stack walk the workbench asked for is in flight when the session is
+  // stopped; the adapter exits without answering it. DAP owes every request a
+  // response, and VS Code kept the ended session focused while that read
+  // stayed open, so the next attach found it still active.
+  test('a request still in flight when the adapter exits is answered for it', () =>
+    withDriver(start, BEHAVIOUR.silentStack, async (driver) => {
+      eq((await driver.request('initialize')).success, true, 'the stub is speaking DAP');
+      const walk = driver.request('stackTrace', { threadId: 1, startFrame: 0, levels: 20 });
+
+      // Interaction 1 — stop the session while the walk is unanswered.
+      eq((await driver.request('disconnect')).success, true, 'the adapter answers disconnect');
+      eq((await driver.awaitTerminated()).length, 1, "the adapter's own terminated arrived");
+
+      // Interaction 2 — the walk is answered, as a failure, exactly once.
+      const answer = await walk;
+      eq(answer.command, 'stackTrace', 'the answer is to the stack walk itself');
+      eq(answer.success, false, 'a gone adapter walked no stack: the read fails');
+      eq(driver.answers('stackTrace').length, 1, 'answered once, never twice');
+      eq(driver.events('terminated').length, 1, 'and the end was announced once');
+    }));
+
   test('a restart inside the deadline retires it along with the adapter it was owed by', () =>
     withDriver(start, BEHAVIOUR.wedge, async (driver) => {
       eq((await driver.request('initialize')).success, true, 'the stub is speaking DAP');
