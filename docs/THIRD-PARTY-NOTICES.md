@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-SharpLsp is licensed under the MIT License (see [LICENSE](LICENSE), © 2026
+SharpLsp is licensed under the MIT License (see [LICENSE](../LICENSE), © 2026
 Christian Findlay). It **bundles and/or links** third-party components. This
 file acknowledges those components and their licenses, as required by their
 terms. All bundled licenses are permissive (MIT, Apache-2.0, BSD) and compatible
@@ -160,7 +160,7 @@ dependency with an incompatible or unstated license fails CI:
   allowlist.
 - **npm (extension):** `license-checker --onlyAllow 'MIT;Apache-2.0;BSD-2-Clause;BSD-3-Clause;ISC'`.
 
-Tracked as follow-up work in [DISTRIBUTION-PLAN](docs/plans/DISTRIBUTION-PLAN.md).
+Tracked as follow-up work in [DISTRIBUTION-PLAN](plans/DISTRIBUTION-PLAN.md).
 
 ---
 
