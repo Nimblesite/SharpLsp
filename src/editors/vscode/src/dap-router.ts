@@ -479,7 +479,11 @@ export class DapRouter
     // An adapter signalled away while it still held a debuggee never ends it:
     // the debuggee stays suspended under a debugger that is gone, so the job
     // is the router's now, exactly as when the adapter dies on its own.
-    if (this.wire.dispose()) this.debuggee.endOrphan();
+    const alive = this.wire.dispose();
+    // VS Code's stopSession reached the adapter: a session the workbench keeps
+    // after this line was ended here, and lost there (#675).
+    info(`DapRouter disposed by VS Code; netcoredbg ${alive ? 'still running' : 'already gone'}`);
+    if (alive) this.debuggee.endOrphan();
     this.emitter.dispose();
   }
 
