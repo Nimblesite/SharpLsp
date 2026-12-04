@@ -6,7 +6,6 @@ import type {
   Diagnostic,
   DocumentDiagnosticReport,
   LanguageClient,
-  WorkspaceDiagnosticReport,
 } from 'vscode-languageclient/node';
 import {
   ACCURACY_CASES,
@@ -14,7 +13,9 @@ import {
   assertFileStillClosed,
   assertFullDiagnosticReport,
   describeWorkspaceReport,
+  firstDiagnosticReport,
   teardownAccuracyFixture,
+  workspaceReport,
   type AccuracyFixture,
 } from './diagnostic-accuracy-fixtures';
 import { diagnosticCode } from './document-anchors';
@@ -83,9 +84,13 @@ async function assertPolicyTruth(
   errors: number,
   warnings: number,
 ): Promise<void> {
-  const direct = await client.sendRequest<DocumentDiagnosticReport>('textDocument/diagnostic', {
-    textDocument: { uri: fixture.closedUri.toString() },
-  });
+  // The editor pulls the same document after each settings change, so a raw pull
+  // can be superseded; only that ServerCancelled + retriggerRequest answer is retried.
+  const direct = await firstDiagnosticReport<DocumentDiagnosticReport>(
+    client,
+    'textDocument/diagnostic',
+    { textDocument: { uri: fixture.closedUri.toString() } },
+  );
   assertFullDiagnosticReport(direct);
   assertPolicyDiagnostics(fixture, direct.items, errors, warnings);
   await assertWorkspacePolicy(fixture, client, errors, warnings);
@@ -105,9 +110,7 @@ async function assertWorkspacePolicy(
   errors: number,
   warnings: number,
 ): Promise<void> {
-  const report = await client.sendRequest<WorkspaceDiagnosticReport>('workspace/diagnostic', {
-    previousResultIds: [],
-  });
+  const report = await workspaceReport(client);
   assert.ok(report.items.every((item) => item.kind === 'full'));
   const found = describeWorkspaceReport(report);
   const everywhere = report.items.flatMap((item) => (item.kind === 'full' ? item.items : []));

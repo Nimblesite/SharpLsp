@@ -29,6 +29,7 @@ import {
   DEBUG_TYPE_ID,
   DebugSessionRecorder,
   fakeFolder,
+  liveActiveSession,
   stopAnyDebugSession,
 } from './run-debug-kit';
 import { buildProject, isolateFromRepoMsbuild } from './run-debug-fixtures';
@@ -273,11 +274,12 @@ async function waitForSession(sessions: DebugSessionRecorder): Promise<vscode.De
 export async function stopDebuggee(): Promise<void> {
   await stopAnyDebugSession();
   // Only reached once the terminate event has already fired, so the workbench
-  // clears the active session in milliseconds. `SETTLE_MS` is the tier for a
-  // wait the workbench owns rather than a command round trip, and it keeps
-  // this pair of waits inside the teardown ceiling above.
+  // clears the active session in milliseconds, or keeps naming one that has
+  // already ended, which counts as cleared (`liveActiveSession`, #675).
+  // `SETTLE_MS` is the tier for a wait the workbench owns rather than a command
+  // round trip, and it keeps this pair of waits inside the teardown ceiling above.
   await pollUntilResult(
-    async () => vscode.debug.activeDebugSession,
+    async () => liveActiveSession(),
     (session) => session === undefined,
     SETTLE_MS,
     50,

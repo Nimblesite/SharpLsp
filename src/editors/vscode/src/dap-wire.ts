@@ -269,7 +269,7 @@ export class AdapterWire {
       this.host.onGone(`stdin closed: ${getErrorMessage(cause)}`);
     });
     child.on('exit', (code, signal) => {
-      info(`netcoredbg exited with code ${String(code)}`);
+      info(`netcoredbg exited with code ${String(code)}, signal ${String(signal)}`);
       if (this.replaced === child) return;
       // A clean protocol shutdown (the child already sent `terminated`) needs
       // no ceremony; anything else ends the session honestly.

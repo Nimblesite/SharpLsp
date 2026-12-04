@@ -264,19 +264,15 @@ let private buildsCompiling (state: FSharpWorkspaceState) (filePath: string) =
 
     Option.toList (optionsFor state filePath) @ byFramework
 
-/// Invalidate `normalizedPath` in every build that compiles it.
+/// Invalidate `normalizedPath` in every build that compiles it and the checker has built. A
+/// build not yet built reads the live buffer when it is, so it has nothing stale; notifying it
+/// built it on the request pump first, which stalled every request behind it (#678).
 let private invalidate (state: FSharpWorkspaceState) normalizedPath =
     for options in buildsCompiling state normalizedPath do
         match FSharpWorkspaceRuntime.tryProjectSourcePath options normalizedPath with
-        | Some projectPath ->
-            // The checker can build the project's incremental builder before it marks the
-            // file stale, on the request path: a slow one is logged by build. (#678)
-            let started = Diagnostics.Stopwatch.GetTimestamp()
+        | Some projectPath when FSharpWorkspaceRuntime.holdsBuilder state.Checker options <> Some false ->
             FSharpWorkspaceRuntime.notifyFileChanged state.Checker projectPath options
-            let elapsed = Diagnostics.Stopwatch.GetElapsedTime(started)
-            if elapsed > TimeSpan.FromSeconds 1.0 then
-                Log.Warning("F# invalidation of {Path} in {Project} took {Ms} ms", normalizedPath, options.ProjectFileName, int elapsed.TotalMilliseconds)
-        | None -> ()
+        | _ -> ()
 
 /// Record the editor's in-memory buffer and invalidate the file in every build that
 /// compiles it, unless the buffer is unedited and the compiler already read that very

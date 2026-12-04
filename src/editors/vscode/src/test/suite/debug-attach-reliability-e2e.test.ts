@@ -22,7 +22,7 @@ import type { DapRecorder } from './debug-dap-kit';
 import { CMD_STOP, assertStopReason } from './debug-drive-kit';
 import type { DebugFixture } from './debug-fixture-programs';
 import { assertCleanSession, stopDebuggee, useDebuggee } from './debug-suite-kit';
-import { DebugSessionRecorder } from './run-debug-kit';
+import { DebugSessionRecorder, liveActiveSession } from './run-debug-kit';
 import { eq, requireAt } from './test-helpers';
 import { DEBUG_TEST_MS } from './test-timeouts';
 
@@ -88,11 +88,7 @@ suite('Debug attach — twenty consecutive attaches', () => {
       for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
         const failure = await attachOnce({ fixture, folder, recorder, sessions });
         if (failure !== undefined) failures.push(`attempt ${String(attempt)}: ${failure}`);
-        eq(
-          vscode.debug.activeDebugSession,
-          undefined,
-          `attempt ${String(attempt)} left no session`,
-        );
+        eq(liveActiveSession(), undefined, `attempt ${String(attempt)} left no live session`);
       }
       assert.ok(
         ATTEMPTS - failures.length >= REQUIRED,
