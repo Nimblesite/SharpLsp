@@ -70,6 +70,7 @@ pub mod document_sync;
 pub mod editor_navigation;
 pub mod file_based_closure;
 pub mod filebased_diagnostics;
+pub mod filebased_folder;
 pub mod fixall_command_tests;
 pub mod fixall_enforce_files_tests;
 pub mod fixall_enforce_tests;

@@ -11,6 +11,7 @@ use tracing::{debug, info, warn};
 
 use super::exchange::CompilerRefusal;
 use super::{SidecarManager, request_budget};
+use crate::document_kind::DocumentKind;
 use crate::paths;
 use crate::pull_diagnostics::DiagnosticDocument;
 use crate::semantic::SidecarDidChangeReq;
@@ -278,7 +279,10 @@ impl SidecarManager {
                 },
             )
             .filter(|overlay| {
-                scope.is_none_or(|paths| paths.contains(&paths::comparison_key(&overlay.file_path)))
+                scope.is_none_or(|paths| {
+                    paths.contains(&paths::comparison_key(&overlay.file_path))
+                        || unowned(&overlay.file_path)
+                })
             })
             .collect()
     }
@@ -291,6 +295,21 @@ impl SidecarManager {
                 | (Some(LangId::CSharp), Some(LangId::CSharp | LangId::Razor))
         )
     }
+}
+
+/// A buffer no project owns — a file-based app, a script, a loose F# source —
+/// is never listed by a selected workspace, yet that workspace opening reset
+/// the compiler it was sent to: it is always replayed, or a folder with no
+/// project never loads the apps it holds (GitHub #673). Classified as its
+/// `didOpen` was. Implements [SCRIPT-DEGRADE] and [SCRIPT-ROUTE-LAZY].
+fn unowned(file_path: &str) -> bool {
+    matches!(
+        DocumentKind::of(std::path::Path::new(file_path), None),
+        DocumentKind::CSharpFileBasedApp
+            | DocumentKind::CSharpScript
+            | DocumentKind::FSharpScript
+            | DocumentKind::FSharpLooseSource
+    )
 }
 
 #[cfg(test)]
