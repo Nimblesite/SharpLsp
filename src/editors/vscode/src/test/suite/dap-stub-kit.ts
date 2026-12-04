@@ -61,6 +61,11 @@ export const BEHAVIOUR = {
   coldStart: 'coldStart',
   /** Refuses every `configurationDone`: a runtime that never starts in time. */
   coldStartAlways: 'coldStartAlways',
+  /**
+   * Never answers `stackTrace`, then honours `disconnect` and exits: netcoredbg
+   * torn down while a stack walk the client asked for is still in flight.
+   */
+  silentStack: 'silentStack',
 } as const;
 
 /** netcoredbg's answer when it cannot evaluate the exception object (#496). */
@@ -173,6 +178,9 @@ let main _argv =
                 send {| \`\`type\`\` = "response"; seq = 0; request_seq = requestSeq; command = command; success = false; message = "${STARTUP_REFUSAL}"; body = {| |} |}
             // #496: the exception object could not be evaluated on this stop,
             // so exceptionInfo names the module but carries no message
+            // silentStack: the stack walk is still in flight when the session ends
+            elif behaviour = "${BEHAVIOUR.silentStack}" && command = "stackTrace" then
+                ()
             elif hidesExceptionMessage && command = "exceptionInfo" then
                 send {| \`\`type\`\` = "response"; seq = 0; request_seq = requestSeq; command = command; success = true; body = {| description = "${UNKNOWN_MODULE_DESCRIPTION}"; details = {| typeName = "System.ApplicationException"; stackTrace = "" |} |} |}
             elif hidesExceptionMessage && command = "stackTrace" then
@@ -191,6 +199,8 @@ let main _argv =
                 send {| \`\`type\`\` = "event"; seq = 0; event = "stopped"; body = {| reason = "exception"; threadId = 7; text = "${UNKNOWN_MODULE_DESCRIPTION}" |} |}
             if behaviour <> "${BEHAVIOUR.wedge}" && (command = "terminate" || command = "disconnect") then
                 send {| \`\`type\`\` = "event"; seq = 0; event = "terminated"; body = {| |} |}
+            // silentStack: gone once the disconnect is answered
+            if behaviour = "${BEHAVIOUR.silentStack}" && command = "disconnect" then exit 0
             // wedge: and then nothing — no exited, no terminated, and the process stays up
     0
 `;

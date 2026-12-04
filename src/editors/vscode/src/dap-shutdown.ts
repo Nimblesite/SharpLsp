@@ -73,21 +73,30 @@ export class ShutdownDeadline {
 }
 
 /**
- * The stop requests the client sent that no response has answered yet.
+ * The client requests that no response has answered yet: every stop request,
+ * and every request forwarded to the adapter.
  *
  * netcoredbg on Windows exits by itself once its debuggee has ended, so the
  * `disconnect` VS Code sends in reply to `terminated` can reach a process that
  * never answers it. VS Code holds the session until its own disconnect timeout
  * gives up: a launch made meanwhile found the dead session still active, and a
- * breakpoint edit reached an adapter that refused it. An adapter that is gone
- * IS the stopped state, so whatever it still owed is answered for it.
+ * breakpoint edit reached an adapter that refused it. A stack walk still in
+ * flight when the adapter exits is never answered either, and VS Code kept the
+ * ended session focused while that read stayed open. An adapter that is gone
+ * IS the stopped state, so whatever it still owed is answered for it: a stop
+ * succeeds, anything else fails. DAP owes every request a response.
  */
-export class UnansweredStops {
+export class UnansweredRequests {
   private readonly owed = new Map<number, DapMessage>();
 
   /** Owe an answer to `message` when it asks to stop. */
   public expect(message: DapMessage): void {
-    if (asksToStop(message)) this.owed.set(Number(message.seq ?? -1), message);
+    if (asksToStop(message)) this.owe(message);
+  }
+
+  /** Owe an answer to a request the adapter now holds. */
+  public owe(message: DapMessage): void {
+    if (message.type === 'request') this.owed.set(Number(message.seq ?? -1), message);
   }
 
   /** A response reached the client; the request it answers is owed nothing. */
@@ -95,7 +104,7 @@ export class UnansweredStops {
     if (message.type === 'response') this.owed.delete(Number(message.request_seq ?? -1));
   }
 
-  /** Hand each stop request still owed to `answer`, once. */
+  /** Hand each request still owed to `answer`, once. */
   public settle(answer: (message: DapMessage) => void): void {
     const owed = [...this.owed.values()];
     this.owed.clear();

@@ -20,7 +20,12 @@ import { enrichResponse, withEventCapabilities } from './dap-caps';
 import { HandleNamespace } from './dap-namespace';
 import { AdapterWire } from './dap-wire';
 import { LaunchedDebuggee } from './dap-debuggee';
-import { SHUTDOWN_DEADLINE_MS, ShutdownDeadline, UnansweredStops } from './dap-shutdown';
+import {
+  SHUTDOWN_DEADLINE_MS,
+  ShutdownDeadline,
+  UnansweredRequests,
+  asksToStop,
+} from './dap-shutdown';
 import { belongsToUserCode, carriesUserCode } from './dap-statement';
 import { VariableExpander } from './dap-variables';
 import { DapHotReload } from './dap-hot-reload';
@@ -154,7 +159,7 @@ export class DapRouter
   /** The end a stop request is owed; fires when the adapter wedges instead. */
   private readonly shutdown: ShutdownDeadline;
   /** Stop requests the adapter has not answered; settled if it dies first. */
-  private readonly unansweredStops = new UnansweredStops();
+  private readonly unanswered = new UnansweredRequests();
   /** True once the session is being torn down; nothing may fire or write. */
   private disposed = false;
   /** The child's latest advertised capabilities, from `capabilities` events. */
@@ -256,8 +261,8 @@ export class DapRouter
     this.closed = true;
     this.shutdown.cancel();
     this.correlator.failAll(why ?? 'exited');
-    this.unansweredStops.settle((message) => {
-      this.respondTo(message, true, {});
+    this.unanswered.settle((message) => {
+      this.respondTo(message, asksToStop(message), {});
     });
     if (why === undefined || this.disposed) return;
     this.debuggee.endOrphan();
@@ -324,7 +329,7 @@ export class DapRouter
     // without arming would leave a stop it failed to finish owing nothing.
     this.shutdown.armFor(message);
     if (this.cancelPendingTerminal(message, command)) return;
-    this.unansweredStops.expect(message);
+    this.unanswered.expect(message);
     if (process.env.SHARPLSP_DAP_TRACE === '1' && command !== '') {
       traceInfo(`[dap->] ${command} ${JSON.stringify(args ?? {}).slice(0, TRACE_PAYLOAD_CHARS)}`);
     }
@@ -350,6 +355,7 @@ export class DapRouter
       this.stepper.begin(msg, command, Number(args?.threadId ?? 0));
       return;
     }
+    this.unanswered.owe(msg);
     this.write(this.handles.translateRequestArguments(retarget(msg)));
   }
 
@@ -533,7 +539,7 @@ export class DapRouter
    */
   private emitOutbound(message: DapMessage): void {
     const outbound = withRefusalReason(message);
-    this.unansweredStops.observe(outbound);
+    this.unanswered.observe(outbound);
     if (process.env.SHARPLSP_DAP_TRACE === '1') {
       traceInfo(
         `[dap=>] ${String(outbound.command ?? outbound.event ?? outbound.type)} seq=${String(outbound.seq)} rs=${String(outbound.request_seq)} ok=${String(outbound.success)} msg=${JSON.stringify(outbound.message ?? '')} ${JSON.stringify(outbound.body ?? {}).slice(0, TRACE_PAYLOAD_CHARS)}`,
