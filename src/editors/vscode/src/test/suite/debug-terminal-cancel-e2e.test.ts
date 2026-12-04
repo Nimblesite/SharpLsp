@@ -30,9 +30,15 @@ function assertCancelledSession(driver: LiveRouter): void {
 for (const language of ['fsharp', 'csharp'] as const) {
   suite(`Pending terminal cancellation — ${language}`, () => {
     const debuggee = useDebuggee(`debug-cancel-${language}-`, language);
-    for (const configureExceptionsFirst of [false, true]) {
+    // VS Code sends function then exception breakpoints before configurationDone;
+    // each one arriving during the respawn is owed exactly one answer.
+    for (const configureFirst of [
+      [],
+      ['setExceptionBreakpoints'],
+      ['setFunctionBreakpoints', 'setExceptionBreakpoints'],
+    ]) {
       debugTest(
-        `terminal fallback answers configuration received during respawn exactly once (exceptions first: ${configureExceptionsFirst})`,
+        `terminal fallback answers configuration received during respawn exactly once (first: ${configureFirst.join(', ') || 'none'})`,
         debuggee,
         async () => {
           const driver = new LiveRouter();
@@ -47,12 +53,22 @@ for (const language of ['fsharp', 'csharp'] as const) {
               console: 'integratedTerminal',
             });
             const reverse = terminalRequest(driver);
+            // VS Code configures while the terminal request is still unanswered.
+            const configuring = configureFirst.map((command) =>
+              driver.request(
+                command,
+                command === 'setFunctionBreakpoints' ? { breakpoints: [] } : { filters: [] },
+              ),
+            );
             driver.answerReverse(reverse, false);
-            if (configureExceptionsFirst)
+            for (const [index, answer] of (await Promise.all(configuring)).entries()) {
+              const command = configureFirst[index] ?? '';
               assert.equal(
-                (await driver.request('setExceptionBreakpoints', { filters: [] })).success,
+                answer.success,
                 true,
+                `${command} during respawn: ${JSON.stringify(answer)}`,
               );
+            }
             const configured = await driver.request('configurationDone');
             assert.equal(configured.success, true, JSON.stringify(configured));
             const pid = await driver.launchedPid();
@@ -68,6 +84,12 @@ for (const language of ['fsharp', 'csharp'] as const) {
               1,
               'configuration is sent and answered once across the adapter replacement',
             );
+            for (const command of configureFirst) {
+              const replies = driver
+                .traffic()
+                .filter((message) => message.type === 'response' && message.command === command);
+              assert.equal(replies.length, 1, `${command} is answered once across the replacement`);
+            }
             assert.equal(
               (await driver.request('disconnect', { terminateDebuggee: true })).success,
               true,

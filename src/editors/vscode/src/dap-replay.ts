@@ -24,6 +24,7 @@ const TERMINAL_KINDS = new Map<string, 'integrated' | 'external'>([
 ]);
 const CONFIGURATION_COMMANDS = new Set([
   'setBreakpoints',
+  'setFunctionBreakpoints',
   'setExceptionBreakpoints',
   'configurationDone',
 ]);
@@ -49,6 +50,7 @@ export class SessionReplayer {
   private initializeMessage?: DapMessage;
   private launchMessage?: DapMessage;
   private readonly breakpointRequests = new Map<string, DapMessage>();
+  private functionBreakpointsMessage?: DapMessage;
   private exceptionMessage?: DapMessage;
   private configurationDoneMessage?: DapMessage;
   private readonly pendingConfiguration = new Set<number>();
@@ -84,6 +86,8 @@ export class SessionReplayer {
       this.launchMessage = message;
     } else if (command === 'setBreakpoints' && breakpointPath !== undefined) {
       this.breakpointRequests.set(breakpointPath, message);
+    } else if (command === 'setFunctionBreakpoints') {
+      this.functionBreakpointsMessage = message;
     } else if (command === 'setExceptionBreakpoints') {
       this.exceptionMessage = message;
     } else if (command === 'configurationDone') {
@@ -258,6 +262,7 @@ export class SessionReplayer {
   public replayConfiguration(): void {
     const messages = [
       ...this.breakpointRequests.values(),
+      this.functionBreakpointsMessage,
       this.exceptionMessage,
       this.configurationDoneMessage,
     ];
