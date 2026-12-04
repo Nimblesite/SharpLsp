@@ -26,8 +26,8 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 
 - **No SharpLsp code is "legacy".** Code not matching the specs is deleted, never copied; move files, don't duplicate
 - **Screens are 100% reactive**; extensions manage state with Signals
-- 📏 Area rules live in [`.claude/rules/`](.claude/rules/) (Rust, .NET sidecars, VS Code, website, logging, Deslop, docs) — every agent reads the ones for the files it touches
-- ♻️ **Zero duplication.** Run Deslop ([`.claude/rules/duplication.md`](.claude/rules/duplication.md)) before adding code and after editing
+- 📏 Area rules live in [`.agents/rules/`](.agents/rules/) (Rust, .NET sidecars, VS Code, website, logging, Deslop, docs) — every agent reads the ones for the files it touches
+- ♻️ **Zero duplication.** Run Deslop ([`.agents/rules/duplication.md`](.agents/rules/duplication.md)) before adding code and after editing
 - 💰 **Minimize GitHub Actions spend**
 - 🛤️ **ALL PATH HANDLING IS CENTRALIZED IN ONE PLACE PER TIER, FOR EVERY OS, WITH ZERO DUPLICATION.** No OS-specific path logic anywhere else
 - **One path module per tier** [SHARPLSP-ARCHITECTURE-PATHS]: `SharpLsp.Sidecar.Common.NativePaths`, `src/sharplsp/src/paths.rs`,
@@ -69,11 +69,11 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 - Branches: `feature/[ISSUE]-[slug]`, `fix/[ISSUE]-[slug]`, `chore/[slug]`, `release/[semver]`
 - 📦 **Videos and files over 4 MB go in Git LFS**: rule in root `.gitattributes`, verify with `git lfs ls-files`; migrate committed ones with `git lfs migrate import --no-rewrite <path>`, *never* rewriting `main`. LFS workflows check out with `lfs: true`
 - 🐞 File a bug issue for each release bug
-- 🚫 **Auto memory is ILLEGAL** (`autoMemoryEnabled: false`, never re-enable it). Persistent rules land only via a reviewed PR to this file or `.claude/rules/`
+- 🚫 **Auto memory is ILLEGAL** (`autoMemoryEnabled: false`, never re-enable it). Persistent rules land only via a reviewed PR to this file or `.agents/rules/`
 
 # 📚 Specs
 
-`docs/specs/` is the source of truth; `docs/plans/` the backlog. **Read the relevant spec before a feature**, tick its plan as you go, and cite spec IDs in implementing code and tests (`// Implements [AUTH-TOKEN-VERIFY]`). Details: [`.claude/rules/docs.md`](.claude/rules/docs.md)
+`docs/specs/` is the source of truth; `docs/plans/` the backlog. **Read the relevant spec before a feature**, tick its plan as you go, and cite spec IDs in implementing code and tests (`// Implements [AUTH-TOKEN-VERIFY]`). Details: [`.agents/rules/docs.md`](.agents/rules/docs.md)
 
 # 🏗️ Architecture
 
