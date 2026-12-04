@@ -18,6 +18,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { findNetcoredbg, getNetcoredbgCandidates, SharpLspLaunchProvider } from '../../debug.js';
+import { getErrorMessage } from '../../utils';
 import { EXTENSION_ID, eq, pollUntilResult, sleep } from './test-helpers';
 import { DEBUG_SESSION_MS, QUIET_MS } from './test-timeouts';
 
@@ -368,7 +369,15 @@ export async function stopAnyDebugSession(): Promise<void> {
       (done) => done,
       DEBUG_SESSION_MS,
       50,
-    );
+    ).catch((cause: unknown) => {
+      // Name the session the workbench kept, so a recurrence is attributable (#675).
+      const kept = vscode.debug.activeDebugSession;
+      throw new Error(
+        `${getErrorMessage(cause)}; stopped ${active.type} session ${active.id} ` +
+          `(terminate event seen: ${String(ended.has(active.id))}); still active: ` +
+          (kept === undefined ? 'none' : `${kept.type} ${kept.id} "${kept.name}"`),
+      );
+    });
   } finally {
     // Must run even when the poll throws, or every failed teardown leaks a
     // listener into the rest of the chunk.
