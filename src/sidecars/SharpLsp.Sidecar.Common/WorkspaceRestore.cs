@@ -54,14 +54,16 @@ public static class WorkspaceRestore
 
     /// <summary>
     /// Restore stale projects side by side, bounded, and report the first failure in
-    /// project order; one failure never abandons the rest. [PERF-PROGRESSIVE-LOAD]
+    /// project order; one failure never abandons the rest. Every referenced project
+    /// joins the set and each restore stays within its own project, so no two restores
+    /// ever write the same <c>project.assets.json</c>. [PERF-PROGRESSIVE-LOAD]
     /// </summary>
     private static async Task<RestoreResult> RestoreProjectsAsync(
         IEnumerable<string> projects,
         CancellationToken ct
     )
     {
-        var distinct = projects.Distinct(NativePaths.Comparer).ToArray();
+        var distinct = WithReferences(projects);
         var results = new RestoreResult[distinct.Length];
         var bound = new ParallelOptions
         {
@@ -77,6 +79,46 @@ public static class WorkspaceRestore
             ?? new RestoreResult.Ok<Outcome.Unit, string>(Outcome.Unit.Value);
     }
 
+    /// <summary>The projects, then every project they reference transitively, once each.</summary>
+    private static string[] WithReferences(IEnumerable<string> projects)
+    {
+        var seen = new HashSet<string>(NativePaths.Comparer);
+        var order = new List<string>();
+        var pending = new Queue<string>(projects);
+        while (pending.TryDequeue(out var project))
+        {
+            if (!seen.Add(project))
+            {
+                continue;
+            }
+            order.Add(project);
+            foreach (
+                var reference in ProjectReferences.ReadReferencedProjects(project).Where(Restorable)
+            )
+            {
+                pending.Enqueue(reference);
+            }
+        }
+        return [.. order];
+    }
+
+    /// <summary>A referenced SDK project that exists; anything else stays its referrer's concern.</summary>
+    private static bool Restorable(string reference)
+    {
+        return File.Exists(reference)
+            && SdkProjectExtensions.Any(extension =>
+                NativePaths.HasExtension(reference, extension)
+            );
+    }
+
+    private static readonly string[] SdkProjectExtensions = [".csproj", ".fsproj", ".vbproj"];
+
+    /// <summary>NuGet restores only the named project; its references restore as their own entries.</summary>
+    private static readonly Dictionary<string, string> OwnProjectOnly = new()
+    {
+        ["RestoreRecursive"] = "false",
+    };
+
     private static async Task<RestoreResult> EnsureProjectAsync(
         string project,
         CancellationToken ct
@@ -89,12 +131,7 @@ public static class WorkspaceRestore
         Log.Information("Restoring stale workspace inputs for {Project}", project);
         _ = Restores.AddOrUpdate(project, 1, (_, count) => count + 1);
         var result = await DotnetRestore
-            .RunAsync(
-                project,
-                NativePaths.DirectoryOf(project),
-                new Dictionary<string, string>(),
-                ct
-            )
+            .RunAsync(project, NativePaths.DirectoryOf(project), OwnProjectOnly, ct)
             .ConfigureAwait(false);
         return CompletedRestore(project, result);
     }
