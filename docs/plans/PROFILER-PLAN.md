@@ -91,8 +91,8 @@ Tracks progress against the spec. Every checked item has implementing code and a
 
 ## Known Issues
 
-- Orphaned `.nettrace` files (from editor crash mid-recording) accumulate in `.sharplsp/profiles/`. Need a cleanup command.
-- No upper bound on `.sharplsp/profiles/` size — large dumps can fill the disk silently.
+- [x] [SHARPLSP-WORKSPACE-FOOTPRINT]: startup created `.sharplsp/profiles` in every folder, .NET or not; the service now mounts on the first profiler command and exports outside .NET workspaces go to temp
+- [ ] lspkit `ProfilerService::new` creates its output directory eagerly; create it on first write instead, then drop the lazy mount
 - SpeedScope external viewer is opened via `vscode.env.openExternal`; users on air-gapped networks lose the visualisation. Bundle SpeedScope locally as a follow-up.
 
 ## [PROFILER-PLAN-VERIFICATION] Completion evidence

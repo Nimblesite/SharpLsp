@@ -255,12 +255,7 @@ fn host_services(
     connection: &Connection,
     runtime: &tokio::runtime::Runtime,
 ) -> HostServices {
-    let profiler = profiler::host::ProfilerHost::mount(
-        profiler_root,
-        &config.profiler,
-        connection.sender.clone(),
-        runtime,
-    );
+    let profiler = profiler::host::ProfilerHost::mount(profiler_root, &config.profiler);
     let mut builds = build_monitor::BuildMonitor::default();
     builds.replace(
         &[profiler_root.to_string_lossy().into_owned()],

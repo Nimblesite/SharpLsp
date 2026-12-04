@@ -142,6 +142,7 @@ pub mod workspace_diagnostic_interruption;
 pub mod workspace_diagnostic_protocol;
 pub mod workspace_diagnostic_session;
 mod workspace_diagnostic_support;
+pub mod workspace_footprint;
 pub mod workspace_symbol_search;
 pub mod workspace_symbols;
 pub mod workspace_symbols_linked;

@@ -53,6 +53,10 @@ Primary implementations: [main.rs](../../src/sharplsp/src/main.rs) (start-up and
 
 Rust-host salsa MUST be the only memoization mechanism. Sidecars and clients MAY retain authoritative compiler, document, protocol, and rendered UI state, but MUST NOT cache feature results. LRU, dictionary/map-backed, sidecar-local, client-local, and other ad-hoc result caches are forbidden.
 
+### [SHARPLSP-WORKSPACE-FOOTPRINT] Workspace Footprint
+
+SharpLsp MUST NOT write into a workspace unless a feature the user invoked needs it. Startup, requests and shutdown create nothing, `.sharplsp` included. A folder holding no .NET project or solution never gets `.sharplsp`: its profiler exports go to the per-user temp directory.
+
 ### [SHARPLSP-ARCHITECTURE-PATHS] Path Handling
 
 Every tier handles paths in exactly ONE module. All path logic lives there and nowhere else; code outside it calls the module and never repeats its logic.

@@ -91,6 +91,21 @@ fn is_project_file(path: &Path) -> bool {
     is_dotnet_project_path(&path.to_string_lossy())
 }
 
+/// Whether a C# or F# project or a solution lies under `root`, build output
+/// skipped. Implements [SHARPLSP-WORKSPACE-FOOTPRINT].
+pub(crate) fn holds_dotnet(root: &Path) -> bool {
+    let mut found = false;
+    visit_files(root, &mut |path| {
+        found = is_project_file(path) || is_solution(path);
+        if found {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

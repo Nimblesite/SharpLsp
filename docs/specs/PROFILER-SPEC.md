@@ -32,7 +32,7 @@ flowchart LR
 
 ### [PROFILER-SHARED-LIBRARY-HOST] Rust host
 
-- **Mounting.** The host builds one `ProfilerService` at startup, with the .NET runtime and the command prefix `sharplsp`. It calls the service's `shutdown()` from LSP shutdown, before the sidecars stop. Sessions still live in the host and still survive a sidecar crash ([PROFILER-ARCHITECTURE-HOST]).
+- **Mounting.** The host builds one `ProfilerService` on the first profiler command, never at startup ([SHARPLSP-WORKSPACE-FOOTPRINT]), with the .NET runtime and the command prefix `sharplsp`. It calls the service's `shutdown()` from LSP shutdown, before the sidecars stop. Sessions still live in the host and still survive a sidecar crash ([PROFILER-ARCHITECTURE-HOST]).
 - **LSP surface.**
   - Profiler commands are `sharplsp.lspProfiler.*`, advertised in `executeCommandProvider` and routed to the service.
   - The profiler's capabilities are published under `experimental.lspProfiler`.
@@ -40,7 +40,7 @@ flowchart LR
 - **Cancellation.** `$/cancelRequest` keeps today's behaviour: `-32800`, the engine process terminated, the target left running, and the next request accepted ([PROFILER-PERFORMANCE]).
 - **Configuration.** The `[profiler]` table of `sharplsp.toml` supplies:
   - the session cap: `max_concurrent_sessions`, default 5 (read, not yet enforced: the library has no cap until its plan's Phase 1 item lands);
-  - the output directory: `output_directory`, default `.sharplsp/profiles`;
+  - the output directory: `output_directory`, default `.sharplsp/profiles`, used only when the workspace holds a .NET project or solution, else the per-user temp directory;
   - the hotspot thresholds.
 
   Settings that existed only for the CLI tools are removed with them: trace format, trace duration, counter providers and counter interval.
