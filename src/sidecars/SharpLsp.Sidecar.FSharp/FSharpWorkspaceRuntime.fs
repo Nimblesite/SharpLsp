@@ -183,7 +183,35 @@ let notifyFileChanged (checker: FSharpChecker) (filePath: string) (options: FSha
     (notifyMethod ()).Invoke(checker, arguments)
     |> requiredFcs "FSharpChecker.NotifyFileChanged returned null."
     :?> Async<unit>
-    // The checker's notification only marks the file stale and returns at once; its callers
-    // are synchronous notification handlers.
+    // Called only for a build the checker holds (`holdsBuilder`), so it marks the file stale
+    // without building anything; its callers are synchronous notification handlers. (#678)
     // fsharplint:disable-next-line NoAsyncRunSynchronouslyInLibrary
     |> Async.RunSynchronously
+
+let private internalMember = BindingFlags.NonPublic ||| BindingFlags.Instance
+
+/// A non-null reflected value, or None.
+let private valueOf (value: objnull) : obj option =
+    match value with
+    | null -> None
+    | value -> Some value
+
+/// Whether `checker` holds a built incremental builder for `options`, read without building
+/// one: the checker's NotifyFileChanged first gets or BUILDS the builder (#678). None when the
+/// checker's internals cannot be read.
+let holdsBuilder (checker: FSharpChecker) (options: FSharpProjectOptions) : bool option =
+    let field = typeof<FSharpChecker>.GetField("backgroundCompiler", internalMember)
+    let compiler = field |> Option.ofObj |> Option.bind (fun field -> valueOf (field.GetValue checker))
+    let lookup (compiler: obj) =
+        compiler.GetType().GetMethod("tryGetBuilderNode", internalMember)
+        |> Option.ofObj
+        |> Option.map (fun lookup -> valueOf (lookup.Invoke(compiler, [| box options |])))
+    let built (node: obj) =
+        node.GetType().GetProperty("Value")
+        |> Option.ofObj
+        |> Option.bind (fun value -> valueOf (value.GetValue node))
+        |> Option.bind (fun graph -> graph.GetType().GetProperty("HasValue", internalMember) |> Option.ofObj |> Option.map (fun has -> has.GetValue graph))
+        |> Option.bind (fun has -> match has with :? bool as has -> Some has | _ -> None)
+    compiler
+    |> Option.bind lookup
+    |> Option.bind (fun node -> match node with None -> Some false | Some node -> built node)
