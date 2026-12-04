@@ -50,9 +50,10 @@ internal sealed partial class WorkspaceManager
     }
 
     /// <summary>
-    /// In a workspace with no C# project, a file a <c>.csproj</c> owns opens that project, so
+    /// In a folder with no C# project, a file a <c>.csproj</c> owns opens that project, so
     /// it compiles as its build does rather than as a file-based app (#470). <c>null</c> when
-    /// no project owns it, or it declares itself a file-based app, so it stays one.
+    /// no project owns it, or it declares itself a file-based app, so it stays one. In a
+    /// workspace opened on a file-based app it opens nothing, so the app is never replaced.
     /// [SHARPLSP-ARCHITECTURE-PROJECTS-CSHARP-OWNING] [SCRIPT-FILEBASED-DIRECTIVES]
     /// </summary>
     private async Task<VoidResult?> OpenOwnerInsteadAsync(
@@ -68,6 +69,9 @@ internal sealed partial class WorkspaceManager
         return owner switch
         {
             null => null,
+            // Opened on a file-based app, the workspace keeps it: the source stays outside,
+            // as one no loaded project compiles always has. [SCRIPT-MULTIROOT]
+            _ when !_isProjectlessDirectory => new VoidResult.Ok<Unit, string>(Unit.Value),
             _ when !Restored(owner) => VoidResult.Failure(NeverRestored(filePath, owner)),
             _ => await OpenCoreAsync(owner, ct).ConfigureAwait(false),
         };

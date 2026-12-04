@@ -37,6 +37,12 @@ internal sealed partial class WorkspaceManager : IDisposable
     private MSBuildWorkspace? _workspace;
     private WorkspaceEventRegistration? _workspaceFailedRegistration;
     private Solution? _solution;
+
+    /// <summary>No project is loaded: each loose document that arrives loads as its own app.</summary>
+    private bool _isProjectless;
+
+    /// <summary>The project-less workspace is a folder, so a source a project owns opens that
+    /// project in its place (#470). One opened on a file keeps its apps (#673).</summary>
     private bool _isProjectlessDirectory;
     private int _disposeState;
     private readonly CodeActionResolver _codeActionResolver = new();
@@ -133,7 +139,7 @@ internal sealed partial class WorkspaceManager : IDisposable
     {
         try
         {
-            if (_isProjectlessDirectory && !NativePaths.IsRazor(filePath))
+            if (_isProjectless && !NativePaths.IsRazor(filePath))
             {
                 await _projectlessLoadLock.WaitAsync(ct).ConfigureAwait(false);
                 try
@@ -350,13 +356,18 @@ internal sealed partial class WorkspaceManager : IDisposable
                 // The host eagerly opened a workspace folder, but it contains no projects.
                 // We cannot load a directory as a file-based app. Instead, we succeed
                 // initialization but defer actual workspace creation until a file is opened.
+                _isProjectless = true;
                 _isProjectlessDirectory = true;
                 return new VoidResult.Ok<Unit, string>(Unit.Value);
             }
 
             // No solution or project owns this path: load it as a file-based app or script.
-            // Implements [SCRIPT-DETECT].
-            return await OpenProjectlessAsync(path, ct).ConfigureAwait(false);
+            // Every later loose document loads as its own app too, as in a project-less
+            // folder, or the second app opened without a folder is never loaded (#673).
+            // Implements [SCRIPT-DETECT] and [SCRIPT-MULTIROOT].
+            var opened = await OpenProjectlessAsync(path, ct).ConfigureAwait(false);
+            _isProjectless = !opened.IsError;
+            return opened;
         }
 
         await ResetProjectlessStateAsync(ct).ConfigureAwait(false);

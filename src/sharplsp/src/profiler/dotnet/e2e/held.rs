@@ -37,23 +37,34 @@ struct Held {
 impl Held {
     /// Track a fresh fixture, then freeze it.
     async fn start(service: &ProfilerService) -> Self {
+        Self::start_watched(service, 0).await.0
+    }
+
+    /// Track a fresh fixture in its own session and in `others` more, as more
+    /// profiler views of one process do, then freeze it.
+    async fn start_watched(service: &ProfilerService, others: usize) -> (Self, Vec<Value>) {
         let fixture = Fixture::start(FIXTURE);
-        let started = call(
-            service,
-            methods::MEMORY_START,
-            json!({ "pid": fixture.pid }),
-        )
-        .await;
-        let id = started["memory_session_id"]
+        let mut sessions = Vec::new();
+        for _ in 0..=others {
+            let started = call(
+                service,
+                methods::MEMORY_START,
+                json!({ "pid": fixture.pid }),
+            )
+            .await;
+            sessions.push(json!({ "memory_session_id": started["memory_session_id"] }));
+        }
+        let id = sessions.remove(0)["memory_session_id"]
             .as_str()
             .expect("session id")
             .to_owned();
         let frozen = stopped_process::suspend(fixture.pid, GUARD).await;
-        Self {
+        let held = Self {
             fixture,
             frozen,
             id,
-        }
+        };
+        (held, sessions)
     }
 
     /// Let the target run again.
@@ -212,5 +223,63 @@ async fn stopping_one_session_leaves_another_sessions_held_step_held() {
     second.assert_alive();
     assert_capturable(&service, &first.thaw()).await;
     assert_capturable(&service, &second.thaw()).await;
+    service.shutdown().await;
+}
+
+/// The engine processes capturing `pid`'s heap right now.
+fn captures_of(pid: u32) -> usize {
+    let listed = std::process::Command::new("pgrep")
+        .args(["-f", &format!("snapshot --pid {pid} ")])
+        .output()
+        .expect("list engine processes");
+    String::from_utf8_lossy(&listed.stdout).lines().count()
+}
+
+/// #664: one heap capture per target at a time. A second session on a
+/// target that holds a capture, as a second profiler view of one process
+/// opens, queues its snapshot and diff behind it and never starts a second
+/// engine on the same heap; each still answers once the target runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_target_holding_a_capture_never_gets_a_second_one_at_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let service = Arc::new(service(dir.path().to_path_buf()));
+    let (held, mut others) = Held::start_watched(&service, 1).await;
+    let other = others.pop().expect("the second session");
+    let pid = held.fixture.pid;
+    let first = held
+        .in_flight(&service, dir.path(), methods::MEMORY_SNAPSHOT)
+        .await;
+    let steps = [methods::MEMORY_SNAPSHOT, methods::MEMORY_DIFF].map(|method| {
+        let (service, session) = (Arc::clone(&service), other.clone());
+        tokio::spawn(async move { service.handle(method, session).await })
+    });
+
+    // The engines a broken backend starts appear within a second; ten prove none does.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut most = 0;
+    while tokio::time::Instant::now() < deadline {
+        most = most.max(captures_of(pid));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        most, 1,
+        "one engine captures the frozen target, the rest queue"
+    );
+    assert!(
+        !first.is_finished(),
+        "the frozen target holds the first capture"
+    );
+    assert!(
+        steps.iter().all(|step| !step.is_finished()),
+        "the other session's steps wait their turn"
+    );
+
+    let target = held.thaw();
+    let [snapshot, diff] = steps;
+    for (step, kind) in [(first, "Snapshot"), (snapshot, "Snapshot"), (diff, "Diff")] {
+        let answered = answer(step).await.expect("a queued capture completes");
+        assert_eq!(completed(&answered)["outcome"]["kind"], kind, "{answered}");
+    }
+    assert_eq!(captures_of(target.pid), 0, "every engine has exited");
     service.shutdown().await;
 }
