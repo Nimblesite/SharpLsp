@@ -204,12 +204,31 @@ impl SidecarManager {
         } else {
             None
         };
-        let overlays = self.overlay_snapshot(&documents, scope.as_ref());
+        let overlays = self.replayed_overlays(&documents, scope.as_ref());
         debug!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
         for overlay in overlays {
             self.replay_overlay(connection, &overlay).await?;
         }
         Ok(())
+    }
+
+    /// The buffers the workspace lists, or every one when nothing was selected;
+    /// a project-less selection adds each buffer no project owns.
+    fn replayed_overlays(
+        &self,
+        vfs: &Vfs,
+        scope: Option<&HashSet<String>>,
+    ) -> Vec<SidecarDidChangeReq> {
+        let Some(listed) = scope.filter(|listed| self.projectless(listed)) else {
+            return self.overlay_snapshot(vfs, scope);
+        };
+        self.overlay_snapshot(vfs, None)
+            .into_iter()
+            .filter(|overlay| {
+                listed.contains(&paths::comparison_key(&overlay.file_path))
+                    || unowned(&overlay.file_path)
+            })
+            .collect()
     }
 
     /// Offer one buffer. One the compiler refuses, such as a buffer in a folder
@@ -233,6 +252,26 @@ impl SidecarManager {
                 Ok(())
             }
             replayed => replayed.map(drop),
+        }
+    }
+
+    /// Whether the selected workspace has no project: a folder that lists
+    /// nothing, or a file-based app or script. Each open buffer no project owns
+    /// loads there as its own app, so it is replayed beside what the workspace
+    /// lists; a solution or project keeps only its own (GitHub #673).
+    fn projectless(&self, listed: &HashSet<String>) -> bool {
+        let target = self
+            .session
+            .snapshot()
+            .ok()
+            .and_then(|inputs| inputs.workspace)
+            .and_then(|payload| rmp_serde::from_slice::<String>(&payload).ok());
+        match target {
+            Some(target) if !paths::is_directory(&target) => !matches!(
+                paths::extension_key(&target).as_deref(),
+                Some("SLN" | "SLNX" | "CSPROJ" | "FSPROJ")
+            ),
+            _ => listed.is_empty(),
         }
     }
 
@@ -279,10 +318,7 @@ impl SidecarManager {
                 },
             )
             .filter(|overlay| {
-                scope.is_none_or(|paths| {
-                    paths.contains(&paths::comparison_key(&overlay.file_path))
-                        || unowned(&overlay.file_path)
-                })
+                scope.is_none_or(|paths| paths.contains(&paths::comparison_key(&overlay.file_path)))
             })
             .collect()
     }
@@ -298,8 +334,8 @@ impl SidecarManager {
 }
 
 /// A buffer no project owns — a file-based app, a script, a loose F# source —
-/// is never listed by a selected workspace, yet that workspace opening reset
-/// the compiler it was sent to: it is always replayed, or a folder with no
+/// is never listed by a project-less workspace before it loads, yet opening
+/// that workspace reset the compiler: it is replayed, or a folder with no
 /// project never loads the apps it holds (GitHub #673). Classified as its
 /// `didOpen` was. Implements [SCRIPT-DEGRADE] and [SCRIPT-ROUTE-LAZY].
 fn unowned(file_path: &str) -> bool {
