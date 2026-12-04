@@ -8,7 +8,7 @@ SharpLsp debugging MUST use redistributable open-source components, work through
 
 ### Phase Four Adapter `[DEBUG-ADAPTER-NETCOREDBG]`
 
-Phase Four uses the MIT-licensed netcoredbg adapter over DAP `1.71.0` on stdin/stdout, as released by SharpLsp's fork `Nimblesite/netcoredbg` (`3.2.0-1092-sharplsp.1`: upstream `3.2.0-1092` plus branch `sharplsp/dap-hot-reload`). The fork adds the `applyDeltas` request that upstream's DAP protocol lacks (upstream issue #220) and lets a step from a frame without sequence points fall back to the simple stepper; both changes are offered upstream (`tools/netcoredbg/UPSTREAM-ISSUE.md`) and the fork retires when a pinned upstream release carries them. SharpLsp downloads the fork's release archive and never compiles the debugger ([DIST-DEBUGGER-BUNDLE]). Every unknown command answers `E_NOTIMPL`. Phase Five replaces it with the native SharpLsp Debug Sidecar in [DEBUG-ARCHITECTURE-SIDECAR].
+Phase Four uses the MIT-licensed netcoredbg adapter over DAP `1.71.0` on stdin/stdout, as released by SharpLsp's fork `Nimblesite/netcoredbg` (`3.2.0-1092-sharplsp.1`: upstream `3.2.0-1092` plus branch `sharplsp/dap-hot-reload`). The fork adds the `applyDeltas` request that upstream's DAP protocol lacks (upstream issue #220) and lets a step from a frame without sequence points fall back to the simple stepper; both changes are offered upstream (`src/build/netcoredbg/UPSTREAM-ISSUE.md`) and the fork retires when a pinned upstream release carries them. SharpLsp downloads the fork's release archive and never compiles the debugger ([DIST-DEBUGGER-BUNDLE]). Every unknown command answers `E_NOTIMPL`. Phase Five replaces it with the native SharpLsp Debug Sidecar in [DEBUG-ARCHITECTURE-SIDECAR].
 
 ### netcoredbg Gaps `[DEBUG-ADAPTER-GAPS]`
 
@@ -53,7 +53,7 @@ Target `DapRouter` responsibilities:
 ### netcoredbg Integration (Phase Four) `[DEBUG-ARCHITECTURE-NETCOREDBG]`
 
 - **Distribution**: [`debug.ts`](../../src/editors/vscode/src/debug.ts) resolves a configured path, the bundled platform archive from the fork release, a standard user install, or `PATH`
-- **Version pinning**: [`tools/netcoredbg/netcoredbg.lock.json`](../../tools/netcoredbg/netcoredbg.lock.json) pins the fork release `3.2.0-1092-sharplsp.1` and each platform archive's SHA-256; upgrades require the debug end-to-end suite
+- **Version pinning**: [`src/build/netcoredbg/netcoredbg.lock.json`](../../tools/netcoredbg/netcoredbg.lock.json) pins the fork release `3.2.0-1092-sharplsp.1` and each platform archive's SHA-256; upgrades require the debug end-to-end suite
 - **Transport**: DAP over stdin/stdout; DapRouter opens the child process and pipes JSON-RPC
 - **Launch modes**:
   - `launch`: spawn a new .NET process
@@ -839,7 +839,7 @@ For `MailboxProcessor<'Msg>`, SharpLsp exposes:
 | [ClrDebug](https://github.com/lordmilko/ClrDebug) | 0.3.4+ | MIT | Phase 5 managed ICorDebug wrapper |
 | [Microsoft.Diagnostics.DbgShim](https://www.nuget.org/packages/Microsoft.Diagnostics.DbgShim) | 9.0.661903+ | MIT | DbgShim for runtime discovery |
 | [Microsoft.Diagnostics.NETCore.Client](https://www.nuget.org/packages/Microsoft.Diagnostics.NETCore.Client) | 9.0.661903+ | MIT | EventPipe / diagnostics IPC |
-| [Microsoft.CodeAnalysis.CSharp.Scripting](https://www.nuget.org/packages/Microsoft.CodeAnalysis.CSharp.Scripting) | 5.6.0 | MIT | Expression compilation; keep aligned with `.config/dotnet/common.props` |
+| [Microsoft.CodeAnalysis.CSharp.Scripting](https://www.nuget.org/packages/Microsoft.CodeAnalysis.CSharp.Scripting) | 5.6.0 | MIT | Expression compilation; keep aligned with `src/Directory.Build.props` |
 | [FSharp.Compiler.Service](https://www.nuget.org/packages/FSharp.Compiler.Service) | 43.12+ | MIT | F# expression compilation + DU analysis |
 | DAP specification | 1.71.0 | CC-BY 4.0 | Protocol reference |
 

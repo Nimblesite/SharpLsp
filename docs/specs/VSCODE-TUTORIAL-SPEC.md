@@ -14,7 +14,7 @@ F# is taught first ([TUTORIAL-STEPS]). The tutorial works in desktop VS Code and
 
 ## Model `[TUTORIAL-MODEL]`
 
-The model is defined in typeDiagram, in [docs/models/vscode-tutorial.td](../models/vscode-tutorial.td). The extension's `src/tutorial/model.generated.ts` is generated from it by `node tools/vsix/tutorial-model.mjs`, and `make _lint-vsix` fails when the generated file is stale (`--check`).
+The model is defined in typeDiagram, in [docs/models/vscode-tutorial.td](../models/vscode-tutorial.td). The extension's `src/tutorial/model.generated.ts` is generated from it by `node src/build/vsix/tutorial-model.mjs`, and `make _lint-vsix` fails when the generated file is stale (`--check`).
 
 ```mermaid
 flowchart LR

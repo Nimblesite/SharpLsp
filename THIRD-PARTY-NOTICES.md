@@ -35,7 +35,7 @@ which this file satisfies.
   (`9744e1f051866215611b8440c638042aa2aa2f72`) plus two patches on branch
   `sharplsp/dap-hot-reload` (an `applyDeltas` DAP request for hot reload, and
   stepping from a frame without symbols), both offered upstream. The fork's
-  release archives are SHA-256-pinned in `tools/netcoredbg/netcoredbg.lock.json`
+  release archives are SHA-256-pinned in `src/build/netcoredbg/netcoredbg.lock.json`
   and downloaded as published; SharpLsp itself never compiles the debugger.
 - **License:** MIT — **© 2017 Samsung Electronics Co., LTD** (verified against
   https://raw.githubusercontent.com/Samsung/netcoredbg/master/LICENSE).

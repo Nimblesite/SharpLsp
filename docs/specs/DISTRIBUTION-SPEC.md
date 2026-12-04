@@ -22,8 +22,8 @@ Debugging uses **netcoredbg**, the managed-code DAP adapter launched for the `sh
 
 | Aspect | Requirement |
 |---|---|
-| Source | The `Nimblesite/netcoredbg` fork release `3.2.0-1092-sharplsp.1` (upstream `3.2.0-1092`, commit `9744e1f051866215611b8440c638042aa2aa2f72`, plus branch `sharplsp/dap-hot-reload`), MIT-licensed, built by the fork's own `Build release` workflow and downloaded as published. SharpLsp MUST NOT compile or patch the debugger in its own tree - not locally, not in CI, not in a release; debugger changes are commits on the fork. `tools/netcoredbg/netcoredbg.lock.json` pins each platform's archive URL and SHA-256; `tools/netcoredbg/provide.mjs` downloads it, hashes the bytes received and refuses to unpack on a mismatch. A supported platform with no pin is a hard error |
-| Staging | `tools/vsix/fetch-netcoredbg.sh <platform>` runs `provide.mjs` and stages the result into `bin/<platform>/netcoredbg/`; both Makefile staging paths use it. An adapter counts as current only when its `.sharplsp-netcoredbg-release` marker names the lock's `release` and that platform's SHA-256 (`<release>:<sha256>`), so an adapter from an older lock, or from bytes the fork re-published under the same tag, is downloaded and staged again, never shipped |
+| Source | The `Nimblesite/netcoredbg` fork release `3.2.0-1092-sharplsp.1` (upstream `3.2.0-1092`, commit `9744e1f051866215611b8440c638042aa2aa2f72`, plus branch `sharplsp/dap-hot-reload`), MIT-licensed, built by the fork's own `Build release` workflow and downloaded as published. SharpLsp MUST NOT compile or patch the debugger in its own tree - not locally, not in CI, not in a release; debugger changes are commits on the fork. `src/build/netcoredbg/netcoredbg.lock.json` pins each platform's archive URL and SHA-256; `src/build/netcoredbg/provide.mjs` downloads it, hashes the bytes received and refuses to unpack on a mismatch. A supported platform with no pin is a hard error |
+| Staging | `src/build/vsix/fetch-netcoredbg.sh <platform>` runs `provide.mjs` and stages the result into `bin/<platform>/netcoredbg/`; both Makefile staging paths use it. An adapter counts as current only when its `.sharplsp-netcoredbg-release` marker names the lock's `release` and that platform's SHA-256 (`<release>:<sha256>`), so an adapter from an older lock, or from bytes the fork re-published under the same tag, is downloaded and staged again, never shipped |
 | Layout | `bin/<platform>/netcoredbg/netcoredbg[.exe]` **plus** its sibling managed assemblies (`ManagedPart.dll`, `dbgshim.dll`, `Microsoft.CodeAnalysis*.dll`) — the whole directory ships, since the executable loads them |
 | Resolution | `getNetcoredbgCandidates(extensionPath)` prefers the bundled binary; scan order is user-setting (`sharplsp.debug.netcoredbgPath`) → **bundled** → common install paths → `PATH` |
 | Platform coverage | The fork release publishes `win32-x64`, `linux-x64`, `linux-arm64`, and `darwin-arm64` archives, each built by its `Build release` workflow. On `win32-arm64` and `darwin-x64`, debugging falls back to a `PATH` copy / the setting. The staging script skips those platforms cleanly (exit 0). |
@@ -189,7 +189,7 @@ that lifecycle cannot secretly rebuild the payload a second time.
 5. `_build-vsix`, `_package-vsix` and every platform wrapper, `_test-vsix`, `_test-vsix-shard`, `_run-vsix-suite`, and `_verify-vsix-payload` MUST enforce this automatically. Prebuilt flags are only for the same-run handoff above, not stale local outputs. `npm test`, `npm run test:run`, and `vscode:prepublish` MUST enforce the same default and same-run exception.
 6. Clean/build/stage/consume steps MUST run in order. Parallel builds in the same checkout must not overwrite a payload while it is packaged or tested. A filesystem race is a failure, never a passing verification.
 
-Regression coverage: `tools/make/vsix-rebuild.test.mjs` exercises the actual expanded Make recipes, including prebuilt flags and all six release platforms. `tools/vsix/rebuild-contract.test.mjs` verifies npm lifecycle hooks and removal of real stale BuildHost files while preserving sources. Both run in `_test-tooling`; workflow wiring is also checked by `tools/ci/security-gates.test.mjs` in `_lint-vsix`.
+Regression coverage: `src/build/make/vsix-rebuild.test.mjs` exercises the actual expanded Make recipes, including prebuilt flags and all six release platforms. `src/build/vsix/rebuild-contract.test.mjs` verifies npm lifecycle hooks and removal of real stale BuildHost files while preserving sources. Both run in `_test-tooling`; workflow wiring is also checked by `src/build/ci/security-gates.test.mjs` in `_lint-vsix`.
 
 ## [DIST-VSIX-LAYOUT] VSIX Layout
 
@@ -252,18 +252,18 @@ Every staging step in the Makefile ends in `2>/dev/null || true`, so a stage tha
 
 5. The platform MUST be overridable (`SHARPLSP_VSIX_PLATFORM`) so a cross-platform package can be verified for the platform it targets rather than the one building it.
 
-6. `tools/vsix/verify-vsix-payload.mjs` implements this. Both the release packaging path and the local install loop of [DIST-VSIX-DEV-INSTALL] MUST gate on it — a dev loop that installs an unverified VSIX reintroduces exactly the failure this section exists to prevent, one machine at a time.
+6. `src/build/vsix/verify-vsix-payload.mjs` implements this. Both the release packaging path and the local install loop of [DIST-VSIX-DEV-INSTALL] MUST gate on it — a dev loop that installs an unverified VSIX reintroduces exactly the failure this section exists to prevent, one machine at a time.
 
 ## [DIST-VSIX-ASSET-INTEGRITY] VSIX Asset Integrity
 
 The extension's icon assets in `src/editors/vscode/icons/` are symlinks into `docs/designs/logo/`. With `core.symlinks=false`, Git materializes target paths as text files, which `vsce` would package as broken icons.
 
 1. Every image asset referenced by the extension manifest MUST be packaged as real image content. A VSIX containing symlink text stubs is broken.
-2. `tools/vsix/resolve-symlink-stubs.mjs` rewrites stub files in place with their target's content. It MUST leave real OS symlinks untouched (macOS/Linux, and Windows checkouts with `core.symlinks=true`), making it a cross-platform no-op wherever symlinks work. It only rewrites plain files whose entire content is a relative POSIX path resolving to an existing file.
+2. `src/build/vsix/resolve-symlink-stubs.mjs` rewrites stub files in place with their target's content. It MUST leave real OS symlinks untouched (macOS/Linux, and Windows checkouts with `core.symlinks=true`), making it a cross-platform no-op wherever symlinks work. It only rewrites plain files whose entire content is a relative POSIX path resolving to an existing file.
 3. The resolver MUST run automatically before packaging (`vscode:prepublish`) and before the e2e suite (`pretest`), so both the packaged VSIX and the extension-development host load real images. The e2e suite asserts the invariant (`bundled-binary.test.ts`).
 4. Resolved stubs modify the working tree and MUST NOT be committed — Git would record the binary content as the symlink's target text, corrupting the symlink for every other platform. Restore with `git restore src/editors/vscode/icons`.
 
-The same resolver repairs `.claude/skills` during `make setup`. Skill-directory stubs become directory symlinks on macOS/Linux and junctions on Windows, where junction creation needs no Developer Mode or administrator privilege. They continue to read the canonical `.agents/skills` files; no skill content is copied. Existing working links are untouched and repeated setup is idempotent. To repair only skills, run `node tools/vsix/resolve-symlink-stubs.mjs .claude/skills`. Keep the tracked relative link text in Git; never stage a materialized Windows junction as a directory of copied skill files.
+The same resolver repairs `.claude/skills` during `make setup`. Skill-directory stubs become directory symlinks on macOS/Linux and junctions on Windows, where junction creation needs no Developer Mode or administrator privilege. They continue to read the canonical `.agents/skills` files; no skill content is copied. Existing working links are untouched and repeated setup is idempotent. To repair only skills, run `node src/build/vsix/resolve-symlink-stubs.mjs .claude/skills`. Keep the tracked relative link text in Git; never stage a materialized Windows junction as a directory of copied skill files.
 
 ## [DIST-VSIX-DEV-INSTALL] Local Install Loop
 
@@ -291,7 +291,7 @@ and types `make` finds the actions where `make` looks for them.
 **Profiles.** The VS Code CLI installs into the default profile unless told
 `--profile`, and a window whose workspace is associated with another profile keeps
 running that profile's copy: a reinstall that misses it leaves the developer on an
-old build. `tools/vsix/vscode-profiles.mjs` lists the profiles whose own
+old build. `src/build/vsix/vscode-profiles.mjs` lists the profiles whose own
 `extensions.json` holds SharpLsp (a profile sharing the default profile's extensions
 needs nothing more). `reinstall-vsix` reads that list before it uninstalls, and the
 install puts the new build into each profile on it. `VSCODE_PROFILES='A|B'` overrides
@@ -363,7 +363,7 @@ One archive per built platform, named for it:
 | `win32-arm64` | `sharplsp-win32-arm64.zip` |
 
 `.tar.gz` on Unix, `.zip` on Windows, produced by `make _package-archive`
-(`tools/packaging/archive.sh`).
+(`src/build/packaging/archive.sh`).
 
 ### [DIST-ARCHIVE-LAYOUT] Archive Layout
 
@@ -396,7 +396,7 @@ sharplsp-<platform>/
 
 ### [DIST-ARCHIVE-VERIFY] Archive Verification
 
-`tools/packaging/verify-archive.sh <platform> [expected-version]` is the single
+`src/build/packaging/verify-archive.sh <platform> [expected-version]` is the single
 verifier. The `build-platform` action runs it on every pull request for the one
 build that packages an archive (`linux-x64`), and `release.yml` runs it in
 `build-vsix` for every platform of a tag. It makes two assertions, neither
@@ -545,12 +545,12 @@ the archive by hand.
 `release.yml`'s `publish-homebrew` and `publish-scoop` jobs push
 `Formula/sharplsp.rb` to `Nimblesite/homebrew-tap` and `bucket/sharplsp.json` to
 `Nimblesite/scoop-bucket` after the GitHub release succeeds
-(`tools/packaging/publish-package-repo.sh`). Two jobs, not one: a tap outage must
+(`src/build/packaging/publish-package-repo.sh`). Two jobs, not one: a tap outage must
 not block the bucket, the same independence `publish-marketplace` and
 `publish-openvsx` keep from each other.
 
 1. **Both files are generated whole, never edited in place.**
-   `tools/packaging/render-package-manifests.mjs` builds them from the release
+   `src/build/packaging/render-package-manifests.mjs` builds them from the release
    archives it just downloaded — the Scoop manifest as an object serialized to
    JSON, per the repo's structured-file rule. A rewrite-in-place is how a
    sha256 survives a version bump.
@@ -562,7 +562,7 @@ not block the bucket, the same independence `publish-marketplace` and
    (resolution layout 2); Scoop's `extract_dir` strips the archive root so the
    sidecars land beside `sharplsp.exe` (resolution layout 1). Shipping only the
    binary would install a language server that starts and then answers nothing.
-   `tools/packaging/verify-package-manifests.mjs` asserts both, and runs on every
+   `src/build/packaging/verify-package-manifests.mjs` asserts both, and runs on every
    PR from the `build-platform` action — the manifests themselves are only
    rendered on a tag, so otherwise the first sign of a break is a user's failed
    `brew install`.
@@ -626,7 +626,7 @@ Tag-triggered (`v*`). Jobs:
 JetBrains users have no VSIX to install, so `sharplsp-rider.zip` on the GitHub
 release is the Rider plugin, and the JetBrains Marketplace listing serves that
 same zip ([DIST-JETBRAINS-MARKETPLACE]). `build-rider` therefore runs with `RIDER_REQUIRED=1`: a missing JDK is a
-hard failure, not the local convenience skip `tools/rider/gradle.sh` allows,
+hard failure, not the local convenience skip `src/build/rider/gradle.sh` allows,
 because a silent skip would publish a release with no Rider plugin while
 reporting success ([DIST-CI-RIDER]).
 
@@ -837,7 +837,7 @@ Phase invariants:
 
 The PR workflow MUST successfully retrieve every page of changed files before deciding which checks can skip. An API error, including failure after partial output, or an empty response MUST fail `detect-changes` without publishing classification outputs. The terminal `CI` job MUST depend on every upstream job and fail on any failure or cancellation. The active main-branch ruleset MUST require this exact GitHub Actions check with no bypass actors; build/test failures and pending checks cannot be merged.
 
-Product tests MUST run on pull requests only, not on a push or merge to main. `tools/ci/changed-files.test.mjs` executes the workflow's actual Bash classifier, covering failed, partial, empty, docs-only, code and manifest responses, and guards the terminal dependency list and PR-only trigger. It MUST run through `make _lint-vsix` in CI.
+Product tests MUST run on pull requests only, not on a push or merge to main. `src/build/ci/changed-files.test.mjs` executes the workflow's actual Bash classifier, covering failed, partial, empty, docs-only, code and manifest responses, and guards the terminal dependency list and PR-only trigger. It MUST run through `make _lint-vsix` in CI.
 
 ### [DIST-CI-ARTIFACT-TESTS] Build Once, Then Test the Cached Artifacts
 
@@ -909,7 +909,7 @@ inheriting a skip:
    implicit `success()` spans the whole dependency chain, so a legitimately
    skipped ancestor (Validate Shipwright Manifest, which runs only when a
    manifest changes) would otherwise skip the entire test phase while `build`
-   ran. `tools/ci/security-gates.test.mjs` guards both rules.
+   ran. `src/build/ci/security-gates.test.mjs` guards both rules.
 4. No workflow runs the PR pipeline on a push to `main`; a merge is verified by
    the PR run that produced it.
 
@@ -940,7 +940,7 @@ CI and tagged releases MUST call the same reusable `ci-audit.yml` workflow. The 
 
 Known vulnerabilities MUST be resolved by upgrading affected direct/transitive dependencies and testing compatibility, not by weakening thresholds or suppressing findings. A clean advisory scan is evidence about the scanned dependency inventory, not a guarantee that all bundled native binaries or runtime installations are vulnerability-free.
 
-Regression guards: `tools/audit/dotnet-vulnerable.test.mjs` tests real vulnerable and clean NuGet reports; `tools/ci/security-gates.test.mjs` parses workflow YAML and verifies CI/release dependency enforcement. Both MUST run in CI.
+Regression guards: `src/build/audit/dotnet-vulnerable.test.mjs` tests real vulnerable and clean NuGet reports; `src/build/ci/security-gates.test.mjs` parses workflow YAML and verifies CI/release dependency enforcement. Both MUST run in CI.
 
 ### [DIST-CI-DEPENDABOT] Dependency Update Staging
 
@@ -997,7 +997,7 @@ Every spec ID cited anywhere in the repository — code, tests, workflows, build
 tooling, documents — MUST resolve to a definition. A citation of a section that
 no longer exists reads as "specified and reviewed" when nothing specifies it; 24
 `[DIST-*]` sections were deleted that way while `release.yml` kept citing them
-(GitHub #272, #301). `tools/ci/spec-citations.mjs` enforces it in
+(GitHub #272, #301). `src/build/ci/spec-citations.mjs` enforces it in
 `make _lint-vsix`, over every file git tracks:
 
 1. **Headings define.** A heading under `docs/` defines each ID it carries
@@ -1022,7 +1022,7 @@ no longer exists reads as "specified and reviewed" when nothing specifies it; 24
 The gate lexes markdown with a real parser, so a `#` line inside a fenced code
 block defines nothing. Renaming or deleting a section therefore fails CI until
 every citation of it moves in the same change.
-`tools/ci/spec-citations.test.mjs` exercises each rule against a real git
+`src/build/ci/spec-citations.test.mjs` exercises each rule against a real git
 repository.
 
 ## [DIST-CI-SMOKE] CI Smoke Checks
@@ -1047,7 +1047,7 @@ before any feature test can fail for the same reason:
   `sharplsp --version` and `--version --json` against the PHASE 2 binary; the
   .NET leg runs both sidecars' `--version` against their MSBuild `Version`.
 - Every VS Code shard first removes any SharpLsp component on the runner's
-  `PATH` (`tools/vsix/purge-path-binaries.sh`), so the suite can only resolve the
+  `PATH` (`src/build/vsix/purge-path-binaries.sh`), so the suite can only resolve the
   staged payload — a dev copy would substitute itself for the artifact under test
   and turn a broken bundle green.
 
@@ -1074,7 +1074,7 @@ is a partial install. The release runs a fresh `npm ci` instead, so no restored
 ## [DIST-CI-DOTNET] .NET Toolchain
 
 **Required: .NET 10.** `global.json` pins the SDK, and every workflow installs that
-same version; `tools/ci/check-sdk-pin.mjs` fails `make _lint-vsix` when the two
+same version; `src/build/ci/check-sdk-pin.mjs` fails `make _lint-vsix` when the two
 disagree ([DIST-RUNTIME-ACQUIRE]). All sidecar publish steps use
 `dotnet publish --no-self-contained` targeting `net10.0`.
 
@@ -1093,7 +1093,7 @@ The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn r
 Invariants:
 
 - **Same tests, same serialization.** A shard changes only *which* slice of the suite runs, never how: `--no-fail-fast` and the `--test-threads` serialization apply to every shard. Sharding MUST NOT skip, filter, or reorder tests beyond the partition itself.
-- **One gate, over the union.** Each shard exports lcov (`target/coverage-rust-shard<n>.lcov`). No shard can meet the line threshold alone, so no shard runs the coverage gate; the `Rust` job of `ci-coverage.yml` union-merges the tracefiles (`make _gate-rust-coverage`, `tools/coverage/merge-lcov.mjs`) and enforces the identical `tools/coverage/check-coverage.mjs` ratchet a single-job run enforces. Every shard tracefile carries the full instrumented line set (unexecuted lines as `DA:<line>,0`), so the union reproduces exactly the line percentage of an unsharded run.
+- **One gate, over the union.** Each shard exports lcov (`target/coverage-rust-shard<n>.lcov`). No shard can meet the line threshold alone, so no shard runs the coverage gate; the `Rust` job of `ci-coverage.yml` union-merges the tracefiles (`make _gate-rust-coverage`, `src/build/coverage/merge-lcov.mjs`) and enforces the identical `src/build/coverage/check-coverage.mjs` ratchet a single-job run enforces. Every shard tracefile carries the full instrumented line set (unexecuted lines as `DA:<line>,0`), so the union reproduces exactly the line percentage of an unsharded run.
 - **Local runs stay unsharded.** `make test` / `make _test-rust` remain the single-invocation JSON + inline-gate path; sharding is a CI wall-clock concern only.
 - **A failing shard keeps its sidecar logs.** The e2e sidecars log beneath the temp folder (`/tmp/sharplsp-logs` on the Ubuntu runner); a failed shard uploads them (`rust-sidecar-logs-shard-<n>`, three-day retention), so a compiler failure only CI shows is diagnosed from its logs.
 - **Version contract is its own job.** The `--version` contract checks ([DIST-VERSION-OUTPUT]) run in the `version-contract` job against the PHASE 2 release binary: the release profile shares nothing with the instrumented test build, so bundling it into a test job serializes it onto the critical path for zero reuse.
@@ -1121,12 +1121,12 @@ The suite is sliced into **feature chunks**, one CI job each on BOTH platform le
 Invariants:
 
 - **A chunk is a GROUP, and the matrix stays readable.** Each platform leg MUST fan out over roughly **6-10** jobs, never one job per feature area. Every job repeats the same multi-minute preamble — `setup-dotnet`, the extension's `node_modules`, three artifact downloads and the VS Code host cache — so a matrix of one-area jobs pays that fixed cost once per area, and at 26 Windows + 29 Ubuntu jobs it spent more runner time on preamble than on tests while producing a check list too long to read. Areas are grouped by what they exercise, so a red job still names a coherent surface. The counter-pressure is wall clock: a chunk projected past **~15 minutes** on either platform MUST be split, and a chunk that HANGS must not be able to take an unrelated surface down with it — which is why `testexplorer-frameworks` (the sleeping-fixture cancellation suite) stays out of `testexplorer`.
-- **One declaration.** Chunk membership lives in `src/editors/vscode/test-chunks.json` and is read by `tools/vsix/vsix-test-chunks.mjs` (`files <chunk>` → `MOCHA_FILES` globs, `matrix` → the CI job matrix, `check` → the completeness guard). It MUST NOT be duplicated into CI YAML.
+- **One declaration.** Chunk membership lives in `src/editors/vscode/test-chunks.json` and is read by `src/build/vsix/vsix-test-chunks.mjs` (`files <chunk>` → `MOCHA_FILES` globs, `matrix` → the CI job matrix, `check` → the completeness guard). It MUST NOT be duplicated into CI YAML.
 - **Nothing escapes.** `make _lint-vsix` runs `vsix-test-chunks.mjs check`, which fails if any `*.test.ts` suite is claimed by no chunk or by more than one. A new suite is therefore gated on Windows by default; opting out requires an explicit entry under `excluded` with a written reason.
 - **Selection is by file, not by title.** The inner mocha runner selects suites via the `MOCHA_FILES` glob list. Title-regex selection (`MOCHA_GREP`) is a local debugging aid only — it silently drops tests when a suite is renamed. A glob matching zero compiled suites is a hard error, so a mistyped chunk fails instead of reporting a green run of nothing.
 - **Build once, fan out.** Each platform's PHASE 2 build compiles the Rust host and both sidecars and publishes them as an artifact; each chunk job downloads and stages them (`VSIX_PREBUILT=1`). Rebuilding per chunk would cost one cold Windows Rust build per feature area.
 - **Every shard is instrumented, on both platforms.** Windows chunks used to run **without** `--coverage`, which left the entire coverage number resting on Ubuntu and made win32-only code paths invisible to the ratchet. Both legs now run the same instrumented `_test-vsix-shard`, and one gate at the end of the pipeline ratchets the union ([DIST-CI-VSIX-COVERAGE]). Chunks marked `linuxOnly` — the real-repository stress suites, each cloning and restoring a pinned third-party repository — are absent from the Windows matrix: that is repo ingestion, not platform behaviour.
-- **No PATH leakage.** Every VS Code job runs `tools/vsix/purge-path-binaries.sh` first, so the test host can only resolve the freshly-staged bundled binaries ([DIST-CI-SMOKE]).
+- **No PATH leakage.** Every VS Code job runs `src/build/vsix/purge-path-binaries.sh` first, so the test host can only resolve the freshly-staged bundled binaries ([DIST-CI-SMOKE]).
 - **One spelling of the temp root.** On the GitHub Windows runner `os.tmpdir()` reports the 8.3 short form (`C:\Users\RUNNER~1\AppData\Local\Temp`), while MSBuild, `dotnet` and every path derived from a built project report the long form. The suite runner canonicalises `TMPDIR`, `TEMP` and `TMP` once, before any suite builds a fixture (`src/editors/vscode/src/test/suite/index.ts`), so every suite, kit and spawned `dotnet` agrees on one spelling. Case folding cannot repair it: 8.3 is a different SPELLING of the path, not a different case.
 - **Compare paths case-insensitively on Windows.** VS Code lowercases the drive letter whenever a path travels through `Uri.fsPath`, while `extensionPath` and `os.tmpdir()` preserve the original casing, so the same file legitimately has two spellings. Any assertion comparing a `Uri`-derived path against a directly-constructed one MUST go through `comparablePath()` (`test-helpers.ts`), which lowercases on win32 only — POSIX paths stay case-sensitive, because there `/tmp/A` and `/tmp/a` really are different files.
 - **Suites MUST be order-independent.** Chunking changes which suites share an extension host, so no suite may depend on state another suite left in a shared singleton. Fixture identifiers that feed a shared registry — notably test method names discovered into the `SharpLspTestController` — MUST be unique per suite, or a test asserting "nothing matches" passes or fails on whichever suite's discovery won the race.
@@ -1147,7 +1147,7 @@ rather than the sum of all of them, and confines a hang to the chunk that hangs.
 Invariants:
 
 - **One declaration, both platforms.** `src/editors/vscode/test-chunks.json` is
-  the single chunk manifest; `tools/vsix/vsix-test-chunks.mjs matrix linux` and
+  the single chunk manifest; `src/build/vsix/vsix-test-chunks.mjs matrix linux` and
   `... matrix win` derive the two CI matrices from it. The only platform
   distinction the manifest carries is `"linuxOnly": true` or
   `"windowsOnly": true`, which drops a chunk from the other platform's matrix. A
@@ -1195,7 +1195,7 @@ Invariants:
   reported in minutes rather than behind the test matrix.
 - **Shard tracefiles are repo-relative.** `_test-vsix-shard` writes
   `target/coverage-vsix-shard-<platform>-<chunk>.lcov` through
-  `tools/coverage/relativize-lcov.mjs`. c8 records absolute paths, so without
+  `src/build/coverage/relativize-lcov.mjs`. c8 records absolute paths, so without
   this the same source file keys twice in the union — once under
   `C:\Code\SharpLsp\...` and once under `/home/runner/...` — doubling the
   denominator and failing the gate for a reason unrelated to coverage.
@@ -1224,7 +1224,7 @@ Invariants:
 - **No leg gates on its own.** A single chunk cannot meet the line threshold, so
   a per-leg gate can only be wrong. `_gate-vsix-coverage` union-merges every
   `target/coverage-vsix-shard-*.lcov` with the same
-  `tools/coverage/merge-lcov.mjs` the Rust shards use ([DIST-CI-RUST-SHARDS])
+  `src/build/coverage/merge-lcov.mjs` the Rust shards use ([DIST-CI-RUST-SHARDS])
   and enforces the identical ratchet ([DIST-CI-COVERAGE-THRESHOLDS]).
 - **The union is sound.** Every shard instruments the same bundle, so a file
   loaded by any shard contributes its whole line set (unexecuted lines as
@@ -1275,7 +1275,7 @@ The invariant: a poll's budget plus the work that precedes it MUST sit strictly 
 `coverage-thresholds.json` at the repository root is the single source of truth
 for coverage floors: one line-coverage `threshold` per measured project under
 `projects`, falling back to `default_threshold`.
-`tools/coverage/check-coverage.mjs <project> <percent>` (or
+`src/build/coverage/check-coverage.mjs <project> <percent>` (or
 `--json <file> <dotted.path>`) gates each project INDEPENDENTLY, so no roll-up can
 hide one project behind another.
 
@@ -1288,8 +1288,8 @@ hide one project behind another.
    lands through the reviewed PR diff, never a bot commit ([DIST-CI-LAYOUT]).
 4. **Where each number comes from.** `sharplsp` (Rust) is the union of the shard
    tracefiles ([DIST-CI-RUST-SHARDS]); each sidecar project is its merged
-   Cobertura report (`tools/coverage/merge-cobertura.cs`, with the exclusions of
-   `.config/coverage/coverlet.runsettings`); `vscode-extension` is the union of
+   Cobertura report (`src/build/coverage/merge-cobertura.cs`, with the exclusions of
+   `src/build/coverage/coverlet.runsettings`); `vscode-extension` is the union of
    every VS Code shard on both platforms ([DIST-CI-VSIX-COVERAGE]);
    `sharplsp-zed` and `sharplsp-rider` come from their own legs
    ([DIST-CI-EDITORS]).
@@ -1314,11 +1314,11 @@ tracefile is complete there ([DIST-CI-COVERAGE-THRESHOLDS]).
 ### [DIST-CI-RIDER] Rider Plugin Tests
 
 `make _test-rider` runs the plugin's JUnit suite under Kover (`koverXmlReport`),
-reads the roll-up line percentage with `tools/coverage/kover-line-percent.cs` —
+reads the roll-up line percentage with `src/build/coverage/kover-line-percent.cs` —
 the report's own totals, never one class's counters — and gates `sharplsp-rider`.
 
 1. **One JDK resolver.** Every Rider make target runs Gradle through
-   `tools/rider/gradle.sh`, which finds a JDK 21+ (Rider 2026.1 runs on
+   `src/build/rider/gradle.sh`, which finds a JDK 21+ (Rider 2026.1 runs on
    JetBrains Runtime 21) even when an older JDK is first on `PATH`: `JAVA_HOME`
    first, then the Windows install locations, `/usr/lib/jvm`, and on macOS
    `/Library/Java/JavaVirtualMachines` and both Homebrew prefixes
@@ -1337,7 +1337,7 @@ the report's own totals, never one class's counters — and gates `sharplsp-ride
    reusing the Gradle daemon and the IntelliJ Platform SDK it already resolved,
    so a Kotlin break cannot reach `main` behind a green pipeline. The multi-GB
    SDK download is cached, keyed on the Gradle build files.
-4. **The resolver is tested.** `tools/rider/gradle.test.mjs` (in
+4. **The resolver is tested.** `src/build/rider/gradle.test.mjs` (in
    `make _test-tooling`) hands the script a fixture machine through
    `RIDER_JDK_SYSROOT`, so the runner's own JDKs cannot decide the result. It
    covers the Homebrew, Intel-Homebrew and `/Library` locations, a `JAVA_HOME`

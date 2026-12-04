@@ -39,13 +39,13 @@ runs:
     - name: Verify Windows skill junction repair
       if: inputs.platform == 'win'
       shell: bash
-      run: node --test tools/vsix/resolve-symlink-stubs.test.mjs
+      run: node --test src/build/vsix/resolve-symlink-stubs.test.mjs
     - name: Resolve the feature chunk matrix
       id: chunks
       shell: bash
       run: |-
         set -euo pipefail
-        chunks="$(node tools/vsix/vsix-test-chunks.mjs matrix ${{ inputs.platform }})"
+        chunks="$(node src/build/vsix/vsix-test-chunks.mjs matrix ${{ inputs.platform }})"
         echo "chunks=${chunks}" >> "$GITHUB_OUTPUT"
         echo "${{ inputs.platform }} VS Code coverage shards: ${chunks}"
     - name: Compile the suite once

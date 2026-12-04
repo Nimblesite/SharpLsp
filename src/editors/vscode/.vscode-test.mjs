@@ -83,7 +83,7 @@ function testConfig(label, workspaceFolder, userDataDir) {
     // The extension declares ms-dotnettools.vscode-dotnet-runtime as an
     // extensionDependency ([DIST-RUNTIME-ACQUIRE]); VS Code refuses to activate
     // SharpLsp unless it is installed AND enabled in the test host.
-    // tools/vsix/install-test-dependency.mjs installs it before the run, reusing
+    // src/build/vsix/install-test-dependency.mjs installs it before the run, reusing
     // a cached copy, so a Marketplace outage cannot fail a shard.
     skipExtensionDependencies: true,
     launchArgs: [
@@ -112,7 +112,7 @@ export default defineConfig({
     // dependencies, because test-cli applies these globs before remapping.
     exclude: ['**/node_modules/**', '**/.vscode-test/**'],
     // `lcov` is what makes SHARDING possible ([DIST-CI-VSIX-SHARDS]): CI runs one
-    // chunk of the suite per job, and tools/coverage/merge-lcov.mjs union-merges
+    // chunk of the suite per job, and src/build/coverage/merge-lcov.mjs union-merges
     // the per-shard tracefiles before the single ratcheted gate reads the total.
     // `json-summary` still feeds the unsharded local `make test` gate.
     //

@@ -50,7 +50,7 @@ Read **every line** of `--log-failed` output. For each failure note the exact fi
    - `ci-test-vsix.yml` — full VS Code suite + coverage gate (Ubuntu)
    - `ci-test-vsix-windows.yml` — VS Code feature chunks on Windows ([DIST-CI-WIN-VSIX])
 2. Parse every job and every step, then extract the ordered list of commands the CI actually runs.
-3. Note any environment variables, matrix strategies, or conditional steps that affect execution. In particular the Windows VS Code matrix expands from `src/editors/vscode/test-chunks.json` — enumerate the chunks with `node tools/vsix/vsix-test-chunks.mjs matrix` and run each locally as `make _test-vsix-win CHUNK=<name>`.
+3. Note any environment variables, matrix strategies, or conditional steps that affect execution. In particular the Windows VS Code matrix expands from `src/editors/vscode/test-chunks.json` — enumerate the chunks with `node src/build/vsix/vsix-test-chunks.mjs matrix` and run each locally as `make _test-vsix-win CHUNK=<name>`.
 
 **Do NOT assume the steps are `make lint`, `make test`, `make build`.** The actual CI may run different commands, in a different order. Extract what the CI *actually does*.
 

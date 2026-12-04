@@ -88,15 +88,13 @@ src/editors/rider/.intellijPlatform/
 # Coverage
 #
 # Every gate writes into `coverage/` or under `target/`. The blanket `coverage/`
-# rule also swallows the two committed directories that happen to carry that
-# name, so they are dug back out — directory first, then contents, because git
+# rule also swallows the committed directory that happens to carry that
+# name, so it is dug back out — directory first, then contents, because git
 # never descends into an excluded directory.
 # -----------------------------------------------------------------------------
 coverage/
-!.config/coverage/
-!.config/coverage/**
-!tools/coverage/
-!tools/coverage/**
+!src/build/coverage/
+!src/build/coverage/**
 
 # -----------------------------------------------------------------------------
 # Test output and on-demand fixtures

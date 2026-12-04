@@ -28,7 +28,7 @@ It may become the foundation for a built-in SharpLsp formatter in the future, bu
 1. **Rust host**: advertises no formatting capabilities and has no formatting handler.
 2. **C# sidecar**: Handler registrations still exist (the sidecar responds if asked) but the Rust host never asks. `FormattingResolver` and workspace formatting methods are marked `[ExcludeFromCodeCoverage]`.
 3. **F# sidecar**: Handler registrations still exist but the Rust host never asks. Formatting functions are marked as sequestered in comments.
-4. **Coverage**: `FormattingResolver.cs` is excluded via `.config/coverage/coverlet.runsettings` `ExcludeByFile`. Workspace formatting methods have `[ExcludeFromCodeCoverage]` attributes.
+4. **Coverage**: `FormattingResolver.cs` is excluded via `src/build/coverage/coverlet.runsettings` `ExcludeByFile`. Workspace formatting methods have `[ExcludeFromCodeCoverage]` attributes.
 
 ## Supported Formatting Features (If Re-enabled)
 

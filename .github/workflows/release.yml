@@ -183,7 +183,7 @@ jobs:
           if [ "${{ matrix.can_execute }}" != "true" ]; then
             export SKIP_RUN=1
           fi
-          bash tools/packaging/verify-archive.sh ${{ matrix.platform }} "${{ needs.version.outputs.version }}"
+          bash src/build/packaging/verify-archive.sh ${{ matrix.platform }} "${{ needs.version.outputs.version }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vsix-${{ matrix.platform }}
@@ -502,7 +502,7 @@ jobs:
           merge-multiple: true
       - name: Render formula
         run: |
-          node tools/packaging/render-package-manifests.mjs \
+          node src/build/packaging/render-package-manifests.mjs \
             --version "${{ needs.version.outputs.version }}" \
             --repo "${{ github.repository }}" \
             --archives artifacts \
@@ -516,7 +516,7 @@ jobs:
       - name: Commit and push formula
         run: |
           set -euo pipefail
-          bash tools/packaging/publish-package-repo.sh \
+          bash src/build/packaging/publish-package-repo.sh \
             homebrew-tap \
             dist/packaging/sharplsp.rb \
             Formula/sharplsp.rb \
@@ -558,7 +558,7 @@ jobs:
           merge-multiple: true
       - name: Render manifest
         run: |
-          node tools/packaging/render-package-manifests.mjs \
+          node src/build/packaging/render-package-manifests.mjs \
             --version "${{ needs.version.outputs.version }}" \
             --repo "${{ github.repository }}" \
             --archives artifacts \
@@ -572,7 +572,7 @@ jobs:
       - name: Commit and push manifest
         run: |
           set -euo pipefail
-          bash tools/packaging/publish-package-repo.sh \
+          bash src/build/packaging/publish-package-repo.sh \
             scoop-bucket \
             dist/packaging/sharplsp.json \
             bucket/sharplsp.json \

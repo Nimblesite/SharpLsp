@@ -2,7 +2,7 @@ typeDiagram
 
 # The interactive tutorial's model ([TUTORIAL-MODEL]). The extension's
 # src/tutorial/model.generated.ts is generated from this file by
-# tools/vsix/tutorial-model.mjs; never edit that file by hand.
+# src/build/vsix/tutorial-model.mjs; never edit that file by hand.
 
 # A language the tutorial teaches. F# is taught first.
 union TutorialLanguage {

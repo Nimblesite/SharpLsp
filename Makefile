@@ -125,11 +125,11 @@ HOST_VSIX_BIN = $(VSCODE_DIR)/bin/$(VSIX_PLAT)/sharplsp$(EXE_EXT)
 
 PREFIX   ?= $(HOME)/.local
 BINDIR    = $(PREFIX)/bin
-CHECK_COV = node tools/coverage/check-coverage.mjs
+CHECK_COV = node src/build/coverage/check-coverage.mjs
 # Resolves a JDK 21+ and runs a Gradle task in the Rider project. [DIST-CI-RIDER]
-RIDER_GRADLE = sh tools/rider/gradle.sh
+RIDER_GRADLE = sh src/build/rider/gradle.sh
 # A leg this machine lacks the toolchain for records itself here when it skips
-# (tools/rider/gradle.sh), and clears itself when it runs. `make test` and
+# (src/build/rider/gradle.sh), and clears itself when it runs. `make test` and
 # `make ci` list what is recorded LAST, where a green run is read, so "passed"
 # never quietly means "did not run" (GitHub #274).
 SKIPPED_LEGS_DIR = target/skipped-legs
@@ -138,8 +138,8 @@ SUMMARISE = skipped="$$(cat $(SKIPPED_LEGS_DIR)/* 2>/dev/null)"; \
 	if [ -z "$$skipped" ]; then echo "==> $(1)"; \
 	else echo "==> Every leg that ran passed. These did NOT run on this machine:"; \
 	  printf '%s\n' "$$skipped"; fi
-MERGE_COBERTURA = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/merge-cobertura/merge-cobertura.dll,$(DOTNET) run --file tools/coverage/merge-cobertura.cs --)
-KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/kover-line-percent/kover-line-percent.dll,$(DOTNET) run --file tools/coverage/kover-line-percent.cs --)
+MERGE_COBERTURA = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/merge-cobertura/merge-cobertura.dll,$(DOTNET) run --file src/build/coverage/merge-cobertura.cs --)
+KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/kover-line-percent/kover-line-percent.dll,$(DOTNET) run --file src/build/coverage/kover-line-percent.cs --)
 
 # The public surface. Everything under it is an internal step or a CI leg.
 .PHONY: build ci test lint fmt clean audit setup \
@@ -278,12 +278,12 @@ _build-dotnet-tests: _lint-dotnet
 # [DIST-CI-ARTIFACT-TESTS] Stage the source builder already compiled by the
 # normal FSharpLint project reference, plus the verified upstream input.
 _build-lint-source-tests: $(if $(DOTNET_TESTS_PREBUILT),,_build-dotnet-tests)
-	$(DOTNET) publish tools/fsharp-lint-source/LintSourceBuild.fsproj --configuration $(DOTNET_CFG) --no-build --no-restore --no-self-contained -o target/lint-source-builder
-	cp third_party/FSharpLint.Core/obj/pinned-source/upstream.tar.gz target/lint-source-builder/upstream.tar.gz
+	$(DOTNET) publish src/build/fsharp-lint-source/LintSourceBuild.fsproj --configuration $(DOTNET_CFG) --no-build --no-restore --no-self-contained -o target/lint-source-builder
+	cp src/third_party/FSharpLint.Core/obj/pinned-source/upstream.tar.gz target/lint-source-builder/upstream.tar.gz
 
 _build-coverage-tools:
-	$(DOTNET) publish tools/coverage/merge-cobertura.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/merge-cobertura
-	$(DOTNET) publish tools/coverage/kover-line-percent.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/kover-line-percent
+	$(DOTNET) publish src/build/coverage/merge-cobertura.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/merge-cobertura
+	$(DOTNET) publish src/build/coverage/kover-line-percent.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/kover-line-percent
 
 # [DIST-VSIX-CONTENTS] The gate runs BEFORE the package, not after: `vsce ls` is
 # the same file list `vsce package` writes, so verifying the staged tree is
@@ -329,7 +329,7 @@ _build-rider:
 _rebuild-vsix-binaries:
 	@$(CHECK_DOTNET_PIN)
 	cargo clean --profile $(if $(filter debug,$(PROFILE)),dev,$(PROFILE)) $(if $(RUST_TARGET),--target $(RUST_TARGET),)
-	node tools/vsix/clean-sidecar-output.mjs
+	node src/build/vsix/clean-sidecar-output.mjs
 	$(MAKE) _build-rust
 	$(MAKE) _build-dotnet
 	$(DOTNET) test $(SIDECAR_CS).Tests/SharpLsp.Sidecar.CSharp.Tests.csproj --configuration $(DOTNET_CFG) --filter FullyQualifiedName~Repo_pinned_sdk_ships_exactly_the_bundled_roslyn
@@ -385,7 +385,7 @@ _copy-vsix-binaries:
 	chmod +x $(VSCODE_DIR)/bin/all/sharplsp-sidecar-csharp$(EXE_EXT) \
 		$(VSCODE_DIR)/bin/all/sharplsp-sidecar-fsharp$(EXE_EXT) 2>/dev/null || true
 	@$(VERIFY_STAGED_SIDECARS)
-	@bash tools/vsix/fetch-netcoredbg.sh $(VSIX_PLAT)
+	@bash src/build/vsix/fetch-netcoredbg.sh $(VSIX_PLAT)
 
 # A .NET apphost is only a launcher: strip SharpLsp.Sidecar.<lang>.dll from beside
 # it and the executable still EXISTS but cannot run. Every copy/rename above is
@@ -493,7 +493,7 @@ _audit-dotnet:
 		echo "==> dotnet list package --vulnerable $$project"; \
 		$(DOTNET) restore "$$project" --verbosity quiet && \
 		$(DOTNET) list "$$project" package --vulnerable --include-transitive --format json > $(AUDIT_DOTNET_JSON) && \
-		node tools/audit/dotnet-vulnerable.mjs $(AUDIT_DOTNET_JSON) $(AUDIT_LEVEL) || status=1; \
+		node src/build/audit/dotnet-vulnerable.mjs $(AUDIT_DOTNET_JSON) $(AUDIT_LEVEL) || status=1; \
 	done; exit $$status
 
 _audit-npm:
@@ -536,7 +536,7 @@ _test-rust: _prepare-rust-tests
 	# the threshold gate meaningless. A real test failure still fails the build via
 	# nextest's non-zero exit, which then fails `make test`.
 	$(RUST_E2E_SIDECARS) \
-		cargo llvm-cov nextest --json --output-path target/coverage-rust.json --no-fail-fast --test-threads $(RUST_TEST_THREADS)
+		cargo llvm-cov nextest --config-file src/sharplsp/nextest.toml --json --output-path target/coverage-rust.json --no-fail-fast --test-threads $(RUST_TEST_THREADS)
 	@$(CHECK_COV) sharplsp --json target/coverage-rust.json data.0.totals.lines.percent
 
 # The Zed extension is a standalone workspace (it targets wasm32-wasip1), so it
@@ -554,7 +554,7 @@ _test-zed:
 	# and llvm-cov cannot write the report into it.
 	@mkdir -p target
 ifneq ($(CARGO_TESTS_PREBUILT),)
-	bash tools/ci/cargo-artifacts.sh test zed
+	bash src/build/ci/cargo-artifacts.sh test zed
 else
 	cargo llvm-cov --manifest-path $(ZED_DIR)/Cargo.toml \
 		--json --output-path target/coverage-zed.json
@@ -570,18 +570,18 @@ _test-rust-shard: _prepare-rust-tests
 	@test -n "$(SHARD)" || { echo "ERROR: SHARD is required (e.g. make _test-rust-shard SHARD=1)" >&2; exit 1; }
 	@echo "==> Running sharplsp test shard $(SHARD)/$(SHARD_COUNT) with coverage..."
 ifneq ($(CARGO_TESTS_PREBUILT),)
-	$(RUST_E2E_SIDECARS) SHARD=$(SHARD) bash tools/ci/cargo-artifacts.sh test rust \
+	$(RUST_E2E_SIDECARS) SHARD=$(SHARD) bash src/build/ci/cargo-artifacts.sh test rust \
 		--test-threads $(RUST_TEST_THREADS) --partition hash:$(SHARD)/$(SHARD_COUNT)
 else
 	$(RUST_E2E_SIDECARS) \
-		cargo llvm-cov nextest --lcov --output-path target/coverage-rust-shard$(SHARD).lcov \
+		cargo llvm-cov nextest --config-file src/sharplsp/nextest.toml --lcov --output-path target/coverage-rust-shard$(SHARD).lcov \
 			--no-fail-fast --test-threads $(RUST_TEST_THREADS) --partition hash:$(SHARD)/$(SHARD_COUNT)
 endif
 
 # [DIST-CI-RUST-SHARDS] Union-merge the shard tracefiles and enforce the same
 # ratcheted threshold a single-job run enforces.
 _gate-rust-coverage:
-	@PERCENT="$$(node tools/coverage/merge-lcov.mjs target/coverage-rust.lcov target/coverage-rust-shard*.lcov)" && \
+	@PERCENT="$$(node src/build/coverage/merge-lcov.mjs target/coverage-rust.lcov target/coverage-rust-shard*.lcov)" && \
 		$(CHECK_COV) sharplsp "$$PERCENT"
 
 # Every SharpLsp path override the extension honours, cleared so the test host
@@ -625,9 +625,9 @@ define RUN_VSIX_SUITE
 	fi; \
 	cd $(VSCODE_DIR); \
 	$(VSIX_PRETEST) && \
-		node ../../../tools/vsix/install-test-dependency.mjs && \
+		node ../../build/vsix/install-test-dependency.mjs && \
 		$(VSIX_TEST_ENV) MOCHA_FILES="$$files" npx vscode-test --coverage && \
-		node ../../../tools/coverage/report-vsix-coverage.mjs \
+		node ../../build/coverage/report-vsix-coverage.mjs \
 		|| status=$$?; \
 	rm -rf "$(abspath $(VSCODE_DIR))/bin" || true; \
 	exit $$status
@@ -681,7 +681,7 @@ _test-vsix-shard:
 	@echo "==> Running VS Code coverage shard '$(VSIX_PLATFORM)/$(CHUNK)'..."
 	@$(MAKE) _run-vsix-suite CHUNK=$(CHUNK)
 	@mkdir -p target
-	@node tools/coverage/relativize-lcov.mjs $(VSCODE_DIR)/coverage/lcov.info $(VSIX_SHARD_LCOV) .
+	@node src/build/coverage/relativize-lcov.mjs $(VSCODE_DIR)/coverage/lcov.info $(VSIX_SHARD_LCOV) .
 
 # [DIST-CI-VSIX-SHARDS] Union-merge the shard tracefiles and enforce the same
 # ratcheted threshold an unsharded run enforces. Every shard instruments the
@@ -689,7 +689,7 @@ _test-vsix-shard:
 # (unexecuted lines as `DA:<line>,0`) and the union reproduces the line
 # percentage of a single whole-suite run. Same merger the Rust gate uses.
 _gate-vsix-coverage:
-	@PERCENT="$$(node tools/coverage/merge-lcov.mjs target/coverage-vsix.lcov target/coverage-vsix-shard-*.lcov)" && \
+	@PERCENT="$$(node src/build/coverage/merge-lcov.mjs target/coverage-vsix.lcov target/coverage-vsix-shard-*.lcov)" && \
 		$(CHECK_COV) vscode-extension "$$PERCENT"
 
 
@@ -705,12 +705,12 @@ _gate-vsix-coverage:
 # explorer, the solution tree, scaffolding, NuGet, and both languages' LSP).
 #
 # Chunk membership lives in src/editors/vscode/test-chunks.json (single source of
-# truth, never duplicated into CI YAML); tools/vsix/vsix-test-chunks.mjs turns a
+# truth, never duplicated into CI YAML); src/build/vsix/vsix-test-chunks.mjs turns a
 # chunk name into the MOCHA_FILES glob list the inner mocha runner applies, and
 # `_check-vsix-chunks` fails lint if any suite escapes every chunk.
 #
 # Every chunk is instrumented; the combined coverage gate runs over the union.
-VSIX_CHUNKS = node tools/vsix/vsix-test-chunks.mjs
+VSIX_CHUNKS = node src/build/vsix/vsix-test-chunks.mjs
 
 _check-vsix-chunks:
 	@$(VSIX_CHUNKS) check
@@ -744,7 +744,7 @@ endif
 	@$(MAKE) _verify-staged-vsix-payload
 
 _verify-staged-vsix-payload:
-	@cd $(VSCODE_DIR) && SHARPLSP_VSIX_PLATFORM=$(VSIX_PLAT) node ../../../tools/vsix/verify-vsix-payload.mjs
+	@cd $(VSCODE_DIR) && SHARPLSP_VSIX_PLATFORM=$(VSIX_PLAT) node ../../build/vsix/verify-vsix-payload.mjs
 
 # [DIST-CI-RIDER] The Rider plugin's only automated verification. Skipped
 # locally when no JDK 21+ is installed; CI sets RIDER_REQUIRED=1 so it can never
@@ -767,7 +767,7 @@ _test-dotnet: $(if $(VSIX_PREBUILT),,_build-dotnet)
 		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) \
 		--collect:"XPlat Code Coverage" \
 		--results-directory target/coverage-dotnet \
-		--settings .config/coverage/coverlet.runsettings \
+		--settings src/build/coverage/coverlet.runsettings \
 		-- RunConfiguration.FailFastEnabled=true
 	@_check_cov() { \
 	   local pkg=$$1 label=$$2 ; \
@@ -809,11 +809,11 @@ _test-dotnet-win-transport:
 # that nothing else in the suite exercises. Source preparation executes the
 # compiled F# builder; CI supplies that artifact without compiling in this leg.
 _test-tooling: $(if $(TOOLING_TESTS_PREBUILT),,_build-lint-source-tests)
-	node --test tools/vsix/chunk-once.test.mjs
+	node --test src/build/vsix/chunk-once.test.mjs
 	@echo "==> Running repo tooling tests..."
-	node --test tools/netcoredbg/custody.test.mjs tools/make/reinstall-loop.test.mjs tools/make/vsix-rebuild.test.mjs tools/vsix/rebuild-contract.test.mjs tools/vsix/debug-cleanup.test.mjs tools/audit/dotnet-vulnerable.test.mjs \
-		tools/rider/gradle.test.mjs tools/vsix/resolve-symlink-stubs.test.mjs tools/make/vsix-profiles.test.mjs
-	node --test tools/fsharp-lint-source/source-build.test.mjs tools/fsharp-lint-source/source-artifact.test.mjs
+	node --test src/build/netcoredbg/custody.test.mjs src/build/make/reinstall-loop.test.mjs src/build/make/vsix-rebuild.test.mjs src/build/vsix/rebuild-contract.test.mjs src/build/vsix/debug-cleanup.test.mjs src/build/audit/dotnet-vulnerable.test.mjs \
+		src/build/rider/gradle.test.mjs src/build/vsix/resolve-symlink-stubs.test.mjs src/build/make/vsix-profiles.test.mjs
+	node --test src/build/fsharp-lint-source/source-build.test.mjs src/build/fsharp-lint-source/source-artifact.test.mjs
 
 _website-build:
 	@echo "==> Building website..."
@@ -858,12 +858,12 @@ _lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-struc
 	# The profiler contributions ([PROFILER-SHARED-LIBRARY-VSCODE]) and the tutorial's types
 	# ([TUTORIAL-MODEL]) are generated; the test checks both committed models on this
 	# platform, here where the extension's dependencies are installed.
-	node --test tools/vsix/model-generators.test.mjs
-	node --test tools/ci/security-gates.test.mjs tools/ci/changed-files.test.mjs tools/ci/vsix-coverage.test.mjs \
-		tools/ci/spec-citations.test.mjs tools/ci/test-host-download.test.mjs tools/vsix/signals-bundle.test.mjs \
-		tools/vsix/profiler-webview-bundle.test.mjs \
-		tools/ci/structured-file-writes.test.mjs tools/ci/memory-invariants.test.mjs tools/ci/workspace-diagnostics.test.mjs \
-		tools/debug/fix-diagnostics.test.mjs
+	node --test src/build/vsix/model-generators.test.mjs
+	node --test src/build/ci/security-gates.test.mjs src/build/ci/changed-files.test.mjs src/build/ci/vsix-coverage.test.mjs \
+		src/build/ci/spec-citations.test.mjs src/build/ci/test-host-download.test.mjs src/build/vsix/signals-bundle.test.mjs \
+		src/build/vsix/profiler-webview-bundle.test.mjs \
+		src/build/ci/structured-file-writes.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
+		src/build/debug/fix-diagnostics.test.mjs
 	npm run lint:eslint --prefix $(VSCODE_DIR)
 	npm run typecheck --prefix $(VSCODE_DIR)
 
@@ -871,23 +871,23 @@ _lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-struc
 # CI installs the pinned SDK onto $$PATH, so a mismatch is invisible in CI and
 # breaks every build on machines that lack the pinned band.
 _check-sdk-pin:
-	node tools/ci/check-sdk-pin.mjs
+	node src/build/ci/check-sdk-pin.mjs
 
 # Every spec ID cited anywhere resolves to exactly one defining heading, so a
 # deleted section cannot leave its citations pointing at nothing
 # ([DIST-CI-SPEC-CITATIONS]).
 _check-spec-citations:
-	node tools/ci/spec-citations.mjs
+	node src/build/ci/spec-citations.mjs
 
 # Production source never writes a project, solution or manifest as one string
 # ([SHARPLSP-ARCHITECTURE-STRUCTURED-EDITS]).
 _check-structured-writes:
-	node tools/ci/structured-file-writes.mjs
+	node src/build/ci/structured-file-writes.mjs
 
 # Formal Lean 4 memory-bounds proof and sidecar refinement invariants
 # ([SIDECAR-PROCESS-MEMORY]).
 _check-memory-invariants:
-	node tools/ci/memory-invariants.mjs
+	node src/build/ci/memory-invariants.mjs
 
 # Dash-form MSBuild switches only: Git Bash (MSYS) mangles slash-form switches
 # like `/p:...` on Windows (strips the `/`, MSBuild then reads it as a project
@@ -903,7 +903,7 @@ _lint-dotnet:
 # built (PREBUILT=1 in CI, where they are downloaded artifacts).
 _check-workspace-diagnostics: $(if $(PREBUILT),,_build-rust _build-dotnet)
 	$(DOTNET) build $(SIDECAR_SLN) --nologo -v q
-	$(RUST_E2E_SIDECARS) node tools/ci/workspace-diagnostics.mjs --server $(BINARY) --list
+	$(RUST_E2E_SIDECARS) node src/build/ci/workspace-diagnostics.mjs --server $(BINARY) --list
 
 # ── Format ───────────────────────────────────────────────────────
 
@@ -920,7 +920,7 @@ _fmt-vsix:
 	cd $(VSCODE_DIR) && npx prettier --write 'src/**/*.ts'
 
 _fmt-dotnet:
-	$(DOTNET) csharpier format $(dir $(SIDECAR_SLN))
+	cd $(dir $(SIDECAR_SLN)) && $(DOTNET) csharpier format .
 	$(DOTNET) format $(SIDECAR_SLN)
 
 # ── Screenshots ───────────────────────────────────────────────────
@@ -1037,7 +1037,7 @@ $(PACKAGE_VSIX_TARGETS): VERSION ?= 0.0.0
 # `_package-vsix-win32-x64` and leaves the `_` behind, so VSIX_PLAT became
 # `_win32-x64` and flowed into vsce's `--target`, the .vsix filename, the bin/
 # staging directory and fetch-netcoredbg.sh - on all six platforms. The targets
-# were renamed when tools/make/main.mk was consolidated; release.yml:148 is the
+# were renamed when src/build/make/main.mk was consolidated; release.yml:148 is the
 # only caller in the repo and no PR pipeline runs it, so it would have failed
 # first on a tag.
 $(PACKAGE_VSIX_TARGETS): _stamp-version
@@ -1098,7 +1098,7 @@ _package-archive:
 	chmod +x $(ARCHIVE_STAGE)/sharplsp-$(VSIX_PLAT)/sharplsp$(EXE) \
 		$(ARCHIVE_STAGE)/sharplsp-$(VSIX_PLAT)/sidecar-csharp/SharpLsp.Sidecar.CSharp$(EXE) \
 		$(ARCHIVE_STAGE)/sharplsp-$(VSIX_PLAT)/sidecar-fsharp/SharpLsp.Sidecar.FSharp$(EXE) 2>/dev/null || true
-	@sh tools/packaging/archive.sh $(ARCHIVE_STAGE) sharplsp-$(VSIX_PLAT) \
+	@sh src/build/packaging/archive.sh $(ARCHIVE_STAGE) sharplsp-$(VSIX_PLAT) \
 		$(DIST_DIR)/sharplsp-$(VSIX_PLAT)$(if $(filter win32-%,$(VSIX_PLAT)),.zip,.tar.gz)
 	rm -rf $(ARCHIVE_STAGE)
 
@@ -1153,7 +1153,7 @@ _deploy-sidecars:
 # install loop replaces it in each, not only in the default profile. Override
 # with VSCODE_PROFILES='A|B', or VSCODE_PROFILES= for the default profile only.
 # [DIST-VSIX-DEV-INSTALL]
-VSCODE_PROFILES ?= $(shell node tools/vsix/vscode-profiles.mjs $(EXTENSION_ID))
+VSCODE_PROFILES ?= $(shell node src/build/vsix/vscode-profiles.mjs $(EXTENSION_ID))
 EXTENSION_ID = $(shell node -e "const p=require('./$(VSCODE_DIR)/package.json');process.stdout.write(p.publisher+'.'+p.name)")
 
 # The per-OS half of the install loop: where the VS Code CLI lives, and how stale
@@ -1276,7 +1276,7 @@ _clean-artifacts:
 	@echo "==> Cleaning build artifacts..."
 	cargo clean
 	cargo clean --manifest-path $(ZED_DIR)/Cargo.toml
-	node tools/vsix/clean-sidecar-output.mjs
+	node src/build/vsix/clean-sidecar-output.mjs
 	rm -rf $(SIDECAR_CS_OUT) $(SIDECAR_FS_OUT)
 	rm -rf $(VSCODE_DIR)/bin $(VSCODE_DIR)/dist $(VSCODE_DIR)/out $(VSCODE_DIR)/node_modules
 	rm -rf $(ZED_PKG_DIR) $(DIST_DIR)
@@ -1290,12 +1290,12 @@ _clean-rider:
 
 setup:
 	@echo "==> Setting up development environment..."
-	node tools/vsix/resolve-symlink-stubs.mjs .claude/skills
+	node src/build/vsix/resolve-symlink-stubs.mjs .claude/skills
 	cargo install cargo-llvm-cov || true
 	cargo install cargo-audit --locked || true
 	npm install --prefix $(VSCODE_DIR)
 	$(DOTNET) restore $(SIDECAR_SLN)
-	$(DOTNET) tool restore
+	cd $(dir $(SIDECAR_SLN)) && $(DOTNET) tool restore
 	@echo "==> Setup complete. Run 'make ci' to validate."
 
 # ── .NET 10 SDK + Runtime install/uninstall ───────────────────────
@@ -1306,11 +1306,11 @@ ifeq ($(DETECTED_OS),windows)
 
 install-dotnet-10:
 	@echo "==> Installing .NET 10 SDK + runtime for the current Windows user..."
-	powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/dotnet-10.ps1 -Action Install
+	powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File src/build/dotnet-10.ps1 -Action Install
 
 _uninstall-dotnet-10:
 	@echo "==> Uninstalling user-local .NET 10 SDK + runtime..."
-	powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/dotnet-10.ps1 -Action Uninstall
+	powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File src/build/dotnet-10.ps1 -Action Uninstall
 
 else
 
