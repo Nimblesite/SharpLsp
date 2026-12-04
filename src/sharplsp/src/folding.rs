@@ -210,7 +210,7 @@ fn is_structural(kind: &str) -> bool {
         | "record_declaration"
         // F# declarations (tree-sitter-fsharp). F# is a first-class citizen:
         // the same tree-sitter foldingRange contract covers both languages
-        // ([SHARPLSP-SPEC] syntax-only table; CLAUDE.md aim #2). Only the
+        // ([SHARPLSP-SPEC] syntax-only table; AGENTS.md aim #2). Only the
         // outer `type_definition` folds, not its inner record/union/etc.
         // defn, and a let-binding folds as its `function_or_value_defn` —
         // module-level lets are not wrapped in a `value_declaration`, so

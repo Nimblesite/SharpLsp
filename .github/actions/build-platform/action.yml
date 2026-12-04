@@ -177,7 +177,7 @@ runs:
         if-no-files-found: error
         path: |
           target/zed-tests.tar.zst
-          dist/sharplsp-zed*
+          target/dist/sharplsp-zed*
 
     # ── Packaging checks over what was just built ──────────────────
     # These assert the SHAPE of the build outputs, so they belong to the build
@@ -213,7 +213,7 @@ runs:
       run: node src/build/packaging/verify-package-manifests.mjs
 
     # ── The VSIX, LAST ─────────────────────────────────────────────
-    # Packaging writes the production bundle to dist/; the test bundle replaces
+    # Packaging writes the production bundle to target/dist/; the test bundle replaces
     # it only after the VSIX is sealed.
     - name: Pack and verify the VSIX
       uses: ./.github/actions/vsix-payload

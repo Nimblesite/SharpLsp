@@ -37,7 +37,7 @@ const targets = [
 test("a complete VSIX test run builds the native host once, then tests that package", () => {
     const recipe = dryRun("_test-vsix");
     assert.equal(recipe.split("cargo build --release").length - 1, 1, "do not rebuild after packaging");
-    assert.ok(recipe.includes("VSIX_ARTIFACT=dist/sharplsp.vsix"), "test the package this run created");
+    assert.ok(recipe.includes("VSIX_ARTIFACT=target/dist/sharplsp.vsix"), "test the package this run created");
 });
 
 test("Rider artifact tests forbid both Java and Kotlin compilation", () => {

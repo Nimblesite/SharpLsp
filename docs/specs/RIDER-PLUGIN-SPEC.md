@@ -51,7 +51,7 @@ The plugin owns no sidecar, webview, or MessagePack transport; it launches the R
       RESOURCES --> METAINF["META-INF/plugin.xml"]
       RESOURCES --> ICONS["icons/sharplsp.svg"]
   ```
-- **Distribution artifact:** `sharplsp-rider-plugin.zip`, produced by the `buildPlugin` Gradle task at `src/editors/rider/build/distributions/`. Copied to `dist/sharplsp-rider.zip` alongside the other packaged editor artifacts.
+- **Distribution artifact:** `sharplsp-rider-plugin.zip`, produced by the `buildPlugin` Gradle task at `src/editors/rider/build/distributions/`. Copied to `target/dist/sharplsp-rider.zip` alongside the other packaged editor artifacts.
 - **Gradle wrapper:** committed so contributors and CI don't need a system Gradle.
 - **Binary resolution:** the plugin does **not** bundle `sharplsp`. It resolves the binary identically to the VS Code extension:
   1. `sharplsp.lspPath` setting (per-project, stored in workspace.xml)

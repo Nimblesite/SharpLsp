@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Verify a standalone server archive in dist/. [DIST-ARCHIVE] [DIST-CI-SMOKE]
+# Verify a standalone server archive in target/dist/. [DIST-ARCHIVE] [DIST-CI-SMOKE]
 #
 # Usage: src/build/packaging/verify-archive.sh <platform> [expected-version]
 #
@@ -33,11 +33,11 @@ expected_version="${2:-}"
 
 case "$plat" in
 win32-*)
-    archive="dist/sharplsp-${plat}.zip"
+    archive="target/dist/sharplsp-${plat}.zip"
     exe=".exe"
     ;;
 *)
-    archive="dist/sharplsp-${plat}.tar.gz"
+    archive="target/dist/sharplsp-${plat}.tar.gz"
     exe=""
     ;;
 esac

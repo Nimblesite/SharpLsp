@@ -159,13 +159,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unzip -l "dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/${{ matrix.platform }}/sharplsp${EXE}"
-          unzip -l "dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/all/sharplsp-sidecar-csharp"
-          unzip -l "dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/all/sharplsp-sidecar-fsharp"
+          unzip -l "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/${{ matrix.platform }}/sharplsp${EXE}"
+          unzip -l "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/all/sharplsp-sidecar-csharp"
+          unzip -l "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/all/sharplsp-sidecar-fsharp"
           # Negative check: no foreign-platform binary dirs leaked into the VSIX.
           # [DIST-CI-SMOKE]
-          if unzip -l "dist/sharplsp-${{ matrix.platform }}.vsix" | grep -Eo 'bin/[a-z0-9]+-[a-z0-9]+/sharplsp' | grep -v "bin/${{ matrix.platform }}/sharplsp"; then
-            echo "::error::foreign-platform binary found in dist/sharplsp-${{ matrix.platform }}.vsix"
+          if unzip -l "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -Eo 'bin/[a-z0-9]+-[a-z0-9]+/sharplsp' | grep -v "bin/${{ matrix.platform }}/sharplsp"; then
+            echo "::error::foreign-platform binary found in target/dist/sharplsp-${{ matrix.platform }}.vsix"
             exit 1
           fi
       # The archive is the ONLY artifact a Rider / Zed / Neovim / Helix user can
@@ -187,7 +187,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vsix-${{ matrix.platform }}
-          path: dist/*.vsix
+          path: target/dist/*.vsix
           if-no-files-found: error
       # Uploaded separately from the VSIX so publish-marketplace / publish-openvsx
       # keep globbing a directory that holds nothing but .vsix files.
@@ -195,8 +195,8 @@ jobs:
         with:
           name: server-${{ matrix.platform }}
           path: |
-            dist/*.tar.gz
-            dist/*.zip
+            target/dist/*.tar.gz
+            target/dist/*.zip
           if-no-files-found: error
 
   # The Rider plugin is a release artifact in its own right: JetBrains users have
@@ -240,18 +240,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s dist/sharplsp-rider.zip || {
-            echo "::error::dist/sharplsp-rider.zip missing or empty"
+          test -s target/dist/sharplsp-rider.zip || {
+            echo "::error::target/dist/sharplsp-rider.zip missing or empty"
             exit 1
           }
           # buildPlugin names the zip from pluginVersion; _stamp-version writes the
           # tag into it. A stale 0.1.0 here means stamping silently stopped working.
           ls src/editors/rider/build/distributions/sharplsp-rider-${{ needs.version.outputs.version }}.zip
-          unzip -l dist/sharplsp-rider.zip | grep -F 'sharplsp-rider/lib/'
+          unzip -l target/dist/sharplsp-rider.zip | grep -F 'sharplsp-rider/lib/'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rider-plugin
-          path: dist/sharplsp-rider.zip
+          path: target/dist/sharplsp-rider.zip
           if-no-files-found: error
 
   release:
@@ -506,7 +506,7 @@ jobs:
             --version "${{ needs.version.outputs.version }}" \
             --repo "${{ github.repository }}" \
             --archives artifacts \
-            --out dist/packaging
+            --out target/dist/packaging
       - name: Check out homebrew-tap
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -518,7 +518,7 @@ jobs:
           set -euo pipefail
           bash src/build/packaging/publish-package-repo.sh \
             homebrew-tap \
-            dist/packaging/sharplsp.rb \
+            target/dist/packaging/sharplsp.rb \
             Formula/sharplsp.rb \
             "sharplsp ${{ needs.version.outputs.version }}"
 
@@ -562,7 +562,7 @@ jobs:
             --version "${{ needs.version.outputs.version }}" \
             --repo "${{ github.repository }}" \
             --archives artifacts \
-            --out dist/packaging
+            --out target/dist/packaging
       - name: Check out scoop-bucket
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -574,7 +574,7 @@ jobs:
           set -euo pipefail
           bash src/build/packaging/publish-package-repo.sh \
             scoop-bucket \
-            dist/packaging/sharplsp.json \
+            target/dist/packaging/sharplsp.json \
             bucket/sharplsp.json \
             "sharplsp ${{ needs.version.outputs.version }}"
 
@@ -700,5 +700,5 @@ jobs:
           curl --fail-with-body --silent --show-error \
             --header "Authorization: Bearer ${JETBRAINS_MARKETPLACE_TOKEN}" \
             -F xmlId=dev.sharplsp \
-            -F file=@dist/sharplsp-rider.zip \
+            -F file=@target/dist/sharplsp-rider.zip \
             https://plugins.jetbrains.com/api/updates/upload

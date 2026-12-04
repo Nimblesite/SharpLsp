@@ -1,0 +1,19 @@
+# agent-pmo:a72c926
+[threshold]
+max_duplication_percent = 3
+
+[defaults]
+exclude = [
+    # Example / sample projects (test input, not codebase).
+    "examples/**",
+    # Test-input fixtures (sample sources consumed by the suites).
+    "sharplsp/tests/fixtures/**",
+    "editors/vscode/test-fixtures/**",
+    # Rust end-to-end test suite (coarse e2e request/response scaffolding).
+    "sharplsp/tests/**",
+    # .NET sidecar test projects.
+    "sidecars/SharpLsp.Sidecar.CSharp.Tests/**",
+    "sidecars/SharpLsp.Sidecar.FSharp.Tests/**",
+    "sidecars/SharpLsp.Sidecar.Common.Tests/**",
+    "sidecars/SharpLsp.Sidecar.CSharp/Workspace/FormattingResolver.cs",
+]
