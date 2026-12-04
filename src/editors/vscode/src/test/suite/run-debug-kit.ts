@@ -325,6 +325,29 @@ export async function focusDocument(file: string): Promise<vscode.TextEditor> {
   return editor;
 }
 
+/**
+ * Every debug session that has terminated since the suite loaded, recorded from
+ * module load so no teardown can attach its listener too late to see one end.
+ */
+const terminatedSessionIds = new Set<string>();
+vscode.debug.onDidTerminateDebugSession((session) => terminatedSessionIds.add(session.id));
+
+/**
+ * The workbench's active session, unless that session has already terminated.
+ *
+ * VS Code 1.149 can leave `activeDebugSession` naming a session that has ENDED.
+ * `handleStop` focuses the stopped frame through `focusStackFrame`, which awaits
+ * `openInEditor` and then calls `setFocus` without checking that the session is
+ * still alive. A stop that lands inside that await ends the session (its
+ * terminate event fires), and the focus then snaps back onto it. The inactive
+ * session also stays in the model until a session of the same name replaces it,
+ * so `activeDebugSession` keeps returning to it (#675).
+ */
+export function liveActiveSession(): vscode.DebugSession | undefined {
+  const active = vscode.debug.activeDebugSession;
+  return active === undefined || terminatedSessionIds.has(active.id) ? undefined : active;
+}
+
 /** How long a teardown waits for a stopped session to report its termination. */
 
 /**
@@ -338,51 +361,38 @@ export async function focusDocument(file: string): Promise<vscode.TextEditor> {
  * sessions. Safe when there is nothing to stop: the wait is skipped entirely.
  */
 export async function stopAnyDebugSession(): Promise<void> {
-  const active = vscode.debug.activeDebugSession;
+  const active = liveActiveSession();
   if (active === undefined) return;
-  const ended = new Set<string>();
-  const listener = vscode.debug.onDidTerminateDebugSession((session) => ended.add(session.id));
   try {
-    try {
-      await vscode.debug.stopDebugging();
-    } catch {
-      // Already gone between the check and the request — still settle below.
-    }
-    // Tearing a live netcoredbg session down is a DEBUG_SESSION_MS operation,
-    // not a command round trip: the adapter has to detach, reap the debuggee
-    // and report termination. At COMMAND_MS this gave up early on the CI
-    // runners and — before pollUntilResult threw — returned silently, leaving
-    // the NEXT test to start against a session that was still alive
-    // ([DIST-CI-VSIX-SHARDS-TIMEOUTS]).
-    //
-    // TWO observations prove the session is gone, and waiting for only the
-    // event is a race this helper cannot win: the listener is attached after
-    // `activeDebugSession` is read, so a session that terminates in that window
-    // — which is exactly what a debuggee already paused on an exception does —
-    // fires its event before anyone is listening and the wait can never
-    // succeed. The workbench no longer holding that session is equally
-    // conclusive.
-    const gone = (): boolean =>
-      ended.has(active.id) || vscode.debug.activeDebugSession?.id !== active.id;
-    await pollUntilResult(
-      async () => gone(),
-      (done) => done,
-      DEBUG_SESSION_MS,
-      50,
-    ).catch((cause: unknown) => {
-      // Name the session the workbench kept, so a recurrence is attributable (#675).
-      const kept = vscode.debug.activeDebugSession;
-      throw new Error(
-        `${getErrorMessage(cause)}; stopped ${active.type} session ${active.id} ` +
-          `(terminate event seen: ${String(ended.has(active.id))}); still active: ` +
-          (kept === undefined ? 'none' : `${kept.type} ${kept.id} "${kept.name}"`),
-      );
-    });
-  } finally {
-    // Must run even when the poll throws, or every failed teardown leaks a
-    // listener into the rest of the chunk.
-    listener.dispose();
+    await vscode.debug.stopDebugging();
+  } catch {
+    // Already gone between the check and the request — still settle below.
   }
+  // Tearing a live netcoredbg session down is a DEBUG_SESSION_MS operation,
+  // not a command round trip: the adapter has to detach, reap the debuggee
+  // and report termination. At COMMAND_MS this gave up early on the CI
+  // runners and — before pollUntilResult threw — returned silently, leaving
+  // the NEXT test to start against a session that was still alive
+  // ([DIST-CI-VSIX-SHARDS-TIMEOUTS]).
+  //
+  // The session is gone once its terminate event has been seen (recorded since
+  // the suite loaded, so a session that ends before this call still counts) or
+  // the workbench has moved off it. `activeDebugSession` alone can keep naming a
+  // session that has already ended (`liveActiveSession`, #675).
+  await pollUntilResult(
+    async () => liveActiveSession()?.id !== active.id,
+    (done) => done,
+    DEBUG_SESSION_MS,
+    50,
+  ).catch((cause: unknown) => {
+    // Name the session the workbench kept, so a recurrence is attributable (#675).
+    const kept = vscode.debug.activeDebugSession;
+    throw new Error(
+      `${getErrorMessage(cause)}; stopped ${active.type} session ${active.id} ` +
+        `(terminated: ${String(terminatedSessionIds.has(active.id))}); still active: ` +
+        (kept === undefined ? 'none' : `${kept.type} ${kept.id} "${kept.name}"`),
+    );
+  });
 }
 
 /**
