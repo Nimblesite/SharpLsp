@@ -143,6 +143,9 @@ async fn open_and_follow_up(
 pub(crate) struct OpenedWorkspace {
     /// The solution, project, folder or file the last open sent.
     pub(crate) target: Option<String>,
+    /// When the last open began: every input written before it was read by
+    /// that open, so a watcher event for one reloads nothing. [DIAG-LSP-REFRESH]
+    pub(crate) started: Option<SystemTime>,
     /// When the last open completed: restore outputs written before it were
     /// consumed by that open's own restore. [DIAG-RESTORE]
     pub(crate) settled: Option<SystemTime>,
@@ -164,6 +167,7 @@ pub(crate) async fn open_workspace_locked(
     restore_stale_inputs: bool,
 ) -> Result<()> {
     opened.target = Some(target.to_owned());
+    opened.started = Some(SystemTime::now());
     let config = crate::pull_diagnostics::state::configuration()?;
     configure_diagnostics(
         sidecar,

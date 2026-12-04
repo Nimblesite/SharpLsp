@@ -1,6 +1,7 @@
 //! Which native paths are compiler diagnostic inputs. [SHARPLSP-ARCHITECTURE-PATHS]
 
 use std::path::Path;
+use std::time::SystemTime;
 
 use super::{has_extension, has_file_name};
 
@@ -64,6 +65,42 @@ fn created_within(path: &Path, window: std::time::Duration) -> bool {
         .map_or(true, |created| {
             created.elapsed().is_ok_and(|age| age < window)
         })
+}
+
+/// Whether `path` changed after `instant`: written, created, or (Unix) moved
+/// in place, which keeps the write time but stamps the inode's change time.
+/// Windows keeps both times of a file renamed into place, so only its write or
+/// creation counts there. A removed or unreadable path counts as changed, as
+/// does any path with no `instant` to compare. [DIAG-LSP-REFRESH] [DIAG-RESTORE]
+pub fn changed_after(path: impl AsRef<Path>, instant: Option<SystemTime>) -> bool {
+    let Some(instant) = instant else {
+        return true;
+    };
+    std::fs::metadata(path).map_or(true, |metadata| {
+        [
+            metadata.modified().ok(),
+            metadata.created().ok(),
+            status_changed(&metadata),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|time| time > instant)
+    })
+}
+
+/// When the inode last changed: a rename or move stamps it.
+#[cfg(unix)]
+fn status_changed(metadata: &std::fs::Metadata) -> Option<SystemTime> {
+    use std::os::unix::fs::MetadataExt;
+    let seconds = u64::try_from(metadata.ctime()).ok()?;
+    let nanos = u32::try_from(metadata.ctime_nsec()).ok()?;
+    SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::new(seconds, nanos))
+}
+
+/// Windows records no inode change time.
+#[cfg(not(unix))]
+const fn status_changed(_metadata: &std::fs::Metadata) -> Option<SystemTime> {
+    None
 }
 
 /// Directories that never hold compiler inputs: build output, VCS metadata,

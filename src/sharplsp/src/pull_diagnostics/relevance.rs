@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use anyhow::Result;
 use lsp_types::{FileChangeType, FileEvent};
 
-use crate::paths;
+use crate::paths::{self, changed_after};
 use crate::sidecar::manager::SidecarManager;
 
 /// The project-file kinds each compiler loads, in sidecar order: C#, then F#.
@@ -105,6 +105,8 @@ struct LoadedGraph {
     files: Vec<String>,
     /// The workspace it opened; a folder discovers new projects beneath it.
     target: Option<String>,
+    /// When its last open began.
+    started: Option<SystemTime>,
     /// When its last open completed.
     settled: Option<SystemTime>,
     /// The project-file kinds its language loads.
@@ -114,9 +116,9 @@ struct LoadedGraph {
 impl LoadedGraph {
     /// Read once any open in progress completes, so it is the graph it loaded.
     async fn of(sidecar: &SidecarManager, kinds: &'static [&'static str]) -> Result<Self> {
-        let (target, settled) = {
+        let (target, started, settled) = {
             let opened = sidecar.lock_workspace().await;
-            (opened.target.clone(), opened.settled)
+            (opened.target.clone(), opened.started, opened.settled)
         };
         let documents = super::engine_documents(sidecar).await?;
         let files: Vec<String> = documents
@@ -132,31 +134,55 @@ impl LoadedGraph {
                 .collect(),
             files,
             target,
+            started,
             settled,
             kinds,
         })
     }
 
-    /// Whether `touched` can change what this compiler compiles.
+    /// Whether `touched` can change what this compiler compiles. A path the last
+    /// open already read concerns it no more: an editor reports a freshly written
+    /// solution's files after opening it, and a reload for them retired every
+    /// offered code action (#660). Restore outputs count from when the open
+    /// completed, since its own restore wrote them.
     fn concerns(&self, touched: &Touched) -> bool {
         match touched {
-            Touched::Graph(path) => self.loads_project_file(path),
-            Touched::Config(path) => paths::directory_of(path).is_some_and(|directory| {
-                let directory = directory.to_string_lossy();
-                self.any_project(|project| paths::path_within(&directory, project))
-            }),
-            Touched::Output(path) => {
-                paths::output_owner(path).is_some_and(|owner| {
-                    self.any_project(|project| paths::native_paths_equal(project, &owner))
-                }) && written_after(path, self.settled)
-            }
-            Touched::Moved(path) => self.any_project(|project| paths::path_within(project, path)),
-            Touched::Edited(path) => {
-                self.any_project(|project| paths::path_within(project, path))
-                    && !self.inputs.contains(&paths::comparison_key(path))
-            }
+            Touched::Output(path) => self.owns_output(path) && changed_after(path, self.settled),
             Touched::Vanished(path) => self.files.iter().any(|file| paths::path_within(path, file)),
+            Touched::Graph(path) => self.loads_project_file(path) && self.unread(path),
+            Touched::Config(path) => self.configures(path) && self.unread(path),
+            Touched::Moved(path) => self.contains(path) && self.unread(path),
+            Touched::Edited(path) => {
+                self.contains(path)
+                    && !self.inputs.contains(&paths::comparison_key(path))
+                    && self.unread(path)
+            }
         }
+    }
+
+    /// Whether `path` changed after its last open began reading inputs.
+    fn unread(&self, path: &str) -> bool {
+        changed_after(path, self.started)
+    }
+
+    /// Whether configuration at `path` governs one of its projects.
+    fn configures(&self, path: &str) -> bool {
+        paths::directory_of(path).is_some_and(|directory| {
+            let directory = directory.to_string_lossy();
+            self.any_project(|project| paths::path_within(&directory, project))
+        })
+    }
+
+    /// Whether `path` lies in one of its projects.
+    fn contains(&self, path: &str) -> bool {
+        self.any_project(|project| paths::path_within(project, path))
+    }
+
+    /// Whether `path` is the SDK output of a project it loaded.
+    fn owns_output(&self, path: &str) -> bool {
+        paths::output_owner(path).is_some_and(|owner| {
+            self.any_project(|project| paths::native_paths_equal(project, &owner))
+        })
     }
 
     /// Whether anything it opened or loaded changed after its last open: a source or
@@ -181,11 +207,11 @@ impl LoadedGraph {
             || self
                 .files
                 .iter()
-                .any(|file| written_after(file, self.settled))
+                .any(|file| changed_after(file, self.settled))
             || directories
                 .chain(ambient)
                 .chain(opened)
-                .any(|path| written_after(&path, self.settled))
+                .any(|path| changed_after(&path, self.settled))
     }
 
     /// A project file of its language it loaded, its target, or one its folder discovers.
@@ -214,15 +240,4 @@ fn project_directories(documents: &[super::DiagnosticDocument]) -> Vec<String> {
     directories.sort();
     directories.dedup();
     directories
-}
-
-/// Whether `path` changed after `settled`: restore outputs written before the
-/// compiler's latest open completed were consumed by that open's own restore.
-/// An unreadable time, a removed file, counts as changed.
-fn written_after(path: impl AsRef<Path>, settled: Option<SystemTime>) -> bool {
-    let modified = std::fs::metadata(path).and_then(|metadata| metadata.modified());
-    match (modified, settled) {
-        (Ok(modified), Some(settled)) => modified > settled,
-        _ => true,
-    }
 }
