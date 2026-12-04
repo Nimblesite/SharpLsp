@@ -78,10 +78,11 @@ fn editor_advertising_both_models_negotiates_pull_without_duplicate_pushes() {
     assert_eq!(provider["workspaceDiagnostics"], true);
     let mut traffic = Vec::new();
     warm_clean_documents(&workspace, &mut client, &mut traffic);
-    let report = observed_request(
+    // A scan a concurrent load supersedes is retriable (-32802): re-pull as an editor does.
+    let report = completed_pull(
         &mut client,
         "workspace/diagnostic",
-        json!({"previousResultIds":[]}),
+        &json!({"previousResultIds":[]}),
         &mut traffic,
     );
     assert_closed_reports(

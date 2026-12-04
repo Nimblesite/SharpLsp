@@ -305,10 +305,7 @@ EndGlobal"#,
         std::thread::sleep(Duration::from_secs(3));
         client.save_document(&item_uri);
         std::thread::sleep(Duration::from_secs(2));
-        let resp = client.request(
-            "textDocument/diagnostic",
-            json!({ "textDocument": { "uri": item_uri } }),
-        );
+        let resp = settled_pull(&mut client, &item_uri);
         // Assert the pull diagnostics response is well-formed.
         assert!(
             resp.get("error").is_none(),
@@ -400,10 +397,7 @@ public class Item
     std::thread::sleep(Duration::from_secs(3));
 
     // ── Step 4: Pull diagnostics — must be clean ────────────────
-    let fixed_resp = client.request(
-        "textDocument/diagnostic",
-        json!({ "textDocument": { "uri": item_uri } }),
-    );
+    let fixed_resp = settled_pull(&mut client, &item_uri);
     assert!(
         fixed_resp.get("error").is_none(),
         "pull diagnostics after fix must not error: {fixed_resp}",
@@ -458,10 +452,7 @@ public class Item
     );
 
     // ── Step 6: Pull diagnostics a second time — still clean ────
-    let recheck_resp = client.request(
-        "textDocument/diagnostic",
-        json!({ "textDocument": { "uri": item_uri } }),
-    );
+    let recheck_resp = settled_pull(&mut client, &item_uri);
     assert!(
         recheck_resp.get("error").is_none(),
         "second pull diagnostics must not error: {recheck_resp}",
@@ -1139,4 +1130,16 @@ EndGlobal"#,
 
     client.shutdown_and_exit();
     client.wait_with_timeout();
+}
+
+/// Pull `uri`, re-pulling while a concurrent load supersedes the pull with the
+/// retriable `-32802`, as an editor does. [DIAG-TRUTH-GUARANTEES]
+fn settled_pull(client: &mut LspClient, uri: &str) -> Value {
+    let deadline = std::time::Instant::now() + Duration::from_mins(1);
+    workspace_diagnostic_support::settled(deadline, || {
+        client.request(
+            "textDocument/diagnostic",
+            json!({ "textDocument": { "uri": uri } }),
+        )
+    })
 }
