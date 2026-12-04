@@ -146,6 +146,9 @@ pub(crate) struct OpenedWorkspace {
     /// When the last open began: every input written before it was read by
     /// that open, so a watcher event for one reloads nothing. [DIAG-LSP-REFRESH]
     pub(crate) started: Option<SystemTime>,
+    /// The project and configuration files that open read, by content, so a
+    /// restored timestamp never hides an edit. [DIAG-LSP-REFRESH]
+    pub(crate) read: std::collections::HashMap<String, u64>,
     /// When the last open completed: restore outputs written before it were
     /// consumed by that open's own restore. [DIAG-RESTORE]
     pub(crate) settled: Option<SystemTime>,
@@ -179,6 +182,7 @@ pub(crate) async fn open_workspace_locked(
     drop(sidecar.request("workspace/open", payload).await?);
     opened.settled = Some(SystemTime::now());
     sidecar.workspace_opened();
+    opened.read = crate::pull_diagnostics::read_inputs(sidecar, target).await;
     info!("Workspace opened in {} sidecar", sidecar.name());
     Ok(())
 }
