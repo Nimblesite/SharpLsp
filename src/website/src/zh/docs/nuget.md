@@ -48,6 +48,12 @@ SharpLsp 会发现 `.csproj`、`.fsproj`、`Directory.Build.props` 和 `Director
 
 在解决方案上运行 **统一包版本**，查找多个项目中重复出现的包引用。命令会先执行试运行并显示建议的更改，还可以在还原受影响的项目之前，把共享的 `PackageReference` 项提升到解决方案根目录的 `Directory.Build.props`。使用中央包管理时，提升后的引用保持无版本号，因为版本仍由 `Directory.Packages.props` 提供。
 
+## 漏洞包诊断与修复
+
+SharpLsp 会直接在 `.fsproj`、`.csproj`、`Directory.Packages.props` 及共享 `.props` 文件中报告存在漏洞的包公告（`NU1901`–`NU1904`），并按 MSBuild 语义（最后一个无条件赋值、项目优先于 props）求值审计策略。默认情况下，critical（`NU1904`）和 high（`NU1903`）报告为错误，moderate（`NU1902`）报告为警告，low（`NU1901`）报告为信息；可在[配置](/zh/docs/configuration/)的 `[nuget.vulnerabilities]` 中自定义。
+
+使用快速修复、`source.fixAll.sharplsp` 或 `sharplsp.nuget.fixAllVulnerable`，即可将项目或解决方案中所有存在漏洞的包升级到已知安全的最低版本（优先更新父包而非直接或集中锁定），并可选择在 `WarningsAsErrors` 中强制启用 `NU1903;NU1904`（参阅[全部修复与规则强制](/zh/docs/fix-all/)）。
+
 ## 失败行为
 
 网络故障、无效目标、MSBuild 编辑失败和还原失败都会明确报告，不会静默改写文件。即使目标是 F# 项目，包编辑也需要 C# sidecar 基础设施，因为共享的 MSBuild DOM 编辑器目前位于其中。

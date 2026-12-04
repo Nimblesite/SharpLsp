@@ -20,7 +20,7 @@ SharpLsp は、1 つの Rust ホストから C# と F# のセマンティック�
 
 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=nimblesite.sharplsp) から SharpLsp 拡張機能をインストールします。Cursor・Windsurf・VSCodium では [Open VSX](https://open-vsx.org/extension/nimblesite/sharplsp) からインストールできます。
 
-VSIX には `sharplsp` ホストと両方の .NET サイドカーが同梱されています。Rust ツールチェーンや SharpLsp バイナリを別途用意する必要はありません。`.sln`、`.slnx`、`.csproj`、`.fsproj` のいずれかを含むワークスペースを開くと、拡張機能がサーバーを起動します。
+VSIX には `sharplsp` ホストと両方の .NET サイドカーが同梱されています。Rust ツールチェーンや SharpLsp バイナリを別途用意する必要はありません。`.sln`、`.slnx`、`.csproj`、`.fsproj` を含むワークスペースを開くか、フォルダーの有無にかかわらず単体の .NET 10 ファイルベース C# アプリ（`.cs`）や F# スクリプト（`.fsx`）を開くと、SharpLsp はワークスペースが実際に使うコンパイラーサイドカーだけを起動します。
 
 <section class="callout">
   <h2>.NET の自動セットアップ</h2>
@@ -31,7 +31,7 @@ VSIX には `sharplsp` ホストと両方の .NET サイドカーが同梱され
 
 SharpLsp は初回起動時に[インタラクティブ チュートリアル](/ja/docs/tutorial/)を開きます。ステップごとの短い映像（F# が先）を見ながら、自分のエディターでホバー、補完、定義へ移動、コードの修正を試せます。
 
-現在のリリースには、C# と F# の補完、ホバー、ナビゲーション、診断、シンボル、コードアクション、名前変更、セマンティックトークン、インレイヒントに加え、ソリューションツール、NuGet ワークフロー、デバッグ、プロファイリングが含まれます。.NET Framework 4.6.2〜4.8.1 を対象とするプロジェクトも、すべての OS で同じ言語機能を利用でき、Windows ではデスクトップ CLR で[実行・テスト](/ja/blog/dotnet-framework-windows-vs-code/)もできます。一部の機能はまだ部分的な実装です。現在の制限事項は各ページで説明しています。
+現在のリリースには、C# と F# の補完、ホバー、ナビゲーション、診断、シンボル、コードアクション、[一括修正とルール強制](/ja/docs/fix-all/)、名前変更、セマンティックトークン、インレイヒントに加え、ソリューションツール、NuGet ワークフロー（脆弱なパッケージの修正を含む）、デバッグ、プロファイリングが含まれます。.NET Framework 4.6.2〜4.8.1 を対象とするプロジェクトも、すべての OS で同じ言語機能を利用でき、Windows ではデスクトップ CLR で[実行・テスト](/ja/blog/dotnet-framework-windows-vs-code/)もできます。一部の機能はまだ部分的な実装です。現在の制限事項は各ページで説明しています。
 
 ### その他のエディター
 

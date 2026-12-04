@@ -16,7 +16,8 @@
         "hover/": "hover",
         "go-to-definition/": "goToDefinition",
         "diagnostics/": "diagnostics",
-        "refactoring/": "refactoring"
+        "refactoring/": "refactoring",
+        "fix-all/": "fixAll"
       }
     },
     { "group": "tools", "pages": { "debugging/": "debugging", "context-menus/": "contextMenus", "nuget/": "nuget", "profiler/": "profiler", "fsharp-profiling/": "fsharpProfiling", "memory-leaks/": "memoryLeaks" } },

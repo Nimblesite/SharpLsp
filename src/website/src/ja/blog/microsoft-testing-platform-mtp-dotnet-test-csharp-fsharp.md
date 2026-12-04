@@ -15,6 +15,17 @@ tags:
   - dotnet-lsp
 category: testing
 excerpt: "xUnit v3 4.0 は Microsoft.Testing.Platform 専用です。VSTest 専用の Test Explorer ではツリーが空になります。SharpLsp は C# と F# で MTP と VSTest を並行実行し、検出、▶、デバッグ、カバレッジに対応しました。"
+faq:
+  - question: "Microsoft.Testing.Platform で dotnet test を使うには？"
+    answer: ".NET 10 SDK では global.json に \"test\": { \"runner\": \"Microsoft.Testing.Platform\" } を追加し、MTP 対応のフレームワークパッケージを使います（xUnit v3、EnableMSTestRunner を設定した MSTest、または EnableNUnitRunner を設定した NUnit）。"
+  - question: "xUnit v3 は VSTest で動きますか？"
+    answer: "4.0 以降は動きません。xunit.v3 4.x は MTP v2 専用で、VSTest アダプターはありません。"
+  - question: "MTP でテストを絞り込むには？"
+    answer: "フレームワークごとに固有のフィルターがあります。--filter-uid はプラットフォーム自身のフィルターで、SharpLsp の ▶ でも使います。選択したテストだけを正確に実行できます。"
+  - question: "MTP の dotnet test でコードカバレッジを取るには？"
+    answer: "Microsoft.Testing.Extensions.CodeCoverage を参照し、--coverage --coverage-output-format cobertura を渡します。SharpLsp Test Explorer の Run with Coverage が代わりに実行します。"
+  - question: "1 つのリポジトリで VSTest と MTP を混在させられますか？"
+    answer: "はい。SharpLsp は検出対象ごとにランナーを選び、検出元のランナーへ各テストを送ります。"
 ---
 
 `dotnet test` の仕組みが変わりつつあります。**Microsoft.Testing.Platform (MTP)** は **VSTest** に代わる新しいテストプラットフォームです。テストプロジェクトは、自分でテストを検出・実行する*実行可能なテストモジュール*としてビルドされます。別の `testhost` プロセスや中間のアダプターはありません。MSTest、NUnit、xUnit はいずれも MTP ランナーを提供し、**xUnit v3 4.0 が対応するのは MTP v2 *だけ***です。VSTest アダプターはありません。

@@ -42,7 +42,7 @@ F# is a **first-class citizen** in SharpLsp. The Rust LSP host routes F# semanti
 
 ### Completion
 
-FCS `GetDeclarationListInfo` supplies members, in-scope symbols and candidates from unopened namespaces. Accepting an import completion inserts the corresponding `open`. See [Code Completions](/docs/completions/).
+FCS `GetDeclarationListInfo` supplies members, in-scope symbols and prefix-filtered candidates from unopened namespaces so completion stays responsive even on large solutions. Accepting an import completion inserts the corresponding `open`. Edits to an unchecked F# project never build its incremental builder on the request pump, keeping typing and queries non-blocking. See [Code Completions](/docs/completions/).
 
 ### Hover and Signature Help
 
@@ -81,10 +81,12 @@ The F# sidecar currently exposes these actions when their context is valid:
 | Discriminated-union match | Generate missing union cases |
 | Record expression | Generate missing record fields |
 | Interface implementation | Generate member stubs |
+| `SLSPF0101` | Remove an unused declaration |
 | `SLSPF0102` | Remove an unused `open` |
 | `SLSPF0103` | Simplify a redundant qualified name |
+| `FS0760` | Add `new` for an `IDisposable` construction |
 
-Compiler typo suggestions and the FSAC “add `new`” fix are not implemented yet.
+Compiler typo suggestions are not implemented yet. Batch fixes for `SLSPF0101`–`SLSPF0103`, `FS1182`, and `FS0760` support member, document, project, and solution scopes with optional build enforcement; see [Fix All & Rule Enforcement](/docs/fix-all/).
 
 ## Diagnostics and Analyzers
 
@@ -96,7 +98,7 @@ FCS compiler diagnostics are combined with SharpLsp's analyzers:
 | Unused `open` | `SLSPF0102` | Current file |
 | Redundant qualifier | `SLSPF0103` | Current file |
 
-`[analyzers] dead_code = true` enables dead-code analysis. With `monorepo = false`, unreachable private/internal symbols are warnings and public symbols are treated as possible external API. With `monorepo = true`, unused public symbols are also reported and escalated to errors.
+`[analyzers] dead_code = true` enables dead-code analysis (accounting for cross-language C# references so symbols used from C# are not falsely flagged). With `monorepo = false`, unreachable private/internal symbols are warnings and public symbols are treated as possible external API. With `monorepo = true`, unused public symbols are also reported and escalated to errors. All `SLSPF01xx` rules respect `dotnet_diagnostic.<id>.severity` in `.editorconfig`.
 
 FSharpLint is present as a dependency but is not wired into the diagnostic pipeline yet.
 

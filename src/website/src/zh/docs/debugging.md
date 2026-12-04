@@ -2,7 +2,7 @@
 layout: layouts/docs.njk
 lang: zh
 title: "在同一会话中调试 C# 和 F#"
-description: "使用 SharpLsp 在 VS Code 中从 C# 单步进入 F#。"
+description: "使用 SharpLsp 在 VS Code 中联合调试 C# 与 F#：配置 launch.json、设置断点、从 C# 单步进入 F# 库，并启用 Just My Code 检查局部变量。"
 ---
 
 # 在同一会话中调试 C# 和 F#

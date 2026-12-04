@@ -67,6 +67,13 @@ monorepo = false
 [profiler]
 max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
+
+[nuget.vulnerabilities]
+critical = "error"
+high = "error"
+moderate = "warning"
+low = "information"
+enforce_in_build = false
 ```
 
 每个字段都是可选的。省略字段时会使用上面显示的值。
@@ -98,6 +105,7 @@ output_directory = ".sharplsp/profiles"
 | `analyzers.dead_code` | 启用 SharpLsp 的 C# 和 F# 死代码分析器 |
 | `analyzers.monorepo` | 将未使用的公共符号视为死代码，并将其报告为错误 |
 | `profiler.max_concurrent_sessions` | 限制同时运行的性能分析器会话数 |
+| `nuget.vulnerabilities.*` | 将 NuGet 漏洞公告级别（`critical`、`high`、`moderate`、`low`）映射为 `error`、`warning`、`information`、`hint` 或 `none`；`enforce_in_build` 会让映射为错误的代码使 `dotnet build` 失败 |
 
 如果 `solution_path` 为空，SharpLsp 会使用工作区发现。包含多个解决方案的工作区存在歧义，在你选择一个解决方案之前可能不会加载任何解决方案。如果配置的路径不是文件，服务器会记录警告，然后回退到工作区发现。
 
@@ -110,7 +118,7 @@ output_directory = ".sharplsp/profiles"
 - `server.log_level`；
 - 除 `max_concurrent_sessions` 以外的所有 `profiler.*` 默认值。
 
-如需配置 VS Code 日志，请使用 `sharplsp.logging.level`；它会作为 `RUST_LOG` 转发给宿主。性能分析器命令目前使用请求自身的默认值，并将文件写入 `.sharplsp/profiles`。
+如需配置 VS Code 日志，请使用 `sharplsp.logging.level`；它会作为 `RUST_LOG` 转发给宿主。默认过滤级别（`info,salsa=warn,lsp_profiler::process=warn`）会将心跳 ping、单文档事件、单请求日志和性能分析器进程轮询控制在 `debug`/`warn`，排查问题时可设为 `RUST_LOG=debug`。性能分析器命令目前使用请求自身的默认值，并将文件写入 `.sharplsp/profiles`。
 
 ## 遥测导出
 
@@ -145,4 +153,4 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 
 ## .editorconfig
 
-Roslyn 和 FCS 会通过各自常规的工作区输入读取项目/编译器设置。SharpLsp 不会仅仅因为 `.editorconfig` 中设置了严重级别就运行任意第三方分析器包；已实现的诊断来源请参阅[诊断](/zh/docs/diagnostics/)。
+Roslyn 会从 `.editorconfig` 读取项目与分析器设置，F# 的 SharpLsp 分析器（`SLSPF0101`–`SLSPF0103`）也会求值 `dotnet_diagnostic.<id>.severity`（支持 `root = true`、glob 与 `none`）。[全部修复与规则强制](/zh/docs/fix-all/)通过无损 CST 写入器更新 `.editorconfig`。SharpLsp 不会仅仅因为 `.editorconfig` 中设置了严重级别就运行第三方分析器包；已实现的诊断来源请参阅[诊断](/zh/docs/diagnostics/)。

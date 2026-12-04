@@ -30,8 +30,9 @@ A generation gate prevents older push requests from overwriting newer results in
 |---|---|
 | F# | FCS compiler diagnostics plus `SLSPF0101` dead code, `SLSPF0102` unused `open`, and `SLSPF0103` redundant qualifier |
 | C# | Roslyn compiler diagnostics, the project's SDK/NuGet Roslyn analyzers, and SharpLsp dead-code diagnostics (`SLSPC0101`) |
+| NuGet packages | Vulnerable package advisories (`NU1901`–`NU1904`) on `.fsproj`, `.csproj`, `Directory.Packages.props`, and shared `.props` files, evaluated with MSBuild audit policy |
 
-Roslyn analyzers follow the project's evaluated analyzer references, `.editorconfig`, `NoWarn` and source suppressions. An `.editorconfig` rule does not load an analyzer assembly the project does not reference. `diagnostics.analyzers_enabled` controls analyzer diagnostics; compiler errors remain visible. FSharpLint and FSharp.Analyzers.SDK integrations are not currently available.
+Roslyn analyzers follow the project's evaluated analyzer references, `.editorconfig`, `NoWarn` and source suppressions, and F# SharpLsp analyzers (`SLSPF0101`–`SLSPF0103`) also read `dotnet_diagnostic.<id>.severity` from `.editorconfig` (including `root = true`, globs, and `none`). An `.editorconfig` rule does not load an analyzer assembly the project does not reference. `diagnostics.analyzers_enabled` controls analyzer diagnostics; compiler errors remain visible. Use [Fix All & Rule Enforcement](/docs/fix-all/) to apply fixes across a project or solution and enforce them in builds. FSharpLint and FSharp.Analyzers.SDK integrations are not currently available.
 
 ## Configuration
 
@@ -83,4 +84,4 @@ In normal mode, private/internal dead code is reported as a warning and public s
 | Info | 3 — Information |
 | Hidden / hint | 4 — Hint |
 
-The `server.debounce_ms` field is accepted for configuration compatibility but is not currently applied; diagnostic requests start immediately and stale results are suppressed by the generation gate.
+`server.debounce_ms` debounces hover and navigation requests after edits (see [Configuration](/docs/configuration/)), while diagnostic pulls start immediately and stale push results are suppressed by the generation gate. Folders moved out of the workspace automatically reload affected compilers and retire stale diagnostics.

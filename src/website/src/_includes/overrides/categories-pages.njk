@@ -7,8 +7,8 @@ permalink: /blog/categories/{{ category | slugify }}/
 layout: layouts/base.njk
 eleventyComputed:
   lang: "{{ page.url | extractLangFromUrl(defaultLanguage) }}"
-  title: "{{ i18n[page.url | extractLangFromUrl(defaultLanguage)].blog.categoryLabels[category] | default(category) }} — SharpLsp"
-  description: "{{ i18n[page.url | extractLangFromUrl(defaultLanguage)].blog.categoriesDescription }} {{ i18n[page.url | extractLangFromUrl(defaultLanguage)].blog.categoryLabels[category] | default(category) }}"
+  title: "{{ i18n[page.url | extractLangFromUrl(defaultLanguage)].blog.categoryLabels[category] | default(category) }} ({{ i18n[page.url | extractLangFromUrl(defaultLanguage)].blog.categoriesTitle }}) — SharpLsp"
+  description: "{{ i18n[page.url | extractLangFromUrl(defaultLanguage)].blog.categoriesDescription }} {{ i18n[page.url | extractLangFromUrl(defaultLanguage)].blog.categoryLabels[category] | default(category) }} — SharpLsp."
 ---
 {% set pageLang = page.url | extractLangFromUrl(defaultLanguage) %}
 {% set langPrefix = "/" + pageLang if pageLang != defaultLanguage else "" %}

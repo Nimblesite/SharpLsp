@@ -33,7 +33,7 @@ Rename, call hierarchy, and workspace symbols build on the same sidecar symbol i
 - **F#:** navigation and rename use FCS project checking. References and rename are project-wide within the currently loaded F# project. Implementation lookup is still partial and currently falls back to the selected declaration.
 - **Unsaved files:** both sidecars receive the current editor buffer before queries run.
 
-Multi-project F# state and complete cross-language hierarchy edges are still in progress.
+Cross-language Go to Definition lands on original source across C# and F#, and cross-language reference lookups resolve C# constructor calls and field-type uses from F#. Complete cross-language type hierarchies remain in progress.
 
 ## Metadata as Source
 

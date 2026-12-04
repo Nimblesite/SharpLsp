@@ -2,7 +2,7 @@
 layout: layouts/docs.njk
 lang: zh
 title: "在 VS Code 中使用 C# 14"
-description: "使用 SharpLsp 体验扩展成员、field 和 null 条件赋值。"
+description: "在 VS Code 中用 SharpLsp 开发 C# 14 与 .NET 10：为扩展成员、field 关键字和 null 条件赋值提供基于 Roslyn 的补全、悬停与跳转定义。"
 ---
 
 # 在 VS Code 中使用 C# 14

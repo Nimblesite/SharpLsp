@@ -14,6 +14,17 @@ tags:
   - dotnet-lsp
 category: testing
 excerpt: "xUnit v3 4.0 runs on Microsoft.Testing.Platform only, and a VSTest-only Test Explorer shows an empty tree for it. SharpLsp now runs MTP and VSTest side by side, in C# and F#, including discovery, ▶, Debug and code coverage."
+faq:
+  - question: "How do I run dotnet test with Microsoft.Testing.Platform?"
+    answer: "On the .NET 10 SDK, add \"test\": { \"runner\": \"Microsoft.Testing.Platform\" } to global.json and use an MTP-enabled framework package (xUnit v3, MSTest with EnableMSTestRunner, or NUnit with EnableNUnitRunner)."
+  - question: "Does xUnit v3 work with VSTest?"
+    answer: "Not from 4.0: xunit.v3 4.x supports MTP v2 only and carries no VSTest adapter."
+  - question: "How do I filter tests under MTP?"
+    answer: "Each framework adds its own filter options. --filter-uid is the platform's own, and it's what SharpLsp uses for ▶, so a selection means exactly the tests you picked."
+  - question: "How do I get code coverage from dotnet test on MTP?"
+    answer: "Reference Microsoft.Testing.Extensions.CodeCoverage and pass --coverage --coverage-output-format cobertura. The SharpLsp Test Explorer's Run with Coverage does that for you."
+  - question: "Can one repository mix VSTest and MTP projects?"
+    answer: "Yes. SharpLsp picks the runner per discovery target and routes each test to the runner that found it."
 ---
 
 `dotnet test` is changing underneath .NET developers. **Microsoft.Testing.Platform (MTP)** is the new test platform that replaces **VSTest**. With it, a test project builds into an executable *test module* that discovers and runs its own tests. There is no separate `testhost` process and no adapter in between. MSTest, NUnit and xUnit all ship MTP runners, and **xUnit v3 4.0 supports MTP v2 *only***: it has no VSTest adapter at all.

@@ -2,7 +2,7 @@
 layout: layouts/docs.njk
 lang: ja
 title: "C# と F# を同じセッションでデバッグ"
-description: "SharpLsp を使い、VS Code で C# から F# にステップインします。"
+description: "SharpLsp で VS Code から C# と F# を同じセッションでデバッグ。launch.json の設定、ブレークポイント、C# から F# ライブラリへのステップイン、Just My Code による変数確認を解説します。"
 ---
 
 # C# と F# を同じセッションでデバッグ

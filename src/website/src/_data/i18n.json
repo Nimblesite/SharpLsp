@@ -40,7 +40,8 @@
         "announcement": "Announcement",
         "diagnostics": "Diagnostics",
         "fsharp": "F#",
-        "profiling": "Profiling"
+        "profiling": "Profiling",
+        "testing": "Testing"
       },
       "tagLabels": {
         "dotnet-lsp": ".NET LSP",
@@ -54,7 +55,12 @@
         "profiling": "Profiling",
         "memory-leaks": "Memory leaks",
         "blazor": "Blazor",
-        "razor": "Razor"
+        "razor": "Razor",
+        "testing": "Testing",
+        "performance": "Performance",
+        "nuget": "NuGet",
+        "code-actions": "Code actions",
+        "file-based-apps": "File-based apps"
       },
       "empty": "No blog posts yet. Check back soon!"
     },
@@ -162,6 +168,7 @@
       "hover": "Hover & Quick Info",
       "goToDefinition": "Go to Definition",
       "refactoring": "Refactoring & Code Actions",
+      "fixAll": "Fix All & Rule Enforcement",
       "contextMenus": "Context Menus",
       "nuget": "NuGet Package Manager",
       "profiler": "Profiler",
@@ -265,7 +272,8 @@
         "announcement": "公告",
         "diagnostics": "诊断",
         "fsharp": "F#",
-        "profiling": "性能分析"
+        "profiling": "性能分析",
+        "testing": "测试"
       },
       "tagLabels": {
         "dotnet-lsp": ".NET LSP",
@@ -279,7 +287,12 @@
         "profiling": "性能分析",
         "memory-leaks": "内存泄漏",
         "blazor": "Blazor",
-        "razor": "Razor"
+        "razor": "Razor",
+        "testing": "测试",
+        "performance": "性能",
+        "nuget": "NuGet",
+        "code-actions": "代码操作",
+        "file-based-apps": "单文件应用"
       },
       "empty": "暂无博客文章，请稍后再来！"
     },
@@ -375,6 +388,7 @@
       "hover": "悬停与快速信息",
       "goToDefinition": "跳转到定义",
       "refactoring": "重构与代码操作",
+      "fixAll": "全部修复与规则强制",
       "contextMenus": "上下文菜单",
       "nuget": "NuGet 包管理器",
       "profiler": "性能分析器",
@@ -478,7 +492,8 @@
         "announcement": "お知らせ",
         "diagnostics": "診断",
         "fsharp": "F#",
-        "profiling": "プロファイリング"
+        "profiling": "プロファイリング",
+        "testing": "テスト"
       },
       "tagLabels": {
         "dotnet-lsp": ".NET LSP",
@@ -492,7 +507,12 @@
         "profiling": "プロファイリング",
         "memory-leaks": "メモリリーク",
         "blazor": "Blazor",
-        "razor": "Razor"
+        "razor": "Razor",
+        "testing": "テスト",
+        "performance": "パフォーマンス",
+        "nuget": "NuGet",
+        "code-actions": "コードアクション",
+        "file-based-apps": "ファイルベースアプリ"
       },
       "empty": "ブログ記事はまだありません。しばらくしてからご確認ください。"
     },
@@ -588,6 +608,7 @@
       "hover": "ホバーとクイック情報",
       "goToDefinition": "定義へ移動",
       "refactoring": "リファクタリングとコードアクション",
+      "fixAll": "一括修正とルール強制",
       "contextMenus": "コンテキストメニュー",
       "nuget": "NuGet パッケージマネージャー",
       "profiler": "プロファイラー",
