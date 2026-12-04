@@ -67,7 +67,7 @@ fn pull_until(client: &mut LspClient, uri: &str, required: &[&str]) -> Vec<(Stri
         let report = completed_pull_before(
             client,
             "textDocument/diagnostic",
-            params,
+            &params,
             &mut traffic,
             deadline,
         );

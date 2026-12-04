@@ -29,7 +29,7 @@ fn workspace_pull(client: &mut LspClient, previous: &[Value], traffic: &mut Vec<
     completed_pull(
         client,
         "workspace/diagnostic",
-        json!({"previousResultIds":previous}),
+        &json!({"previousResultIds":previous}),
         traffic,
     )
 }

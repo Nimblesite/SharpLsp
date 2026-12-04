@@ -182,6 +182,7 @@ pub fn hierarchy_item_params(
 }
 
 /// The result a feature request is allowed to produce when no sidecar is connected.
+#[derive(Clone, Copy)]
 pub enum NoSidecarResult {
     /// The result must be JSON `null`.
     Null,

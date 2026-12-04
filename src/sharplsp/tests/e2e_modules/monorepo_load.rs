@@ -35,7 +35,7 @@ fn poll_closed_error(
         let response = completed_pull(
             client,
             "workspace/diagnostic",
-            json!({"previousResultIds":[]}),
+            &json!({"previousResultIds":[]}),
             traffic,
         );
         let items = workspace_reports(&response);

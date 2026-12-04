@@ -195,7 +195,7 @@ fn workspace_until(
     let mut traffic = Vec::new();
     loop {
         let params = json!({"previousResultIds":[]});
-        let response = completed_pull(client, "workspace/diagnostic", params, &mut traffic);
+        let response = completed_pull(client, "workspace/diagnostic", &params, &mut traffic);
         let items = workspace_reports(&response).to_vec();
         if done(&items) {
             return items;

@@ -55,3 +55,8 @@ Every lint suppression in SharpLsp is either removed with the code fixed, or kep
 
 ### Step 8 — lead: `dispatch.rs`
 - `too_many_arguments` + `too_many_lines` on `handle_request` → REMOVED (fix: one `RequestContext` replaces 8 parameters; the 175-line match is four routers — syntax, semantic, hierarchy, workspace — chained by handing the request on, then custom routes in `dispatch/custom.rs`; telemetry wrapping moved into `dispatch::answer`). 961/961 sharplsp tests pass.
+
+### Step 9 — lead: e2e harness
+- `tests/e2e_modules/mod.rs` `allow(dead_code)` "future tests" → REMOVED: dead fixture paths and positions deleted, drop-guard `TempDir` fields named `_tmp`, the Linux-only `Barrier::source` gated to Linux.
+- `needless_pass_by_value` → REMOVED: helpers move their JSON into the message (`with_member`), take `&str` for borrowed URIs and `&Value` for retried pull params; `NoSidecarResult` is `Copy`.
+- `too_many_lines` `allow` → `expect`, reason cites the repo's long use-case test policy.

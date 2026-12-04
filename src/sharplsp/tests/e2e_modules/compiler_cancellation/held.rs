@@ -23,6 +23,7 @@ pub struct Barrier {
     opened: Arc<AtomicBool>,
     active: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<io::Result<()>>>,
+    #[cfg(target_os = "linux")]
     source: PathBuf,
 }
 
@@ -42,6 +43,7 @@ impl Barrier {
             opened,
             active,
             worker: Some(worker),
+            #[cfg(target_os = "linux")]
             source: fixture.source.clone(),
         }
     }

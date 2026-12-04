@@ -41,7 +41,11 @@ pub(super) fn request_answering(
     params: Value,
 ) -> (Value, Vec<Value>) {
     let id = next_id();
-    client.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+    client.send(&with_member(
+        json!({ "jsonrpc": "2.0", "id": id, "method": method }),
+        "params",
+        params,
+    ));
     let mut arrived = Vec::new();
     loop {
         let message = client.recv();

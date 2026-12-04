@@ -71,7 +71,7 @@ fn workspace_pull(client: &mut LspClient, previous: &[Value], traffic: &mut Vec<
     completed_pull(
         client,
         "workspace/diagnostic",
-        json!({"previousResultIds":previous}),
+        &json!({"previousResultIds":previous}),
         traffic,
     )
 }
@@ -210,7 +210,7 @@ fn document_pull(client: &mut LspClient, uri: &str, traffic: &mut Vec<Value>) ->
     workspace_diagnostic_support::completed_pull(
         client,
         "textDocument/diagnostic",
-        json!({"textDocument":{"uri":uri}}),
+        &json!({"textDocument":{"uri":uri}}),
         traffic,
     )
 }

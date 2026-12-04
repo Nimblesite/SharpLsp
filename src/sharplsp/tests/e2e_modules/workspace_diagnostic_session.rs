@@ -167,7 +167,7 @@ fn poll_pushes(
         drop(completed_pull_before(
             client,
             "workspace/diagnostic",
-            json!({"previousResultIds":[]}),
+            &json!({"previousResultIds":[]}),
             traffic,
             deadline,
         ));
@@ -301,7 +301,7 @@ pub(super) fn poll_current_reports(
         let report = completed_pull_before(
             client,
             "workspace/diagnostic",
-            json!({"previousResultIds":previous}),
+            &json!({"previousResultIds":previous}),
             traffic,
             deadline,
         );

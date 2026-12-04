@@ -249,7 +249,7 @@ impl LiveSession {
         let report = completed_pull(
             &mut self.client,
             "textDocument/diagnostic",
-            json!({"textDocument":{"uri":self.uri}}),
+            &json!({"textDocument":{"uri":self.uri}}),
             &mut self.traffic,
         );
         let mut dead: Vec<(String, u64)> = report["result"]["items"]

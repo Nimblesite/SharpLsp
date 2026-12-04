@@ -89,15 +89,15 @@ impl<'a> Session<'a> {
 
     /// Retry only explicit supersession; inspect the first successful real compiler report.
     pub fn pull(&mut self, expected: Option<&str>, previous: Option<&str>) -> String {
-        self.pull_uri(self.fixture.uri(), expected, previous)
+        self.pull_uri(&self.fixture.uri(), expected, previous)
     }
 
     /// All selected documents use the existing real compiler report and exact truth oracle.
-    fn pull_uri(&mut self, uri: String, expected: Option<&str>, previous: Option<&str>) -> String {
+    fn pull_uri(&mut self, uri: &str, expected: Option<&str>, previous: Option<&str>) -> String {
         let report = completed_pull(
             &mut self.client,
             "textDocument/diagnostic",
-            json!({"textDocument":{"uri":uri}}),
+            &json!({"textDocument":{"uri":uri}}),
             &mut self.traffic,
         );
         let id = assertions::report(&report, expected, previous, self.fixture.tag());
@@ -170,20 +170,20 @@ impl<'a> Session<'a> {
 
     /// Exercise the actual editor overlay for the selected language.
     pub fn open(&mut self, version: i32, source: &str) {
-        self.open_document(self.fixture.uri(), version, source);
+        self.open_document(&self.fixture.uri(), version, source);
     }
 
     /// Exercise another real compiled resource while the primary analyzer remains active.
     pub fn open_other(&mut self, version: i32) {
         self.open_document(
-            self.fixture.other_uri(),
+            &self.fixture.other_uri(),
             version,
             self.fixture.other_saved(),
         );
     }
 
     /// One canonical notification encodes both actual editor resources.
-    fn open_document(&mut self, uri: String, version: i32, source: &str) {
+    fn open_document(&mut self, uri: &str, version: i32, source: &str) {
         let language = if self.fixture.fsharp {
             "fsharp"
         } else {
@@ -222,24 +222,27 @@ impl<'a> Session<'a> {
     /// Preserve canonical framing when a client supplies its last real compiler identity.
     fn begin_params(&mut self, method: &str, params: Value) -> i32 {
         let id = next_id();
-        self.client
-            .send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+        self.client.send(&with_member(
+            json!({"jsonrpc":"2.0","id":id,"method":method}),
+            "params",
+            params,
+        ));
         self.requests.push(id);
         id
     }
 
     /// The fresh pull supplies an actual previous result from the independent compiler oracle.
     pub fn begin_fresh_pull(&mut self, previous: &str) -> i32 {
-        self.begin_diagnostic(self.fixture.uri(), previous)
+        self.begin_diagnostic(&self.fixture.uri(), previous)
     }
 
     /// Scope isolation uses a second SDK-compiled file, never a fabricated resource.
     pub fn begin_other_pull(&mut self, previous: &str) -> i32 {
-        self.begin_diagnostic(self.fixture.other_uri(), previous)
+        self.begin_diagnostic(&self.fixture.other_uri(), previous)
     }
 
     /// Both resource identities use the same actual previous result and standard framing.
-    fn begin_diagnostic(&mut self, uri: String, previous: &str) -> i32 {
+    fn begin_diagnostic(&mut self, uri: &str, previous: &str) -> i32 {
         self.begin_params(
             "textDocument/diagnostic",
             json!({"textDocument":{"uri":uri},"previousResultId":previous}),
@@ -283,7 +286,7 @@ impl<'a> Session<'a> {
         let report = completed_pull(
             &mut self.client,
             "textDocument/codeLens",
-            json!({"textDocument":{"uri":self.fixture.uri()}}),
+            &json!({"textDocument":{"uri":self.fixture.uri()}}),
             &mut self.traffic,
         );
         assert_rpc_ok(&report, "current reference counts");

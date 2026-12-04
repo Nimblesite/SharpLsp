@@ -52,7 +52,7 @@ pub const EXCLUDED_STATS_FS: &str = "module App.Stats\n\nlet value: int = \"oops
 /// dropping it deletes the temp directory.
 pub struct MonorepoWorkspace {
     /// Owns the temp directory backing the workspace.
-    pub tmp: tempfile::TempDir,
+    pub _tmp: tempfile::TempDir,
     /// Canonicalized workspace root.
     pub root: PathBuf,
 }
@@ -156,7 +156,7 @@ pub fn create_monorepo_without_solution() -> MonorepoWorkspace {
     assert_build(&reports.join("Reports.fsproj"), None);
 
     let root = std::fs::canonicalize(root).unwrap();
-    MonorepoWorkspace { tmp, root }
+    MonorepoWorkspace { _tmp: tmp, root }
 }
 
 /// A monorepo whose root solution lists only `Lib/Lib.csproj`: the C# `Tool`
@@ -204,7 +204,7 @@ EndGlobal"#,
     assert_build(&stats.join("Stats.fsproj"), Some("FS0001"));
 
     let root = std::fs::canonicalize(root).unwrap();
-    MonorepoWorkspace { tmp, root }
+    MonorepoWorkspace { _tmp: tmp, root }
 }
 
 /// Complete F# build output with one compiler-confirmed FS0001 error on line 2.
@@ -263,5 +263,5 @@ pub fn create_repository_with_unowned_sources() -> MonorepoWorkspace {
     restore_project(&tool);
 
     let root = std::fs::canonicalize(root).unwrap();
-    MonorepoWorkspace { tmp, root }
+    MonorepoWorkspace { _tmp: tmp, root }
 }

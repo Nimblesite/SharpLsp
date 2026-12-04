@@ -153,8 +153,6 @@ pub mod cs_med_pos {
     pub const CUSTOMER_CLASS: (u32, u32) = (3, 14);
     /// `ICustomerRepository` name in Entities.cs `public interface ICustomerRepository`.
     pub const ICUSTOMER_REPOSITORY_DECL: (u32, u32) = (13, 18);
-    /// `OrderStatus` name in Entities.cs `public enum OrderStatus`.
-    pub const ORDER_STATUS_ENUM: (u32, u32) = (20, 13);
     /// `FindById` declaration line in Entities.cs (`Customer? FindById(int id);`).
     pub const FIND_BY_ID_DECL_LINE: u64 = 15;
     /// `PricingEngine` declaration line in Pricing.cs (`public static class PricingEngine`).
@@ -191,8 +189,6 @@ pub mod fs_med_pos {
     pub const PRODUCT_USAGE: (u32, u32) = (5, 28);
     /// `charge` usage in Calculations.fs `... -> charge remaining payment`.
     pub const CHARGE_USAGE: (u32, u32) = (10, 53);
-    /// `basketTotal` binding in Calculations.fs.
-    pub const BASKET_TOTAL: (u32, u32) = (5, 5);
     /// Line replaced to inject an FS0001 type error (`| Cash -> "oops"`).
     pub const CASH_ARM_LINE: usize = 16;
     /// Cursor right after the `.` in the appended `... = product.Price` probe.
@@ -227,7 +223,7 @@ pub fn insert_line(source: &str, line: usize, new_line: &str) -> String {
 /// the temp directory.
 pub struct MediumWorkspace {
     /// Owns the temp directory backing the workspace.
-    pub tmp: tempfile::TempDir,
+    pub _tmp: tempfile::TempDir,
     /// Canonicalized workspace root (no `\\?\` prefix in derived URIs).
     pub root: PathBuf,
 }
@@ -239,10 +235,6 @@ impl MediumWorkspace {
 
     pub fn entities_path(&self) -> PathBuf {
         self.root.join("Core").join("Entities.cs")
-    }
-
-    pub fn pricing_path(&self) -> PathBuf {
-        self.root.join("Core").join("Pricing.cs")
     }
 
     pub fn customer_service_path(&self) -> PathBuf {
@@ -273,7 +265,7 @@ pub fn create_medium_workspace() -> MediumWorkspace {
     restore_project(&tmp.path().join("Services"));
     restore_project(&tmp.path().join("FsDomain"));
     let root = std::fs::canonicalize(tmp.path()).unwrap();
-    MediumWorkspace { tmp, root }
+    MediumWorkspace { _tmp: tmp, root }
 }
 
 fn write_core_project(root: &Path) {
