@@ -7,7 +7,7 @@ import { seconds as secondsOf } from '../video-pages.js';
 import { LANGS, SITE, VIDEOS, embedOf, expectPlayable, local, videoObjects, watchOf } from './media.js';
 
 const DOC_SLUGS = ['', 'architecture/', 'blazor/', 'completions/', 'configuration/', 'context-menus/', 'contributing/', 'diagnostics/',
-  'editors/', 'fsharp/', 'fsharp-profiling/', 'go-to-definition/', 'hover/', 'memory-leaks/', 'nuget/', 'profiler/',
+  'editors/', 'fix-all/', 'fsharp/', 'fsharp-profiling/', 'go-to-definition/', 'hover/', 'memory-leaks/', 'nuget/', 'profiler/',
   'refactoring/', 'zed/'];
 
 /** The real file's length and frame size, once the browser has read its metadata. */

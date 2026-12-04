@@ -5,14 +5,29 @@
 //! go to the per-user temp directory (which the OS prunes) while CPU and memory
 //! exports stay under `[profiler].output_directory`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The graph directory under the per-user temp directory.
 const GRAPHS_UNDER_TEMP: &str = "sharplsp/heap-graphs";
 
+/// The export directory under the per-user temp directory, for a workspace
+/// that holds no .NET project or solution.
+const EXPORTS_UNDER_TEMP: &str = "sharplsp/profiles";
+
 /// Where heap graphs go, for every workspace: never inside one.
 pub fn heap_graph_directory() -> PathBuf {
     std::env::temp_dir().join(GRAPHS_UNDER_TEMP)
+}
+
+/// Where exports go: `configured` under `root` only when `root` holds a .NET
+/// project or solution, else the per-user temp directory. Implements
+/// [SHARPLSP-WORKSPACE-FOOTPRINT].
+pub fn export_directory(root: &Path, configured: &str) -> PathBuf {
+    if crate::workspace_targets::holds_dotnet(root) {
+        root.join(configured)
+    } else {
+        std::env::temp_dir().join(EXPORTS_UNDER_TEMP)
+    }
 }
 
 #[cfg(test)]

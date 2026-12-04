@@ -32,7 +32,7 @@ flowchart LR
 
 ### [PROFILER-SHARED-LIBRARY-HOST] Rust host
 
-- **Mounting.** The host builds one `ProfilerService` at startup, with the .NET runtime and the command prefix `sharplsp`. It calls the service's `shutdown()` from LSP shutdown, before the sidecars stop. Sessions still live in the host and still survive a sidecar crash ([PROFILER-ARCHITECTURE-HOST]).
+- **Mounting.** The host builds one `ProfilerService` on the first profiler command, never at startup ([SHARPLSP-WORKSPACE-FOOTPRINT]), with the .NET runtime and the command prefix `sharplsp`. It calls the service's `shutdown()` from LSP shutdown, before the sidecars stop. Sessions still live in the host and still survive a sidecar crash ([PROFILER-ARCHITECTURE-HOST]).
 - **LSP surface.**
   - Profiler commands are `sharplsp.lspProfiler.*`, advertised in `executeCommandProvider` and routed to the service.
   - The profiler's capabilities are published under `experimental.lspProfiler`.
@@ -40,7 +40,7 @@ flowchart LR
 - **Cancellation.** `$/cancelRequest` keeps today's behaviour: `-32800`, the engine process terminated, the target left running, and the next request accepted ([PROFILER-PERFORMANCE]).
 - **Configuration.** The `[profiler]` table of `sharplsp.toml` supplies:
   - the session cap: `max_concurrent_sessions`, default 5 (read, not yet enforced: the library has no cap until its plan's Phase 1 item lands);
-  - the output directory: `output_directory`, default `.sharplsp/profiles`;
+  - the output directory: `output_directory`, default `.sharplsp/profiles`, used only when the workspace holds a .NET project or solution, else the per-user temp directory;
   - the hotspot thresholds.
 
   Settings that existed only for the CLI tools are removed with them: trace format, trace duration, counter providers and counter interval.
@@ -52,7 +52,7 @@ flowchart LR
 - The extension activates the UI library (`@nimblesite/lsp-profiler-ui`) from `src/profiler-host.ts` with prefix `sharplsp`, the display name "SharpLsp", the settings section `sharplsp`, its debug type `sharplsp-coreclr`, the language IDs `csharp` and `fsharp`, and its `LanguageClient` through a signal filled once the client runs. Debuggee PIDs come from a debug adapter tracker on the DAP `process` event. "Run & Profile" launches the current project under the SharpLsp debug adapter with `profileOnLaunch` / `memoryTrackOnLaunch`.
 - The library's views, webviews, status item and decorations replace the PROFILER tree and the graph, diff and counter webviews.
 - The library's state is signals, which satisfies the extension's reactivity rule.
-- The extension's `package.json` contributions are the library's command and view catalogue under `sharplsp.profiler.*`, written by `tools/vsix/sync-profiler-contributions.mjs` from the library's generator (`--check` fails when they differ). The processes view is `sharplsp.profiler.processes` in the SharpLsp container.
+- The extension's `package.json` contributions are the library's command and view catalogue under `sharplsp.profiler.*`, written by `src/build/vsix/sync-profiler-contributions.mjs` from the library's generator (`--check` fails when they differ). The processes view is `sharplsp.profiler.processes` in the SharpLsp container.
 - The protocol commands (`sharplsp.lspProfiler.*`) are called over `workspace/executeCommand`, never as VS Code commands. The language client is built without the stock `workspace/executeCommand` feature (`src/client.ts`), so the server's advertised commands are not registered as editor commands: every registered `sharplsp.*` command is a contributed one.
 - A debuggee the SharpLsp debugger starts in a terminal is announced in a DAP `process` event (`startMethod: launch`) once the adapter attaches to it (`src/dap-replay.ts`), as an adapter-hosted launch announces its own. The profiler takes debuggee PIDs only from that event, so "Run & Profile CPU" and "Run & Track Memory" find the program in either console.
 - Tests: `profiler.test.ts` (registration, advertisement, manifest, settings, wire error codes), `profiler-cpu-e2e.test.ts` and `memory-e2e.test.ts` (real `ProfileTarget` and `ProfileLeakTarget` from `src/sharplsp/tests/fixtures`), through `src/test/suite/profiler-kit.ts`. The library's own suite covers the screens.

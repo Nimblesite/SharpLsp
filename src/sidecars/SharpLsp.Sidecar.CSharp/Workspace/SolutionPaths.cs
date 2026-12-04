@@ -43,18 +43,16 @@ internal static class SolutionPaths
             .Where(document => NativePaths.AreEqual(document.FilePath, filePath));
     }
 
-    /// <summary>The projects that list a Razor file. [RAZOR-ARCHITECTURE-DOCUMENTS]</summary>
-    internal static IEnumerable<Project> RazorProjects(Solution solution)
+    /// <summary>The projects that list any additional document (Razor or generic <c>#line</c>-mapped template).</summary>
+    internal static IEnumerable<Project> ProjectsWithAdditionalDocuments(Solution solution)
     {
-        return solution.Projects.Where(project =>
-            project.AdditionalDocuments.Any(document => NativePaths.IsRazor(document.FilePath))
-        );
+        return solution.Projects.Where(project => project.AdditionalDocuments.Any());
     }
 
-    /// <summary>Whether any project lists a Razor file. [RAZOR-ARCHITECTURE-DOCUMENTS]</summary>
-    internal static bool HasRazorDocuments(Solution solution)
+    /// <summary>Whether any project lists an additional document.</summary>
+    internal static bool HasAdditionalDocuments(Solution solution)
     {
-        return RazorProjects(solution).Any();
+        return ProjectsWithAdditionalDocuments(solution).Any();
     }
 
     /// <summary>Find a loaded project by its project-file path.</summary>

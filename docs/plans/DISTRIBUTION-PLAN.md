@@ -39,7 +39,7 @@ This rev replaces that stance with delegation to Microsoft's `ms-dotnettools.vsc
 
 - [x] Locate the Rust sidecar spawn site — `src/sharplsp/src/sidecar/manager.rs` lines 168–179 (`tokio::process::Command::new(&self.spawn_command)`)
 - [x] Verify `Command::spawn` inherits the parent process env — confirmed: no `env_clear` / `env_remove` / explicit `.env(…)` calls anywhere in `src/sharplsp/src/sidecar/`, so `DOTNET_ROOT` flows VS Code → sharplsp → sidecar via tokio's default env inheritance
-- [~] Unit test for `DOTNET_ROOT` propagation — skipped per CLAUDE.md ("No unit tests. Only COARSE e2e tests."). The end-to-end activation checklist below validates the full path.
+- [~] Unit test for `DOTNET_ROOT` propagation — skipped per AGENTS.md ("No unit tests. Only COARSE e2e tests."). The end-to-end activation checklist below validates the full path.
 
 ### Specs & docs
 
@@ -71,7 +71,7 @@ This rev replaces that stance with delegation to Microsoft's `ms-dotnettools.vsc
 
 Triggered by the v0.1.0 production log captured 2026-04-30: missing bundled binaries caused `activate()` to throw, which VS Code logs to its developer console where users do not see it. Spec section: `[DIST-FAILURE-UX]`.
 
-- [x] Introduce `src/editors/vscode/src/result.ts` with `Result<T, E>`, `ok()`, `err()` per CLAUDE.md "all fallible functions return Result<T, E>"
+- [x] Introduce `src/editors/vscode/src/result.ts` with `Result<T, E>`, `ok()`, `err()` per AGENTS.md "all fallible functions return Result<T, E>"
 - [x] Rewrite `src/editors/vscode/src/dotnetRuntime.ts` so `acquireDotnet10` returns `Result<string>` (no throws); `safeExecuteCommand` adapts upstream rejections into `Err`
 - [x] Add the missing `architecture` field to both `dotnet.acquire` and `dotnet.findPath` payloads (per `[DIST-API-PARAMETERS]`); export `dotnetArchitecture()` for tests
 - [x] In `src/editors/vscode/src/extension.ts`, make `activate()` always resolve — outer catch surfaces a non-modal toast and returns a degraded API
@@ -80,7 +80,7 @@ Triggered by the v0.1.0 production log captured 2026-04-30: missing bundled bina
 - [x] Add `notifyActivationFailure(headline, detail)` exported helper with `[Show Log]` and `[Restart Window]` buttons
 - [x] Add `degradedApi()` helper so every error path returns a usable API surface
 - [x] Convert the retry command to consume `Result` from `acquireDotnet10`
-- [x] Tag every Result-based path with `Implements [DIST-FAILURE-UX]` / `Implements [DIST-API-PARAMETERS]` per CLAUDE.md spec-ID rule
+- [x] Tag every Result-based path with `Implements [DIST-FAILURE-UX]` / `Implements [DIST-API-PARAMETERS]` per AGENTS.md spec-ID rule
 - [x] Add `src/editors/vscode/src/test/suite/unit-result.test.ts` — pins the Result type contract *(deleted in the #125 e2e conversion; coverage lives in the e2e suites)*
 - [x] Add `src/editors/vscode/src/test/suite/unit-dotnet-runtime.test.ts` — patches `vscode.commands.executeCommand`, asserts the four required fields are sent, asserts no path throws *(deleted in the #125 e2e conversion; `lifecycle-e2e.test.ts` covers the acquisition flow end-to-end)*
 - [x] Add `src/editors/vscode/src/test/suite/unit-failure-ux.test.ts` — asserts `activate()` resolves (never rejects), the retry command is registered, `extensionDependencies` declares the .NET Install Tool, `notifyActivationFailure` is exported *(deleted in the #125 e2e conversion; most coverage moved to `lifecycle-e2e.test.ts`/`extension.test.ts` — the `extensionDependencies` guards were dropped and restored below)*
@@ -90,11 +90,11 @@ Triggered by the v0.1.0 production log captured 2026-04-30: missing bundled bina
 A full audit of the retired `fixrelease` branch (39 commits, 90 files) found everything absorbed by main except two items, restored here:
 
 - [x] Restore the `[DIST-RUNTIME-ACQUIRE]` manifest guards dropped by the #125 e2e conversion — `extension.test.ts` now asserts `extensionDependencies` declares the .NET Install Tool and that it resolves in the test host (the test host installs it unconditionally via `.vscode-test.mjs`, so nothing else fails when the declaration is removed)
-- [x] Salvage `tools/vsix/resolve-symlink-stubs.mjs` (from the branch's auto-stash) — resolves Git text-symlink stubs for the icon assets on `core.symlinks=false` checkouts; wired into `pretest`/`vscode:prepublish` per [DIST-VSIX-ASSET-INTEGRITY], invariant asserted e2e in `bundled-binary.test.ts`
+- [x] Salvage `src/build/vsix/resolve-symlink-stubs.mjs` (from the branch's auto-stash) — resolves Git text-symlink stubs for the icon assets on `core.symlinks=false` checkouts; wired into `pretest`/`vscode:prepublish` per [DIST-VSIX-ASSET-INTEGRITY], invariant asserted e2e in `bundled-binary.test.ts`
 
-### Spec hygiene — sweep numbered headings (CLAUDE.md violation)
+### Spec hygiene — sweep numbered headings (AGENTS.md violation)
 
-CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separated, never numbered. Every spec below is converted: none has a heading numbered `N.` or `N.N` (checked 2026-11-10).
+AGENTS.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separated, never numbered. Every spec below is converted: none has a heading numbered `N.` or `N.N` (checked 2026-11-10).
 
 - [x] `docs/specs/DISTRIBUTION-SPEC.md` — converted in this rev
 - [x] `docs/specs/SHARPLSP-SPEC.md` — 44 numbered headings (cross-link to `DIST-RUNTIME-ACQUIRE` already updated) — no numbered heading remains
@@ -122,13 +122,13 @@ CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separat
 - [x] Install the Rust toolchain in CI shards and remove the prebuilt bypass flags.
 - [x] Cover all six release target names; fix the internal underscore leaking into platform IDs.
 - [x] Complete an uncontended real package build and MTP VSIX feature runs: 22 main-chunk and 11 parity tests passing, each with both old prebuilt flags set; full tooling 39/39 and VS Code lint/type checking pass. Logs: `/tmp/sharplsp-vsix-rebuild.NsFxE8/`. Packaged VSIX SHA-256: `1f36e6117f6a0ed8a0958db833e0cfdfbcc18b3d1bd79510f058fd3afd629b2c`. The initial concurrent-build failure is superseded, not counted as a pass. Tracking: [#279](https://github.com/Nimblesite/SharpLsp/issues/279).
-- [x] Retry sidecar `bin`/`obj` removal while restarted language servers design-time-build into it: `reinstall-vsix` failed with `ENOTEMPTY` before rebuilding anything. Regression test races a real writer process (`tools/vsix/rebuild-contract.test.mjs`).
+- [x] Retry sidecar `bin`/`obj` removal while restarted language servers design-time-build into it: `reinstall-vsix` failed with `ENOTEMPTY` before rebuilding anything. Regression test races a real writer process (`src/build/vsix/rebuild-contract.test.mjs`).
 - [ ] Land the changes and pass combined supported-platform CI; local macOS evidence does not certify Windows/Linux.
 
 ## TODO Checklist — dependency vulnerability audit ([DIST-CI-AUDIT])
 
 - [x] `make audit` runs cargo audit, dotnet list package --vulnerable and npm audit over every lockfile/solution
-- [x] `tools/audit/dotnet-vulnerable.mjs` fails the .NET leg (dotnet list exits 0 on findings) + tests in `make _test-tooling`
+- [x] `src/build/audit/dotnet-vulnerable.mjs` fails the .NET leg (dotnet list exits 0 on findings) + tests in `make _test-tooling`
 - [x] `ci-audit.yml` runs `make audit` on every PR (`ci.yml`), weekly on `main`, and as a release gate (`release` needs `audit`)
 - [x] Include `audit` in the final CI job's dependencies; YAML-based regression tests guard both CI and Marketplace/Open VSX release enforcement.
 - [x] Upgrade `@vscode/test-cli` once a release drops mocha 11 (its nested `diff` 7.0.0 carries low-severity GHSA-73rr-hh4g-fpgx) — the tree now resolves `mocha` 12 with `diff` 9.0.0 (`npm ls diff`), and `npm audit` reports 0 vulnerabilities at every severity
@@ -160,7 +160,7 @@ CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separat
 - [x] Job: `release` — GitHub release with VSIXs + server archives + Rider zip,
       `SHA256SUMS` over all of them, asset-count guard
 - [x] Verify the archive on every PR, not just on a tag (`ci-build.yml` runs
-      `tools/packaging/verify-archive.sh linux-x64`)
+      `src/build/packaging/verify-archive.sh linux-x64`)
 - [ ] Job: `pack-sidecars` — framework-dependent `dotnet pack`, 2 nupkgs. NOT
       BUILT. The `dotnet pack` smoke test in `ci-build.yml` proves the projects
       pack; nothing publishes them to NuGet.
@@ -171,7 +171,7 @@ CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separat
       `Nimblesite/scoop-bucket`
 - [x] Both skipped on prerelease tags; both fail fast on a missing
       `BREW_SCOOP_PAT`
-- [x] Renderer verified on every PR (`tools/packaging/verify-package-manifests.mjs`
+- [x] Renderer verified on every PR (`src/build/packaging/verify-package-manifests.mjs`
       in `ci-build.yml`), not only at tag time
 - [ ] Confirm `BREW_SCOOP_PAT` is granted to `Nimblesite/SharpLsp` — the secret
       exists for Deslop; this repo's access has not been verified
@@ -186,7 +186,7 @@ CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separat
 ### CI wall-clock ([DIST-CI-RUST-SHARDS])
 
 - [x] Split `test-rust` into 2 nextest hash-partition shards (`make _test-rust-shard`)
-- [x] Union-merge shard lcov + single ratchet gate (`coverage-rust` job, `tools/coverage/merge-lcov.mjs`)
+- [x] Union-merge shard lcov + single ratchet gate (`coverage-rust` job, `src/build/coverage/merge-lcov.mjs`)
 - [x] Move the `--version` contract checks to a dedicated `version-contract` job
 - [x] Run test jobs concurrently with `lint` (removed `needs: lint`)
 - [x] Confirm shard wall times on a real PR run; rebalance `SHARD_COUNT` if a shard drifts past ~6 min (2 shards hit 27-30 min → 4)
@@ -194,7 +194,7 @@ CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separat
 ### Windows VS Code feature chunks ([DIST-CI-WIN-VSIX])
 
 - [x] Replace the `MOCHA_GREP` smoke subset with file-glob chunk selection (`MOCHA_FILES` in `src/test/suite/index.ts`); a glob matching nothing is a hard error
-- [x] Declare chunk membership once in `src/editors/vscode/test-chunks.json`, read by `tools/vsix/vsix-test-chunks.mjs` (`files` / `matrix` / `check`)
+- [x] Declare chunk membership once in `src/editors/vscode/test-chunks.json`, read by `src/build/vsix/vsix-test-chunks.mjs` (`files` / `matrix` / `check`)
 - [x] Cover the whole feature surface on Windows. Now **18** chunks, not the original eight —
       `lifecycle`, `lsp`, `fsharp`, `debug`, `debug-stepping`, `debug-breakpoints`,
       `debug-exceptions`, `debug-inspection`, `debug-fsharp`, `debug-session`,
@@ -210,9 +210,9 @@ CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separat
 
 #### VSIX payload verification ([DIST-VSIX-ASSET-INTEGRITY], [DIST-DEBUGGER-BUNDLE])
 
-- [x] Verify what actually SHIPS, not what happens to sit in the working tree: `tools/vsix/verify-vsix-payload.mjs` reads `vsce ls` and asserts the host, both sidecars and — on platforms with an upstream prebuilt — `bin/<platform>/netcoredbg/netcoredbg` **and** its `ManagedPart.dll`. A launcher without its managed half is not a debugger.
+- [x] Verify what actually SHIPS, not what happens to sit in the working tree: `src/build/vsix/verify-vsix-payload.mjs` reads `vsce ls` and asserts the host, both sidecars and — on platforms with an upstream prebuilt — `bin/<platform>/netcoredbg/netcoredbg` **and** its `ManagedPart.dll`. A launcher without its managed half is not a debugger.
 - [x] Resolve `npx` by its real name so the payload check runs on Windows at all (`npx.cmd` is not spawnable under the bare name)
-- [x] Stage netcoredbg from `tools/vsix/fetch-netcoredbg.sh`, version-pinned to the fork release `3.2.0-1092-sharplsp.1`, cached by version+asset so CI's Windows chunks download it once; `win32-arm64` and `darwin-x64` have no prebuilt and skip cleanly to the PATH / `sharplsp.debug.netcoredbgPath` fallback
+- [x] Stage netcoredbg from `src/build/vsix/fetch-netcoredbg.sh`, version-pinned to the fork release `3.2.0-1092-sharplsp.1`, cached by version+asset so CI's Windows chunks download it once; `win32-arm64` and `darwin-x64` have no prebuilt and skip cleanly to the PATH / `sharplsp.debug.netcoredbgPath` fallback
 - [x] Assert staging from inside the extension host too: `00-vsix-dev-binary-staging.test.ts` runs as the shared head of **every** Windows chunk, so a staging regression fails as itself instead of as a wall of LSP timeouts
 
 #### Windows-only defects the widened gate surfaced immediately
@@ -261,7 +261,7 @@ Two further failure classes were investigated and turned out **not** to be defec
       once) -> COVERAGE CHECK. The Windows build used to sit in the test
       phase gated on the Ubuntu build it consumes nothing from, which put
       18 minutes of serialised building in front of the slowest tests
-- [x] De-duplicate the PATH-purge step into `tools/vsix/purge-path-binaries.sh` (was inline in three jobs)
+- [x] De-duplicate the PATH-purge step into `src/build/vsix/purge-path-binaries.sh` (was inline in three jobs)
 - [x] De-duplicate the test-host env scrubbing into the `VSIX_TEST_ENV` Make variable
 - [x] Fix the Rust test job's NuGet cache step (was `actions/setup-node` with `actions/cache` inputs, so it never cached)
 
@@ -283,7 +283,7 @@ Two further failure classes were investigated and turned out **not** to be defec
 - [x] `reinstall-vsix` runs the whole local loop in order: uninstall → kill → `clean` → rebuild host + both sidecars + extension → verify payload → package → install ([DIST-VSIX-DEV-INSTALL])
 - [x] `_build-vsix` gates on `_verify-vsix-payload` before packaging, so a half-finished stage can never reach `--install-extension` ([DIST-VSIX-CONTENTS])
 - [x] the dev VSIX is packaged `--target $(HOST_PLATFORM)`, the same shape every released VSIX has ([DIST-VSIX-DEV-INSTALL])
-- [x] `tools/make/reinstall-loop.test.mjs` asserts that ordering and the CLI/`--force`/manifest-id contracts against the real Makefile, wired into `make _test-tooling`
+- [x] `src/build/make/reinstall-loop.test.mjs` asserts that ordering and the CLI/`--force`/manifest-id contracts against the real Makefile, wired into `make _test-tooling`
 
 ### Documentation
 
@@ -306,7 +306,7 @@ reported success on an SDK the workspace could never use.
 - [x] Wire `configureDotnet()` at activation so builds/tests run the resolved SDK, not `$PATH`'s
 - [x] Bound Install Tool calls so a stalled elevation prompt cannot wedge the extension host
 - [x] Regression suite `sdk-pin.test.ts`, registered in the `workspace` chunk
-- [x] `tools/ci/check-sdk-pin.mjs` fails CI when `global.json` and the workflow `dotnet-version` pins diverge
+- [x] `src/build/ci/check-sdk-pin.mjs` fails CI when `global.json` and the workflow `dotnet-version` pins diverge
 - [x] #297: validate the sidecar SDK/runtime independently of the workspace pin for existing, alternate-root and acquired hosts; never accept a .NET 9-only host for net10.0 sidecars.
 - [x] #297: on fresh installation of an older pin, also acquire the .NET 10 SDK when required and verify both capabilities coexist without relaxing `global.json`.
 - [x] #297: real-host tests reproduced exit 150 and the missing automatic SDK install request before the fixes. Cover separate roots, fresh acquisition, existing compatible installs and SDK files without the runtime, launching both staged F# and C# release sidecars. Register in the Linux/Windows `workspace` CI chunk.

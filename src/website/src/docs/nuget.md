@@ -47,6 +47,12 @@ This analysis is conservative: packages with no compile assembly contribution ar
 
 Run **Consolidate Packages** on a solution to find package references repeated across projects. The command performs a dry run first, shows the proposed changes, and can hoist shared `PackageReference` items into a solution-root `Directory.Build.props` before restoring affected projects. Under Central Package Management, the hoisted references remain versionless because versions continue to come from `Directory.Packages.props`.
 
+## Vulnerable Package Diagnostics and Fixes
+
+SharpLsp surfaces vulnerable package advisories (`NU1901`–`NU1904`) directly on `.fsproj`, `.csproj`, `Directory.Packages.props`, and shared `.props` files, evaluating MSBuild audit properties with MSBuild semantics (last unconditional assignment, project over props). By default, critical (`NU1904`) and high (`NU1903`) advisories are reported as errors, moderate (`NU1902`) as warnings, and low (`NU1901`) as information; customize them under `[nuget.vulnerabilities]` in [Configuration](/docs/configuration/).
+
+Use Quick Fix, `source.fixAll.sharplsp`, or `sharplsp.nuget.fixAllVulnerable` to upgrade every vulnerable package in a project or solution to its lowest known-good version—preferring a parent package update over a direct or central pin—and optionally enforce `NU1903;NU1904` in `WarningsAsErrors` (see [Fix All & Rule Enforcement](/docs/fix-all/)).
+
 ## Failure Behavior
 
 Network failures, invalid targets, failed MSBuild edits, and restore failures are reported without silently rewriting files. A package edit requires the C# sidecar infrastructure even when the target is an F# project, because the shared MSBuild DOM editor currently lives there.

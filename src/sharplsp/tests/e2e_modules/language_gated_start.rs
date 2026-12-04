@@ -13,9 +13,9 @@ const FSHARP: &str = "SHARPLSP_FSHARP_SIDECAR_PATH";
 /// Long enough for an eagerly opened workspace to have spawned its compiler.
 const SETTLE: Duration = Duration::from_secs(5);
 
-const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"#;
+pub(super) const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"#;
 const FSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Library.fs" /></ItemGroup></Project>"#;
-const CS_LIB: &str =
+pub(super) const CS_LIB: &str =
     "namespace Gate;\npublic static class Library { public static int Value => 42; }\n";
 const FS_LIB: &str = "module Gate\nlet value = 42\n";
 const SLN: &str = r#"<Solution><Project Path="App/App.csproj" /></Solution>"#;
@@ -23,7 +23,7 @@ const FS_SLN: &str = r#"<Solution><Project Path="Lib/Lib.fsproj" /></Solution>"#
 const SCRIPT: &str = "let add a b = a + b\nprintfn \"%d\" (add 1 2)\n";
 
 /// A canonical workspace folder seeded with `files`.
-fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
+pub(super) fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().expect("workspace");
     let root = std::fs::canonicalize(dir.path()).expect("canonical workspace");
     for (name, text) in files {
@@ -35,14 +35,14 @@ fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) 
 }
 
 /// A host initialized on `root`, as an editor opening the folder starts it.
-fn opened(root: &Path) -> LspClient {
+pub(super) fn opened(root: &Path) -> LspClient {
     let mut client = LspClient::spawn_in(Stdio::null(), Some(root));
     let initialized = client.initialize_with_root(json!(path_to_file_uri(root)));
     assert_rpc_ok(&initialized, "initialize on the folder");
     client
 }
 
-fn close(mut client: LspClient) {
+pub(super) fn close(mut client: LspClient) {
     client.shutdown_and_exit();
     client.wait_with_timeout();
 }

@@ -1,7 +1,7 @@
 ---
 layout: layouts/docs.njk
 title: "Debug C# and F# together"
-description: "Step from C# into F# in one VS Code debugging session with SharpLsp."
+description: "Debug C# and F# together in VS Code with SharpLsp: configure launch.json, set breakpoints, step from C# into F# libraries, and inspect locals with Just My Code."
 ---
 
 # Debug C# and F# together

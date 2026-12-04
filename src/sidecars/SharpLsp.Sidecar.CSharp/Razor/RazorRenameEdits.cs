@@ -25,7 +25,7 @@ internal static class RazorRenameEdits
     {
         // Without a Razor file there is no Razor use to edit, so a solution without one
         // never pays for a second solution-wide search after the renamer's own.
-        if (!SolutionPaths.HasRazorDocuments(solution))
+        if (!SolutionPaths.HasAdditionalDocuments(solution))
         {
             return [];
         }
@@ -53,7 +53,9 @@ internal static class RazorRenameEdits
             )
             .Where(location => location.IsInSource)
             .Select(location => location.GetMappedLineSpan())
-            .Where(span => span.HasMappedPath && NativePaths.IsRazor(span.Path));
+            .Where(span =>
+                span.HasMappedPath && SolutionPaths.AdditionalDocumentsAt(solution, span.Path).Any()
+            );
         var edits = new List<DocumentEditResult>();
         foreach (var file in spans.GroupBy(span => span.Path, NativePaths.Comparer))
         {

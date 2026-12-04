@@ -15,6 +15,17 @@ tags:
   - dotnet-lsp
 category: testing
 excerpt: "xUnit v3 4.0 只支持 Microsoft.Testing.Platform；仅支持 VSTest 的 Test Explorer 会显示空树。SharpLsp 现在可在 C# 和 F# 中并行使用 MTP 与 VSTest，包括发现、▶、调试和代码覆盖率。"
+faq:
+  - question: "如何在 Microsoft.Testing.Platform 上运行 dotnet test？"
+    answer: "使用 .NET 10 SDK 时，在 global.json 中添加 \"test\": { \"runner\": \"Microsoft.Testing.Platform\" }，并使用支持 MTP 的框架包（xUnit v3、设置 EnableMSTestRunner 的 MSTest，或设置 EnableNUnitRunner 的 NUnit）。"
+  - question: "xUnit v3 能与 VSTest 配合使用吗？"
+    answer: "4.0 起不行：xunit.v3 4.x 只支持 MTP v2，不带 VSTest 适配器。"
+  - question: "如何在 MTP 中过滤测试？"
+    answer: "每个框架都有自己的过滤选项。--filter-uid 是平台自身的过滤器，也是 SharpLsp 的 ▶ 所用的过滤器，因此一次选择就精确对应你选中的测试。"
+  - question: "如何通过 MTP 上的 dotnet test 获取代码覆盖率？"
+    answer: "引用 Microsoft.Testing.Extensions.CodeCoverage，并传入 --coverage --coverage-output-format cobertura。SharpLsp Test Explorer 的 Run with Coverage 会替你执行。"
+  - question: "一个仓库能混用 VSTest 与 MTP 项目吗？"
+    answer: "可以。SharpLsp 按发现目标选择运行器，将每项测试送往发现它的运行器。"
 ---
 
 对 .NET 开发者来说，`dotnet test` 的底层正在变化。**Microsoft.Testing.Platform (MTP)** 是取代 **VSTest** 的新测试平台。测试项目会构建为可执行的*测试模块*，自行发现并运行测试；中间不再需要单独的 `testhost` 进程或适配器。MSTest、NUnit 和 xUnit 都提供 MTP 运行器，而 **xUnit v3 4.0 *只*支持 MTP v2**：它根本没有 VSTest 适配器。

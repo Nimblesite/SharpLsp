@@ -1,5 +1,4 @@
 using Microsoft.CodeAnalysis.Text;
-using SharpLsp.Sidecar.Common;
 using CodeLensesResult = Outcome.Result<
     System.Collections.Generic.List<SharpLsp.Sidecar.CSharp.CodeLensResult>,
     string
@@ -33,7 +32,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct = default
     )
     {
-        return NativePaths.IsRazor(filePath)
+        return IsProjectedDocument(filePath)
             ? GetRazorCodeLensesAsync(filePath, ct)
             : RunScopedQueryAsync(
                 filePath,
@@ -108,7 +107,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct = default
     )
     {
-        return NativePaths.IsRazor(filePath)
+        return IsProjectedDocument(filePath)
             ? GetRazorSemanticTokensAsync(filePath, null, ct)
             : RunDocumentQueryAsync(
                 filePath,
@@ -132,7 +131,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct = default
     )
     {
-        if (NativePaths.IsRazor(filePath))
+        if (IsProjectedDocument(filePath))
         {
             var range = new LinePositionSpan(
                 new LinePosition(startLine, startCharacter),
@@ -164,7 +163,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct = default
     )
     {
-        return NativePaths.IsRazor(filePath)
+        return IsProjectedDocument(filePath)
             ? GetRazorInlayHintsAsync(filePath, startLine, endLine, ct)
             : RunDocumentQueryAsync(
                 filePath,

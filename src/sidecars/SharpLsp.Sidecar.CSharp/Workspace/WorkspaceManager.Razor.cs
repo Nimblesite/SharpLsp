@@ -56,7 +56,13 @@ internal sealed partial class WorkspaceManager
             : await RazorMarkupEngine.ProcessAsync(razor, ct).ConfigureAwait(false);
     }
 
-    /// <summary>The Razor file at <paramref name="razorPath"/> in its active framework; null when no project lists it.</summary>
+    /// <summary>Whether <paramref name="filePath"/> is a Razor file or an additional document listed by the solution.</summary>
+    internal bool IsProjectedDocument(string filePath)
+    {
+        return NativePaths.IsRazor(filePath) || FindRazorDocument(filePath) is not null;
+    }
+
+    /// <summary>The Razor or additional document at <paramref name="razorPath"/> in its active framework; null when no project lists it.</summary>
     internal TextDocument? FindRazorDocument(string razorPath)
     {
         return _solution is null
@@ -93,7 +99,14 @@ internal sealed partial class WorkspaceManager
         if (!NativePaths.IsRazor(filePath))
         {
             var document = await FindDocumentAsync(filePath, ct).ConfigureAwait(false);
-            return document is null ? null : new QueryTarget(document, at.Line, at.Character, null);
+            if (document is not null)
+            {
+                return new QueryTarget(document, at.Line, at.Character, null);
+            }
+            if (FindRazorDocument(filePath) is null)
+            {
+                return null;
+            }
         }
 
         var projection = await FindRazorProjectionAsync(filePath, ct).ConfigureAwait(false);
@@ -229,6 +242,26 @@ internal sealed partial class WorkspaceManager
     }
 
     /// <summary>
+    /// Diagnostics for a generic <c>#line</c>-mapped additional document: its C# projection's
+    /// diagnostics mapped back to the template, without invoking the Razor compiler (#619).
+    /// </summary>
+    private async Task<DiagnosticsResult> DiagnoseProjectionAsync(
+        string filePath,
+        CancellationToken ct
+    )
+    {
+        var projection = await FindRazorProjectionAsync(filePath, ct).ConfigureAwait(false);
+        if (projection is null)
+        {
+            return SuccessfulDiagnostics([]);
+        }
+        var model = await projection.Generated.GetSemanticModelAsync(ct).ConfigureAwait(false);
+        return model is null
+            ? DiagnosticsResult.Failure("The projection semantic model is unavailable.")
+            : SuccessfulDiagnostics(MapDiagnostics(filePath, model, ct));
+    }
+
+    /// <summary>
     /// A Razor file's semantic tokens, all of them or those that start in
     /// <paramref name="range"/>. [RAZOR-FEATURES-SEMANTIC-TOKENS]
     /// </summary>
@@ -244,7 +277,9 @@ internal sealed partial class WorkspaceManager
             async projection => new SemanticTokensResult(
                 Data: await RazorTokensAsync(
                         projection,
-                        await FindRazorMarkupAsync(filePath, ct).ConfigureAwait(false),
+                        NativePaths.IsRazor(filePath)
+                            ? await FindRazorMarkupAsync(filePath, ct).ConfigureAwait(false)
+                            : null,
                         range,
                         ct
                     )

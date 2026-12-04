@@ -31,8 +31,9 @@ VS Code を含む最新のクライアントは、LSP 3.17 のプル診断を使
 |---|---|
 | F# | FCS コンパイラー診断に加え、`SLSPF0101`（デッドコード）、`SLSPF0102`（未使用の `open`）、`SLSPF0103`（冗長な修飾子） |
 | C# | Roslyn コンパイラー診断、プロジェクトの SDK／NuGet Roslyn アナライザー、SharpLsp のデッドコード診断（`SLSPC0101`） |
+| NuGet パッケージ | `.fsproj`、`.csproj`、`Directory.Packages.props`、共有 `.props` ファイル上の脆弱なパッケージ勧告（`NU1901`–`NU1904`）。MSBuild の監査ポリシーに従って評価 |
 
-Roslyn アナライザーは、評価済みのアナライザー参照、`.editorconfig`、`NoWarn`、ソース内の抑制に従います。`.editorconfig` の規則だけでは、プロジェクトが参照していないアナライザーを読み込みません。`diagnostics.analyzers_enabled` はアナライザー診断を切り替え、コンパイラーエラーは常に表示されます。FSharpLint と FSharp.Analyzers.SDK の統合は現在利用できません。
+Roslyn アナライザーは評価済みのアナライザー参照、`.editorconfig`、`NoWarn`、ソース内の抑制に従い、F# の SharpLsp アナライザー（`SLSPF0101`–`SLSPF0103`）も `.editorconfig` の `dotnet_diagnostic.<id>.severity`（`root = true`、glob、`none` を含む）を読み取ります。`.editorconfig` の規則だけでは、プロジェクトが参照していないアナライザーを読み込みません。`diagnostics.analyzers_enabled` はアナライザー診断を切り替え、コンパイラーエラーは常に表示されます。プロジェクトやソリューション全体への修正とビルド強制には[一括修正とルール強制](/ja/docs/fix-all/)を参照してください。FSharpLint と FSharp.Analyzers.SDK の統合は現在利用できません。
 
 ## 設定
 
@@ -84,4 +85,4 @@ SharpLsp は、どこからも参照されていないコードを C# では `SL
 | Info | 3 — Information |
 | Hidden / hint | 4 — Hint |
 
-`server.debounce_ms` フィールドは設定互換性のために受け付けられますが、現在は適用されません。診断リクエストは直ちに開始され、古い結果は世代ゲートによって抑制されます。
+`server.debounce_ms` は編集後のホバーやナビゲーション要求をデバウンスします（[設定](/ja/docs/configuration/)を参照）。診断プルは直ちに開始され、古いプッシュ結果は世代ゲートで抑制されます。ワークスペース外へ移動されたフォルダーは対象コンパイラーを再読み込みし、古い診断を自動で破棄します。

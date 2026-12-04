@@ -30,7 +30,9 @@ eleventyNavigation:
 | 受支持的类型不匹配（`FS0001`） | 插入已知转换 |
 | 记录表达式 | 生成缺失的字段 |
 | 接口实现 | 生成成员存根 |
+| 未使用的声明（`SLSPF0101`） | 移除未使用的声明 |
 | 未使用的 `open` 或限定名称 | 移除导入或简化名称 |
+| 缺少 `new` 的 `IDisposable`（`FS0760`） | 添加 `new` |
 
 例如，把光标放在下面这个不完整的 match 上，选择 **Generate 1 missing union case(s)**。
 
@@ -76,6 +78,10 @@ SharpLsp 会添加 `| CheckedOut _ -> failwith "todo"`。把生成的函数体�
 | **Rename file to Receipt.cs** | 将文件重命名为与其类型一致 |
 
 普通移动会让嵌套类型在部分（partial）容器声明之间保持嵌套。移出操作会检查名称冲突、已存在的目标文件，以及对不可访问容器成员或外围类型参数的依赖。把私有嵌套类型移出后会变为 `internal`。
+
+## 全部修复与规则强制
+
+支持批量修复的 F# 与 C# 快速修复还会提供 **Fix all: &lt;title&gt;…**（`sharplsp.fixAll`），可在所在成员／类型、文档、项目或整个解决方案范围内一键修复，并可选择通过 **Fix and enforce** 写入 `.editorconfig` 和 `Directory.Build.props`。也可以在保存时运行 `source.fixAll.sharplsp`。支持的规则与范围请参阅[全部修复与规则强制](/zh/docs/fix-all/)。
 
 ## 应用操作
 

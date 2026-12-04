@@ -59,7 +59,7 @@ class DependenciesNode(
          * Parse `<ProjectReference Include="..."/>` entries out of a
          * csproj/fsproj. Uses a real XML parser rather than regex —
          * msbuild files are well-formed XML, and regex over XML is
-         * banned by CLAUDE.md.
+         * banned by AGENTS.md.
          */
         fun parseProjectRefs(xml: String, owningProjectPath: String): List<ProjectReferenceNode> {
             return try {

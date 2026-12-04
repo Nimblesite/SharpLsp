@@ -47,52 +47,42 @@ impl ProfilerEvents for Events {
     }
 }
 
-/// The mounted profiler: one service for the server's lifetime.
+/// The profiler: one service for the server's lifetime, built by the first
+/// profiler command, because building it creates the export directory and a
+/// workspace gets nothing it does not need ([SHARPLSP-WORKSPACE-FOOTPRINT]).
 pub struct ProfilerHost {
-    /// The shared service; cloned into every in-flight request task.
-    service: Arc<ProfilerService>,
+    /// The workspace root the export directory resolves against.
+    root: PathBuf,
+    /// `[profiler].output_directory`, relative to `root`.
+    output_directory: String,
+    /// The shared service once mounted; cloned into every in-flight request task.
+    service: Option<Arc<ProfilerService>>,
     /// Cancellation senders of in-flight requests, pruned as they finish.
     pending: HashMap<RequestId, oneshot::Sender<()>>,
 }
 
 impl ProfilerHost {
-    /// Mount the shared profiler with the .NET runtime, keeping artifacts under
-    /// `config.output_directory` resolved against `root`.
-    pub fn mount(
-        root: &std::path::Path,
-        config: &crate::config::ProfilerConfig,
-        sender: crossbeam_channel::Sender<Message>,
-        runtime: &tokio::runtime::Runtime,
-    ) -> Self {
-        Self::new(root.join(&config.output_directory), sender, runtime)
-    }
-
-    /// Mount the shared profiler with the .NET runtime, keeping artifacts under `output_dir`.
-    pub fn new(
-        output_dir: PathBuf,
-        sender: crossbeam_channel::Sender<Message>,
-        runtime: &tokio::runtime::Runtime,
-    ) -> Self {
-        // Heap graphs are engine working data, kept out of the workspace (#664).
-        let dotnet = DotNetRuntime::new(DotNetConfig {
-            engine: None,
-            output_dir: super::artifacts::heap_graph_directory(),
-        });
-        let config = ProfilerConfig {
-            output_dir,
-            ..ProfilerConfig::default()
-        };
-        let service = runtime.block_on(async move {
-            ProfilerService::new(vec![Arc::new(dotnet)], config, Arc::new(Events { sender }))
-        });
-        info!(
-            "profiler mounted: {} commands",
-            commands::command_names(COMMAND_PREFIX).len()
-        );
+    /// A profiler whose artifacts go under `config.output_directory` resolved
+    /// against `root`; nothing is built or written until its first command.
+    pub fn mount(root: &std::path::Path, config: &crate::config::ProfilerConfig) -> Self {
         Self {
-            service: Arc::new(service),
+            root: root.to_path_buf(),
+            output_directory: config.output_directory.clone(),
+            service: None,
             pending: HashMap::new(),
         }
+    }
+
+    /// The service, built with the .NET runtime on first use.
+    fn service(
+        &mut self,
+        runtime: &tokio::runtime::Runtime,
+        sender: &crossbeam_channel::Sender<Message>,
+    ) -> Arc<ProfilerService> {
+        Arc::clone(self.service.get_or_insert_with(|| {
+            let output_dir = super::artifacts::export_directory(&self.root, &self.output_directory);
+            Arc::new(build_service(output_dir, sender.clone(), runtime))
+        }))
     }
 
     /// Every `workspace/executeCommand` name the server advertises for the profiler.
@@ -120,7 +110,7 @@ impl ProfilerHost {
         self.pending.retain(|_, cancel| !cancel.is_closed());
         let (cancel, cancelled) = oneshot::channel();
         drop(self.pending.insert(req.id.clone(), cancel));
-        let service = Arc::clone(&self.service);
+        let service = self.service(runtime, sender);
         let (id, sender) = (req.id.clone(), sender.clone());
         drop(runtime.spawn(complete(service, id, method, params, cancelled, sender)));
         true
@@ -141,8 +131,35 @@ impl ProfilerHost {
 
     /// Stop every session before the sidecars go down.
     pub fn shutdown(&self, runtime: &tokio::runtime::Runtime) {
-        runtime.block_on(self.service.shutdown());
+        if let Some(service) = &self.service {
+            runtime.block_on(service.shutdown());
+        }
     }
+}
+
+/// The shared profiler with the .NET runtime, keeping artifacts under `output_dir`.
+fn build_service(
+    output_dir: PathBuf,
+    sender: crossbeam_channel::Sender<Message>,
+    runtime: &tokio::runtime::Runtime,
+) -> ProfilerService {
+    // Heap graphs are engine working data, kept out of the workspace (#664).
+    let dotnet = DotNetRuntime::new(DotNetConfig {
+        engine: None,
+        output_dir: super::artifacts::heap_graph_directory(),
+    });
+    let config = ProfilerConfig {
+        output_dir,
+        ..ProfilerConfig::default()
+    };
+    let service = runtime.block_on(async move {
+        ProfilerService::new(vec![Arc::new(dotnet)], config, Arc::new(Events { sender }))
+    });
+    info!(
+        "profiler mounted: {} commands",
+        commands::command_names(COMMAND_PREFIX).len()
+    );
+    service
 }
 
 /// The `experimental.lspProfiler` capability block: every runtime this host mounts.

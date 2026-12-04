@@ -48,6 +48,12 @@ SharpLsp は `.csproj`、`.fsproj`、`Directory.Build.props`、`Directory.Packag
 
 ソリューションで **Consolidate Packages** を実行すると、複数のプロジェクトで重複するパッケージ参照を検出できます。コマンドは最初にドライランを行い、変更案を表示します。その後、共有する `PackageReference` 項目をソリューションルートの `Directory.Build.props` へ引き上げ、影響を受けるプロジェクトを復元できます。中央パッケージ管理が有効な場合、バージョンは引き続き `Directory.Packages.props` から取得されるため、引き上げられた参照にはバージョンを記述しません。
 
+## 脆弱なパッケージの診断と修正
+
+SharpLsp は `.fsproj`、`.csproj`、`Directory.Packages.props`、共有 `.props` ファイル上に脆弱なパッケージ勧告（`NU1901`–`NU1904`）を直接表示し、MSBuild の監査ポリシーを MSBuild と同じ規則（最後の無条件代入、props よりプロジェクトを優先）で評価します。既定では critical（`NU1904`）と high（`NU1903`）がエラー、moderate（`NU1902`）が警告、low（`NU1901`）が情報として報告されます。重要度は[設定](/ja/docs/configuration/)の `[nuget.vulnerabilities]` で調整できます。
+
+クイックフィックス、`source.fixAll.sharplsp`、または `sharplsp.nuget.fixAllVulnerable` を使うと、プロジェクトまたはソリューション内のすべての脆弱なパッケージを既知の安全な最小バージョンへ更新し（直接・中央ピン留めより親パッケージの更新を優先）、必要に応じて `WarningsAsErrors` で `NU1903;NU1904` を強制できます（[一括修正とルール強制](/ja/docs/fix-all/)を参照）。
+
 ## エラー時の動作
 
 ネットワーク障害、無効な対象、MSBuild 編集の失敗、復元の失敗は、ファイルを暗黙に書き換えることなく報告されます。現在、共有 MSBuild DOM エディターは C# サイドカーにあるため、対象が F# プロジェクトでも、パッケージ編集には C# サイドカーの基盤が必要です。

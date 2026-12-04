@@ -20,6 +20,9 @@ pub enum LangId {
     /// it, and its Razor compiler is the only parser: there is no tree-sitter
     /// Razor grammar. Implements [RAZOR-ARCHITECTURE-ROUTING].
     Razor,
+    /// Generic `#line`-mapped template `AdditionalFiles` (e.g. `.nwui`), routed
+    /// to the C# sidecar without a tree-sitter grammar or Razor compiler (#619).
+    Template,
 }
 
 impl LangId {
@@ -38,18 +41,20 @@ impl LangId {
 
     /// Detect language from a file path.
     pub fn from_path(path: &Path) -> Option<Self> {
-        match crate::paths::extension_key(path)?.as_str() {
+        let ext = crate::paths::extension_key(path)?;
+        match ext.as_str() {
             "CS" => Some(Self::CSharp),
             "FS" | "FSX" | "FSI" => Some(Self::FSharp),
             "RAZOR" | "CSHTML" => Some(Self::Razor),
+            other if crate::templates::is_template_extension(other) => Some(Self::Template),
             _ => None,
         }
     }
 
-    /// Whether the host parses this language with tree-sitter. Razor has no
-    /// grammar, so its syntax features come from the sidecar instead.
+    /// Whether the host parses this language with tree-sitter. Razor and generic
+    /// templates have no grammar.
     pub const fn has_grammar(self) -> bool {
-        !matches!(self, Self::Razor)
+        !matches!(self, Self::Razor | Self::Template)
     }
 }
 
@@ -86,7 +91,9 @@ impl TsParsers {
                     .set_language(&self.fsharp_language)
                     .context("failed to set F# language")?;
             }
-            LangId::Razor => anyhow::bail!("Razor has no tree-sitter grammar"),
+            LangId::Razor | LangId::Template => {
+                anyhow::bail!("Template language has no tree-sitter grammar")
+            }
         }
         parser
             .parse(source, old_tree)

@@ -2,7 +2,7 @@
 layout: layouts/docs.njk
 lang: ja
 title: "VS Code で C# 14"
-description: "SharpLsp で拡張メンバー、field、null 条件付き代入を試します。"
+description: "SharpLsp を使って VS Code で C# 14 と .NET 10 を開発。拡張メンバー、field キーワード、null 条件付き代入に対する Roslyn ベースの補完・ホバー・定義移動に対応します。"
 ---
 
 # VS Code で C# 14

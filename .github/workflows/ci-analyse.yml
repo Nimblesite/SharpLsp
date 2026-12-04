@@ -43,12 +43,13 @@ jobs:
           path: "~/.nuget/packages"
           key: >-
             ${{ runner.os }}-nuget-${{ hashFiles('src/sidecars/**/*.csproj',
-            'src/sidecars/Directory.Build.props') }}
+            'src/Directory.Build.props') }}
           restore-keys: "${{ runner.os }}-nuget-"
       - name: Install VS Code extension deps
         uses: ./.github/actions/vsix-node-deps
       - name: Restore the .NET tool manifest
         run: dotnet tool restore
+        working-directory: src/sidecars
 
       # ── Rust ───────────────────────────────────────────────────────
       - uses: ./.github/actions/typediagram
@@ -59,7 +60,8 @@ jobs:
 
       # ── .NET ───────────────────────────────────────────────────────
       - name: Format check (.NET)
-        run: dotnet csharpier check src/sidecars/
+        run: dotnet csharpier check .
+        working-directory: src/sidecars
       # .NET analyzers execute with the one Release solution build in phase 2
       # (_build-dotnet-tests -> _lint-dotnet), with warnings still fatal. Running
       # that target here as well would compile the complete solution twice.

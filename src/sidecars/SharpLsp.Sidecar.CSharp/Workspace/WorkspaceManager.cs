@@ -139,7 +139,7 @@ internal sealed partial class WorkspaceManager : IDisposable
     {
         try
         {
-            if (_isProjectless && !NativePaths.IsRazor(filePath))
+            if (_isProjectless && !IsProjectedDocument(filePath))
             {
                 await _projectlessLoadLock.WaitAsync(ct).ConfigureAwait(false);
                 try
@@ -173,7 +173,7 @@ internal sealed partial class WorkspaceManager : IDisposable
                     return new VoidResult.Ok<Unit, string>(Unit.Value);
                 }
 
-                if (NativePaths.IsRazor(filePath))
+                if (IsProjectedDocument(filePath))
                 {
                     UpdateRazorText(filePath, newText);
                     return new VoidResult.Ok<Unit, string>(Unit.Value);
@@ -490,7 +490,7 @@ internal sealed partial class WorkspaceManager : IDisposable
 
         foreach (var (filePath, newText) in _pendingTextEdits)
         {
-            if (NativePaths.IsRazor(filePath))
+            if (IsProjectedDocument(filePath))
             {
                 UpdateRazorText(filePath, newText);
                 continue;

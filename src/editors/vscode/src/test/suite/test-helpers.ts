@@ -630,7 +630,7 @@ export function requireAt<T>(items: readonly T[], index: number, label: string):
 /**
  * The three assert forms every end-to-end suite here uses.
  *
- * These suites are assertion-dense by design and CLAUDE.md caps a file at 500
+ * These suites are assertion-dense by design and AGENTS.md caps a file at 500
  * lines, so the forms are bound once — every call still asserts an exact VALUE,
  * with a message naming the contract it enforces. Binding them per file is how
  * nineteen byte-identical copies of the same four lines came to exist.

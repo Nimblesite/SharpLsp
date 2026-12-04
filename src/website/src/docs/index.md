@@ -19,7 +19,7 @@ SharpLsp is an open-source Language Server Protocol implementation for .NET, wit
 
 Install the SharpLsp extension from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=nimblesite.sharplsp), or from [Open VSX](https://open-vsx.org/extension/nimblesite/sharplsp) in Cursor, Windsurf, and VSCodium.
 
-The VSIX bundles the `sharplsp` host and both .NET sidecars. You do not need a Rust toolchain or a separate SharpLsp binary. Open a workspace containing a `.sln`, `.slnx`, `.csproj`, or `.fsproj` and the extension starts the server.
+The VSIX bundles the `sharplsp` host and both .NET sidecars. You do not need a Rust toolchain or a separate SharpLsp binary. Open a workspace containing a `.sln`, `.slnx`, `.csproj`, or `.fsproj`—or open a standalone .NET 10 file-based C# app (`.cs`) or F# script (`.fsx`), with or without a folder open—and SharpLsp starts only the compiler sidecars your workspace actually uses.
 
 <section class="callout">
   <h2>Automatic .NET setup</h2>
@@ -30,7 +30,7 @@ The VSIX bundles the `sharplsp` host and both .NET sidecars. You do not need a R
 
 The first time it starts, SharpLsp opens its [interactive tutorial](/docs/tutorial/): a short film for each step, F# first, while you hover, complete, go to a definition and fix code in your own editor.
 
-The current release includes C# and F# completion, hover, navigation, diagnostics, symbols, code actions, rename, semantic tokens, inlay hints, solution tooling, NuGet workflows, debugging, and profiling. Projects that target .NET Framework 4.6.2–4.8.1 get the same language features on every OS, and on Windows they also [run and test](/blog/dotnet-framework-windows-vs-code/) on the desktop CLR. Some features remain partial; the individual pages document their current limits.
+The current release includes C# and F# completion, hover, navigation, diagnostics, symbols, code actions, [Fix All & Rule Enforcement](/docs/fix-all/), rename, semantic tokens, inlay hints, solution tooling, NuGet workflows (including vulnerable-package fixes), debugging, and profiling. Projects that target .NET Framework 4.6.2–4.8.1 get the same language features on every OS, and on Windows they also [run and test](/blog/dotnet-framework-windows-vs-code/) on the desktop CLR. Some features remain partial; the individual pages document their current limits.
 
 ### Other editors
 

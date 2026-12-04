@@ -66,6 +66,13 @@ monorepo = false
 [profiler]
 max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
+
+[nuget.vulnerabilities]
+critical = "error"
+high = "error"
+moderate = "warning"
+low = "information"
+enforce_in_build = false
 ```
 
 Every field is optional. Omitted fields use the values shown above.
@@ -97,6 +104,7 @@ The test platform's own DLLs can be prebuilt in Release. Their debugger warnings
 | `analyzers.dead_code` | Enables SharpLsp's C# and F# dead-code analyzers |
 | `analyzers.monorepo` | Treats unused public symbols as dead and reports them as errors |
 | `profiler.max_concurrent_sessions` | Caps simultaneous profiler sessions |
+| `nuget.vulnerabilities.*` | Maps NuGet advisory severities (`critical`, `high`, `moderate`, `low`) to `error`, `warning`, `information`, `hint`, or `none`; `enforce_in_build` fails `dotnet build` on error-mapped codes |
 
 If `solution_path` is empty, SharpLsp uses workspace discovery. A workspace containing multiple solutions is ambiguous and may load none until you select one. If a configured path does not name a file, the server logs a warning and falls back to workspace discovery.
 
@@ -109,7 +117,7 @@ The following fields are parsed and retained for compatibility, but changing the
 - `server.log_level`;
 - all `profiler.*` defaults except `max_concurrent_sessions`.
 
-For VS Code logging, use `sharplsp.logging.level`, which is forwarded to the host as `RUST_LOG`. Profiler commands currently use their request defaults and write under `.sharplsp/profiles`.
+For VS Code logging, use `sharplsp.logging.level`, which is forwarded to the host as `RUST_LOG`. At the default level (`info,salsa=warn,lsp_profiler::process=warn`), the host keeps health-check pings, per-document events, per-request lines, and profiler process polling quiet at `debug`/`warn`; set `RUST_LOG=debug` when diagnosing issues. Profiler commands currently use their request defaults and write under `.sharplsp/profiles`.
 
 ## Telemetry Export
 
@@ -144,4 +152,4 @@ The three inlay-hint settings are registered and readable by the extension, but 
 
 ## .editorconfig
 
-Roslyn and FCS read project/compiler settings through their normal workspace inputs. SharpLsp does not currently run arbitrary third-party analyzer packages merely because an `.editorconfig` severity exists; see [Diagnostics](/docs/diagnostics/) for the implemented sources.
+Roslyn reads project and analyzer settings from `.editorconfig`, and F# SharpLsp analyzers (`SLSPF0101`–`SLSPF0103`) also evaluate `dotnet_diagnostic.<id>.severity` (including `root = true`, globs, and `none`). [Fix All & Rule Enforcement](/docs/fix-all/) updates `.editorconfig` through a lossless CST writer. SharpLsp does not run third-party analyzer packages merely because an `.editorconfig` severity exists; see [Diagnostics](/docs/diagnostics/) for the implemented sources.

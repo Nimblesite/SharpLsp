@@ -252,14 +252,14 @@ open and are called out as such, because nothing implements them.
 ### 4.2 netcoredbg Bundling and Distribution
 
 - [x] Stage netcoredbg into the VSIX for every platform with an upstream prebuilt, and prove it
-      reached the package. `tools/vsix/fetch-netcoredbg.sh` (invoked from
+      reached the package. `src/build/vsix/fetch-netcoredbg.sh` (invoked from
       `Makefile:231` and `:854`), payload assertion in
-      `tools/vsix/verify-vsix-payload.mjs:42` for both `netcoredbg` and its `ManagedPart.dll`;
+      `src/build/vsix/verify-vsix-payload.mjs:42` for both `netcoredbg` and its `ManagedPart.dll`;
       test `00-vsix-dev-binary-staging.test.ts` *bundles the netcoredbg debug adapter the launch
       path resolves first* — which runs as the shared head of **every** Windows chunk
 - [x] Platform targets **as upstream actually ships them**: `win32-x64`, `linux-x64`,
       `linux-arm64`, `darwin-arm64`. `win32-arm64` and `darwin-x64` have no upstream prebuilt;
-      `tools/vsix/fetch-netcoredbg.sh:29` skips them cleanly and the extension falls back to a PATH copy or
+      `src/build/vsix/fetch-netcoredbg.sh:29` skips them cleanly and the extension falls back to a PATH copy or
       `sharplsp.debug.netcoredbgPath` (`netcoredbg.ts:20` `findNetcoredbg`, `:62`
       `getNetcoredbgCandidates`); tests `00-vsix-dev-binary-staging.test.ts` (the
       `NO_DEBUGGER_PREBUILT` branch asserts the fallback candidates) and
@@ -269,7 +269,7 @@ open and are called out as such, because nothing implements them.
 - [x] `darwin-arm64` and `linux-arm64` archives of the fork release `3.2.0-1092-sharplsp.1`:
       published by the fork's `Build release` workflow run 36409887551 (macOS and ARM runners,
       provenance-attested), which re-published the two x64 archives too; all four are pinned in
-      `tools/netcoredbg/netcoredbg.lock.json`. The on-disk marker names release AND digest, so
+      `src/build/netcoredbg/netcoredbg.lock.json`. The on-disk marker names release AND digest, so
       bytes re-published under the same tag are downloaded again (`custody.test.mjs` *a repin of
       the same release to new bytes is downloaded again*).
 - [ ] `win-arm64` and `osx-x64` coverage — needs a source build; both currently degrade to the
@@ -277,7 +277,7 @@ open and are called out as such, because nothing implements them.
 - [ ] Add SharpLsp CI job: build netcoredbg for Alpine/musl (`linux-musl-x64`,
       `linux-musl-arm64`) with patched stack size pre-reservation to work around
       dotnet/runtime#103741
-- [x] Version-pin the netcoredbg fork release in `tools/netcoredbg/netcoredbg.lock.json`; [DEBUG-ADAPTER-NETCOREDBG] documents that an upgrade requires the debug end-to-end suite
+- [x] Version-pin the netcoredbg fork release in `src/build/netcoredbg/netcoredbg.lock.json`; [DEBUG-ADAPTER-NETCOREDBG] documents that an upgrade requires the debug end-to-end suite
 - [ ] Implement first-run auto-download if bundled binary absent (SHA-256 hash verification mandatory)
 - [ ] Add `sharplsp/debugAdapterStatus` notification for download progress display
 
@@ -528,7 +528,7 @@ flow.
       `applyDeltas` request (`Nimblesite/netcoredbg`, branch
       `sharplsp/dap-hot-reload`, covered there by `VSCodeTestHotReload`)
 - [ ] Retire the fork once upstream ships a DAP delta request (netcoredbg #220)
-      and the symbol-less stepping fix (`tools/netcoredbg/UPSTREAM-ISSUE.md`)
+      and the symbol-less stepping fix (`src/build/netcoredbg/UPSTREAM-ISSUE.md`)
 - [x] Result surfaced to the editor: applied silently, rude edits warn once
       with the named reason and a restart prompt, non-compiling saves wait —
       `debug-hot-reload-e2e.test.ts` *a rude edit is refused with a named
@@ -622,7 +622,7 @@ waiting; a debug run never writes the result cache.
 
 - [x] Verify failure-safe debug test teardown in PR CI. Every debug suite arms its recorders
       through `useArmedRecorders`, whose one teardown calls `cleanupDebugTest`;
-      `tools/vsix/debug-cleanup.test.mjs` covers a failed Stop, a failed breakpoint clear and a
+      `src/build/vsix/debug-cleanup.test.mjs` covers a failed Stop, a failed breakpoint clear and a
       clean stop. `Tooling / Build Tooling` and every debug chunk are green on Ubuntu and Windows
       in #592
 - [x] All P1 breakpoint types work reliably on Windows x64 — **except function breakpoints**
@@ -898,7 +898,7 @@ Goal: Replace netcoredbg with a C# Tier 4 sidecar achieving full vsdbg parity. C
 
 - [ ] Samsung/netcoredbg: contribute logpoint native implementation (Phase 4 emulation algorithm documented for upstream adoption)
 - [ ] Samsung/netcoredbg: offer the fork's two patches upstream (`applyDeltas` on #220, the
-      symbol-less stepping fix from `tools/netcoredbg/UPSTREAM-ISSUE.md`) and retire the fork
+      symbol-less stepping fix from `src/build/netcoredbg/UPSTREAM-ISSUE.md`) and retire the fork
       once a pinned upstream release carries them. `win32-arm64` and `darwin-x64` still have
       no build anywhere.
 - [ ] Samsung/netcoredbg: contribute musl/Alpine stack size workaround + dotnet/runtime#103741 upstreaming

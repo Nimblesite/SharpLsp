@@ -328,7 +328,10 @@ impl SidecarManager {
         matches!(
             (self.language, LangId::from_uri(uri)),
             (Some(LangId::FSharp), Some(LangId::FSharp))
-                | (Some(LangId::CSharp), Some(LangId::CSharp | LangId::Razor))
+                | (
+                    Some(LangId::CSharp),
+                    Some(LangId::CSharp | LangId::Razor | LangId::Template),
+                )
         )
     }
 }

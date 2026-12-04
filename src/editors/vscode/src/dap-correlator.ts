@@ -8,7 +8,7 @@
 // here instead of forwarded.
 //
 // This is the consumer-side twin of `lspkit-sidecar::correlator::Correlator`;
-// see the migration table in CLAUDE.md.
+// see the migration table in AGENTS.md.
 //
 // Deliberately free of `vscode` imports: nothing here needs the workbench.
 import type { DapMessage } from './dap-emulate';

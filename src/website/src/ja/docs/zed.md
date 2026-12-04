@@ -1,7 +1,7 @@
 ---
 layout: layouts/docs.njk
 title: Zed での SharpLsp
-description: "Zed エディターで C# と F# のために SharpLsp をインストールして使う方法。"
+description: "Zed エディターで SharpLsp をインストール・設定して C# と F# を開発。Roslyn と F# Compiler Service による補完、ホバー、ナビゲーション、診断の導入手順と設定を解説します。"
 lang: ja
 ---
 

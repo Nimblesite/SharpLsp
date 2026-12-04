@@ -1,7 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
-using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Razor;
 using PrepareRenameQueryResult = Outcome.Result<
     SharpLsp.Sidecar.CSharp.PrepareRenameResult,
@@ -151,7 +150,7 @@ internal sealed partial class WorkspaceManager
             .ConfigureAwait(false);
         if (resolved is not { } at)
         {
-            return NativePaths.IsRazor(filePath)
+            return IsProjectedDocument(filePath)
                 ? (null, null)
                 : throw new InvalidOperationException("Document not found");
         }

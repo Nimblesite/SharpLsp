@@ -112,7 +112,7 @@ runs:
       # Force the test host onto the freshly-staged bundled binaries, never a dev
       # copy that leaked onto the runner PATH.
       shell: bash
-      run: bash tools/vsix/purge-path-binaries.sh
+      run: bash src/build/vsix/purge-path-binaries.sh
     - name: Run the VS Code coverage shard
       shell: bash
       env:

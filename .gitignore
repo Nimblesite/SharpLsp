@@ -88,15 +88,13 @@ src/editors/rider/.intellijPlatform/
 # Coverage
 #
 # Every gate writes into `coverage/` or under `target/`. The blanket `coverage/`
-# rule also swallows the two committed directories that happen to carry that
-# name, so they are dug back out — directory first, then contents, because git
+# rule also swallows the committed directory that happens to carry that
+# name, so it is dug back out — directory first, then contents, because git
 # never descends into an excluded directory.
 # -----------------------------------------------------------------------------
 coverage/
-!.config/coverage/
-!.config/coverage/**
-!tools/coverage/
-!tools/coverage/**
+!src/build/coverage/
+!src/build/coverage/**
 
 # -----------------------------------------------------------------------------
 # Test output and on-demand fixtures
@@ -106,9 +104,6 @@ test-results/
 # Real-world repositories cloned by the VS Code e2e stress suites at pinned
 # tags — fetched on demand, never committed (src/.../real-repo-helpers.ts).
 /src/fixtures/real-world/
-# The same clones from before the repo moved under src/. No code refers to this
-# path any more; the rule only stops a stale local checkout being committed.
-/real-world-fixtures/
 
 # Scratch projects the VS Code debug suites materialise inside the fixture
 # workspace. They MUST live there — VS Code only resolves breakpoints and launch

@@ -65,7 +65,7 @@ import {
 import { DEBUG_TEST_MS, DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { installUiStubs, type UiStubs } from './ui-stubs';
 
-// This suite is assertion-dense by design and CLAUDE.md caps a file at 500 LOC,
+// This suite is assertion-dense by design and AGENTS.md caps a file at 500 LOC,
 // so the three assert forms it uses are bound once instead of being spelled out
 // — every call still asserts an exact VALUE, with a message naming the contract.
 

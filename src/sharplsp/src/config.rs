@@ -31,6 +31,8 @@ pub struct SharpLspConfig {
     pub profiler: ProfilerConfig,
     /// `NuGet` package-maintenance settings. Implements [PKG-VULN-SEVERITY].
     pub nuget: crate::config_nuget::NuGetConfig,
+    /// Generic `#line`-mapped template `AdditionalFiles` settings (#619).
+    pub templates: crate::templates::TemplatesConfig,
 }
 
 /// Configuration shared by test discovery, execution and debugging.

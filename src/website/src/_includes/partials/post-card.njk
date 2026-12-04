@@ -39,7 +39,7 @@
           <small>{{ currentPost.date | dateFormat(_postLang) }}</small>
         </div>
       </a>
-      {% if featuredPost %}<span class="read-time">{{ _blogText.readTime | default("8 min read") }}</span>{% endif %}
+      {% if featuredPost %}<span class="read-time">{{ currentPost.templateContent | readingTime(_postLang) }}</span>{% endif %}
     </div>
   </div>
 </article>

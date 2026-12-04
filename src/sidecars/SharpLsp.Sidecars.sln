@@ -17,9 +17,9 @@ Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "SharpLsp.Sidecar.FSharp.Tes
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Build", "Build", "{DEE5DD87-39C1-BF34-B639-A387DCCF972B}"
 EndProject
-Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "FSharpLint.Core", "..\..\third_party\FSharpLint.Core\FSharpLint.Core.fsproj", "{598D6E12-5192-45D0-9577-4ACBE369B7B2}"
+Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "FSharpLint.Core", "..\third_party\FSharpLint.Core\FSharpLint.Core.fsproj", "{598D6E12-5192-45D0-9577-4ACBE369B7B2}"
 EndProject
-Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "LintSourceBuild", "..\..\tools\fsharp-lint-source\LintSourceBuild.fsproj", "{56DC86BE-D8AE-4550-9793-49A757BB8015}"
+Project("{F2A71F9B-5D33-465A-A702-920D77279786}") = "LintSourceBuild", "..\build\fsharp-lint-source\LintSourceBuild.fsproj", "{56DC86BE-D8AE-4550-9793-49A757BB8015}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SharpLsp.Profiler.Engine", "SharpLsp.Profiler.Engine\SharpLsp.Profiler.Engine.csproj", "{0134A175-07DC-4ACF-8DF5-13143BE60400}"
 EndProject

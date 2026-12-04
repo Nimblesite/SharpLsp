@@ -91,8 +91,8 @@ Tracks progress against the spec. Every checked item has implementing code and a
 
 ## Known Issues
 
-- Orphaned `.nettrace` files (from editor crash mid-recording) accumulate in `.sharplsp/profiles/`. Need a cleanup command.
-- No upper bound on `.sharplsp/profiles/` size — large dumps can fill the disk silently.
+- [x] [SHARPLSP-WORKSPACE-FOOTPRINT]: startup created `.sharplsp/profiles` in every folder, .NET or not; the service now mounts on the first profiler command and exports outside .NET workspaces go to temp
+- [ ] [lspkit #78](https://github.com/Nimblesite/lspkit/issues/78): `ProfilerService::new` creates its output directory eagerly; once it creates it on first write, drop the lazy mount
 - SpeedScope external viewer is opened via `vscode.env.openExternal`; users on air-gapped networks lose the visualisation. Bundle SpeedScope locally as a follow-up.
 
 ## [PROFILER-PLAN-VERIFICATION] Completion evidence
@@ -165,7 +165,7 @@ These are SharpLsp's shipped profiler features. Cutover is blocked until each ro
 - [~] `@nimblesite/lsp-profiler-ui` as a **`file:` dependency** on the sibling checkout, activated from `extension.ts` through `src/profiler-host.ts` with prefix `sharplsp` [PROFILER-SHARED-LIBRARY-VSCODE]. Publishing is open.
 - [ ] **Graph features were not moved before deletion.** `profiler-graph*.ts`, `profiler-graph-webview.mts`, `profiler-graph-browser.test.ts` and `profiler-graph-test-kit.ts` are deleted; their sources are in history. Porting nested expansion, filters, SVG/PNG export, theme contrast and malformed-message recovery onto the library's retention graph, with the browser regressions, is open and listed in the parity table.
 - [x] `profiler.ts`, `profiler-diff.ts`, `profiler-graph.ts`, `profiler-graph-html.ts`, `profiler-graph-message.ts`, `profiler-graph-types.ts`, `profiler-graph-webview.mts`, `profiler-prompts.ts` and `profiler-request.ts` deleted; the esbuild webview entry removed; `launch-profiles.ts` and `dotnet-process.ts` stay (used by debugging and testing).
-- [x] `package.json` profiler contributions replaced by the generated catalogue (`tools/vsix/sync-profiler-contributions.mjs`); stale `cmd.profiler.*` / `view.profiler.name` nls keys removed from every locale. `profiler.test.ts` checks the manifest, and `_lint-vsix` runs the sync script's `--check`.
+- [x] `package.json` profiler contributions replaced by the generated catalogue (`src/build/vsix/sync-profiler-contributions.mjs`); stale `cmd.profiler.*` / `view.profiler.name` nls keys removed from every locale. `profiler.test.ts` checks the manifest, and `_lint-vsix` runs the sync script's `--check`.
 - [x] The engine is staged beside the host binary by `_copy-vsix-binaries` [PROFILER-SHARED-LIBRARY-ENGINE]. macOS verified locally; Windows and Linux VSIX payload verification passed in CI run `38799469697`.
 
 ### Tests

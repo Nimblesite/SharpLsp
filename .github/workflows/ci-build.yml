@@ -48,7 +48,7 @@ jobs:
       - name: Build plugin and test classes without executing tests
         run: |-
           set -euo pipefail
-          sh tools/rider/gradle.sh buildPlugin testClasses instrumentTestCode
+          sh src/build/rider/gradle.sh buildPlugin testClasses instrumentTestCode
           mkdir -p target
           tar -czf target/rider-tests.tar.gz -C src/editors/rider build .gradle
       - name: Cache Rider Release artifact and compiled tests
@@ -117,7 +117,7 @@ jobs:
           node-version: '24'
       - name: Download the pinned macOS debugger
         shell: bash
-        run: node tools/netcoredbg/provide.mjs darwin-arm64
+        run: node src/build/netcoredbg/provide.mjs darwin-arm64
       - name: Verify the downloaded debugger runs
         shell: bash
         run: |-

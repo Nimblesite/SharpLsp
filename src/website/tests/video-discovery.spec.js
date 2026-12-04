@@ -18,7 +18,7 @@ const PREVIEWS = {
   '/docs/memory-leaks/': 'profiler-fix-memory-leak', '/docs/fsharp-profiling/': 'profiler-fsharp',
   '/docs/architecture/': 'architecture', '/docs/contributing/': 'contributing',
 };
-const DOCS = [...Object.keys(PREVIEWS), '/docs/zed/'];
+const DOCS = [...Object.keys(PREVIEWS), '/docs/fix-all/', '/docs/zed/'];
 
 const meta = (page, key) => page.locator(`meta[property="${key}"], meta[name="${key}"]`).getAttribute('content');
 

@@ -67,6 +67,13 @@ monorepo = false
 [profiler]
 max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
+
+[nuget.vulnerabilities]
+critical = "error"
+high = "error"
+moderate = "warning"
+low = "information"
+enforce_in_build = false
 ```
 
 すべてのフィールドは任意です。省略したフィールドには、上記の値が使われます。
@@ -98,6 +105,7 @@ output_directory = ".sharplsp/profiles"
 | `analyzers.dead_code` | SharpLsp の C# および F# デッドコードアナライザーを有効にします |
 | `analyzers.monorepo` | 未使用の public シンボルをデッドコードとして扱い、エラーとして報告します |
 | `profiler.max_concurrent_sessions` | 同時に実行できるプロファイラーセッション数を制限します |
+| `nuget.vulnerabilities.*` | NuGet の脆弱性勧告の重要度（`critical`、`high`、`moderate`、`low`）を `error`、`warning`、`information`、`hint`、`none` にマッピングします。`enforce_in_build` はエラー割り当てコードで `dotnet build` を失敗させます |
 
 `solution_path` が空の場合、SharpLsp はワークスペース探索を使用します。複数のソリューションを含むワークスペースは曖昧であり、1 つを選択するまでは何も読み込まれない場合があります。設定したパスがファイルを指していない場合、サーバーは警告をログに記録し、ワークスペース探索へフォールバックします。
 
@@ -110,7 +118,7 @@ output_directory = ".sharplsp/profiles"
 - `server.log_level`
 - すべての `profiler.*` 既定値（`max_concurrent_sessions` を除く）
 
-VS Code のログには `sharplsp.logging.level` を使用します。この値は `RUST_LOG` としてホストへ転送されます。現在、プロファイラーコマンドは各リクエストの既定値を使用し、`.sharplsp/profiles` 以下へ書き込みます。
+VS Code のログには `sharplsp.logging.level` を使用します。この値は `RUST_LOG` としてホストへ転送されます。既定のフィルター（`info,salsa=warn,lsp_profiler::process=warn`）ではヘルスチェックの ping、文書ごとのイベント、リクエスト単位のログ、プロファイラーのプロセス一覧ポーリングは `debug`／`warn` に抑えられており、調査時のみ `RUST_LOG=debug` で表示できます。現在、プロファイラーコマンドは各リクエストの既定値を使用し、`.sharplsp/profiles` 以下へ書き込みます。
 
 ## テレメトリのエクスポート
 
@@ -145,4 +153,4 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 
 ## .editorconfig
 
-Roslyn と FCS は、それぞれ通常のワークスペース入力を通じてプロジェクト／コンパイラー設定を読み取ります。SharpLsp は現在、`.editorconfig` に重要度が記載されているだけでは、任意のサードパーティ製アナライザーパッケージを実行しません。実装済みのソースについては、[診断](/ja/docs/diagnostics/)を参照してください。
+Roslyn は `.editorconfig` からプロジェクトやアナライザーの設定を読み取り、F# の SharpLsp アナライザー（`SLSPF0101`–`SLSPF0103`）も `dotnet_diagnostic.<id>.severity`（`root = true`、glob、`none` を含む）を評価します。[一括修正とルール強制](/ja/docs/fix-all/)はロスレス CST ライターで `.editorconfig` を更新します。`.editorconfig` に重要度が書かれているだけではサードパーティ製アナライザーは実行されません。実装済みのソースは[診断](/ja/docs/diagnostics/)を参照してください。

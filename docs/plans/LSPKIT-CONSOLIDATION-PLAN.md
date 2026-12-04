@@ -25,7 +25,7 @@ lspkit is language-agnostic, so its .NET adapter, engine and fixtures moved here
 - [x] Adapter → `src/sharplsp/src/profiler/dotnet`, paths through `crate::paths`
 - [x] Engine and its tests → `src/sidecars/SharpLsp.Profiler.Engine(.Tests)`; `make _build-dotnet` publishes it
 - [x] `HotLeakApp` / `HotLeakAppFs` → `src/sharplsp/tests/fixtures`
-- [x] Deleted `tools/ci/fetch-lspkit.mjs`, `_fetch-lspkit`, `LSPKIT_*` and `.lspkit/`
+- [x] Deleted `src/build/ci/fetch-lspkit.mjs`, `_fetch-lspkit`, `LSPKIT_*` and `.lspkit/`
 - [x] Engine notices in `THIRD-PARTY-NOTICES.md`; [PROFILER-SHARED-LIBRARY] and `Agents.md` updated
 - [ ] Port the adapter's Rust e2e suites (`dotnet_e2e`, `dotnet_held_e2e`, `dotnet_fsharp_e2e`) into the host
 

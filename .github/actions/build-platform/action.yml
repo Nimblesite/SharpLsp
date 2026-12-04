@@ -69,7 +69,7 @@ runs:
         path: "~/.nuget/packages"
         key: >-
           ${{ runner.os }}-nuget-${{ hashFiles('src/sidecars/**/*.csproj',
-          'src/sidecars/Directory.Build.props') }}
+          'src/Directory.Build.props') }}
         restore-keys: "${{ runner.os }}-nuget-"
 
     # ── The VS Code suite, and this platform's chunk matrix ────────
@@ -154,8 +154,8 @@ runs:
       shell: bash
       run: |-
         set -euo pipefail
-        bash tools/ci/cargo-artifacts.sh build rust
-        bash tools/ci/cargo-artifacts.sh build zed
+        bash src/build/ci/cargo-artifacts.sh build rust
+        bash src/build/ci/cargo-artifacts.sh build zed
         make _archive-rust-fixtures
         make _build-zed
     - name: Cache Rust test binaries and fixture
@@ -204,13 +204,13 @@ runs:
       run: |-
         set -euo pipefail
         make _package-archive VSIX_PLAT=${{ inputs.vsix-platform }} ARCHIVE_LSP=${{ inputs.host-binary }}
-        bash tools/packaging/verify-archive.sh ${{ inputs.vsix-platform }}
+        bash src/build/packaging/verify-archive.sh ${{ inputs.vsix-platform }}
     - name: Verify Homebrew formula and Scoop manifest renderer
       # Both are only rendered on a tag, so without this the first sign of a
       # broken one is a user's failed `brew install`. [DIST-PATH-INSTALL]
       if: ${{ inputs.archive == 'true' }}
       shell: bash
-      run: node tools/packaging/verify-package-manifests.mjs
+      run: node src/build/packaging/verify-package-manifests.mjs
 
     # ── The VSIX, LAST ─────────────────────────────────────────────
     # Packaging writes the production bundle to dist/; the test bundle replaces

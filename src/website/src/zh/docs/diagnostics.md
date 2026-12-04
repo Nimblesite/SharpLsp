@@ -31,8 +31,9 @@ SharpLsp 会报告 C# 和 F# 的编译器诊断。Roslyn 处理 C# 文件，F# C
 |---|---|
 | F# | FCS 编译器诊断，以及 `SLSPF0101` 死代码、`SLSPF0102` 未使用的 `open` 和 `SLSPF0103` 冗余限定符 |
 | C# | Roslyn 编译器诊断、项目的 SDK/NuGet Roslyn 分析器，以及 SharpLsp 死代码诊断（`SLSPC0101`） |
+| NuGet 包 | `.fsproj`、`.csproj`、`Directory.Packages.props` 及共享 `.props` 文件中的存在漏洞包公告（`NU1901`–`NU1904`），按 MSBuild 审计策略求值 |
 
-Roslyn 分析器遵循项目求值后的分析器引用、`.editorconfig`、`NoWarn` 和源代码抑制规则。仅添加 `.editorconfig` 规则不会加载项目未引用的分析器程序集。`diagnostics.analyzers_enabled` 控制分析器诊断，编译器错误仍会显示。目前尚不提供 FSharpLint 和 FSharp.Analyzers.SDK 集成。
+Roslyn 分析器遵循项目求值后的分析器引用、`.editorconfig`、`NoWarn` 和源代码抑制规则，F# 的 SharpLsp 分析器（`SLSPF0101`–`SLSPF0103`）同样从 `.editorconfig` 读取 `dotnet_diagnostic.<id>.severity`（支持 `root = true`、glob 与 `none`）。仅添加 `.editorconfig` 规则不会加载项目未引用的分析器程序集。`diagnostics.analyzers_enabled` 控制分析器诊断，编译器错误仍会显示。跨项目或解决方案批量修复并在构建中强制规则，请参阅[全部修复与规则强制](/zh/docs/fix-all/)。目前尚不提供 FSharpLint 和 FSharp.Analyzers.SDK 集成。
 
 ## 配置
 
@@ -84,4 +85,4 @@ SharpLsp 将没有任何引用的代码报告为 C# 中的 `SLSPC0101` 和 F# �
 | Info | 3 — 信息 |
 | Hidden / hint | 4 — 提示 |
 
-`server.debounce_ms` 字段会被接受以确保配置兼容性，但目前尚未应用。诊断请求会立即启动，过时的结果则由版本代次门控抑制。
+`server.debounce_ms` 用于对编辑后的悬停与导航请求做防抖处理（参阅[配置](/zh/docs/configuration/)），而诊断拉取会立即启动，过时的推送结果由版本代次门控抑制。被移出工作区的文件夹会自动重新加载受影响的编译器并清除过时诊断。

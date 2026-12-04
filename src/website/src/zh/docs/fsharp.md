@@ -43,7 +43,7 @@ F# 在 SharpLsp 中是**一等公民**。Rust LSP 主机会将 F# 语义请求�
 
 ### 补全
 
-FCS 的 `GetDeclarationListInfo` 提供成员、作用域内符号以及来自未打开命名空间的候选项。接受导入补全会插入相应的 `open`。参见[代码补全](/zh/docs/completions/)。
+FCS 的 `GetDeclarationListInfo` 提供成员、作用域内符号以及按已输入前缀过滤的未打开命名空间候选项，使大型解决方案中的补全也能保持低延迟。接受导入补全会插入相应的 `open`。编辑尚未检查过的 F# 项目不会在请求线程上触发增量构建器，从而避免输入和查询卡顿。参见[代码补全](/zh/docs/completions/)。
 
 ### 悬停信息和签名帮助
 
@@ -82,10 +82,12 @@ VS Code 设置 `sharplsp.inlayHints.typeInference`、`sharplsp.inlayHints.parame
 | 可辨识联合匹配 | 生成缺失的联合分支 |
 | 记录表达式 | 生成缺失的记录字段 |
 | 接口实现 | 生成成员存根 |
+| `SLSPF0101` | 删除未使用的声明 |
 | `SLSPF0102` | 删除未使用的 `open` |
 | `SLSPF0103` | 简化冗余的限定名称 |
+| `FS0760` | 为 `IDisposable` 构造添加 `new` |
 
-编译器拼写错误建议和 FSAC 的“添加 `new`”修复尚未实现。
+编译器拼写错误建议尚未实现。`SLSPF0101`–`SLSPF0103`、`FS1182` 和 `FS0760` 均支持成员、文档、项目和解决方案范围的批量修复及构建强制，请参阅[全部修复与规则强制](/zh/docs/fix-all/)。
 
 ## 诊断和分析器
 
@@ -97,7 +99,7 @@ FCS 编译器诊断会与 SharpLsp 自有分析器的结果合并：
 | 未使用的 `open` | `SLSPF0102` | 当前文件 |
 | 冗余限定符 | `SLSPF0103` | 当前文件 |
 
-`[analyzers] dead_code = true` 会启用死代码分析。`monorepo = false` 时，不可达的私有／内部符号会报告为警告，公共符号则视为可能供外部调用的 API。`monorepo = true` 时，未使用的公共符号也会报告，并升级为错误。
+`[analyzers] dead_code = true` 会启用死代码分析（已考虑跨语言的 C# 引用，避免将 C# 使用的符号误报为死代码）。`monorepo = false` 时，不可达的私有／内部符号会报告为警告，公共符号则视为可能供外部调用的 API。`monorepo = true` 时，未使用的公共符号也会报告，并升级为错误。所有 `SLSPF01xx` 规则均遵循 `.editorconfig` 中的 `dotnet_diagnostic.<id>.severity`。
 
 FSharpLint 已作为依赖项存在，但尚未接入诊断管线。
 

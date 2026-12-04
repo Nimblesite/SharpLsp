@@ -11,7 +11,7 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 ///
 /// SEQUESTERED: This code is not wired into the LSP server. SharpLsp does not provide
 /// formatting — use CSharpier for C# and Fantomas via Ionide for F#.
-/// See docs/formatting/README.md for details.
+/// See docs/designs/FORMATTING.md for details.
 /// </summary>
 [ExcludeFromCodeCoverage]
 internal static class FormattingResolver

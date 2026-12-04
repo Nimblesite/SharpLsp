@@ -127,6 +127,18 @@ export default function (eleventyConfig) {
     body ? releaseNotesMd.render(body) : "",
   );
 
+  // Compute accurate reading time per article instead of a hardcoded label.
+  eleventyConfig.addFilter("readingTime", (html, lang = "en") => {
+    const text = (html ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const minutes =
+      lang === "ja" || lang === "zh"
+        ? Math.max(1, Math.round(text.replace(/\s+/g, "").length / 450))
+        : Math.max(1, Math.round((text ? text.split(" ").length : 0) / 220));
+    if (lang === "ja") return `読了時間 ${minutes} 分`;
+    if (lang === "zh") return `阅读约 ${minutes} 分钟`;
+    return `${minutes} min read`;
+  });
+
   // package.json overrides chokidar with 4.0.3: chokidar 3 depends on braces,
   // whose GHSA-vfj7-8cjw-p6xm has no patched release. chokidar 4 cannot follow
   // the globs Eleventy 3 watches, so `--serve` watches every source file by

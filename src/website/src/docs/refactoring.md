@@ -29,7 +29,9 @@ Open a solution or project, wait for it to load, then put the cursor on an error
 | Supported type mismatch (`FS0001`) | Insert a known conversion |
 | Record expression | Generate missing fields |
 | Interface implementation | Generate member stubs |
+| Unused declaration (`SLSPF0101`) | Remove the unused declaration |
 | Unused `open` or qualified name | Remove the import or simplify the name |
+| `IDisposable` without `new` (`FS0760`) | Add `new` |
 
 For example, put the cursor on the incomplete match below and choose **Generate 1 missing union case(s)**.
 
@@ -75,6 +77,10 @@ Open Quick Fix on the declaration's name.
 | **Rename file to Receipt.cs** | Renames the file to match its type |
 
 The ordinary move keeps a nested type nested through partial container declarations. The move-out action checks for name conflicts, existing destination files and dependencies on inaccessible container members or enclosing type parameters. Moving a private nested type out makes it `internal`.
+
+## Fix All and Rule Enforcement
+
+Any fix-all-capable F# or C# quick fix also offers **Fix all: &lt;title&gt;…** (`sharplsp.fixAll`) across the containing member or type, document, project, or entire solution, with optional **Fix and enforce** writes to `.editorconfig` and `Directory.Build.props`. You can also enable `source.fixAll.sharplsp` on save for document-scoped fixes. See [Fix All & Rule Enforcement](/docs/fix-all/) for supported rules and scopes.
 
 ## Apply an action
 

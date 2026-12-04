@@ -2,7 +2,7 @@
 layout: layouts/docs.njk
 lang: en
 title: "C# 14 in VS Code"
-description: "Explore extension members, field and null-conditional assignment with SharpLsp."
+description: "Use C# 14 and .NET 10 in VS Code with SharpLsp: Roslyn-backed IntelliSense, hover, and Go to Definition for extension members, the field keyword, and ?. =."
 ---
 
 # C# 14 in VS Code

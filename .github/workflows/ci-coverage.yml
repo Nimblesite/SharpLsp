@@ -17,7 +17,7 @@
 # loaded by any shard carries its whole line set there (unexecuted lines as
 # `DA:<line>,0`), and summing hit counts per (file, line) reproduces the line
 # percentage of one unsharded run. VS Code shards write repo-relative `SF:` paths
-# (tools/coverage/relativize-lcov.mjs) so a file measured on Windows and on
+# (src/build/coverage/relativize-lcov.mjs) so a file measured on Windows and on
 # Ubuntu keys as ONE file rather than two - without that the denominator would
 # double and the gate would fail for a reason unrelated to coverage.
 name: CI / Coverage
@@ -52,7 +52,7 @@ jobs:
           name: coverage-rust
           path: |
             target/coverage-rust.lcov
-            coverage-thresholds.json
+            src/build/coverage/coverage-thresholds.json
 
   coverage-vsix:
     name: VS Code
@@ -83,4 +83,4 @@ jobs:
           name: coverage-vsix
           path: |
             target/coverage-vsix.lcov
-            coverage-thresholds.json
+            src/build/coverage/coverage-thresholds.json

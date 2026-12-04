@@ -56,7 +56,7 @@ pub(crate) fn build(client: &lsp_types::ClientCapabilities) -> ServerCapabilitie
         document_highlight_provider: Some(OneOf::Left(true)),
         code_action_provider: Some(code_action_options()),
         // Formatting is intentionally disabled. Use CSharpier (C#) / Fantomas via Ionide (F#).
-        // See docs/formatting/README.md for details on the sequestered formatter code.
+        // See docs/designs/FORMATTING.md for details on the sequestered formatter code.
         document_formatting_provider: None,
         document_range_formatting_provider: None,
         document_on_type_formatting_provider: None,

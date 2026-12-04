@@ -259,7 +259,7 @@ fn template_item(
     let snippet = match lang {
         LangId::CSharp => template.csharp_snippet,
         LangId::FSharp => template.fsharp_snippet,
-        LangId::Razor => None,
+        LangId::Razor | LangId::Template => None,
     }?;
     Some(CompletionItem {
         label: template.label.to_string(),

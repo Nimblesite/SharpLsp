@@ -53,6 +53,10 @@ Primary implementations: [main.rs](../../src/sharplsp/src/main.rs) (start-up and
 
 Rust-host salsa MUST be the only memoization mechanism. Sidecars and clients MAY retain authoritative compiler, document, protocol, and rendered UI state, but MUST NOT cache feature results. LRU, dictionary/map-backed, sidecar-local, client-local, and other ad-hoc result caches are forbidden.
 
+### [SHARPLSP-WORKSPACE-FOOTPRINT] Workspace Footprint
+
+SharpLsp MUST NOT write into a workspace unless a feature the user invoked needs it. Startup, requests and shutdown create nothing, `.sharplsp` included. A folder holding no .NET project or solution never gets `.sharplsp`: its profiler exports go to the per-user temp directory.
+
 ### [SHARPLSP-ARCHITECTURE-PATHS] Path Handling
 
 Every tier handles paths in exactly ONE module. All path logic lives there and nowhere else; code outside it calls the module and never repeats its logic.
@@ -85,7 +89,7 @@ Code implementing this section cites `[SHARPLSP-ARCHITECTURE-PATHS]`.
 
 Every edit to an MSBuild project, props or targets file goes through the C# sidecar's `Microsoft.Build.Construction.ProjectRootElement` with formatting preserved: package references in `PackageEditor`, compile items in `CompileItemEditor`, for `.csproj` and `.fsproj` alike. The Rust host and the editors only route the request ([NUGET-BROWSER-SPEC](NUGET-BROWSER-SPEC.md), [SE-ADD-FILE-REQUEST]). Comments, conditions, child elements, attribute order and line endings survive every edit.
 
-Production source MUST NOT write a project, props, targets, solution or extension manifest as one string: no string concatenation, `.replace()`, regex or line splicing. `make _lint-vsix` runs `tools/ci/structured-file-writes.mjs`, which fails on a whole-file write of such a file outside tests and fixtures.
+Production source MUST NOT write a project, props, targets, solution or extension manifest as one string: no string concatenation, `.replace()`, regex or line splicing. `make _lint-vsix` runs `src/build/ci/structured-file-writes.mjs`, which fails on a whole-file write of such a file outside tests and fixtures.
 
 ### [SHARPLSP-ARCHITECTURE-IPC] IPC Transport Protocol
 

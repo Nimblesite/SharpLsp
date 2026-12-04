@@ -3,7 +3,7 @@
 # PHASE 2 (FULL BUILD). Puts the upstream netcoredbg debug adapter for one
 # platform on disk. [DIST-DEBUGGER-BUNDLE]
 #
-# It does not decide HOW. tools/netcoredbg/provide.mjs owns that: it downloads
+# It does not decide HOW. src/build/netcoredbg/provide.mjs owns that: it downloads
 # the SHA-256-pinned upstream archive named in netcoredbg.lock.json and verifies
 # the bytes. The debugger is never compiled. CI, `make` and the release all go
 # through it, so there is one answer to "which netcoredbg is this" everywhere.
@@ -30,7 +30,7 @@ runs:
         # dotfile; actions/cache preserves it, so a hit skips the download.
         path: target/netcoredbg/${{ inputs.vsix-platform }}/netcoredbg
         key: >-
-          netcoredbg-${{ inputs.vsix-platform }}-${{ hashFiles('tools/netcoredbg/netcoredbg.lock.json') }}
+          netcoredbg-${{ inputs.vsix-platform }}-${{ hashFiles('src/build/netcoredbg/netcoredbg.lock.json') }}
     - name: Download the pinned adapter
       shell: bash
-      run: node tools/netcoredbg/provide.mjs ${{ inputs.vsix-platform }}
+      run: node src/build/netcoredbg/provide.mjs ${{ inputs.vsix-platform }}

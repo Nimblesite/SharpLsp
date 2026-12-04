@@ -8,7 +8,7 @@ SharpLsp provides a built-in NuGet package manager UI accessible from the Soluti
 
 **Priority:** P2 (Phase 4 - Essential Features)
 
-**Design reference:** [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md)
+**Design reference:** [DESIGN-SYSTEM.md](../designs/DESIGN-SYSTEM.md)
 
 ## [NUGET-ARCHITECTURE] Architecture
 
@@ -346,7 +346,7 @@ Fired by the Rust host while `dotnet restore` runs in the background after a fas
 
 ### [NUGET-WEBVIEW-DESIGN] Design
 
-The NuGet browser uses a webview panel rendered by the editor extension and MUST follow [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md). It renders only its header, package list, and details panel; VS Code supplies the surrounding activity and status bars.
+The NuGet browser uses a webview panel rendered by the editor extension and MUST follow [DESIGN-SYSTEM.md](../designs/DESIGN-SYSTEM.md). It renders only its header, package list, and details panel; VS Code supplies the surrounding activity and status bars.
 
 **Key design requirements:**
 - Local accessible text symbols or inline SVG icons, never emoji or external icon fonts ([WEB-DESIGN-TYPE])

@@ -30,7 +30,7 @@ The host process owns:
 
 The host loads both the C# and F# tree-sitter grammars, so F# folding and selection ranges are served from syntax too. F# document and workspace symbols route to FCS.
 
-Although tree-sitter is designed for incremental parsing, the current full-sync path reparses C# documents from a fresh tree after each change. SharpLsp does not currently depend on salsa.
+The host uses `salsa` to memoize diagnostic state and cancellable semantic hover and navigation queries, and shares configuration discovery, framed sidecar transport, and the profiler core through `lspkit`. Tree-sitter handles fast syntax operations directly in Rust without waiting on a sidecar.
 
 ## Tier 2 — C# Sidecar
 
@@ -53,7 +53,15 @@ The host communicates with each sidecar using:
 - a 4-byte little-endian length prefix;
 - correlated request/response envelopes.
 
-A sidecar failure does not take down the host. The lifecycle manager marks the process unavailable, applies restart backoff, and can start a replacement. The replacement does not yet reload the workspace or the open documents ([#386](https://github.com/Nimblesite/SharpLsp/issues/386)), so after a sidecar crash run **SharpLsp: Restart Language Server** to bring that language's features back.
+A sidecar failure does not take down the host. The lifecycle manager marks the failed connection unavailable, applies restart backoff, starts a replacement, and automatically restores the session by replaying analyzer and diagnostic configuration, reopening the remembered workspace, replaying open editor buffers from the VFS, and telling the editor to refresh diagnostics.
+
+## Language-Gated Startup and Memory Footprint
+
+SharpLsp starts only the compilers a workspace needs and keeps idle memory bounded:
+
+- **Language-gated sidecar startup:** no F# code means no F# sidecar, no C# code means no C# sidecar, and a workspace with no .NET code starts neither. A picked `.sln` or `.slnx` inspects its listed project extensions so cross-folder solutions start every required compiler, and opening a file of the missing language starts its sidecar lazily.
+- **Quiet-time heap compaction:** both the C# and F# sidecars share host-supervised idle compaction. Every 30 seconds a sidecar checks total allocated bytes; once idle (under 16 MB allocated over 30 seconds after at least 256 MB since the last compaction), it runs one compacting collection across all generations to reclaim stranded Gen 2 compiler data.
+- **Shared references for file-based C# apps:** `SharedMetadataReferences` reuses one `PortableExecutableReference` per assembly path across file-based apps (invalidated by last-write time), and directive detection on unloaded `.cs` edits parses only leading trivia rather than the entire file.
 
 ## Request Routing
 

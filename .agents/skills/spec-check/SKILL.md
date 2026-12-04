@@ -247,7 +247,7 @@ Checked N spec sections across M files. All have implementing code, tests, and m
 2. **Find spec files:** Glob for `docs/**/*.md`, `SPEC.md`, `PLAN.md`, `specs/**/*.md` — in SharpLsp that is `docs/specs/**/*.md` and `docs/plans/**/*.md`, with `docs/specs/SHARPLSP-SPEC.md` as the root technical spec
 3. **Extract spec IDs:** Grep for `\[[A-Z][A-Z0-9]*(-[A-Z0-9]+)+\]` in those files
 4. **Find code refs:** Grep for the literal spec ID in all files, excluding `docs/`, `node_modules/`, `target/`, `.git/`, `*.md`
-5. **Find test refs:** Grep for the literal spec ID in test directories and test file patterns — `src/sharplsp/tests/`, `src/sidecars/*.Tests/`, `src/editors/vscode/src/test/`, `tools/**/*.test.mjs`
+5. **Find test refs:** Grep for the literal spec ID in test directories and test file patterns — `src/sharplsp/tests/`, `src/sidecars/*.Tests/`, `src/editors/vscode/src/test/`, `src/build/**/*.test.mjs`
 6. **Read and compare:** Read the spec section content and the implementing code, compare logic
 
 ## Key principles

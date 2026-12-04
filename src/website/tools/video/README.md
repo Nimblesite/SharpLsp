@@ -6,7 +6,7 @@ Every video and still on sharplsp.dev is made here. A film is a folder in `films
 node src/website/tools/video/film.mjs <film>
 ```
 
-Every frame shows the real extension. An isolated VS Code, with its own user data and extensions and never yours, runs the packaged VSIX against a real .NET demo app. Nothing in the editor is mocked. The rules are in [WEB-DESIGN-MEDIA](../../../../docs/specs/DESIGN-SYSTEM.md).
+Every frame shows the real extension. An isolated VS Code, with its own user data and extensions and never yours, runs the packaged VSIX against a real .NET demo app. Nothing in the editor is mocked. The rules are in [WEB-DESIGN-MEDIA](../../../../docs/designs/DESIGN-SYSTEM.md).
 
 ## Layout
 
@@ -143,7 +143,7 @@ Catalogue the lesson in `videos.json` before the walkthrough it cuts from, and l
 
 ## Camera
 
-Every walkthrough clip is framed by one camera, `kit/zoom.mjs`, so no film keys a shot by hand ([WEB-DESIGN-MEDIA-CAMERA](../../../../docs/specs/DESIGN-SYSTEM.md)). While a clip records, `kit/track.mjs` samples 20 times a second:
+Every walkthrough clip is framed by one camera, `kit/zoom.mjs`, so no film keys a shot by hand ([WEB-DESIGN-MEDIA-CAMERA](../../../../docs/designs/DESIGN-SYSTEM.md)). While a clip records, `kit/track.mjs` samples 20 times a second:
 
 - where the pointer and the text cursor are;
 - every widget open beside them: a hover, the completion list, a peek, the rename box, a menu, or the Problems panel.
