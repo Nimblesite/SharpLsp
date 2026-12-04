@@ -1,7 +1,7 @@
 // Coarse end-to-end coverage for the Testing module (`src/testing.ts`) and the
 // Test Status Lens (`src/test-lens.ts`).
 //
-// Project HARD RULE (CLAUDE.md): "No unit tests. Only COARSE e2e tests." These
+// Project HARD RULE (AGENTS.md): "No unit tests. Only COARSE e2e tests." These
 // flows re-express the archived pure-logic tests as REAL end-to-end behaviour:
 //   • the registered `sharplsp.test.runAtCursor` / `sharplsp.test.debugAtCursor`
 //     commands are driven through the live extension host (cursor on a method),

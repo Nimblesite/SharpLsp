@@ -149,5 +149,5 @@ Order follows the evidence: audience size (WPF, MAUI), then growth (Avalonia, Wi
 
 ### Launch
 
-- [ ] YouTube: one film per dialect, with titles and descriptions drawn from the Trends queries above (docs/branding/youtube)
+- [ ] YouTube: one film per dialect, with titles and descriptions drawn from the Trends queries above (docs/designs/branding/youtube)
 - [ ] Close the related SharpLsp issues only after testing a published release

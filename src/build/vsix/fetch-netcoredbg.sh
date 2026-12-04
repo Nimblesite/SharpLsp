@@ -8,7 +8,7 @@
 # never compiled here.
 #
 # netcoredbg is MIT-licensed (© 2017 Samsung Electronics Co., LTD) — attribution
-# is in THIRD-PARTY-NOTICES.md. Platforms the fork release publishes no build
+# is in docs/THIRD-PARTY-NOTICES.md. Platforms the fork release publishes no build
 # for skip cleanly and fall back to PATH / sharplsp.debug.netcoredbgPath.
 set -euo pipefail
 

@@ -1,7 +1,7 @@
 /**
  * COARSE end-to-end coverage for the Solution Explorer tree + supporting modules.
  *
- * Project HARD RULE (CLAUDE.md): "No unit tests. Only COARSE e2e tests." These
+ * Project HARD RULE (AGENTS.md): "No unit tests. Only COARSE e2e tests." These
  * suites re-express previously-archived unit behaviour as REAL flows: they load
  * the committed fixture solution into the LIVE `api.explorerProvider`, walk the
  * real tree produced by the real LSP, and drive the real registered commands.

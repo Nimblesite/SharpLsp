@@ -14,7 +14,7 @@ export function violations(root = REPO_ROOT) {
     const found = [];
 
     // 1. Lean 4 proof must exist, have zero `sorry`/`axiom`, and type-check if `lean` is installed.
-    const proofRel = "docs/proofs/MemoryBounds.lean";
+    const proofRel = "src/proofs/MemoryBounds.lean";
     const proofPath = join(root, proofRel);
     if (!existsSync(proofPath)) {
         found.push(`${proofRel}: missing formal memory-bounds proof`);

@@ -1,6 +1,6 @@
 # VSCode Extension Reactivity Spec `[VSCODE-REACTIVITY]`
 
-**Status:** active · **Owner:** VSCode extension (`src/editors/vscode/src/`) · **Invariant (CLAUDE.md):** _"All screens MUST BE 100% reactive. If underlying data changes, the screen must be listening and update accordingly."_
+**Status:** active · **Owner:** VSCode extension (`src/editors/vscode/src/`) · **Invariant (AGENTS.md):** _"All screens MUST BE 100% reactive. If underlying data changes, the screen must be listening and update accordingly."_
 
 ---
 

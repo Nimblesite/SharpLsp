@@ -15,7 +15,7 @@
 // wrong languages, resolve against the wrong controller, look a method up by a
 // name it never carries, or — the failure a user actually reports — never fire
 // `onDidChangeCodeLenses`, so the row keeps saying "Not run" after a green run.
-// CLAUDE.md makes that last one a hard rule: "All screens MUST BE 100%
+// AGENTS.md makes that last one a hard rule: "All screens MUST BE 100%
 // reactive. If underlying data changes, the screen must be listening and update
 // accordingly."
 //
@@ -364,7 +364,7 @@ suite('Test Status Lens e2e — the last known result, above the method', () => 
   test('the lens is REACTIVE: a re-run updates the row with the editor left open', async function () {
     this.timeout(DOTNET_CLI_MS);
 
-    // CLAUDE.md hard rule: "All screens MUST BE 100% reactive. If underlying
+    // AGENTS.md hard rule: "All screens MUST BE 100% reactive. If underlying
     // data changes, the screen must be listening and update accordingly." The
     // lens is a screen, and a cached result is its underlying data.
     //

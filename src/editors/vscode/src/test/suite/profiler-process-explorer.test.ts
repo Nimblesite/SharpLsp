@@ -1,6 +1,6 @@
 // Tests for [PROF-UI-PROCESSES]. See docs/specs/LSP-PROFILER-SPEC.md
 //
-// Component tests for the Processes panel (#62). Per CLAUDE.md these
+// Component tests for the Processes panel (#62). Per AGENTS.md these
 // assert behavior through internal VSIX state — instantiate the provider, feed
 // it a stubbed ProcessInfo[] via a fake LSP client, and assert getChildren()
 // yields the expected sorted/grouped/filtered rows and that each row carries

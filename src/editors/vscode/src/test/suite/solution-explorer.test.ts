@@ -1302,7 +1302,7 @@ EndGlobal`,
    * Dependencies → Packages node without any manual refresh. When a user (or
    * another tool) removes a <PackageReference>, the node must disappear.
    *
-   * Contract from CLAUDE.md: "All screens MUST BE 100% reactive."
+   * Contract from AGENTS.md: "All screens MUST BE 100% reactive."
    */
   test('Dependencies → Packages tree reacts to external csproj edit', async function () {
     this.timeout(LSP_RESPONSE_MS + 5_000);

@@ -30,7 +30,7 @@ Debugging uses **netcoredbg**, the managed-code DAP adapter launched for the `sh
 
 Unlike the three [DIST-COMPONENTS], a missing netcoredbg degrades **only** the debugging feature (surfaced via an error toast pointing at the install), not whole-extension activation.
 
-**Licensing.** netcoredbg (MIT, © 2017 Samsung Electronics Co., LTD) and every other bundled third-party component are acknowledged in [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md); all bundled licenses are permissive and compatible with SharpLsp's MIT license. Bumping the pinned netcoredbg release MUST update `netcoredbg.lock.json` (every URL and SHA-256) and the notices file in lockstep.
+**Licensing.** netcoredbg (MIT, © 2017 Samsung Electronics Co., LTD) and every other bundled third-party component are acknowledged in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md); all bundled licenses are permissive and compatible with SharpLsp's MIT license. Bumping the pinned netcoredbg release MUST update `netcoredbg.lock.json` (every URL and SHA-256) and the notices file in lockstep.
 
 ## [DIST-RUNTIME-ACQUIRE] .NET SDK Acquisition
 

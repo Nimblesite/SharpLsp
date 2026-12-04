@@ -53,7 +53,7 @@ Target `DapRouter` responsibilities:
 ### netcoredbg Integration (Phase Four) `[DEBUG-ARCHITECTURE-NETCOREDBG]`
 
 - **Distribution**: [`debug.ts`](../../src/editors/vscode/src/debug.ts) resolves a configured path, the bundled platform archive from the fork release, a standard user install, or `PATH`
-- **Version pinning**: [`src/build/netcoredbg/netcoredbg.lock.json`](../../tools/netcoredbg/netcoredbg.lock.json) pins the fork release `3.2.0-1092-sharplsp.1` and each platform archive's SHA-256; upgrades require the debug end-to-end suite
+- **Version pinning**: [`src/build/netcoredbg/netcoredbg.lock.json`](../../src/build/netcoredbg/netcoredbg.lock.json) pins the fork release `3.2.0-1092-sharplsp.1` and each platform archive's SHA-256; upgrades require the debug end-to-end suite
 - **Transport**: DAP over stdin/stdout; DapRouter opens the child process and pipes JSON-RPC
 - **Launch modes**:
   - `launch`: spawn a new .NET process

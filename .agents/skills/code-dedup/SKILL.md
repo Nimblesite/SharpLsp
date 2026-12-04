@@ -72,7 +72,7 @@ Search for tests that verify the same behavior.
 
 1. Look for test functions with identical assertions against the same code paths
 2. Look for test fixtures/helpers that are duplicated across test files
-3. Look for integration tests that fully cover what a unit test also covers (keep the integration test, mark the unit test as redundant per CLAUDE.md rules)
+3. Look for integration tests that fully cover what a unit test also covers (keep the integration test, mark the unit test as redundant per AGENTS.md rules)
 4. List all duplicate tests found. Do NOT delete yet.
 
 ### Step 5 — Apply changes (one at a time)

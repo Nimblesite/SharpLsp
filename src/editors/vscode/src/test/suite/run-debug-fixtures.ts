@@ -5,7 +5,7 @@
 // [DEBUG-FEATURES-LAUNCH-SCRIPT], [DEBUG-FEATURES-LAUNCH-PROFILES].
 //
 // Every project file here goes through `buildProjectXml`'s XML writer — project
-// XML is a STRUCTURED file and CLAUDE.md forbids splicing it from strings. The
+// XML is a STRUCTURED file and AGENTS.md forbids splicing it from strings. The
 // `properties` bag added to `ProjectOptions` is what lets a run/debug fixture
 // declare `OutputType`, `AssemblyName`, `OutputPath` and a multi-target
 // `TargetFrameworks` without a second project writer existing anywhere.

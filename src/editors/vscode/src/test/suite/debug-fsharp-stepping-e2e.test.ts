@@ -6,7 +6,7 @@
 // granted by SharpLsp's own manifest, not by an accident of ms-vscode.js-debug),
 // [DEBUG-FEATURES-STEPPING] and [DEBUG-FEATURES-EXCEPTIONS].
 //
-// CLAUDE.md puts F# ahead of C#, and rule 3 of the breakpoint-contribution
+// AGENTS.md puts F# ahead of C#, and rule 3 of the breakpoint-contribution
 // section calls the C#/F# asymmetry "non-conforming" in as many words. So this
 // suite is not a reduced echo of the C# one: it drives the same interaction
 // sequences, with the same density, on the F# program.

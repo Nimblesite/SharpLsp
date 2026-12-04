@@ -24,7 +24,7 @@ function makeRepo(t, files) {
 
 test("rejects unproven sorry in Lean proof and missing sidecar invariants", (t) => {
     const root = makeRepo(t, {
-        "docs/proofs/MemoryBounds.lean": "theorem bad : True := by sorry\n",
+        "src/proofs/MemoryBounds.lean": "theorem bad : True := by sorry\n",
         "src/sidecars/SharpLsp.Sidecar.CSharp/SharpLsp.Sidecar.CSharp.csproj": "<Project />\n",
         "src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/CodeActionResolver.cs":
             "class CodeActionResolver { ConcurrentDictionary<int, int> _pendingActions = new(); }\n",

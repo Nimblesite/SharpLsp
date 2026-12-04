@@ -131,7 +131,7 @@ Search for the authoritative URL and add a link to the URL. If it is not availab
 
 ## Step 10 — Audit Design Compliance
 
-Read the design system docs at `docs/specs/DESIGN-SYSTEM.md` and view the design screens in `docs/designs/`.
+Read the design system docs at `docs/designs/DESIGN-SYSTEM.md` and view the design screens in `docs/designs/`.
 
 1. Colors match the defined palette (no hardcoded colors outside the system)
 2. CSS classes follow naming conventions (name classes after what the element IS, not what section it's in)

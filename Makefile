@@ -988,7 +988,7 @@ _stamp-version:
 	"
 	node -e " \
 		const fs = require('fs'); \
-		const p = 'shipwright.json'; \
+		const p = '.github/shipwright/shipwright.json'; \
 		const j = JSON.parse(fs.readFileSync(p,'utf8')); \
 		j.product.version = '$(VERSION)'; \
 		fs.writeFileSync(p, JSON.stringify(j, null, 2) + '\n'); \

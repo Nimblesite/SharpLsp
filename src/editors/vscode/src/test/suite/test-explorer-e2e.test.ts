@@ -1083,7 +1083,7 @@ suite('Test Explorer e2e — real C#/F# discovery', () => {
 
   test('the solution the fixture builds is the shape the CLI produces, not a hand-written one', async function () {
     this.timeout(FAST_MS);
-    // Structured files are never authored by hand ([CLAUDE.md]): the solution is
+    // Structured files are never authored by hand ([AGENTS.md]): the solution is
     // `dotnet new sln` + `dotnet sln add` and the projects come out of an XML
     // serializer, so both are asserted against a real parse.
     assert.ok(fs.existsSync(slnPath), `${slnPath} must exist`);

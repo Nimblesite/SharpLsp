@@ -535,7 +535,7 @@ suite('NuGet Browser', () => {
    * MUST propagate into the panel without any manual refresh. The rendered
    * HTML must switch from "Remove" to "Install" for that package.
    *
-   * This test is the hard contract for CLAUDE.md's rule
+   * This test is the hard contract for AGENTS.md's rule
    * "All screens MUST BE 100% reactive."
    */
   test('panel reacts to external csproj edit (package removed)', async function () {

@@ -39,7 +39,7 @@ This rev replaces that stance with delegation to Microsoft's `ms-dotnettools.vsc
 
 - [x] Locate the Rust sidecar spawn site — `src/sharplsp/src/sidecar/manager.rs` lines 168–179 (`tokio::process::Command::new(&self.spawn_command)`)
 - [x] Verify `Command::spawn` inherits the parent process env — confirmed: no `env_clear` / `env_remove` / explicit `.env(…)` calls anywhere in `src/sharplsp/src/sidecar/`, so `DOTNET_ROOT` flows VS Code → sharplsp → sidecar via tokio's default env inheritance
-- [~] Unit test for `DOTNET_ROOT` propagation — skipped per CLAUDE.md ("No unit tests. Only COARSE e2e tests."). The end-to-end activation checklist below validates the full path.
+- [~] Unit test for `DOTNET_ROOT` propagation — skipped per AGENTS.md ("No unit tests. Only COARSE e2e tests."). The end-to-end activation checklist below validates the full path.
 
 ### Specs & docs
 
@@ -71,7 +71,7 @@ This rev replaces that stance with delegation to Microsoft's `ms-dotnettools.vsc
 
 Triggered by the v0.1.0 production log captured 2026-04-30: missing bundled binaries caused `activate()` to throw, which VS Code logs to its developer console where users do not see it. Spec section: `[DIST-FAILURE-UX]`.
 
-- [x] Introduce `src/editors/vscode/src/result.ts` with `Result<T, E>`, `ok()`, `err()` per CLAUDE.md "all fallible functions return Result<T, E>"
+- [x] Introduce `src/editors/vscode/src/result.ts` with `Result<T, E>`, `ok()`, `err()` per AGENTS.md "all fallible functions return Result<T, E>"
 - [x] Rewrite `src/editors/vscode/src/dotnetRuntime.ts` so `acquireDotnet10` returns `Result<string>` (no throws); `safeExecuteCommand` adapts upstream rejections into `Err`
 - [x] Add the missing `architecture` field to both `dotnet.acquire` and `dotnet.findPath` payloads (per `[DIST-API-PARAMETERS]`); export `dotnetArchitecture()` for tests
 - [x] In `src/editors/vscode/src/extension.ts`, make `activate()` always resolve — outer catch surfaces a non-modal toast and returns a degraded API
@@ -80,7 +80,7 @@ Triggered by the v0.1.0 production log captured 2026-04-30: missing bundled bina
 - [x] Add `notifyActivationFailure(headline, detail)` exported helper with `[Show Log]` and `[Restart Window]` buttons
 - [x] Add `degradedApi()` helper so every error path returns a usable API surface
 - [x] Convert the retry command to consume `Result` from `acquireDotnet10`
-- [x] Tag every Result-based path with `Implements [DIST-FAILURE-UX]` / `Implements [DIST-API-PARAMETERS]` per CLAUDE.md spec-ID rule
+- [x] Tag every Result-based path with `Implements [DIST-FAILURE-UX]` / `Implements [DIST-API-PARAMETERS]` per AGENTS.md spec-ID rule
 - [x] Add `src/editors/vscode/src/test/suite/unit-result.test.ts` — pins the Result type contract *(deleted in the #125 e2e conversion; coverage lives in the e2e suites)*
 - [x] Add `src/editors/vscode/src/test/suite/unit-dotnet-runtime.test.ts` — patches `vscode.commands.executeCommand`, asserts the four required fields are sent, asserts no path throws *(deleted in the #125 e2e conversion; `lifecycle-e2e.test.ts` covers the acquisition flow end-to-end)*
 - [x] Add `src/editors/vscode/src/test/suite/unit-failure-ux.test.ts` — asserts `activate()` resolves (never rejects), the retry command is registered, `extensionDependencies` declares the .NET Install Tool, `notifyActivationFailure` is exported *(deleted in the #125 e2e conversion; most coverage moved to `lifecycle-e2e.test.ts`/`extension.test.ts` — the `extensionDependencies` guards were dropped and restored below)*
@@ -92,9 +92,9 @@ A full audit of the retired `fixrelease` branch (39 commits, 90 files) found eve
 - [x] Restore the `[DIST-RUNTIME-ACQUIRE]` manifest guards dropped by the #125 e2e conversion — `extension.test.ts` now asserts `extensionDependencies` declares the .NET Install Tool and that it resolves in the test host (the test host installs it unconditionally via `.vscode-test.mjs`, so nothing else fails when the declaration is removed)
 - [x] Salvage `src/build/vsix/resolve-symlink-stubs.mjs` (from the branch's auto-stash) — resolves Git text-symlink stubs for the icon assets on `core.symlinks=false` checkouts; wired into `pretest`/`vscode:prepublish` per [DIST-VSIX-ASSET-INTEGRITY], invariant asserted e2e in `bundled-binary.test.ts`
 
-### Spec hygiene — sweep numbered headings (CLAUDE.md violation)
+### Spec hygiene — sweep numbered headings (AGENTS.md violation)
 
-CLAUDE.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separated, never numbered. Every spec below is converted: none has a heading numbered `N.` or `N.N` (checked 2026-11-10).
+AGENTS.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separated, never numbered. Every spec below is converted: none has a heading numbered `N.` or `N.N` (checked 2026-11-10).
 
 - [x] `docs/specs/DISTRIBUTION-SPEC.md` — converted in this rev
 - [x] `docs/specs/SHARPLSP-SPEC.md` — 44 numbered headings (cross-link to `DIST-RUNTIME-ACQUIRE` already updated) — no numbered heading remains

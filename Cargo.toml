@@ -135,7 +135,7 @@ as_conversions       = "deny"
 dbg_macro            = "deny"
 # No raw stdout writes — an LSP server speaks JSON-RPC over stdio, so a stray
 # `print!`/`println!` corrupts the protocol frame. Diagnostics MUST go through
-# `tracing` (CLAUDE.md logging principle #1). This macro-only lint does not touch
+# `tracing` (AGENTS.md logging principle #1). This macro-only lint does not touch
 # the framed writes lsp-server makes via io::stdout(), so protocol output is fine.
 # NOTE: `print_stderr` is deliberately NOT denied — stderr is a separate stream
 # inherited into the editor's log panel, and it is the correct last-resort sink
@@ -161,7 +161,7 @@ map_err_ignore       = "deny"
 exit                 = "deny"
 # Catch struct destructures that silently ignore new fields — critical during refactoring
 rest_pat_in_fully_bound_structs = "deny"
-# CLAUDE.md: "Any function that can throw/panic must return Result<T,E>". A
+# AGENTS.md: "Any function that can throw/panic must return Result<T,E>". A
 # function that already returns Result and still panics inside defeats its own
 # signature — the caller has error handling that never runs.
 panic_in_result_fn   = "deny"

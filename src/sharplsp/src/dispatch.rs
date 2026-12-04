@@ -158,7 +158,7 @@ fn syntax_route(
 
 /// Completion, tokens, hints, signatures, rename and code actions: the
 /// document's own compiler answers. No formatting route: `CSharpier` and
-/// Fantomas own it (`docs/formatting/README.md`).
+/// Fantomas own it (`docs/designs/FORMATTING.md`).
 fn semantic_route(
     req: Request,
     ctx: RequestContext<'_>,

@@ -1,7 +1,7 @@
 # Fix All and Associated Rules Specification `[FIXALL]`
 
 Plan: [CODEACTIONS-FIXALL-PLAN](../plans/CODEACTIONS-FIXALL-PLAN.md). Model:
-[code-action-rules.td](../models/code-action-rules.td). Bug: GitHub #577.
+[code-action-rules.td](../../src/models/code-action-rules.td). Bug: GitHub #577.
 
 ## [FIXALL-GOAL] Goal
 
@@ -19,7 +19,7 @@ F# gets this first ([AGENTS Aim #2]); C# follows on the same pipeline.
 
 ## [FIXALL-MODEL] Model
 
-Declared in typeDiagram ([code-action-rules.td](../models/code-action-rules.td)); the C#,
+Declared in typeDiagram ([code-action-rules.td](../../src/models/code-action-rules.td)); the C#,
 F# and Rust types are generated from it. Key types: `FixScope`, `AssociatedRule`,
 `RuleSetting`, `RuleSink`, `FixRuleAssociation`, `FixAllRequest`.
 
