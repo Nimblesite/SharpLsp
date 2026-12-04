@@ -43,16 +43,26 @@ pub(crate) fn languages_of(target: &Path) -> (bool, bool) {
     folder.map_or((false, false), languages_under)
 }
 
-/// Which compilers `solution` needs, as (C#, F#): the languages beside it, else
-/// under `root` (a solution in `build/` listing `../src` projects), else both,
-/// as before the gate: a solution is never left unloaded. Implements
-/// [SIDECAR-LANGUAGE-GATE].
+/// Which compilers `solution` needs, as (C#, F#): the kinds of project it lists,
+/// else the languages beside it, else under `root` (a solution in `build/`
+/// listing `../src` projects), else both, as before the gate: a solution is
+/// never left unloaded. A listed project outside the solution's folder starts
+/// its compiler too. Implements [SIDECAR-LANGUAGE-GATE].
 pub(crate) fn solution_languages(solution: &Path, root: Option<&Path>) -> (bool, bool) {
-    std::iter::once(solution)
-        .chain(root)
-        .map(languages_of)
+    std::iter::once(listed_languages(solution))
+        .chain(std::iter::once(solution).chain(root).map(languages_of))
         .find(|&(csharp, fsharp)| csharp || fsharp)
         .unwrap_or((true, true))
+}
+
+/// The kinds of project a `.sln` or `.slnx` lists, as (C#, F#). Both formats
+/// name each project by its path, so the file extension says which compiler
+/// loads it. An unreadable solution lists nothing.
+fn listed_languages(solution: &Path) -> (bool, bool) {
+    std::fs::read_to_string(solution).map_or((false, false), |text| {
+        let text = text.to_ascii_lowercase();
+        (text.contains(".csproj"), text.contains(".fsproj"))
+    })
 }
 
 /// Which compilers have code under `folder`, as (C#, F#): any project, source,

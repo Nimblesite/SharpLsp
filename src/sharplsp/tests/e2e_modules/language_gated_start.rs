@@ -318,3 +318,50 @@ fn a_configured_solution_whose_projects_sit_outside_its_folder_still_opens_eager
     );
     close(client);
 }
+
+const MIXED_SLN: &str = r#"<Solution><Project Path="Web/Web.csproj" /><Project Path="../lib/Lib/Lib.fsproj" /></Solution>"#;
+const BROKEN_FS: &str = "module Gate\nlet value : int = \"oops\"\n";
+
+#[test]
+fn a_picked_solution_starts_every_compiler_its_listed_projects_need() {
+    require_dotnet();
+    // `app/App.slnx` lists the C# project beside it and an F# project in a
+    // sibling folder: the folder alone says C#, the solution says both.
+    let (_dir, root) = workspace(&[
+        ("app/App.slnx", MIXED_SLN),
+        ("app/Web/Web.csproj", CSPROJ),
+        ("app/Web/Library.cs", CS_LIB),
+        ("lib/Lib/Lib.fsproj", FSPROJ),
+        ("lib/Lib/Library.fs", BROKEN_FS),
+    ]);
+    let app = root.join("app");
+    let mut client = LspClient::spawn_in(Stdio::null(), Some(&app));
+    let initialized = client.initialize_with_capabilities(
+        json!(path_to_file_uri(&app)),
+        json!({"textDocument":{"diagnostic":{}},"workspace":{"diagnostics":{"refreshSupport":true}}}),
+    );
+    assert_rpc_ok(&initialized, "initialize a pull session");
+
+    // Interaction 1 — the pick starts both compilers before any document opens.
+    pick(&mut client, &app.join("App.slnx"));
+    std::thread::sleep(SETTLE);
+    assert_eq!(running(&client, CSHARP), 1, "Roslyn loads the C# project");
+    assert_eq!(
+        running(&client, FSHARP),
+        1,
+        "FCS loads the F# project the solution lists outside its folder"
+    );
+
+    // Interaction 2 — the closed F# file's compiler error reaches the editor.
+    let library = path_to_file_uri(&root.join("lib/Lib/Library.fs"));
+    let items = workspace_until(&mut client, "F# error reported", |items| {
+        !errors_for(items, &library).is_empty()
+    });
+    assert!(
+        errors_for(&items, &library)
+            .iter()
+            .any(|code| code.contains("FS0001")),
+        "the listed F# project is compiled: {items:?}"
+    );
+    close(client);
+}
