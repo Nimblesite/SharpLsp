@@ -37,7 +37,7 @@ public sealed class RazorFixture : IDisposable
     {
         var repository = FindRepository();
         CopyTree(NativePaths.Join([repository, .. FixtureDirectory]), _root);
-        File.Copy(NativePaths.Join(repository, "global.json"), Path("global.json"));
+        File.Copy(NativePaths.Join(repository, "src", "global.json"), Path("global.json"));
         prepare(_root);
         SolutionPath = Path("RazorFixtures.slnx");
         var (exitCode, output) = DotnetBuild.Run(SolutionPath);

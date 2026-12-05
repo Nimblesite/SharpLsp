@@ -279,8 +279,8 @@ test('reinstall-vsix rebuilds the binaries it packages, and kills what holds the
 
   // All three components, per the spec's "full cycle".
   assert.match(recipe, /cargo build --release/, 'Rust host must be rebuilt');
-  assert.match(recipe, /dotnet(\.exe)?" publish .*SharpLsp\.Sidecar\.CSharp\.csproj/, 'C# sidecar must be rebuilt');
-  assert.match(recipe, /dotnet(\.exe)?" publish .*SharpLsp\.Sidecar\.FSharp\.fsproj/, 'F# sidecar must be rebuilt');
+  assert.match(recipe, /dotnet\.dll" publish .*SharpLsp\.Sidecar\.CSharp\.csproj/, 'C# sidecar must be rebuilt');
+  assert.match(recipe, /dotnet\.dll" publish .*SharpLsp\.Sidecar\.FSharp\.fsproj/, 'F# sidecar must be rebuilt');
   assert.ok(recipe.includes('vsce package'), 'packaging must invoke the production lifecycle');
   assert.equal(npmScripts['vscode:prepublish'],
     'node ../../build/npm/run-sequential.mjs prepare:vsix-binaries prepare:test-assets build:production verify:vsix-payload',
@@ -295,7 +295,7 @@ test('reinstall-vsix rebuilds the binaries it packages, and kills what holds the
   assert.match(recipe, /rm -rf src\/editors\/vscode\/bin/, 'the VSIX bin/ stage must be cleared');
 });
 
-// [DIST-RUNTIME-ACQUIRE] The sidecar build must run against the SDK global.json
+// [DIST-RUNTIME-ACQUIRE] The sidecar build must run against the SDK src/global.json
 // pins, and `dotnet --list-sdks | grep '^10\.'` was never that check: it passed
 // on a machine carrying 10.0.203 against a 10.0.303 pin, so the loop ran a full
 // clean and a full Rust rebuild before dying on a bare exit 155.
@@ -305,7 +305,7 @@ test('reinstall-vsix rebuilds the binaries it packages, and kills what holds the
 // of a macOS dev machine, and the build stopped on it every time to explain
 // which root the developer should have exported. Resolving the root IS the fix.
 test('the build resolves a dotnet that satisfies global.json, wherever it lives', () => {
-  const pin = JSON.parse(readFileSync(resolve(ROOT, 'global.json'), 'utf8')).sdk;
+  const pin = JSON.parse(readFileSync(resolve(ROOT, 'src', 'global.json'), 'utf8')).sdk;
   const root = makeVariable('DOTNET_ROOT');
   assert.ok(root, `make resolved no dotnet root, and global.json pins ${pin.version}`);
 
@@ -314,7 +314,7 @@ test('the build resolves a dotnet that satisfies global.json, wherever it lives'
   // that owns those rules instead of reimplemented here.
   const dotnet = resolve(root, process.platform === 'win32' ? 'dotnet.exe' : 'dotnet');
   const probe = spawnSync(dotnet, ['--version'], {
-    cwd: ROOT,
+    cwd: resolve(ROOT, 'src'),
     encoding: 'utf8',
     env: { ...process.env, DOTNET_ROOT: root },
   });
@@ -329,6 +329,12 @@ test('the build resolves a dotnet that satisfies global.json, wherever it lives'
   // hosts must all run against the SDK the build was resolved against.
   assert.equal(makeVariable('SHARPLSP_DOTNET_ROOT'), root);
   assert.ok(makeVariable('PATH').includes(root), 'the resolved root must be on PATH for children');
+
+  // Recipes run from the repository root, above src/global.json, so they run the
+  // pinned SDK's own CLI by path rather than whatever the host picks there.
+  const sdk = probe.stdout.trim();
+  assert.equal(makeVariable('SHARPLSP_DOTNET_SDK'), sdk);
+  assert.ok(dryRun('_build-dotnet').includes(`/sdk/${sdk}/dotnet.dll" publish`), 'recipes must run the pinned SDK');
 
   // rollForward across feature bands is the case that broke: assert the pin the
   // resolution defends is still the strict kind that makes this test meaningful.

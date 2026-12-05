@@ -50,7 +50,10 @@ const restoreOnly = process.argv.includes('--restore-only');
 const command = restoreOnly ? 'restore' : 'build';
 console.log(`==> ${command} test fixtures (${solution})...`);
 try {
+  // From the solution's folder: the dotnet host reads the src/global.json pin
+  // only above its working directory.
   execFileSync('dotnet', [command, solution, '-p:Configuration=Debug', '--nologo'], {
+    cwd: path.dirname(solution),
     stdio: 'inherit',
   });
 } catch (error) {

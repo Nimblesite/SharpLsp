@@ -59,7 +59,7 @@ runs:
           -regex '.*/\(1[1-9]\|[2-9][0-9]\)\.[0-9][^/]*' -prune -exec rm -rf {} +
         # global.json rolls forward to the latest patch, so a newer preinstalled
         # 10.0.x SDK (10.0.404 changed F# name resolution) would silently win.
-        pinned="$(jq -r .sdk.version global.json)"
+        pinned="$(jq -r .sdk.version src/global.json)"
         for sdk in "$root"/sdk/*/; do
           version="$(basename "$sdk")"
           newest="$(printf '%s\n%s\n' "$pinned" "$version" | sort -V | tail -1)"
