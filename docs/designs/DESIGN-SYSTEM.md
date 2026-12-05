@@ -87,9 +87,9 @@ The docs sidebar groups pages by what the reader is doing. The groups are declar
 
 | Group | Pages |
 |---|---|
-| Set up | Getting Started, Editor Setup, Configuration |
-| Write code | F# Language Support, Blazor & Razor, Code Completions, Hover & Quick Info, Go to Definition, Diagnostics, Refactoring & Code Actions |
-| Project tools | Context Menus, NuGet Package Manager, Profiler |
+| Set up | Getting Started, Tutorial, Editor Setup, Zed, Configuration |
+| Write code | F# Language Support, C# 14, Blazor & Razor, Code Completions, Hover & Quick Info, Go to Definition, Diagnostics, Refactoring & Code Actions, Fix All & Rule Enforcement |
+| Project tools | Debugging, Context Menus, NuGet Package Manager, Profiler, Profiling F#, Fix a Memory Leak |
 | For contributors | Architecture, Contributing |
 
 - Every docs page appears in exactly one group, in every language, and links stay within the page's language.
