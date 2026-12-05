@@ -6,7 +6,8 @@ use super::{has_extension, has_file_name};
 
 /// Source and project diagnostics owned by the F# engine. [DIAG-CATEGORIES-COMPILER]
 pub fn is_fsharp_diagnostic_input(path: impl AsRef<Path>) -> bool {
-    has_extension(path, &["fs", "fsx", "fsi", "fsscript", "fsproj"])
+    crate::document_kind::Engine::of_file(path.as_ref())
+        == Some(crate::document_kind::Engine::FSharp)
 }
 
 /// Metadata that changes project graphs, analyzer policy, references or generated inputs.
@@ -89,8 +90,12 @@ pub fn diagnostic_restore_output(path: impl AsRef<Path>) -> bool {
 /// Generated outputs never become standalone compiler inputs. [DIAG-ARCHITECTURE-SCOPE]
 pub fn is_diagnostic_source(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
-    has_extension(path, &["cs", "csx", "fs", "fsi", "fsx", "razor", "cshtml"])
-        && !in_output_directory(path)
+    has_extension(
+        path,
+        &[
+            "cs", "csx", "fs", "fsi", "fsx", "fsscript", "razor", "cshtml",
+        ],
+    ) && !in_output_directory(path)
 }
 
 /// Whether an SDK `bin` or `obj` directory owns the path.

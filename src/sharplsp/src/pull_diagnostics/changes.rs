@@ -284,10 +284,7 @@ async fn update_source(
     sidecars: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<()> {
     let [csharp, fsharp] = sidecars;
-    let sidecar = match crate::tree_sitter_parse::LangId::from_uri(uri) {
-        Some(crate::tree_sitter_parse::LangId::FSharp) => fsharp,
-        _ => csharp,
-    };
+    let sidecar = crate::diagnostic_publish::sidecar_for_uri(uri, csharp, fsharp);
     let Some(sidecar) = sidecar else {
         return Ok(());
     };

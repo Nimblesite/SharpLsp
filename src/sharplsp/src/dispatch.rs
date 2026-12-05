@@ -357,9 +357,10 @@ pub(crate) fn pick_sidecar_with_fallback<'a>(
     Option<&'a Arc<SidecarManager>>,
 ) {
     let uri = extract_document_uri(req);
-    let (primary, fallback) = match uri.and_then(|u| LangId::from_uri(&u)) {
-        Some(LangId::FSharp) => (fsharp, csharp),
-        _ => (csharp, fsharp),
+    let (primary, fallback) = match uri.as_ref().map(crate::document_kind::Engine::of_uri) {
+        Some(Some(crate::document_kind::Engine::FSharp)) => (fsharp, csharp),
+        Some(Some(crate::document_kind::Engine::CSharp)) | None => (csharp, fsharp),
+        Some(None) => (None, None),
     };
     // A compiler nothing was opened in holds no cross-language symbols; asking
     // it would only spawn it in a workspace without its language (#662).
