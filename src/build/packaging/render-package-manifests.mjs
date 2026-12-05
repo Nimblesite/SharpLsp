@@ -5,7 +5,7 @@
 // Usage:
 //   node src/build/packaging/render-package-manifests.mjs \
 //     --version 0.20.0 --repo Nimblesite/SharpLsp \
-//     --archives artifacts --out dist/packaging
+//     --archives artifacts --out target/dist/packaging
 //
 // Both files are generated whole from the release archives, never edited in
 // place: the checksums must come from the bytes actually published, and a

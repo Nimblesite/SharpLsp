@@ -30,7 +30,7 @@ Debugging uses **netcoredbg**, the managed-code DAP adapter launched for the `sh
 
 Unlike the three [DIST-COMPONENTS], a missing netcoredbg degrades **only** the debugging feature (surfaced via an error toast pointing at the install), not whole-extension activation.
 
-**Licensing.** netcoredbg (MIT, © 2017 Samsung Electronics Co., LTD) and every other bundled third-party component are acknowledged in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md); all bundled licenses are permissive and compatible with SharpLsp's MIT license. Bumping the pinned netcoredbg release MUST update `netcoredbg.lock.json` (every URL and SHA-256) and the notices file in lockstep.
+**Licensing.** netcoredbg (MIT, © 2017 Samsung Electronics Co., LTD) and every other bundled third-party component are acknowledged in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); all bundled licenses are permissive and compatible with SharpLsp's MIT license. Bumping the pinned netcoredbg release MUST update `netcoredbg.lock.json` (every URL and SHA-256) and the notices file in lockstep.
 
 ## [DIST-RUNTIME-ACQUIRE] .NET SDK Acquisition
 
@@ -285,7 +285,7 @@ and types `make` finds the actions where `make` looks for them.
 | Target | Contract |
 |---|---|
 | `make reinstall-vsix` | uninstall → kill → `clean` → `_build-vsix` (Rust host + both sidecars + extension, payload verified, packaged for the host platform) → install. The whole loop. |
-| `make install-vsix` | install `dist/sharplsp.vsix` as it stands, into the default profile and every VS Code profile that holds its own copy of SharpLsp. Fails if it is absent. |
+| `make install-vsix` | install `target/dist/sharplsp.vsix` as it stands, into the default profile and every VS Code profile that holds its own copy of SharpLsp. Fails if it is absent. |
 | `make uninstall-vsix` | remove the installed extension from the default profile and those profiles. Succeeds when nothing is installed. |
 
 **Profiles.** The VS Code CLI installs into the default profile unless told
@@ -973,7 +973,8 @@ superseded, and MUST NOT merge anything into `main` unattended.
 Duplication in shipped code is gated in PHASE 1 by
 [Deslop](https://github.com/Nimblesite/Deslop), in `ci-analyse.yml`.
 
-1. **One source of truth.** The committed `.deslop.toml` owns both the threshold
+1. **One source of truth.** The committed `src/.deslop.toml` (next to the scan root:
+   CI runs `deslop src`, where all code lives) owns both the threshold
    (`[threshold] max_duplication_percent`) and the `exclude` list — examples, test
    fixtures, test suites, and the sequestered formatting implementation that is
    not shipped. The CI step passes no threshold on its command line, so the

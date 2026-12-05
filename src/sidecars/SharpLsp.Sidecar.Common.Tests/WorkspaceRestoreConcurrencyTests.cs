@@ -74,6 +74,40 @@ public sealed class WorkspaceRestoreConcurrencyTests : IDisposable
         Assert.Equal(1, WorkspaceRestore.RestoresOf(after));
     }
 
+    [Fact]
+    public async Task Projects_sharing_a_reference_restore_it_once_never_racing_on_its_assets()
+    {
+        var shared = Project("Shared", "", Counted());
+        var reference = $"<ProjectReference Include=\"{shared}\" />";
+        string[] projects = [Project("Left", reference), Project("Right", reference)];
+
+        var result = await WorkspaceRestore.EnsureProjectsAsync(projects, CancellationToken.None);
+
+        Assert.True(result.IsOk, result.Match(_ => string.Empty, error => error));
+        Assert.All(projects, project => Assert.True(File.Exists(Assets(project)), project));
+        Assert.True(File.Exists(Assets(shared)), "the shared reference is restored");
+        Assert.Equal(1, WorkspaceRestore.RestoresOf(shared));
+        // Two parallel restores that each recurse into the reference write its
+        // project.assets.json at once: NuGet then fails "already exists".
+        var runs = await File.ReadAllLinesAsync(
+            NativePaths.Resolve(NativePaths.DirectoryOf(shared), "runs.txt")
+        );
+        Assert.Equal(["run"], runs);
+        Assert.All(projects, project => Assert.Equal(1, WorkspaceRestore.RestoresOf(project)));
+    }
+
+    /// <summary>A restore step that appends one line per run, slow enough to overlap.</summary>
+    private static string Counted()
+    {
+        return $"""
+            <Target Name="CountedRestore" BeforeTargets="Restore">
+              <WriteLinesToFile File="$(MSBuildProjectDirectory)/runs.txt" Lines="run" />
+              <Exec Condition="'$(OS)' == 'Windows_NT'" Command="powershell -NoProfile -Command Start-Sleep {SlowSeconds}" />
+              <Exec Condition="'$(OS)' != 'Windows_NT'" Command="sleep {SlowSeconds}" />
+            </Target>
+            """;
+    }
+
     /// <summary>When a project's slow restore step began and ended, as it recorded them.</summary>
     private static (long Start, long End) Window(string project)
     {

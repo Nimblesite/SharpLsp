@@ -24,6 +24,7 @@ Open issues touched since the previous tag: those referenced in PRs or commits b
 ## 3. Test each issue against the release
 
 - Reproduce using the issue's own **Steps To Reproduce** and acceptance criteria, exactly, with the released binaries.
+- Run every release regression against the installed binaries: `make _test-release SHARPLSP_RELEASE_VERSION=$V SHARPLSP_RELEASE_BUNDLE=<host dir> SHARPLSP_RELEASE_VSIX=<extracted extension>`.
 - Run the pinning test named in the fix PR, and confirm it exists on the release tag (`git show v$V:<path>`). No pinning test means the fix isn't verified: write one, land it through the `release` skill, and leave the issue open.
 - Repeat with permutations: the original input plus variants (other inputs, edge sizes, platforms) where the issue allows.
 

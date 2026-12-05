@@ -398,7 +398,7 @@ test('the loop names the extension from the manifest and forces the install', ()
   assert.match(recipe, /--install-extension "[^"]+" --force/);
 
   // Requirement 2: a Git Bash absolute path is unintelligible to a Windows code.cmd.
-  assert.match(recipe, /--install-extension "dist\/sharplsp\.vsix"/);
+  assert.match(recipe, /--install-extension "target\/dist\/sharplsp\.vsix"/);
   assert.doesNotMatch(recipe, /--install-extension "\//, 'VSIX path must stay repo-relative');
 });
 
@@ -407,8 +407,8 @@ test('install-vsix and uninstall-vsix stand alone with the documented contracts'
   const uninstallRecipe = dryRun('uninstall-vsix');
 
   // install-vsix installs what is on disk and fails loudly when it is absent.
-  assert.match(installRecipe, /test -f dist\/sharplsp\.vsix/);
-  assert.match(installRecipe, /ERROR: dist\/sharplsp\.vsix not found/);
+  assert.match(installRecipe, /test -f target\/dist\/sharplsp\.vsix/);
+  assert.match(installRecipe, /ERROR: target\/dist\/sharplsp\.vsix not found/);
   assert.doesNotMatch(installRecipe, /cargo build/, 'install-vsix must not rebuild');
 
   // Uninstalling nothing is a success: the loop runs on clean machines too.

@@ -108,7 +108,7 @@ test("all compiled test consumers opt into their non-building runners", () => {
 
 test("VSIX shards take the native payload from the packaged Release artifact", () => {
     const build = action("vsix-payload").runs.steps;
-    const upload = build.find((step) => step.with?.path === "dist/sharplsp.vsix");
+    const upload = build.find((step) => step.with?.path === "target/dist/sharplsp.vsix");
     assert.ok(upload, "the build must cache the actual packaged VSIX");
     assert.ok(upload.uses.startsWith("actions/upload-artifact@"));
     const shard = action("vsix-shard").runs.steps;

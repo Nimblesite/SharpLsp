@@ -72,8 +72,8 @@ server launch.
 **Phase 7 — Build infrastructure.** New Makefile targets: `build-rider`,
 `package-rider` (alias), `test-rider`, `lint-rider`, `clean-rider`. Wire
 `build-rider` into the top-level `build` and `test-rider` into `test`.
-Copy the produced plugin zip to `dist/sharplsp-rider.zip` for parity with
-`dist/sharplsp.vsix` and `dist/sharplsp-zed-extension.tar.gz`. Gracefully skip
+Copy the produced plugin zip to `target/dist/sharplsp-rider.zip` for parity with
+`target/dist/sharplsp.vsix` and `target/dist/sharplsp-zed-extension.tar.gz`. Gracefully skip
 with a warning if no JVM is available so the rest of the repo still
 builds.
 
@@ -174,7 +174,7 @@ only — Community editions are not supported.
 ### Phase 7: Build infrastructure
 
 - [x] Add `build-rider` Makefile target — calls `./gradlew buildPlugin`
-      and copies the zip to `dist/sharplsp-rider.zip` — **but only if**
+      and copies the zip to `target/dist/sharplsp-rider.zip` — **but only if**
       the environment has a JVM; otherwise skip with a warning — as the private `_build-rider` leg of `make build`: the Makefile's twelve public targets are its whole surface.
       `src/build/rider/gradle.sh` finds a JDK 21+, and records a skipped-leg marker when there is none
 - [x] Add `package-rider` Makefile target — alias for `build-rider` for

@@ -25,7 +25,7 @@
 #                                     platform you are on, package, reinstall.
 #                                     macOS, Linux and Windows - it resolves the
 #                                     host platform, so there is nothing to pick.
-#   make install-vsix                 install dist/sharplsp.vsix as it stands
+#   make install-vsix                 install target/dist/sharplsp.vsix as it stands
 #   make uninstall-vsix               remove the installed extension
 #
 # First run on a new machine:
@@ -110,7 +110,7 @@ SIDECAR_CS_OUT = target/sidecar-csharp
 SIDECAR_FS_OUT = target/sidecar-fsharp
 ZED_WASM       = $(ZED_DIR)/target/wasm32-wasip1/$(PROFILE)/sharplsp_zed.wasm
 ZED_PKG_DIR    = target/zed-extension
-DIST_DIR       = dist
+DIST_DIR       = target/dist
 DEV_VSIX       = $(DIST_DIR)/sharplsp.vsix
 ZED_PKG_TAR    = $(DIST_DIR)/sharplsp-zed-extension.tar.gz
 RIDER_ZIP      = $(DIST_DIR)/sharplsp-rider.zip
@@ -145,7 +145,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
 .PHONY: build ci test lint fmt clean audit setup \
         reinstall-vsix install-vsix uninstall-vsix install-dotnet-10
 
-.PHONY: _screenshots _website-build _website-dev _film _uninstall-dotnet-10 \
+.PHONY: _screenshots _test-release _website-build _website-dev _film _uninstall-dotnet-10 \
         _package-vsix-linux-x64 _package-vsix-linux-arm64 \
         _package-vsix-darwin-arm64 _package-vsix-darwin-x64 \
         _package-vsix-win32-x64 _package-vsix-win32-arm64 \
@@ -734,7 +734,7 @@ _check-vsix-chunks:
 # The production bundle is rebuilt for the same reason of accuracy: `vsce
 # package` runs `vscode:prepublish` and so the production build, but `vsce ls`
 # — which the verifier calls — does NOT. Without it the verifier judges
-# whatever `dist/` happens to hold, and `npm run pretest` leaves the DEV
+# whatever `target/dist/` happens to hold, and `npm run pretest` leaves the DEV
 # bundle's sourcemap there, so the first chunk on a clean tree passes and every
 # chunk after it fails on a file that would never have shipped.
 _verify-vsix-payload: $(if $(VSIX_PREBUILT),_stage-vsix-binary-only,_stage-vsix-binary)
@@ -814,6 +814,13 @@ _test-tooling: $(if $(TOOLING_TESTS_PREBUILT),,_build-lint-source-tests)
 	node --test src/build/netcoredbg/custody.test.mjs src/build/make/reinstall-loop.test.mjs src/build/make/vsix-rebuild.test.mjs src/build/vsix/rebuild-contract.test.mjs src/build/vsix/debug-cleanup.test.mjs src/build/audit/dotnet-vulnerable.test.mjs \
 		src/build/rider/gradle.test.mjs src/build/vsix/resolve-symlink-stubs.test.mjs src/build/make/vsix-profiles.test.mjs
 	node --test src/build/fsharp-lint-source/source-build.test.mjs src/build/fsharp-lint-source/source-artifact.test.mjs
+
+# Release regressions: pinning tests run against a PUBLISHED release's own
+# binaries, never a dev build ([DIST-RELEASE], verify-release skill). Pass
+# SHARPLSP_RELEASE_VERSION, SHARPLSP_RELEASE_BUNDLE (the installed host's
+# directory) and SHARPLSP_RELEASE_VSIX (the extracted official extension).
+_test-release:
+	RUN_RELEASE_REGRESSIONS=1 node --test src/build/release/*.test.cjs
 
 _website-build:
 	@echo "==> Building website..."
@@ -999,7 +1006,7 @@ _stamp-version:
 
 # ── Package VSIX (per platform) ───────────────────────────────────
 # [BINARY-RELEASE] Builds the Rust binary for the given target triple, stages it, and packages
-# a platform-specific VSIX into dist/.
+# a platform-specific VSIX into target/dist/.
 #
 # Usage:
 #   make _package-vsix-darwin-arm64                  (VERSION defaults to 0.0.0)
@@ -1049,16 +1056,16 @@ $(PACKAGE_VSIX_TARGETS): _stamp-version
 _package-vsix: PROFILE = release
 _package-vsix: _stage-vsix-binary
 	@echo "==> Packaging VSIX for $(VSIX_PLAT)..."
-	mkdir -p dist
+	mkdir -p $(DIST_DIR)
 	# vsce/ovsx refuse to PUBLISH with --pre-release unless the VSIX was also
 	# PACKAGED with --pre-release (it sets preRelease=true in the embedded
 	# manifest). A hyphenated SemVer VERSION (e.g. 0.2.0-rc.1) is a prerelease.
 	cd $(VSCODE_DIR) && SHARPLSP_VSIX_STAGED=1 SHARPLSP_VSIX_PLATFORM=$(VSIX_PLAT) npx @vscode/vsce package --no-dependencies \
 		$(if $(findstring -,$(VERSION)),--pre-release,) \
 		--target $(VSIX_PLAT) \
-		-o ../../../dist/sharplsp-$(VSIX_PLAT).vsix
+		-o ../../../target/dist/sharplsp-$(VSIX_PLAT).vsix
 	rm -rf $(VSCODE_DIR)/bin
-	@echo "==> dist/sharplsp-$(VSIX_PLAT).vsix ready."
+	@echo "==> target/dist/sharplsp-$(VSIX_PLAT).vsix ready."
 
 # ── Package standalone server archive (per platform) ─────────────
 # [DIST-ARCHIVE] The editor-agnostic distribution: the Rust host plus both
@@ -1111,12 +1118,12 @@ _package-archive:
 
 _print-publish-commands:
 	@echo "==> Fetching VSIX assets from latest release..."
-	@mkdir -p dist/publish-latest
-	@gh release download --pattern "*.vsix" --dir dist/publish-latest --clobber
+	@mkdir -p target/dist/publish-latest
+	@gh release download --pattern "*.vsix" --dir target/dist/publish-latest --clobber
 	@echo ""
 	@echo "==> Run these commands to publish to the VS Code Marketplace:"
 	@echo ""
-	@for vsix in dist/publish-latest/*.vsix; do \
+	@for vsix in target/dist/publish-latest/*.vsix; do \
 		echo "npx @vscode/vsce publish --packagePath $$vsix"; \
 	done
 	@echo ""

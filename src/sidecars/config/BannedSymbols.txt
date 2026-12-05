@@ -1,6 +1,6 @@
 # Banned APIs for the .NET (C#) sidecars — enforced by
 # Microsoft.CodeAnalysis.BannedApiAnalyzers (RS0030) at build time, promoted to
-# an error via .editorconfig + `-warnaserror`. Encodes CLAUDE.md hard-rules the
+# an error via .editorconfig + `-warnaserror`. Encodes AGENTS.md hard-rules the
 # other analyzers do not cover: deterministic time and never blocking a thread.
 #
 # Format: <DocumentationCommentId>;<message shown at the use site>

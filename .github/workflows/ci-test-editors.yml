@@ -49,8 +49,9 @@ jobs:
       - name: Download precompiled Release tests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          # Both uploaded files live under target/, which upload-artifact strips.
           name: zed-test-artifacts
-          path: .
+          path: target
       - name: Test + coverage gate (Zed)
         run: make _test-zed CARGO_TESTS_PREBUILT=1
 

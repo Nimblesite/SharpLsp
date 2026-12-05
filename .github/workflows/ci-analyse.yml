@@ -75,15 +75,15 @@ jobs:
         run: make _lint-vsix
 
       # ── Duplication ────────────────────────────────────────────────
-      # [DIST-CI-DESLOP] The duplication ratchet. `deslop .` reads the committed
-      # .deslop.toml — which owns BOTH the threshold (max_duplication_percent)
+      # [DIST-CI-DESLOP] The duplication ratchet. `deslop src` reads the committed
+      # src/.deslop.toml — which owns BOTH the threshold (max_duplication_percent)
       # and the exclude list — and exits 3 the moment measured duplication over
       # the SHIPPED code exceeds it. The threshold is deliberately NOT passed on
       # the command line: a `--fail-over` number in this file would be a second
       # source of truth that drifts from the one under review in the PR diff.
       #
       # Ratchets DOWN only. When a PR reduces duplication, lower the number in
-      # .deslop.toml in that same PR; raising it needs written justification.
+      # src/.deslop.toml in that same PR; raising it needs written justification.
       #
       # PHASE 1 because it is analysis: it parses the tree and builds nothing
       # that any later phase consumes.
@@ -112,4 +112,4 @@ jobs:
             echo "::error::deslop binary not found in $tarball — gate cannot run."
             exit 1
           fi
-          "$bin" .
+          "$bin" src
