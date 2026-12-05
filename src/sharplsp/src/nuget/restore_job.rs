@@ -82,26 +82,48 @@ pub(super) fn spawn_restore(
     }));
 }
 
+/// How long one `dotnet restore` may run before it is abandoned and killed:
+/// an unreachable feed must not hold a project's lane or leak a child forever.
+const RESTORE_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
+
 /// Run `dotnet restore` in `dir` and classify its outcome as a final phase.
 async fn run_restore(dir: &std::path::Path, target_id: &str) -> (types::RestorePhase, String) {
     let mut command = tokio::process::Command::new("dotnet");
     let _ = command.arg("restore").current_dir(dir);
     crate::utils::hide_console_window_tokio(&mut command);
-    match command.output().await {
-        Ok(output) if output.status.success() => {
+    run_bounded(command, target_id, RESTORE_TIMEOUT).await
+}
+
+/// Run `command` with `kill_on_drop(true)` and a hard `timeout`, classifying
+/// success, non-zero exit, timeout, and spawn error as a [`types::RestorePhase`].
+async fn run_bounded(
+    mut command: tokio::process::Command,
+    target_id: &str,
+    timeout: std::time::Duration,
+) -> (types::RestorePhase, String) {
+    let _ = command.kill_on_drop(true);
+    match tokio::time::timeout(timeout, command.output()).await {
+        Ok(Ok(output)) if output.status.success() => {
             info!("nuget restore succeeded for {target_id}");
             (
                 types::RestorePhase::Succeeded,
                 "Restore succeeded".to_owned(),
             )
         }
-        Ok(output) => {
+        Ok(Ok(output)) => {
             error!(target_id, exit_code = ?output.status.code(), "NuGet restore failed");
             (types::RestorePhase::Failed, failure_output(output))
         }
-        Err(err) => {
+        Ok(Err(err)) => {
             error!("nuget restore spawn failed for {target_id}: {err}");
             (types::RestorePhase::Failed, format!("spawn failed: {err}"))
+        }
+        Err(_) => {
+            error!(target_id, ?timeout, "NuGet restore timed out");
+            (
+                types::RestorePhase::Failed,
+                format!("dotnet restore timed out after {timeout:?}"),
+            )
         }
     }
 }
@@ -141,5 +163,40 @@ fn send_restore_progress(
     };
     if let Err(err) = sender.send(Message::Notification(notification)) {
         error!("failed to send restoreProgress notification: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn run_bounded_kills_a_hung_process_and_reports_timeout() {
+        let mut command = if cfg!(windows) {
+            let mut cmd = tokio::process::Command::new("ping");
+            let _ = cmd.args(["-n", "60", "127.0.0.1"]);
+            cmd
+        } else {
+            let mut cmd = tokio::process::Command::new("sleep");
+            let _ = cmd.arg("60");
+            cmd
+        };
+        let _ = command.stdout(std::process::Stdio::null());
+        let budget = Duration::from_millis(150);
+        let started = Instant::now();
+
+        let (phase, message) = run_bounded(command, "hung-project", budget).await;
+
+        assert!(matches!(phase, types::RestorePhase::Failed));
+        assert!(
+            message.contains("timed out"),
+            "expected timeout message, got: {message}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "bounded restore must not wait for the 60s child"
+        );
     }
 }
