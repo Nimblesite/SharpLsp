@@ -3,7 +3,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 
 #pragma warning disable CA1515 // Types can be internal
 #pragma warning disable RS1035 // File IO is banned for analyzers — these are tests
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 

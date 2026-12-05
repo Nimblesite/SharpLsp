@@ -2,9 +2,10 @@ import * as fs from 'node:fs';
 import { extensionOf, fileNameOf } from './paths';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { XMLValidator } from 'fast-xml-parser';
 import * as log from './log.js';
 import { getErrorMessage } from './utils.js';
+import { TypedXmlParser } from './xml-parse.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -13,7 +14,7 @@ const execFileAsync = promisify(execFile);
 // be readily available. The NuGet browser panel uses LSP exclusively
 // via sharplsp/nuget/* custom requests.
 
-const xmlParser = new XMLParser({
+const xmlParser = new TypedXmlParser<XmlDocument>({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   isArray: (tagName) => tagName === 'PackageReference' || tagName === 'ProjectReference',
@@ -78,8 +79,7 @@ export function parseProjectXml(content: string): ProjectDependencies {
     return emptyProjectDependencies();
   }
   try {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- fast-xml-parser returns untyped output; XmlDocument mirrors the known csproj/fsproj structure
-    const doc: XmlDocument = xmlParser.parse(content);
+    const doc = xmlParser.parse(content);
     const itemGroups = collectItemGroups(doc);
     return {
       nugetPackages: extractPackageReferences(itemGroups),
@@ -134,25 +134,44 @@ function extractProjectReferences(itemGroups: XmlItemGroup[]): ProjectReference[
 
 // ── Removal ──────────────────────────────────────────────────────
 
-/** Remove a NuGet package from a project via `dotnet remove`. */
+const DOTNET_CLI_TIMEOUT_MS = 60_000;
+
+/** Run a bounded `dotnet` CLI mutation, returning `undefined` on success or an error message. */
+async function runDotnetMutation(
+  action: string,
+  args: readonly string[],
+): Promise<string | undefined> {
+  try {
+    log.info(action);
+    await execFileAsync('dotnet', [...args], {
+      timeout: DOTNET_CLI_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    return undefined;
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err);
+    log.info(`Failed (${action}): ${msg}`);
+    return msg;
+  }
+}
+
+/** Remove a NuGet package from a project via `dotnet package remove`. */
 export async function removeNuGetPackage(
   projectPath: string,
   packageName: string,
 ): Promise<string | undefined> {
-  try {
-    log.info(`Removing NuGet package ${packageName} from ${projectPath}`);
-    // Use `dotnet package remove <name> --project <path>` (the .NET 10 verb-noun
-    // form). The older `dotnet remove <path> package <name>` form silently ignores the
-    // positional project and resolves against the *current working directory*
-    // instead — which, for the extension host, is the workspace root, not the
-    // project's folder — so every removal failed with "Could not find any project".
-    await execFileAsync('dotnet', ['package', 'remove', packageName, '--project', projectPath]);
-    return undefined;
-  } catch (err: unknown) {
-    const msg = getErrorMessage(err);
-    log.info(`Failed to remove NuGet package: ${msg}`);
-    return msg;
-  }
+  // Use `dotnet package remove <name> --project <path>` (the .NET 10 verb-noun
+  // form). The older `dotnet remove <path> package <name>` form silently ignores the
+  // positional project and resolves against the *current working directory*
+  // instead — which, for the extension host, is the workspace root, not the
+  // project's folder — so every removal failed with "Could not find any project".
+  return await runDotnetMutation(`Removing NuGet package ${packageName} from ${projectPath}`, [
+    'package',
+    'remove',
+    packageName,
+    '--project',
+    projectPath,
+  ]);
 }
 
 /** Add a project reference to a project via `dotnet add`. */
@@ -160,15 +179,12 @@ export async function addProjectReference(
   projectPath: string,
   referencePath: string,
 ): Promise<string | undefined> {
-  try {
-    log.info(`Adding project reference ${referencePath} to ${projectPath}`);
-    await execFileAsync('dotnet', ['add', projectPath, 'reference', referencePath]);
-    return undefined;
-  } catch (err: unknown) {
-    const msg = getErrorMessage(err);
-    log.info(`Failed to add project reference: ${msg}`);
-    return msg;
-  }
+  return await runDotnetMutation(`Adding project reference ${referencePath} to ${projectPath}`, [
+    'add',
+    projectPath,
+    'reference',
+    referencePath,
+  ]);
 }
 
 /** Remove a project reference from a project via `dotnet remove`. */
@@ -176,13 +192,8 @@ export async function removeProjectReference(
   projectPath: string,
   referencePath: string,
 ): Promise<string | undefined> {
-  try {
-    log.info(`Removing project reference ${referencePath} from ${projectPath}`);
-    await execFileAsync('dotnet', ['remove', projectPath, 'reference', referencePath]);
-    return undefined;
-  } catch (err: unknown) {
-    const msg = getErrorMessage(err);
-    log.info(`Failed to remove project reference: ${msg}`);
-    return msg;
-  }
+  return await runDotnetMutation(
+    `Removing project reference ${referencePath} from ${projectPath}`,
+    ['remove', projectPath, 'reference', referencePath],
+  );
 }

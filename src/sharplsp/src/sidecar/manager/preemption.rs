@@ -20,8 +20,37 @@ use tracing::debug;
 
 use super::warm_up::WARM_UP;
 
-/// Requests nobody waits on, which other requests preempt.
-const BACKGROUND: &[&str] = &["textDocument/codeLens", WARM_UP];
+/// Requests nobody waits on, which interactive `textDocument/*` requests
+/// preempt (#504, #513, #681).
+const BACKGROUND: &[&str] = &[
+    "textDocument/codeLens",
+    WARM_UP,
+    "workspace/diagnostics",
+    "workspace/diagnostics/project",
+];
+
+/// Diagnostic queries that yield to explicit user gestures and document edits,
+/// never to passive editor decorations (`documentHighlight`, `semanticTokens`,
+/// `inlayHint`, `codeAction`) that fire automatically after every edit (#681).
+const DIAGNOSTICS: &[&str] = &["workspace/diagnostics", "workspace/diagnostics/project"];
+
+/// Explicit user gestures and document edits that preempt in-flight diagnostics.
+const PREEMPTS_DIAGNOSTICS: &[&str] = &[
+    "textDocument/didOpen",
+    "textDocument/didChange",
+    "textDocument/didClose",
+    "textDocument/hover",
+    "textDocument/completion",
+    "completionItem/resolve",
+    "textDocument/signatureHelp",
+    "textDocument/definition",
+    "textDocument/typeDefinition",
+    "textDocument/declaration",
+    "textDocument/implementation",
+    "textDocument/references",
+    "textDocument/prepareRename",
+    "textDocument/rename",
+];
 
 /// Requests the host sends on its own schedule: they never preempt a warm-up,
 /// which would otherwise never finish.
@@ -31,6 +60,8 @@ const POLLING: &[&str] = &["workspace/diagnostics/documents"];
 fn preempts(method: &str, background: &str) -> bool {
     if background == WARM_UP {
         method != WARM_UP && !POLLING.contains(&method)
+    } else if DIAGNOSTICS.contains(&background) {
+        PREEMPTS_DIAGNOSTICS.contains(&method)
     } else {
         method.starts_with("textDocument/") && !BACKGROUND.contains(&method)
     }

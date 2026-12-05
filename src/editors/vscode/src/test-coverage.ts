@@ -9,9 +9,9 @@
 import * as fs from 'node:fs';
 import { isAbsolutePath, joinPath } from './paths';
 import * as vscode from 'vscode';
-import { XMLParser } from 'fast-xml-parser';
 import { info } from './log.js';
 import { getErrorMessage } from './utils.js';
+import { TypedXmlParser } from './xml-parse.js';
 
 interface CoberturaLine {
   readonly '@_number': string;
@@ -42,7 +42,7 @@ interface CoberturaReport {
   };
 }
 
-const coberturaParser = new XMLParser({
+const coberturaParser = new TypedXmlParser<CoberturaReport>({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   isArray: (tagName) =>
@@ -156,7 +156,6 @@ function resolveDocumentPath(filename: string, sources: readonly string[]): stri
 function readReport(filePath: string): CoberturaReport | undefined {
   try {
     const xml = fs.readFileSync(filePath, 'utf-8');
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-return -- fast-xml-parser returns untyped output; CoberturaReport mirrors the known schema
     return coberturaParser.parse(xml);
   } catch (error: unknown) {
     info(`No usable coverage report at ${filePath}: ${getErrorMessage(error)}`);

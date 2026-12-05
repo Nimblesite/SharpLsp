@@ -508,9 +508,7 @@ internal sealed partial class CSharpSidecar : SidecarHost
         try
         {
             var path = MessagePackSerializer.Deserialize<string>(payload, cancellationToken: ct);
-#pragma warning disable CS0618 // OpenAsync is obsolete - placeholder until workspace loading is redesigned
             var openResult = await _workspace.OpenAsync(path, ct).ConfigureAwait(false);
-#pragma warning restore CS0618
             return AckOrFailure(openResult, "Open failed", ct);
         }
         catch (Exception ex)

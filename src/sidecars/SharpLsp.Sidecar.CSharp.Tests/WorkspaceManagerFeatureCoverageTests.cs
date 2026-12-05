@@ -93,9 +93,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
     private async Task<WorkspaceManager> OpenAsync()
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var openResult = await manager.OpenAsync(_csprojPath).ConfigureAwait(true);
-#pragma warning restore CS0618
         Assert.False(openResult.IsError, openResult.Match(_ => "ok", err => err));
         Assert.True(manager.IsLoaded, "workspace must be loaded for feature queries");
         return manager;

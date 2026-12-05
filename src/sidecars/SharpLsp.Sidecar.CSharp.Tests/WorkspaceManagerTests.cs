@@ -46,9 +46,7 @@ public sealed class WorkspaceManagerTests : IDisposable
         Assert.False(stashResult.IsError, "stashed edit must succeed");
 
         // Now load the workspace — replay must apply the edit.
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var openResult = await manager.OpenAsync(csprojPath);
-#pragma warning restore CS0618
         Assert.False(openResult.IsError, openResult.Match(_ => "ok", err => err));
 
         // The compilation must contain the replayed text — a hover at the new
@@ -63,9 +61,7 @@ public sealed class WorkspaceManagerTests : IDisposable
         var (csprojPath, _) = WriteSingleFileProject("namespace S; public class Foo {}\n");
 
         using var manager = new WorkspaceManager();
-#pragma warning disable CS0618
         await manager.OpenAsync(csprojPath);
-#pragma warning restore CS0618
 
         var bogus = NativePaths.Join(_root, "NotInProject.cs");
         var result = await manager.UpdateDocumentTextAsync(bogus, "// nope\n");
@@ -101,9 +97,7 @@ public sealed class WorkspaceManagerTests : IDisposable
         );
 
         using var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var openResult = await manager.OpenAsync(slnxPath);
-#pragma warning restore CS0618
         Assert.False(openResult.IsError, openResult.Match(_ => "ok", err => err));
         Assert.True(manager.IsLoaded, "slnx solution must be loaded");
 
@@ -120,9 +114,7 @@ public sealed class WorkspaceManagerTests : IDisposable
         WriteSlnxWithSingleProject("namespace S; public class Baz {}\n", sub);
 
         using var manager = new WorkspaceManager();
-#pragma warning disable CS0618
         var openResult = await manager.OpenAsync(_root);
-#pragma warning restore CS0618
 
         Assert.False(openResult.IsError, openResult.Match(_ => "ok", err => err));
         Assert.True(manager.IsLoaded);

@@ -365,3 +365,98 @@ fn a_picked_solution_starts_every_compiler_its_listed_projects_need() {
     );
     close(client);
 }
+
+/// Wait for `textDocument/publishDiagnostics` on `uri` satisfying `predicate`.
+fn wait_push_diagnostics(
+    client: &mut LspClient,
+    uri: &str,
+    what: &str,
+    predicate: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let mut last = Vec::new();
+    while std::time::Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let msg = client.wait_for_notification("textDocument/publishDiagnostics", remaining);
+        if msg["params"]["uri"].as_str() != Some(uri) {
+            continue;
+        }
+        let diags = msg["params"]["diagnostics"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if predicate(&diags) {
+            return diags;
+        }
+        last = diags;
+    }
+    panic!("{what}: last diagnostics for {uri} = {last:?}");
+}
+
+#[test]
+fn fsscript_and_fsproj_route_to_fcs_without_starting_roslyn() {
+    require_dotnet();
+    let (_dir, root) = workspace(&[
+        ("Lib/Lib.fsproj", FSPROJ),
+        ("Lib/Library.fs", FS_LIB),
+        ("Build.fsscript", SCRIPT),
+    ]);
+    let mut client = opened(&root);
+
+    // Interaction 1 — opening and hovering on a `.fsscript` routes to FCS, never Roslyn (#670).
+    let script_uri = path_to_file_uri(&root.join("Build.fsscript"));
+    client.open_document(&script_uri, SCRIPT);
+    let text = hover_answered(&mut client, &script_uri, 1, 14);
+    assert!(text.contains("add"), "FCS answers .fsscript hover: {text}");
+    assert_eq!(running(&client, FSHARP), 1, "FCS serves the F# workspace");
+    assert_eq!(
+        running(&client, CSHARP),
+        0,
+        "#670: .fsscript must never start Roslyn"
+    );
+
+    // Interaction 2 — editing `.fsscript` publishes real FCS diagnostics (`FS0001`).
+    client.change_document(&script_uri, 2, "let bad : int = \"oops\"\n");
+    let diags = wait_push_diagnostics(&mut client, &script_uri, "FCS error on .fsscript", |d| {
+        d.iter().any(|item| item["code"].as_str() == Some("FS0001"))
+    });
+    assert!(
+        diags
+            .iter()
+            .any(|item| item["source"].as_str() == Some("sharplsp-fsharp")),
+        "expected sharplsp-fsharp source: {diags:?}"
+    );
+    assert_eq!(
+        running(&client, CSHARP),
+        0,
+        "#670: editing .fsscript must never start Roslyn"
+    );
+
+    // Interaction 3 — opening and editing `.fsproj` on the push path routes to FCS, never Roslyn.
+    let fsproj_uri = path_to_file_uri(&root.join("Lib/Lib.fsproj"));
+    client.open_document(&fsproj_uri, FSPROJ);
+    client.change_document(&fsproj_uri, 2, &format!("{FSPROJ}\n<!-- edit -->\n"));
+    std::thread::sleep(SETTLE);
+    assert_eq!(
+        running(&client, CSHARP),
+        0,
+        "#670: editing .fsproj must never start Roslyn"
+    );
+    assert_eq!(running(&client, FSHARP), 1, "FCS remains the only compiler");
+
+    // Interaction 4 — fixing `.fsscript` clears its diagnostics without waking Roslyn.
+    client.change_document(&script_uri, 3, SCRIPT);
+    let cleared = wait_push_diagnostics(
+        &mut client,
+        &script_uri,
+        "cleared .fsscript diagnostics",
+        <[Value]>::is_empty,
+    );
+    assert!(cleared.is_empty(), "fixed script has zero diagnostics");
+    assert_eq!(
+        running(&client, CSHARP),
+        0,
+        "#670: Roslyn never started for .fsscript or .fsproj"
+    );
+    close(client);
+}

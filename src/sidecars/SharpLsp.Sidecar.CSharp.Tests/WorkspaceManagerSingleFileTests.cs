@@ -52,7 +52,6 @@ public sealed class WorkspaceManagerSingleFileTests : IDisposable
     // OpenAsync is [Obsolete] as a design placeholder, not because it is unsafe. The tests must
     // exercise the real entry point rather than a private shim, so the warning is suppressed at
     // this single call site.
-#pragma warning disable CS0618
     private static Task<Outcome.Result<Outcome.Unit, string>> OpenAsync(
         WorkspaceManager manager,
         string path
@@ -60,7 +59,6 @@ public sealed class WorkspaceManagerSingleFileTests : IDisposable
     {
         return manager.OpenAsync(path);
     }
-#pragma warning restore CS0618
 
     private static async Task<List<DiagnosticResult>> ErrorsAsync(
         WorkspaceManager manager,

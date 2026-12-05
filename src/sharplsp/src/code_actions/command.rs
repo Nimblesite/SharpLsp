@@ -146,10 +146,16 @@ async fn run(
         scope,
         enforce,
     };
-    let progress = Progress::begin(sender, params, &arguments.title).await;
+    let progress = Progress::begin(
+        sender,
+        params,
+        &format!("Fix all: {}", arguments.title),
+        "Computing the fix",
+    )
+    .await;
     let computed = tokio::select! {
         computed = compute_fix_all(&sidecar, vfs, &path, &fix_all, &arguments.title) => Some(computed),
-        () = progress.cancel.cancelled() => None,
+        () = progress.cancel().cancelled() => None,
     };
     progress.end(sender);
     let Some(computed) = computed else {
@@ -165,21 +171,7 @@ async fn run(
     let computed = computed?;
     let edit = enforce::annotate_scope_edit(computed.edit, &fix_all.scope, &arguments.title);
     let label = format!("Fix all: {}", arguments.title);
-    let applied = crate::client_requests::ask(
-        sender,
-        "workspace/applyEdit",
-        json!({"label": label, "edit": edit}),
-    )
-    .await?;
-    if applied.get("applied").and_then(Value::as_bool) != Some(true) {
-        bail!(
-            "the editor did not apply the edit: {}",
-            applied
-                .get("failureReason")
-                .and_then(Value::as_str)
-                .unwrap_or("no reason given")
-        );
-    }
+    apply_workspace_edit(sender, &label, &edit).await?;
     let rule = rule_of(&arguments.fix_key);
     let remaining = remaining(&sidecar, &path, &fix_all).await;
     Ok(verdict(
@@ -397,9 +389,33 @@ pub fn cancel(params: &Value) -> bool {
         .is_some()
 }
 
+/// Send `edit` through `workspace/applyEdit` and refuse if the editor declines.
+pub(crate) async fn apply_workspace_edit(
+    sender: &Sender<Message>,
+    label: &str,
+    edit: &lsp_types::WorkspaceEdit,
+) -> Result<()> {
+    let applied = crate::client_requests::ask(
+        sender,
+        "workspace/applyEdit",
+        json!({"label": label, "edit": edit}),
+    )
+    .await?;
+    if applied.get("applied").and_then(Value::as_bool) != Some(true) {
+        bail!(
+            "the editor did not apply the edit: {}",
+            applied
+                .get("failureReason")
+                .and_then(Value::as_str)
+                .unwrap_or("no reason given")
+        );
+    }
+    Ok(())
+}
+
 /// A cancellable `$/progress` for one computation; with no token the flow is
 /// still cancellable by nothing and runs to completion.
-struct Progress {
+pub(crate) struct Progress {
     /// The progress token, when the editor shows progress.
     token: Option<Value>,
     /// Cancelled when the user cancels the progress.
@@ -408,7 +424,12 @@ struct Progress {
 
 impl Progress {
     /// Start progress on the editor's token, or one the host creates.
-    async fn begin(sender: &Sender<Message>, params: &Value, title: &str) -> Self {
+    pub(crate) async fn begin(
+        sender: &Sender<Message>,
+        params: &Value,
+        title: &str,
+        message: &str,
+    ) -> Self {
         let given = params
             .get("workDoneToken")
             .filter(|t| !t.is_null())
@@ -422,7 +443,8 @@ impl Progress {
             if let Ok(mut live) = PROGRESS.lock() {
                 drop(live.insert(token.to_string(), cancel.clone()));
             }
-            let begin = json!({"kind": "begin", "title": format!("Fix all: {title}"), "cancellable": true, "message": "Computing the fix"});
+            let begin =
+                json!({"kind": "begin", "title": title, "cancellable": true, "message": message});
             notify(
                 sender,
                 "$/progress",
@@ -432,8 +454,13 @@ impl Progress {
         Self { token, cancel }
     }
 
+    /// The token cancelled when the editor sends `window/workDoneProgress/cancel`.
+    pub(crate) fn cancel(&self) -> &CancellationToken {
+        &self.cancel
+    }
+
     /// End the progress and stop listening for its cancellation.
-    fn end(&self, sender: &Sender<Message>) {
+    pub(crate) fn end(&self, sender: &Sender<Message>) {
         if let Some(token) = &self.token {
             if let Ok(mut live) = PROGRESS.lock() {
                 drop(live.remove(&token.to_string()));

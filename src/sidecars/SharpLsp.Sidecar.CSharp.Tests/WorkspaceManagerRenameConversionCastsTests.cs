@@ -48,9 +48,7 @@ public sealed class WorkspaceManagerRenameConversionCastsTests : IAsyncLifetime,
             )
             .ConfigureAwait(false);
         await File.WriteAllTextAsync(SourcePath, Source).ConfigureAwait(false);
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var opened = await _manager.OpenAsync(project).ConfigureAwait(false);
-#pragma warning restore CS0618
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
     }
 

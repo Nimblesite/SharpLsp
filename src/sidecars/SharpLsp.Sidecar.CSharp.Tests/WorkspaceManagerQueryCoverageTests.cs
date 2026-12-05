@@ -473,9 +473,7 @@ public sealed class WorkspaceManagerQueryFixture : IAsyncLifetime, IDisposable
         await File.WriteAllTextAsync(SourcePath, Source).ConfigureAwait(false);
 
         _manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var openResult = await _manager.OpenAsync(csprojPath).ConfigureAwait(false);
-#pragma warning restore CS0618
         OpenError = openResult.Match<string?>(_ => null, err => err);
     }
 

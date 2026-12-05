@@ -90,9 +90,7 @@ public sealed class DeadCodeAnalyzerTests : IDisposable
     {
         var csprojPath = WriteProjectFiles();
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var open = await manager.OpenAsync(csprojPath).ConfigureAwait(false);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
         return manager;
     }

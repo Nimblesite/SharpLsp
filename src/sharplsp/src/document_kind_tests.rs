@@ -123,3 +123,95 @@ fn the_cone_walk_stops_at_each_of_its_four_boundaries() {
     assert_eq!(cone_owner(&loose, None).as_deref(), Some(root.as_path()));
     assert_eq!(cone_owner(Path::new("File.cs"), None), None);
 }
+
+#[test]
+fn engine_routing_classifies_fsharp_csharp_shared_and_non_dotnet_inputs() {
+    for path in [
+        "Lib/Library.fs",
+        "Lib/Library.fsi",
+        "scripts/Build.fsx",
+        "scripts/Build.fsscript",
+        "scripts/UPPER.FSSCRIPT",
+        "Lib/Lib.fsproj",
+    ] {
+        assert_eq!(
+            Engine::of_file(Path::new(path)),
+            Some(Engine::FSharp),
+            "of_file({path})"
+        );
+        assert_eq!(
+            Engine::of_diagnostic_input(Path::new(path)),
+            Some(Engine::FSharp),
+            "of_diagnostic_input({path})"
+        );
+        assert!(
+            crate::paths::is_fsharp_diagnostic_input(path),
+            "is_fsharp_diagnostic_input({path})"
+        );
+    }
+    assert_eq!(
+        Engine::of_file(Path::new("fsharplint.json")),
+        None,
+        "fsharplint.json alone does not gate startup"
+    );
+    assert_eq!(
+        Engine::of_diagnostic_input(Path::new("fsharplint.json")),
+        Some(Engine::FSharp),
+        "fsharplint.json routes to FCS"
+    );
+    for path in [
+        "App/Program.cs",
+        "App/Script.csx",
+        "App/App.csproj",
+        "App/Counter.razor",
+        "App/Index.cshtml",
+    ] {
+        assert_eq!(
+            Engine::of_file(Path::new(path)),
+            Some(Engine::CSharp),
+            "of_file({path})"
+        );
+        assert_eq!(
+            Engine::of_diagnostic_input(Path::new(path)),
+            Some(Engine::CSharp),
+            "of_diagnostic_input({path})"
+        );
+        assert!(
+            !crate::paths::is_fsharp_diagnostic_input(path),
+            "!is_fsharp_diagnostic_input({path})"
+        );
+    }
+    for shared in [
+        "Directory.Build.props",
+        "Directory.Build.targets",
+        ".editorconfig",
+        "App.sln",
+        "App.slnx",
+        "global.json",
+        "nuget.config",
+        "sharplsp.toml",
+    ] {
+        assert_eq!(
+            Engine::of_file(Path::new(shared)),
+            None,
+            "of_file({shared})"
+        );
+        assert_eq!(
+            Engine::of_diagnostic_input(Path::new(shared)),
+            Some(Engine::CSharp),
+            "shared input {shared} routes to Roslyn"
+        );
+    }
+    for ignored in ["README.md", "src/main.rs", "package.json", "notes.txt"] {
+        assert_eq!(Engine::of_file(Path::new(ignored)), None);
+        assert_eq!(Engine::of_diagnostic_input(Path::new(ignored)), None);
+    }
+
+    let fsscript_uri: lsp_types::Uri = "file:///repo/Build.fsscript?v=2".parse().unwrap();
+    let fsproj_uri: lsp_types::Uri = "file:///repo/Lib/Lib.fsproj".parse().unwrap();
+    let md_uri: lsp_types::Uri = "file:///repo/README.md".parse().unwrap();
+    assert_eq!(Engine::of_uri(&fsscript_uri), Some(Engine::FSharp));
+    assert_eq!(Engine::of_uri(&fsproj_uri), Some(Engine::FSharp));
+    assert_eq!(Engine::of_uri(&md_uri), None);
+    assert!(crate::paths::is_diagnostic_source("scripts/Build.fsscript"));
+}

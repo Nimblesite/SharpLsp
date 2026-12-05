@@ -122,8 +122,7 @@ pub fn select_explicit(current: &str, selected: &str) -> Result<ExplicitProposal
 }
 
 /// Reject application when the preview's declaration is no longer current.
-pub fn ensure_current(
-    runtime: &Runtime,
+pub async fn ensure_current_async(
     target: &NuGetTarget,
     package_id: &str,
     expected: Option<&str>,
@@ -133,10 +132,8 @@ pub fn ensure_current(
         return Ok(());
     }
     let lane = lanes::lane(&target.path)?;
-    let current = runtime.block_on(async {
-        let _listing = lane.lock().await;
-        installed_declaration(target, package_id).await
-    })?;
+    let _listing = lane.lock().await;
+    let current = installed_declaration(target, package_id).await?;
     ensure_snapshot(&current, expected, expected_requested)
 }
 

@@ -11,7 +11,12 @@ fn progress_on_the_editors_token_is_cancellable_while_it_runs() {
         .unwrap();
     let (sender, receiver) = crossbeam_channel::unbounded();
     let params = json!({"workDoneToken": "editor-1"});
-    let progress = runtime.block_on(Progress::begin(&sender, &params, "Remove unused open"));
+    let progress = runtime.block_on(Progress::begin(
+        &sender,
+        &params,
+        "Fix all: Remove unused open",
+        "Computing the fix",
+    ));
     assert!(
         !cancel(&json!({"token": "someone-else"})),
         "a foreign token cancels nothing"

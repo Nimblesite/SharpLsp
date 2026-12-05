@@ -9,16 +9,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use dashmap::{DashMap, DashSet};
 use lsp_types::Uri;
+use lspkit_server::CancellationToken;
 
 /// Source of every push generation, across all documents. One shared counter
 /// is what lets a close forget a document: its reopened pushes draw numbers
 /// no fetch begun before the close can hold (GitHub #160).
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
-/// Latest push generation per open or pushed document URI: a completed fetch
-/// older than the newest known text must not publish, and the newest
-/// generation retries on failure until published or superseded.
-pub(super) static PUSH_GENERATIONS: LazyLock<DashMap<String, u64>> = LazyLock::new(DashMap::new);
+/// Latest push generation and its cancellation token per open or pushed
+/// document URI: a completed fetch older than the newest known text must not
+/// publish, superseding or closing a document cancels its in-flight compiler
+/// check (#681), and the newest generation retries until published or superseded.
+pub(super) static PUSH_GENERATIONS: LazyLock<DashMap<String, (u64, CancellationToken)>> =
+    LazyLock::new(DashMap::new);
 
 /// URIs whose LATEST publication still carries the restore-pending code — a
 /// tier-2 placeholder that a background restore is about to replace. While a
@@ -30,11 +33,23 @@ pub(super) static PUSH_GENERATIONS: LazyLock<DashMap<String, u64>> = LazyLock::n
 /// [SCRIPT-FILEBASED-REFERENCES-FALLBACK].
 pub(super) static PROVISIONAL_PUBLISHED: LazyLock<DashSet<String>> = LazyLock::new(DashSet::new);
 
-/// Register a new push generation for `uri`, superseding in-flight fetches.
-pub(super) fn next_generation(uri: &Uri) -> u64 {
+/// Register a new push generation for `uri`, cancelling any previous in-flight
+/// fetch for the same document (#681).
+pub(super) fn begin_generation(uri: &Uri) -> (u64, CancellationToken) {
     let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
-    let _ = PUSH_GENERATIONS.insert(uri.to_string(), generation);
-    generation
+    let token = CancellationToken::new();
+    if let Some((_, previous)) =
+        PUSH_GENERATIONS.insert(uri.to_string(), (generation, token.clone()))
+    {
+        previous.cancel();
+    }
+    (generation, token)
+}
+
+/// Register a new push generation for `uri`, superseding in-flight fetches.
+#[cfg(test)]
+pub(super) fn next_generation(uri: &Uri) -> u64 {
+    begin_generation(uri).0
 }
 
 /// Whether `generation` is still the newest push generation for `uri`.
@@ -44,14 +59,14 @@ pub(super) fn is_current(uri: &Uri, generation: u64) -> bool {
 
 /// The newest push generation registered for `uri`, if any.
 pub(super) fn current_generation(uri: &Uri) -> Option<u64> {
-    PUSH_GENERATIONS
-        .get(uri.as_str())
-        .map(|generation| *generation)
+    PUSH_GENERATIONS.get(uri.as_str()).map(|entry| entry.0)
 }
 
-/// Forget a closed document: every fetch begun for it is superseded.
+/// Forget a closed document: cancel its in-flight fetch and mark it superseded.
 pub(super) fn retire(uri: &Uri) {
-    drop(PUSH_GENERATIONS.remove(uri.as_str()));
+    if let Some((_, (_, token))) = PUSH_GENERATIONS.remove(uri.as_str()) {
+        token.cancel();
+    }
 }
 
 /// Record whether `uri`'s latest publication is provisional.

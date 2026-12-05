@@ -75,15 +75,26 @@ pub fn add_package(
     version: &str,
     element: PackageElement,
 ) -> Result<EditOutcome> {
-    dispatch(
-        sidecar,
-        runtime,
-        "project/addPackage",
-        file_path,
-        package_id,
-        version,
-        element,
-    )
+    runtime.block_on(add_package_async(
+        sidecar, file_path, package_id, version, element,
+    ))
+}
+
+/// Async form of [`add_package`] for tasks already running on the tokio runtime.
+pub async fn add_package_async(
+    sidecar: &Arc<SidecarManager>,
+    file_path: &str,
+    package_id: &str,
+    version: &str,
+    element: PackageElement,
+) -> Result<EditOutcome> {
+    let request = EditRequest {
+        file_path: file_path.to_string(),
+        package_id: package_id.to_string(),
+        version: version.to_string(),
+        element_kind: element.kind().to_string(),
+    };
+    round_trip_async(sidecar, "project/addPackage", request, file_path).await
 }
 
 /// Remove a package entry via the sidecar.
@@ -252,9 +263,20 @@ fn round_trip<Req: serde::Serialize>(
     request: Req,
     file_path: &str,
 ) -> Result<EditOutcome> {
+    runtime.block_on(round_trip_async(sidecar, method, request, file_path))
+}
+
+/// Async form of [`round_trip`].
+async fn round_trip_async<Req: serde::Serialize>(
+    sidecar: &Arc<SidecarManager>,
+    method: &str,
+    request: Req,
+    file_path: &str,
+) -> Result<EditOutcome> {
     let payload = rmp_serde::to_vec(&request)?;
-    let bytes = runtime
-        .block_on(sidecar.request(method, payload))
+    let bytes = sidecar
+        .request(method, payload)
+        .await
         .with_context(|| format!("sidecar {method} for {file_path}"))?;
     let response: EditResponse = rmp_serde::from_slice(&bytes)?;
     Ok(EditOutcome {

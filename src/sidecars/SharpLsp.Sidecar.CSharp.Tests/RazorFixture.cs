@@ -57,9 +57,7 @@ public sealed class RazorFixture : IDisposable
     internal async Task<WorkspaceManager> OpenManagerAsync()
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // OpenAsync remains the real workspace-loading boundary
         var open = await manager.OpenAsync(SolutionPath);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", error => error));
         return manager;
     }

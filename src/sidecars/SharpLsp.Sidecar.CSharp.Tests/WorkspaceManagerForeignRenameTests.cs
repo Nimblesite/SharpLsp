@@ -166,9 +166,7 @@ public sealed class WorkspaceManagerForeignRenameTests : IClassFixture<ForeignRe
     private static async Task<WorkspaceManager> OpenRepositoryManagerAsync(string workspace)
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Exercise the real solution-loading boundary
         var opened = await manager.OpenAsync(NativePaths.Join(workspace, "TestFixtures.slnx"));
-#pragma warning restore CS0618
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
         Assert.True(manager.IsLoaded);
         return manager;
@@ -323,9 +321,7 @@ public sealed class ForeignRenameFixture : IDisposable
     internal async Task<WorkspaceManager> OpenManagerAsync()
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // OpenAsync remains the real workspace-loading boundary
         var open = await manager.OpenAsync(ProjectPath);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", error => error));
         Assert.True(manager.IsLoaded);
         return manager;

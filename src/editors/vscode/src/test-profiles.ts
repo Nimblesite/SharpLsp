@@ -42,7 +42,7 @@ export function registerRunProfiles(
     handlers.coverage,
   );
   coverage.loadDetailedCoverage =
-    // eslint-disable-next-line @typescript-eslint/require-await -- VS Code API requires Thenable return but lookup is synchronous
+    // eslint-disable-next-line @typescript-eslint/require-await -- VS Code API requires Thenable return while promise-function-async requires async on Promise-returning callbacks
     async (_run, fileCoverage, _token) => loadDetailedCoverage(fileCoverage);
   return [run, debug, coverage];
 }

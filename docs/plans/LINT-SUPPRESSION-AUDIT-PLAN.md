@@ -2,10 +2,18 @@
 
 Every lint suppression in SharpLsp is either removed with the code fixed, or kept as `#[expect(lint, reason = "...")]` with a strong, specific reason ([SHARPLSP-LINTS-MEMORY-SAFETY], [`.agents/rules/rust.md`](../../.agents/rules/rust.md)).
 
-- [ ] Rust: `#[allow]` / `#[expect]` (143 at start)
+- [x] Rust: `#[allow]` / `#[expect]` (143 at start → 0 hand-written `allow`; 6 non-test `expect` for upstream `lsp-types`/`lsp-server` APIs + 64 test-crate `expect`s, all justified)
 - [ ] C#: `#pragma warning disable` (396), `[SuppressMessage]` (39), csproj `NoWarn`
-- [ ] F#: `#nowarn`
-- [ ] TypeScript: `eslint-disable` (6)
+- [x] F#: `#nowarn` (1 site audited and justified; 0 `.fsproj` `NoWarn`)
+- [x] TypeScript: `eslint-disable` (6 → 3; remaining 3 audited and justified)
+
+## C# log
+
+- Non-test production code audited (2026-12-06, branch `factory-skills`):
+  - `#pragma warning disable`: **1 → 0** hand-written (removed stale `CS0618` around `OpenAsync` in `src/sidecars/SharpLsp.Sidecar.CSharp/CSharpSidecar.cs:511` — `OpenAsync` is no longer `[Obsolete]`). Only generated `FixAllRules.g.cs` (`CS1591`) remains.
+  - `[SuppressMessage]`: **9** total, all in `SharpLsp.Sidecar.Common`, all justified (8 `CA2000` ownership transfer via `Result`/factory with `try`/`catch` dispose on error in `IpcConnection.cs`, `ProcessContainment.cs`, `ParentProcessWatchdog.cs`; 1 `CA1819` in `Envelope.cs` for MessagePack `byte[]`).
+  - `.csproj` `NoWarn`: **1** non-test (`SharpLsp.Sidecar.CSharp.csproj:23` `NU1903` for transitive MSBuild advisory GHSA-h4j7-5rxr-p4wc); test `.csproj` files carry `CA1707;CS1591`.
+- Remaining for C#: test-project `#pragma warning disable` sites (~350+, test-only `CA2007`/`CA1515`/`RS1035`/`IDE0058`; all 38 stale `CS0618` `OpenAsync` blocks across 26 test files removed).
 
 ## Rust log
 
@@ -60,3 +68,29 @@ Every lint suppression in SharpLsp is either removed with the code fixed, or kep
 - `tests/e2e_modules/mod.rs` `allow(dead_code)` "future tests" → REMOVED: dead fixture paths and positions deleted, drop-guard `TempDir` fields named `_tmp`, the Linux-only `Barrier::source` gated to Linux.
 - `needless_pass_by_value` → REMOVED: helpers move their JSON into the message (`with_member`), take `&str` for borrowed URIs and `&Value` for retried pull params; `NoSidecarResult` is `Copy`.
 - `too_many_lines` `allow` → `expect`, reason cites the repo's long use-case test policy.
+
+### Step 10 — final Rust inventory (2026-12-06, branch `factory-skills`)
+- `#[allow]` / `#![allow]` in hand-written Rust: **0** (only generated `src/sharplsp/src/code_actions/rules_generated.rs` carries `#![allow]`).
+- Non-test `#[expect]` in `src/sharplsp/src/`: **6** total, all unavoidable upstream `lsp-types`/`lsp-server` constraints:
+  - `code_actions.rs:310` (`mutable_key_type`: `WorkspaceEdit::changes: HashMap<Uri, _>`).
+  - `document_symbols.rs:95`, `syntax.rs:103` (`deprecated`: required `DocumentSymbol::deprecated` field).
+  - `document_symbols.rs:139`, `workspace_symbol_query.rs:106` (`deprecated`: LSP 3.17 `SymbolInformation` response type).
+  - `startup.rs:46` (`deprecated`: LSP 3.17 `InitializeParams.root_uri` fallback).
+  - `main.rs:90` (`as_conversions`: `lsp_server::ErrorCode` `#[repr(i32)]` has no `From`/`as_i32`).
+- Test-only `#[expect]`: 18 in `src/sharplsp/src/**` test modules (`panic_in_result_fn`, `mutable_key_type`, `unused_results`) + 46 in `src/sharplsp/tests/**` integration crates (`unwrap_used`/`expect_used`/`indexing_slicing`/`unused_results`/`dead_code` on shared harness modules outside `#[test]` fns). Every site has an explicit `reason`.
+
+## F# log
+
+- Total `#nowarn`: 1 (`src/sidecars/SharpLsp.Sidecar.FSharp/FSharpConversionFixes.fs:10`, `#nowarn "57"`). Total `.fsproj` `NoWarn`: 0.
+- `FSharpConversionFixes.fs:10` → KEPT (reason: `TypeMismatchDiagnosticExtendedData` is FCS's only structured source of FS0001 expected/actual types and is marked experimental (`FS0057`); the only alternative is parsing localized prose messages, which violates the AST/typed-data rule).
+
+## TypeScript log
+
+- Starting inventory: 6 `eslint-disable` sites across `src/editors/vscode/src/`.
+- REMOVED (3):
+  - `src/editors/vscode/src/test/suite/netfx-msbuild-kit.ts:42` (`@typescript-eslint/no-deprecated`): deleted duplicate `XMLBuilder` instance and imported shared `projectBuilder` from `./dotnet-project-kit`.
+  - Consolidated 3 repeated `fast-xml-parser` `no-unsafe-assignment`/`no-unsafe-return` disables (`dependencies.ts:81`, `test-coverage.ts:159`, `test-trx.ts:168`) into 1 typed parser wrapper `src/editors/vscode/src/xml-parse.ts` (`TypedXmlParser<T>`).
+- KEPT (3):
+  - `src/editors/vscode/src/xml-parse.ts:16` (`@typescript-eslint/no-unsafe-return`): `fast-xml-parser` types `XMLParser.parse()` as `any` and `consistent-type-assertions` forbids `as`.
+  - `src/editors/vscode/src/test-profiles.ts:45` (`@typescript-eslint/require-await`): VS Code `loadDetailedCoverage` requires a `Thenable` return while `promise-function-async` forbids non-`async` `Promise.resolve(...)`.
+  - `src/editors/vscode/src/test/suite/dotnet-project-kit.ts:168` (`@typescript-eslint/no-deprecated`): `XMLBuilder` in `fast-xml-parser` 5 is deprecated in favor of a brand-new package; kept for fixture XML serialization without adding a new dependency.

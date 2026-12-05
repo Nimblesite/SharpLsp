@@ -26,7 +26,7 @@ pub(crate) fn publish_after_restore(
         return;
     }
     if crate::nuget::vulnerability::owns_document(file_path) {
-        let generation = super::next_generation(&uri);
+        let (generation, _cancel) = super::begin_generation(&uri);
         let path = file_path.to_string();
         let sender = sender.clone();
         drop(runtime.spawn(async move {

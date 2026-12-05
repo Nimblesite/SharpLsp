@@ -10,12 +10,19 @@
 
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tracing::{debug, warn};
 
 use crate::profiler::dotnet::protocol::EngineMessage;
+
+/// Maximum time a one-shot engine command may take before it is killed (#355).
+const RUN_TIMEOUT: Duration = Duration::from_mins(2);
+
+/// Maximum time `RunningEngine::finish` waits for a child to exit on its own.
+const FINISH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Environment variable naming the engine executable.
 pub const ENGINE_ENV: &str = "LSP_PROFILER_DOTNET_ENGINE";
@@ -81,24 +88,47 @@ impl Engine {
             .ok_or_else(|| EngineError::Missing(missing_message(&candidates)))
     }
 
-    /// Run a one-shot command and return its result message.
+    /// Run a one-shot command and return its result message within [`RUN_TIMEOUT`].
     ///
     /// # Errors
     ///
-    /// Returns an [`EngineError`] when the engine is missing, fails or does not answer.
+    /// Returns an [`EngineError`] when the engine is missing, fails, times out,
+    /// or ends without answering.
     pub async fn run(&self, args: &[String]) -> Result<EngineMessage, EngineError> {
+        self.run_within(args, RUN_TIMEOUT).await
+    }
+
+    /// Run a one-shot command bounded by `timeout`, killing the child on overrun.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`EngineError`] when the engine is missing, fails, times out,
+    /// or ends without answering.
+    pub async fn run_within(
+        &self,
+        args: &[String],
+        timeout: Duration,
+    ) -> Result<EngineMessage, EngineError> {
         let mut running = self.spawn(args)?;
-        let answer = match running.next().await {
-            Ok(Some(EngineMessage::Failure {
+        let answer = match tokio::time::timeout(timeout, running.next()).await {
+            Ok(Ok(Some(EngineMessage::Failure {
                 error_kind,
                 message,
-            })) => Err(EngineError::Failed {
+            }))) => Err(EngineError::Failed {
                 kind: error_kind,
                 message,
             }),
-            Ok(Some(message)) => Ok(message),
-            Ok(None) => Err(EngineError::NoAnswer(format!(" to `{}`", args.join(" ")))),
-            Err(error) => Err(error),
+            Ok(Ok(Some(message))) => Ok(message),
+            Ok(Ok(None)) => Err(EngineError::NoAnswer(format!(" to `{}`", args.join(" ")))),
+            Ok(Err(error)) => Err(error),
+            Err(_) => {
+                warn!(?args, ?timeout, "the .NET profiling engine timed out");
+                running.kill().await;
+                return Err(EngineError::NoAnswer(format!(
+                    " to `{}` within {timeout:?}",
+                    args.join(" ")
+                )));
+            }
         };
         running.finish().await;
         answer
@@ -179,11 +209,28 @@ impl RunningEngine {
         }
     }
 
-    /// Close stdin and wait for the engine to exit.
+    /// Close stdin and wait for the engine to exit, killing it if it overstays
+    /// [`FINISH_TIMEOUT`].
     pub async fn finish(mut self) {
         drop(self.stdin.take());
-        if let Err(error) = self.child.wait().await {
-            warn!(%error, "waiting for the .NET profiling engine failed");
+        match tokio::time::timeout(FINISH_TIMEOUT, self.child.wait()).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => warn!(%error, "waiting for the .NET profiling engine failed"),
+            Err(_) => {
+                warn!(
+                    timeout = ?FINISH_TIMEOUT,
+                    "the .NET profiling engine did not exit; killing it"
+                );
+                self.kill().await;
+            }
+        }
+    }
+
+    /// Terminate an unresponsive engine child.
+    async fn kill(&mut self) {
+        drop(self.stdin.take());
+        if let Err(error) = self.child.kill().await {
+            warn!(%error, "killing the .NET profiling engine failed");
         }
     }
 }
@@ -264,5 +311,42 @@ mod tests {
         let message = error.map_or_else(String::new, |e| e.to_string());
         assert!(message.contains("/definitely/not/here"), "{message}");
         assert!(message.contains(ENGINE_ENV), "{message}");
+    }
+
+    #[tokio::test]
+    async fn a_silent_hung_engine_is_terminated_within_its_timeout() {
+        let (exe, args): (PathBuf, Vec<String>) = if cfg!(windows) {
+            (
+                PathBuf::from(
+                    std::env::var_os("ComSpec")
+                        .unwrap_or_else(|| "C:\\Windows\\System32\\cmd.exe".into()),
+                ),
+                vec![
+                    "/C".into(),
+                    "ping".into(),
+                    "-n".into(),
+                    "60".into(),
+                    "127.0.0.1".into(),
+                ],
+            )
+        } else {
+            (PathBuf::from("/bin/sleep"), vec!["60".into()])
+        };
+        let budget = Duration::from_millis(150);
+        let started = std::time::Instant::now();
+        let error = Engine::new(Some(exe))
+            .run_within(&args, budget)
+            .await
+            .expect_err("hung engine must time out");
+        let message = error.to_string();
+        assert!(
+            matches!(error, EngineError::NoAnswer(_)) && message.contains("within"),
+            "expected timeout NoAnswer, got: {message}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "hung engine must be killed promptly, took {:?}",
+            started.elapsed()
+        );
     }
 }

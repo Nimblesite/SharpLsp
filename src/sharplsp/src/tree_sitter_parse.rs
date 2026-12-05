@@ -14,7 +14,7 @@ use crate::vfs::Vfs;
 pub enum LangId {
     /// C# (.cs files).
     CSharp,
-    /// F# (.fs, .fsx, .fsi files).
+    /// F# (.fs, .fsx, .fsi, .fsscript files).
     FSharp,
     /// Razor (.razor components, .cshtml pages and views). The C# sidecar owns
     /// it, and its Razor compiler is the only parser: there is no tree-sitter
@@ -44,7 +44,7 @@ impl LangId {
         let ext = crate::paths::extension_key(path)?;
         match ext.as_str() {
             "CS" => Some(Self::CSharp),
-            "FS" | "FSX" | "FSI" => Some(Self::FSharp),
+            "FS" | "FSX" | "FSI" | "FSSCRIPT" => Some(Self::FSharp),
             "RAZOR" | "CSHTML" => Some(Self::Razor),
             other if crate::templates::is_template_extension(other) => Some(Self::Template),
             _ => None,

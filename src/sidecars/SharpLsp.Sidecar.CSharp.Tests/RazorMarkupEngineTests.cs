@@ -120,9 +120,7 @@ public sealed class RazorMarkupEngineTests : IClassFixture<RazorFixture>
         // No solution yet: the edit waits, and the load replays it. [RAZOR-ARCHITECTURE-DOCUMENTS]
         Assert.False((await manager.UpdateDocumentTextAsync(Board, edited)).IsError);
         Assert.Null(await manager.FindRazorMarkupAsync(Board, default));
-#pragma warning disable CS0618 // OpenAsync remains the real workspace-loading boundary
         var open = await manager.OpenAsync(_fixture.SolutionPath);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", error => error));
 
         var markup = await manager.FindRazorMarkupAsync(Board, default);

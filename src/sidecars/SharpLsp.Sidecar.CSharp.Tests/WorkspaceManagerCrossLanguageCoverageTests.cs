@@ -105,9 +105,7 @@ public sealed class WorkspaceManagerCrossLanguageCoverageTests : IDisposable
     public async Task Loading_a_CSharp_project_that_references_FSharp_resolves_the_FSharp_type()
     {
         using var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var open = await manager.OpenAsync(_appCsprojPath);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
         Assert.True(manager.IsLoaded, "cross-language workspace must load");
 
@@ -159,9 +157,7 @@ public sealed class WorkspaceManagerCrossLanguageCoverageTests : IDisposable
         BuildProject(appCsproj);
 
         using var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var open = await manager.OpenAsync(appCsproj);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
         Assert.True(manager.IsLoaded, "a solution with a multi-targeted F# project must load");
 

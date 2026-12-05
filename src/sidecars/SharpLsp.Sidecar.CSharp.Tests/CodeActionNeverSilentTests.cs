@@ -160,9 +160,7 @@ public sealed class CodeActionNeverSilentTests : IDisposable
     private async Task<WorkspaceManager> OpenLoadedAsync()
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Exercise the real solution-loading boundary
         var opened = await manager.OpenAsync(_csprojPath);
-#pragma warning restore CS0618
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
         Assert.True(manager.IsLoaded, "workspace must be loaded to resolve actions");
         return manager;

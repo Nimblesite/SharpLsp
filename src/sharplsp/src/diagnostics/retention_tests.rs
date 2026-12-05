@@ -94,3 +94,89 @@ fn a_reopened_document_never_reuses_a_closed_generation() {
         "nothing stale published"
     );
 }
+
+/// On the push path, a superseding edit immediately cancels the in-flight
+/// `workspace/diagnostics` request for the previous generation so bursts of
+/// edits never queue stale FCS checks behind each other (#681).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn superseding_push_generation_cancels_in_flight_diagnostics_check() {
+    use crate::sidecar::protocol::Envelope;
+    use crate::sidecar::transport::FramedTransport;
+    use std::time::Duration;
+
+    let (host, peer) = tokio::io::duplex(64 * 1024);
+    let manager = Arc::new(SidecarManager::connected_to_stream_for_tests(host).await);
+    let mut compiler = FramedTransport::from_stream(peer);
+    let mut notices = compiler.take_notifications().unwrap();
+    let (sender, receiver) = crossbeam_channel::unbounded();
+    let uri: Uri = "file:///tmp/slsp-burst/F39.fs".parse().unwrap();
+
+    // Edit 1 starts a background push check; wait until the compiler sees it.
+    request_in_background(
+        &tokio::runtime::Handle::current(),
+        Arc::clone(&manager),
+        sender.clone(),
+        uri.clone(),
+        "/tmp/slsp-burst/F39.fs".to_string(),
+    );
+    let first = tokio::time::timeout(Duration::from_secs(5), compiler.read_envelope())
+        .await
+        .expect("compiler receives edit 1 check")
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.method.as_deref(), Some("workspace/diagnostics"));
+
+    // Edit 2 supersedes edit 1 while edit 1 is still checking: the compiler
+    // MUST receive a cancellation frame for edit 1's request id.
+    request_in_background(
+        &tokio::runtime::Handle::current(),
+        Arc::clone(&manager),
+        sender.clone(),
+        uri.clone(),
+        "/tmp/slsp-burst/F39.fs".to_string(),
+    );
+    let cancel = tokio::time::timeout(Duration::from_secs(2), notices.recv())
+        .await
+        .expect("#681: superseding edit must cancel the in-flight push diagnostic")
+        .unwrap();
+    assert_eq!(
+        cancel.method.as_deref(),
+        Some("$/cancelRequest"),
+        "expected cancellation frame, got {cancel:?}"
+    );
+    let cancelled_id: u32 = rmp_serde::from_slice(&cancel.payload).unwrap();
+    assert_eq!(Some(cancelled_id), first.id, "cancels edit 1's check");
+
+    // Compiler finishes edit 1 as cancelled, then serves edit 2 cleanly.
+    let err_reply = Envelope {
+        id: first.id,
+        method: None,
+        payload: Vec::new(),
+        error: Some("cancelled".to_string()),
+    };
+    compiler.write_envelope(&err_reply).await.unwrap();
+
+    let second = tokio::time::timeout(Duration::from_secs(5), compiler.read_envelope())
+        .await
+        .expect("compiler receives edit 2 check")
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.method.as_deref(), Some("workspace/diagnostics"));
+    let empty: Vec<()> = Vec::new();
+    let ok_reply = Envelope {
+        id: second.id,
+        method: None,
+        payload: rmp_serde::to_vec(&empty).unwrap(),
+        error: None,
+    };
+    compiler.write_envelope(&ok_reply).await.unwrap();
+
+    let published = receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("edit 2 publishes diagnostics");
+    match published {
+        Message::Notification(n) => assert_eq!(n.method, "textDocument/publishDiagnostics"),
+        other => panic!("expected publishDiagnostics, got {other:?}"),
+    }
+    clear(&sender, uri).unwrap();
+}

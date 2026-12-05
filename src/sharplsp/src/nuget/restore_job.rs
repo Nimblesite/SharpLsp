@@ -22,7 +22,7 @@ pub(crate) type Engines<'a> = [Option<&'a Arc<SidecarManager>>; 2];
 /// Spawn a background `dotnet restore` for `target` and stream its phases.
 /// "Started" is sent synchronously so the UI reacts before the task is scheduled.
 pub(super) fn spawn_restore(
-    runtime: &tokio::runtime::Runtime,
+    handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
     target: &types::NuGetTarget,
     modified_files: Vec<String>,
@@ -38,10 +38,14 @@ pub(super) fn spawn_restore(
     }
     .cloned();
     let project = target.path.clone();
+    // The project file just changed on disk: invalidate the cached audit scan
+    // now so any concurrent scan waits behind this restore's lane lock instead
+    // of serving pre-edit findings (#651).
+    super::vulnerability::invalidate_restored(&project);
     let sender_for_refresh = sender.clone();
-    let handle = runtime.handle().clone();
+    let refresh_handle = handle.clone();
     send_restore_progress(&sender, &target_id, types::RestorePhase::Started, None);
-    drop(runtime.spawn(async move {
+    drop(handle.spawn(async move {
         send_restore_progress(
             &sender,
             &target_id,
@@ -51,7 +55,11 @@ pub(super) fn spawn_restore(
         let (phase, message) = match (target_dir, lane) {
             (Some(dir), Ok(lane)) => {
                 let _restoring = lane.lock().await;
-                run_restore(&dir, &target_id).await
+                let outcome = run_restore(&dir, &target_id).await;
+                if matches!(outcome.0, types::RestorePhase::Succeeded) {
+                    super::vulnerability::invalidate_restored(&project);
+                }
+                outcome
             }
             _ => (
                 types::RestorePhase::Failed,
@@ -59,12 +67,11 @@ pub(super) fn spawn_restore(
             ),
         };
         if matches!(phase, types::RestorePhase::Succeeded) {
-            super::vulnerability::invalidate_restored(&project);
             // A project's audit also decides what its props files report: a
             // finding anchors on whichever file declares the version.
             for audited in super::vulnerability::audited_files(&project) {
                 crate::diagnostics::publish_after_restore(
-                    &handle,
+                    &refresh_handle,
                     &sender_for_refresh,
                     owner.as_ref(),
                     &audited,
@@ -75,26 +82,48 @@ pub(super) fn spawn_restore(
     }));
 }
 
+/// How long one `dotnet restore` may run before it is abandoned and killed:
+/// an unreachable feed must not hold a project's lane or leak a child forever.
+const RESTORE_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
+
 /// Run `dotnet restore` in `dir` and classify its outcome as a final phase.
 async fn run_restore(dir: &std::path::Path, target_id: &str) -> (types::RestorePhase, String) {
     let mut command = tokio::process::Command::new("dotnet");
     let _ = command.arg("restore").current_dir(dir);
     crate::utils::hide_console_window_tokio(&mut command);
-    match command.output().await {
-        Ok(output) if output.status.success() => {
+    run_bounded(command, target_id, RESTORE_TIMEOUT).await
+}
+
+/// Run `command` with `kill_on_drop(true)` and a hard `timeout`, classifying
+/// success, non-zero exit, timeout, and spawn error as a [`types::RestorePhase`].
+async fn run_bounded(
+    mut command: tokio::process::Command,
+    target_id: &str,
+    timeout: std::time::Duration,
+) -> (types::RestorePhase, String) {
+    let _ = command.kill_on_drop(true);
+    match tokio::time::timeout(timeout, command.output()).await {
+        Ok(Ok(output)) if output.status.success() => {
             info!("nuget restore succeeded for {target_id}");
             (
                 types::RestorePhase::Succeeded,
                 "Restore succeeded".to_owned(),
             )
         }
-        Ok(output) => {
+        Ok(Ok(output)) => {
             error!(target_id, exit_code = ?output.status.code(), "NuGet restore failed");
             (types::RestorePhase::Failed, failure_output(output))
         }
-        Err(err) => {
+        Ok(Err(err)) => {
             error!("nuget restore spawn failed for {target_id}: {err}");
             (types::RestorePhase::Failed, format!("spawn failed: {err}"))
+        }
+        Err(_) => {
+            error!(target_id, ?timeout, "NuGet restore timed out");
+            (
+                types::RestorePhase::Failed,
+                format!("dotnet restore timed out after {timeout:?}"),
+            )
         }
     }
 }
@@ -134,5 +163,40 @@ fn send_restore_progress(
     };
     if let Err(err) = sender.send(Message::Notification(notification)) {
         error!("failed to send restoreProgress notification: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn run_bounded_kills_a_hung_process_and_reports_timeout() {
+        let mut command = if cfg!(windows) {
+            let mut cmd = tokio::process::Command::new("ping");
+            let _ = cmd.args(["-n", "60", "127.0.0.1"]);
+            cmd
+        } else {
+            let mut cmd = tokio::process::Command::new("sleep");
+            let _ = cmd.arg("60");
+            cmd
+        };
+        let _ = command.stdout(std::process::Stdio::null());
+        let budget = Duration::from_millis(150);
+        let started = Instant::now();
+
+        let (phase, message) = run_bounded(command, "hung-project", budget).await;
+
+        assert!(matches!(phase, types::RestorePhase::Failed));
+        assert!(
+            message.contains("timed out"),
+            "expected timeout message, got: {message}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "bounded restore must not wait for the 60s child"
+        );
     }
 }
