@@ -79,6 +79,13 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
     if code_actions::command::dispatch(&req, runtime, sidecars, ctx.vfs, sender) {
         return Ok(());
     }
+    // Vulnerable-package fixes and fix-all run off the request loop (#651, #650).
+    if nuget::vulnerability::fix_all::dispatch(&req, runtime, sidecars, ctx.vfs, sender) {
+        return Ok(());
+    }
+    if nuget::vulnerability::command::dispatch(&req, runtime, sidecars, sender) {
+        return Ok(());
+    }
     let (id, method) = (req.id.clone(), req.method.clone());
     let document_uri = request_document_uri(&req.params);
     let result = route(req, ctx);

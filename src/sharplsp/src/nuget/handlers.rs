@@ -93,42 +93,47 @@ pub fn handle_install(
     req: Request,
     runtime: &tokio::runtime::Runtime,
     sender: Sender<Message>,
-    [csharp, fsharp]: Engines<'_>,
+    engines: Engines<'_>,
 ) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/install");
     let params: types::InstallParams = serde_json::from_value(req.params)?;
+    runtime.block_on(install_async(params, runtime.handle(), sender, engines))
+}
+
+/// Async form of [`handle_install`] for off-loop tasks (#651).
+pub(super) async fn install_async(
+    params: types::InstallParams,
+    handle: &tokio::runtime::Handle,
+    sender: Sender<Message>,
+    [csharp, fsharp]: Engines<'_>,
+) -> Result<serde_json::Value> {
     let target = resolve_target(params.target, params.project_path.clone())?;
-    update::ensure_current(
-        runtime,
+    update::ensure_current_async(
         &target,
         &params.package_id,
         params.expected_version.as_deref(),
         params.expected_requested_version.as_deref(),
-    )?;
+    )
+    .await?;
 
     let Some(sidecar) = csharp else {
         return no_editor_response();
     };
-    let response = apply_install(
-        sidecar,
-        runtime,
-        &target,
-        &params.package_id,
-        &params.version,
-    )?;
+    let response =
+        apply_install_async(sidecar, &target, &params.package_id, &params.version).await?;
 
-    finish_with_restore(response, runtime, sender, &target, [csharp, fsharp])
+    finish_with_restore(response, handle, sender, &target, [csharp, fsharp])
 }
 
 /// Pin `package_id` at `version` as a central `PackageVersion` alone, then
 /// restore. Under `CentralPackageTransitivePinningEnabled` that overrides the
 /// version a transitive package resolves to, with no reference in the project.
 /// [PKG-VULN-FIX] [NUGET-XML-DOM]
-pub fn pin_centrally(
+pub(super) async fn pin_centrally_async(
     project_path: &str,
     package_id: &str,
     version: &str,
-    runtime: &tokio::runtime::Runtime,
+    handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
     [csharp, fsharp]: Engines<'_>,
 ) -> Result<serde_json::Value> {
@@ -142,14 +147,14 @@ pub fn pin_centrally(
     };
     let props = props.to_string_lossy().to_string();
     let element = edit::PackageElement::Version;
-    let outcome = edit::add_package(sidecar, runtime, &props, package_id, version, element)?;
+    let outcome = edit::add_package_async(sidecar, &props, package_id, version, element).await?;
     let response = types::PackageEditResponse {
         success: true,
         message: outcome.message,
         modified_files: outcome.modified.then_some(props).into_iter().collect(),
     };
     let target = types::NuGetTarget::from_project_path(project_path);
-    finish_with_restore(response, runtime, sender, &target, [csharp, fsharp])
+    finish_with_restore(response, handle, sender, &target, [csharp, fsharp])
 }
 
 /// Install `package_id` at `version` into the project at `project_path` for an
@@ -164,8 +169,14 @@ pub fn install_into_project(
     version: &str,
 ) -> Result<types::PackageEditResponse> {
     let target = types::NuGetTarget::from_project_path(project_path);
-    let response = apply_install(sidecar, runtime, &target, package_id, version)?;
-    restore_if_modified(&response, runtime, sender, &target, [Some(sidecar), None]);
+    let response = runtime.block_on(apply_install_async(sidecar, &target, package_id, version))?;
+    restore_if_modified(
+        &response,
+        runtime.handle(),
+        sender,
+        &target,
+        [Some(sidecar), None],
+    );
     Ok(response)
 }
 
@@ -186,7 +197,13 @@ pub fn handle_uninstall(
     };
     let response = apply_uninstall(sidecar, runtime, &target, &params.package_id)?;
 
-    finish_with_restore(response, runtime, sender, &target, [csharp, fsharp])
+    finish_with_restore(
+        response,
+        runtime.handle(),
+        sender,
+        &target,
+        [csharp, fsharp],
+    )
 }
 
 /// Message returned when no C# sidecar is available to perform an `MSBuild`
@@ -283,7 +300,7 @@ pub fn handle_consolidate(
     if !params.dry_run && !response.modified_files.is_empty() {
         let target = types::NuGetTarget::from_project_path(&params.solution_path);
         spawn_restore(
-            runtime,
+            runtime.handle(),
             sender,
             &target,
             response.modified_files.clone(),
@@ -297,26 +314,26 @@ pub fn handle_consolidate(
 /// response. Shared tail of `handle_install` and `handle_uninstall`.
 fn finish_with_restore(
     response: types::PackageEditResponse,
-    runtime: &tokio::runtime::Runtime,
+    handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
     target: &types::NuGetTarget,
     engines: Engines<'_>,
 ) -> Result<serde_json::Value> {
-    restore_if_modified(&response, runtime, sender, target, engines);
+    restore_if_modified(&response, handle, sender, target, engines);
     Ok(serde_json::to_value(response)?)
 }
 
 /// Restore in the background when an edit succeeded and changed files.
 fn restore_if_modified(
     response: &types::PackageEditResponse,
-    runtime: &tokio::runtime::Runtime,
+    handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
     target: &types::NuGetTarget,
     engines: Engines<'_>,
 ) {
     if response.success && !response.modified_files.is_empty() {
         spawn_restore(
-            runtime,
+            handle,
             sender,
             target,
             response.modified_files.clone(),
@@ -375,9 +392,8 @@ fn list_props_packages(path: &str) -> Result<Vec<types::InstalledPackageInfo>> {
 }
 
 /// Apply install by delegating the XML mutation to the C# sidecar.
-fn apply_install(
+async fn apply_install_async(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
     target: &types::NuGetTarget,
     package_id: &str,
     version: &str,
@@ -387,12 +403,11 @@ fn apply_install(
     }
 
     let element = pick_install_element(target);
-    let outcome = edit::add_package(sidecar, runtime, &target.path, package_id, version, element)?;
+    let outcome =
+        edit::add_package_async(sidecar, &target.path, package_id, version, element).await?;
 
     let mut modified = modified_target(outcome.modified, target);
-    modified.extend(pin_cpm_version(
-        sidecar, runtime, target, package_id, version, element,
-    )?);
+    modified.extend(pin_cpm_version_async(sidecar, target, package_id, version, element).await?);
 
     Ok(types::PackageEditResponse {
         success: true,
@@ -404,9 +419,8 @@ fn apply_install(
 /// Under central package management the project reference carries no version,
 /// so the version is pinned in `Directory.Packages.props`; returns that file
 /// when the pin changed it.
-fn pin_cpm_version(
+async fn pin_cpm_version_async(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
     target: &types::NuGetTarget,
     package_id: &str,
     version: &str,
@@ -419,14 +433,14 @@ fn pin_cpm_version(
         return Ok(None);
     };
     let props = props_path.to_string_lossy().to_string();
-    let outcome = edit::add_package(
+    let outcome = edit::add_package_async(
         sidecar,
-        runtime,
         &props,
         package_id,
         version,
         edit::PackageElement::Version,
-    )?;
+    )
+    .await?;
     Ok(outcome.modified.then_some(props))
 }
 

@@ -22,7 +22,7 @@ pub(crate) type Engines<'a> = [Option<&'a Arc<SidecarManager>>; 2];
 /// Spawn a background `dotnet restore` for `target` and stream its phases.
 /// "Started" is sent synchronously so the UI reacts before the task is scheduled.
 pub(super) fn spawn_restore(
-    runtime: &tokio::runtime::Runtime,
+    handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
     target: &types::NuGetTarget,
     modified_files: Vec<String>,
@@ -38,10 +38,14 @@ pub(super) fn spawn_restore(
     }
     .cloned();
     let project = target.path.clone();
+    // The project file just changed on disk: invalidate the cached audit scan
+    // now so any concurrent scan waits behind this restore's lane lock instead
+    // of serving pre-edit findings (#651).
+    super::vulnerability::invalidate_restored(&project);
     let sender_for_refresh = sender.clone();
-    let handle = runtime.handle().clone();
+    let refresh_handle = handle.clone();
     send_restore_progress(&sender, &target_id, types::RestorePhase::Started, None);
-    drop(runtime.spawn(async move {
+    drop(handle.spawn(async move {
         send_restore_progress(
             &sender,
             &target_id,
@@ -51,7 +55,11 @@ pub(super) fn spawn_restore(
         let (phase, message) = match (target_dir, lane) {
             (Some(dir), Ok(lane)) => {
                 let _restoring = lane.lock().await;
-                run_restore(&dir, &target_id).await
+                let outcome = run_restore(&dir, &target_id).await;
+                if matches!(outcome.0, types::RestorePhase::Succeeded) {
+                    super::vulnerability::invalidate_restored(&project);
+                }
+                outcome
             }
             _ => (
                 types::RestorePhase::Failed,
@@ -59,12 +67,11 @@ pub(super) fn spawn_restore(
             ),
         };
         if matches!(phase, types::RestorePhase::Succeeded) {
-            super::vulnerability::invalidate_restored(&project);
             // A project's audit also decides what its props files report: a
             // finding anchors on whichever file declares the version.
             for audited in super::vulnerability::audited_files(&project) {
                 crate::diagnostics::publish_after_restore(
-                    &handle,
+                    &refresh_handle,
                     &sender_for_refresh,
                     owner.as_ref(),
                     &audited,

@@ -154,7 +154,7 @@ impl LspClient {
         }
     }
 
-    fn send(&mut self, msg: &Value) {
+    pub fn send(&mut self, msg: &Value) {
         let body = serde_json::to_string(msg).unwrap();
         let header = format!("Content-Length: {}\r\n\r\n", body.len());
         let stdin = self.stdin.as_mut().expect("stdin closed");
