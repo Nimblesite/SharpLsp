@@ -42,13 +42,13 @@ type OracleInput = (&'static str, Option<&'static str>);
 /// The `CooperativeAnalyzer` the C# fixture compiles targets
 /// `$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll` — the SDK's
 /// Roslyn. The C# sidecar bundles Roslyn 5.6.0 (Directory.Build.props), and the
-/// repo `global.json` pins the SDK that ships exactly that Roslyn (10.0.303),
+/// repo `src/global.json` pins the SDK that ships exactly that Roslyn (10.0.303),
 /// guarded by `Repo_pinned_sdk_ships_exactly_the_bundled_roslyn`. A fixture temp
 /// dir lives OUTSIDE the repo, so `dotnet` would otherwise resolve the NEWEST
 /// installed SDK; on CI that is 10.0.401 (Roslyn 5.9.0), whose analyzer assembly
 /// `AnalyzerFileReference.GetAnalyzers` then silently refuses to load.
 /// [DIST-RUNTIME-ACQUIRE] [DIAG-ANALYSIS-CANCELLATION]
-const SDK_PIN: &str = include_str!("../../../../../global.json");
+const SDK_PIN: &str = include_str!("../../../../global.json");
 
 pub struct Fixture {
     directory: tempfile::TempDir,

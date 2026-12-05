@@ -103,7 +103,7 @@ pub fn open_fixture_file(client: &mut LspClient, root: &Path, relative: &str) ->
 /// installed SDK, whose Razor generator can need a newer Roslyn than the sidecar
 /// bundles. [RAZOR-TESTING]
 fn keep_sdk_pin(destination: &Path) {
-    let pin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../global.json");
+    let pin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../global.json");
     let _ = std::fs::copy(&pin, destination.join("global.json"))
         .expect("copy the repository's global.json into the Razor fixture");
 }
