@@ -19,6 +19,7 @@ one branch → join or set the SHARED deadline on TMC → loop { choose → do �
 🛑 **No full suite before the release.** ❌ `make ci`, `make test` or any whole-repo suite or lint run until `/release` starts at `/ci-prep`; it runs there once, for everyone's work. Before that, run only the tests and checks related to your item.
 🛑 **Sync is mandatory.** Every factory agent works to the SAME deadline and no one starts the release until all are DONE. TMC is the only source of that truth: ❌ private deadlines, ❌ releasing alone.
 🛑 **Same factory ID only.** A factory is one working tree on one branch, identified by its factory ID `<F>` (step 1). Any agent with a different factory ID, or none, MUST be EXCLUDED from all factory conversation on TMC: never message it about the factory, never read or answer its factory messages, never wait on it, never put it on the roster.
+🛑 **Leave the machine clean.** Watch CPU and memory (`ps -Ao pid,pcpu,rss,etime,command -r | head`): kill your own stray processes (dev servers, watchers, test runners, emulators, hung builds) the moment they're no longer needed. Delete the scratch files, folders and build output you made once you're done with them. ❌ killing or deleting anything another agent owns.
 
 ## 📈 Goal: higher software quality
 
@@ -56,6 +57,7 @@ Each turn:
 4. **Check once when done:** the tests that cover the code you touched, plus build, format and lint of the touched crate or package. Fix red, rerun only what failed, commit locally. ❌ weakened, skipped or deleted tests.
 5. **Push:** Push committed work; a branch push never needs `make ci`.
 6. **Log:** one line in `target/factory/log.md`: item, SHA, `done` or `parked: <why>`.
+7. **Clean up:** kill the processes this item started and delete its temporary files and folders; check `df -h .` and CPU before the next item.
 
 Park an item that won't finish in ~2 hours or needs a user decision: commit what passes, patch the rest to `target/parked/`, comment its state on the issue, unclaim it. Physically blocked → iMessage the user, keep going.
 
@@ -64,7 +66,7 @@ Park an item that won't finish in ~2 hours or needs a user decision: commit what
 All agents, at the deadline:
 
 1. Finish the current item if within ~30 minutes; otherwise park it. Never start a new item.
-2. Release your file locks and claims (`gh issue edit <n> --remove-assignee @me`, drop `(in progress)` from plans).
+2. Release your file locks and claims (`gh issue edit <n> --remove-assignee @me`, drop `(in progress)` from plans). Kill your stray processes and delete your temporary files.
 3. Send the captain "FACTORY[<F>] DONE <name> <last SHA>", or "FACTORY[<F>] DONE <name> none".
 
 Captain:
