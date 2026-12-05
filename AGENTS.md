@@ -8,6 +8,10 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 1. **Fix the .NET developer experience.** Surpass Visual Studio, Rider and C# Dev Kit with no proprietary dependencies, licenses or lock-in
 2. 🦔 **F# is first-class.** F# ahead of C# on every new feature; never the back seat
 
+# 📈 Quality mandate
+- 🎯 **The goal is HIGHER SOFTWARE QUALITY.** Every work session pushes at least one of: delete dead and duplicate code; dial static analysis strictness up; sync specs, plans, tests, code and docs and remove contradictions; answer user sentiment in GitHub issues; profile and speed up hot paths; refactor toward this file's code rules; cut CI runtime; cut cloud, Supabase, GitHub and AI spend; update tools and packages
+- 📈 …and: raise test coverage; raise mutation score with more assertions and input permutations; ratchet formal verification up wherever it applies; finish unfinished work; fix UI/UX issues; simplify and clarify website docs and messaging; tune web content for SEO (Google Trends) and keep page metadata current
+
 # 🔁 Workflow
 
 - 🏷️ **TMC names = repo + harness + number** (`SharpLspClaude1`, `SharpLspCodex1`, `SharpLspPi1`): anyone reading TMC must see which repo and which harness an agent is. Register under that name; ❌ names without both
