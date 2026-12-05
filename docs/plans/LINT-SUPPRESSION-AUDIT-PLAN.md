@@ -7,6 +7,14 @@ Every lint suppression in SharpLsp is either removed with the code fixed, or kep
 - [x] F#: `#nowarn` (1 site audited and justified; 0 `.fsproj` `NoWarn`)
 - [x] TypeScript: `eslint-disable` (6 → 3; remaining 3 audited and justified)
 
+## C# log
+
+- Non-test production code audited (2026-12-06, branch `factory-skills`):
+  - `#pragma warning disable`: **1 → 0** hand-written (removed stale `CS0618` around `OpenAsync` in `src/sidecars/SharpLsp.Sidecar.CSharp/CSharpSidecar.cs:511` — `OpenAsync` is no longer `[Obsolete]`). Only generated `FixAllRules.g.cs` (`CS1591`) remains.
+  - `[SuppressMessage]`: **9** total, all in `SharpLsp.Sidecar.Common`, all justified (8 `CA2000` ownership transfer via `Result`/factory with `try`/`catch` dispose on error in `IpcConnection.cs`, `ProcessContainment.cs`, `ParentProcessWatchdog.cs`; 1 `CA1819` in `Envelope.cs` for MessagePack `byte[]`).
+  - `.csproj` `NoWarn`: **1** non-test (`SharpLsp.Sidecar.CSharp.csproj:23` `NU1903` for transitive MSBuild advisory GHSA-h4j7-5rxr-p4wc); test `.csproj` files carry `CA1707;CS1591`.
+- Remaining for C#: test-project `#pragma warning disable` sites (~390+, including 22 stale `CS0618` for `OpenAsync` and test-only `CA2007`/`CA1515`/`RS1035`/`IDE0058`).
+
 ## Rust log
 
 ### Step 1 — inventory (2025-12-04, branch `fix/661-sidecar-memory-and-quiet-logs`)
