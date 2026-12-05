@@ -20,8 +20,14 @@ use tracing::debug;
 
 use super::warm_up::WARM_UP;
 
-/// Requests nobody waits on, which other requests preempt.
-const BACKGROUND: &[&str] = &["textDocument/codeLens", WARM_UP];
+/// Requests nobody waits on, which interactive `textDocument/*` requests
+/// preempt (#504, #513, #681).
+const BACKGROUND: &[&str] = &[
+    "textDocument/codeLens",
+    WARM_UP,
+    "workspace/diagnostics",
+    "workspace/diagnostics/project",
+];
 
 /// Requests the host sends on its own schedule: they never preempt a warm-up,
 /// which would otherwise never finish.

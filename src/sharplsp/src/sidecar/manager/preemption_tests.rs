@@ -136,3 +136,73 @@ async fn an_arriving_request_preempts_the_lens_before_its_first_exchange() -> Re
     anyhow::ensure!(preliminary.await?? == b"handed", "answered in its turn");
     Ok(())
 }
+
+/// Interactive hover preempts in-flight `workspace/diagnostics` and
+/// `workspace/diagnostics/project`, polling never does, and shutdown cancels an
+/// in-flight diagnostic check instead of stalling (#681).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_interactive_request_preempts_in_flight_diagnostics_and_shutdown_cancels_them()
+-> Result<()> {
+    let (manager, mut compiler) = Compiler::attach(None).await?;
+    for method in ["workspace/diagnostics", "workspace/diagnostics/project"] {
+        let client = CancellationToken::new();
+        let held = {
+            let manager = Arc::clone(&manager);
+            let client = client.clone();
+            tokio::spawn(async move {
+                manager
+                    .request_cancellable(method, Vec::new(), Some(&client))
+                    .await
+            })
+        };
+        let in_flight = compiler.request(method).await?;
+        preempts(&manager, &mut compiler, "textDocument/hover", &in_flight).await?;
+        assert_preempted(held, &client).await?;
+    }
+
+    // Polling waits behind diagnostics instead of preempting them.
+    let client = CancellationToken::new();
+    let held = {
+        let manager = Arc::clone(&manager);
+        let client = client.clone();
+        tokio::spawn(async move {
+            manager
+                .request_cancellable("workspace/diagnostics", Vec::new(), Some(&client))
+                .await
+        })
+    };
+    let in_flight = compiler.request("workspace/diagnostics").await?;
+    polling_waits(&manager, &mut compiler, &in_flight, b"diags").await?;
+    anyhow::ensure!(
+        held.await?? == b"diags",
+        "polling did not preempt diagnostics"
+    );
+
+    // Shutdown cancels an in-flight diagnostic check and gets acknowledged.
+    let held = {
+        let manager = Arc::clone(&manager);
+        tokio::spawn(async move {
+            manager
+                .request_cancellable("workspace/diagnostics", Vec::new(), None)
+                .await
+        })
+    };
+    let in_flight = compiler.request("workspace/diagnostics").await?;
+    let stopping = {
+        let manager = Arc::clone(&manager);
+        tokio::spawn(async move { manager.shutdown().await })
+    };
+    compiler.cancels(&in_flight).await?;
+    compiler.answer(&in_flight, b"").await?;
+    let shutdown_req = compiler.request("shutdown").await?;
+    anyhow::ensure!(
+        shutdown_req.method.as_deref() == Some("shutdown"),
+        "expected shutdown request"
+    );
+    compiler
+        .answer(&shutdown_req, &rmp_serde::to_vec("ok")?)
+        .await?;
+    stopping.await?;
+    anyhow::ensure!(held.await?.is_err(), "shutdown cancelled diagnostics");
+    Ok(())
+}

@@ -350,13 +350,13 @@ fn provisional_publication_is_converged_before_a_semantic_response() {
 fn superseded_first_push_retries_until_it_publishes() {
     let host = scripted_host(None);
     let uri: Uri = "file:///framework.cs".parse().unwrap();
-    let generation = next_generation(&uri);
+    let (generation, cancel) = begin_generation(&uri);
     let _competing = next_generation(&uri);
     let target = (host.manager, uri, "Framework.cs".to_string());
 
     let unfinished = host
         .runtime
-        .block_on(first_push(target, generation, host.sender));
+        .block_on(first_push(target, generation, cancel, host.sender));
 
     assert!(unfinished.is_none());
     assert_eq!(

@@ -10,6 +10,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use lsp_server::{Message, Notification};
 use lsp_types::{Diagnostic, NumberOrString, PublishDiagnosticsParams, Uri};
+use lspkit::sidecar::cancellation::RequestCancelled;
+use lspkit_server::CancellationToken;
 use tracing::{debug, warn};
 
 use crate::sidecar::manager::SidecarManager;
@@ -27,13 +29,18 @@ use convert::map_severity;
 use convert::{SidecarDiagnostic, to_lsp_diagnostic};
 #[cfg(test)]
 use gate::PROVISIONAL_PUBLISHED;
+#[cfg(test)]
+use gate::next_generation;
 pub use gate::published_set_is_provisional;
-use gate::{PUSH_GENERATIONS, current_generation, is_current, next_generation};
+use gate::{PUSH_GENERATIONS, begin_generation, current_generation, is_current};
 pub use membership::reconcile;
 pub(crate) use restored::publish_after_restore;
 
 /// Delay between retries of a failed push fetch. [DIAG-PUSH-GATE]
 const PUSH_RETRY_DELAY: Duration = Duration::from_secs(1);
+
+/// Shorter retry delay after an interactive request preempted a push fetch (#681).
+const PREEMPT_RETRY_DELAY: Duration = Duration::from_millis(150);
 
 /// Retry budget for one push generation. Generous enough to ride out a
 /// sidecar kill + respawn (backoff caps at 30s); a superseding edit ends the
@@ -67,9 +74,18 @@ pub fn request_in_background(
     file_path: String,
 ) {
     let source_tag = source_tag_for_uri(&uri);
-    let generation = next_generation(&uri);
+    let (generation, cancel) = begin_generation(&uri);
     let _handle = runtime.spawn(async move {
-        fetch_and_publish_gated(&sidecar, &sender, &uri, &file_path, &source_tag, generation).await;
+        fetch_and_publish_gated(
+            &sidecar,
+            &sender,
+            &uri,
+            &file_path,
+            &source_tag,
+            generation,
+            cancel,
+        )
+        .await;
     });
 }
 
@@ -85,8 +101,8 @@ pub fn publish_now(
     let unfinished = runtime.block_on(async {
         let mut pushes = tokio::task::JoinSet::new();
         for target in targets {
-            let generation = next_generation(&target.1);
-            let _push = pushes.spawn(first_push(target, generation, sender.clone()));
+            let (generation, cancel) = begin_generation(&target.1);
+            let _push = pushes.spawn(first_push(target, generation, cancel, sender.clone()));
         }
         still_pushing(pushes).await
     });
@@ -99,14 +115,25 @@ pub fn publish_now(
 async fn first_push(
     target: PushTarget,
     mut generation: u64,
+    mut cancel: CancellationToken,
     sender: crossbeam_channel::Sender<Message>,
 ) -> Option<PushTarget> {
     loop {
         let (sidecar, uri, file_path) = &target;
         let source_tag = source_tag_for_uri(uri);
-        match publish_once(sidecar, &sender, uri, file_path, &source_tag, generation).await {
+        match publish_once(
+            sidecar,
+            &sender,
+            uri,
+            file_path,
+            &source_tag,
+            generation,
+            Some(&cancel),
+        )
+        .await
+        {
             Ok(again) if is_current(uri, generation) => return again.then_some(target),
-            Ok(_) => generation = next_generation(uri),
+            Ok(_) => (generation, cancel) = begin_generation(uri),
             Err(err) => {
                 warn!(uri = %uri.as_str(), "Sidecar diagnostics unavailable: {err:#}");
                 return Some(target);
@@ -139,11 +166,11 @@ fn publish_if_current(
     let Some(current) = PUSH_GENERATIONS.get(uri.as_str()) else {
         return Ok(false);
     };
-    if *current != generation {
+    if current.0 != generation {
         debug!(
             uri = uri.as_str(),
             generation,
-            current = *current,
+            current = current.0,
             "Diagnostic publication superseded"
         );
         return Ok(false);
@@ -203,11 +230,32 @@ async fn fetch_and_publish_gated(
     file_path: &str,
     source_tag: &str,
     generation: u64,
+    cancel: CancellationToken,
 ) {
     for attempt in 1..=MAX_PUSH_ATTEMPTS {
-        match publish_once(sidecar, sender, uri, file_path, source_tag, generation).await {
+        match publish_once(
+            sidecar,
+            sender,
+            uri,
+            file_path,
+            source_tag,
+            generation,
+            Some(&cancel),
+        )
+        .await
+        {
             Ok(false) => return,
             Ok(true) => {}
+            Err(_) if cancel.is_cancelled() || !is_current(uri, generation) => return,
+            Err(err) if err.is::<RequestCancelled>() => {
+                debug!(
+                    uri = %uri.as_str(),
+                    attempt,
+                    "Push diagnostics preempted by interactive request; retrying"
+                );
+                tokio::time::sleep(PREEMPT_RETRY_DELAY).await;
+                continue;
+            }
             Err(err) => warn!("Sidecar diagnostics unavailable (attempt {attempt}): {err:#}"),
         }
         tokio::time::sleep(PUSH_RETRY_DELAY).await;
@@ -228,11 +276,15 @@ async fn publish_once(
     file_path: &str,
     source_tag: &str,
     generation: u64,
+    cancel: Option<&CancellationToken>,
 ) -> Result<bool> {
-    if sidecar.is_shutting_down() || !is_current(uri, generation) {
+    if sidecar.is_shutting_down()
+        || !is_current(uri, generation)
+        || cancel.is_some_and(CancellationToken::is_cancelled)
+    {
         return Ok(false);
     }
-    let diagnostics = fetch(sidecar, file_path, source_tag).await?;
+    let diagnostics = fetch_cancellable(sidecar, file_path, source_tag, cancel).await?;
     Ok(publish_provisional(sender, uri, generation, diagnostics))
 }
 
@@ -282,8 +334,9 @@ async fn publish_entered(
     uri: &Uri,
     path: &str,
 ) {
-    let (tag, generation) = (source_tag_for_path(path), next_generation(uri));
-    fetch_and_publish_gated(sidecar, sender, uri, path, tag, generation).await;
+    let tag = source_tag_for_path(path);
+    let (generation, cancel) = begin_generation(uri);
+    fetch_and_publish_gated(sidecar, sender, uri, path, tag, generation, cancel).await;
 }
 
 /// Legacy editors use the same per-document truth with generation-gated pushes.
