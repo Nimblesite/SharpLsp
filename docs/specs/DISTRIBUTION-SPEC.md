@@ -1074,7 +1074,7 @@ is a partial install. The release runs a fresh `npm ci` instead, so no restored
 
 ## [DIST-CI-DOTNET] .NET Toolchain
 
-**Required: .NET 10.** `global.json` pins the SDK, and every workflow installs that
+**Required: .NET 10.** `src/global.json` pins the SDK, and every workflow installs that
 same version; `src/build/ci/check-sdk-pin.mjs` fails `make _lint-vsix` when the two
 disagree ([DIST-RUNTIME-ACQUIRE]). All sidecar publish steps use
 `dotnet publish --no-self-contained` targeting `net10.0`.

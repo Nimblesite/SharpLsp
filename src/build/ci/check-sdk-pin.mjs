@@ -69,7 +69,7 @@ function satisfies(installed, pin) {
 /** The repository's own SDK pin. */
 function readPin() {
     const sdk = JSON.parse(
-        readFileSync(join(REPO_ROOT, "global.json"), "utf8"),
+        readFileSync(join(REPO_ROOT, "src", "global.json"), "utf8"),
     ).sdk;
     return { version: sdk.version, rollForward: sdk.rollForward ?? "latestPatch" };
 }

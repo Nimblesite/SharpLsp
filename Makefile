@@ -138,8 +138,8 @@ SUMMARISE = skipped="$$(cat $(SKIPPED_LEGS_DIR)/* 2>/dev/null)"; \
 	if [ -z "$$skipped" ]; then echo "==> $(1)"; \
 	else echo "==> Every leg that ran passed. These did NOT run on this machine:"; \
 	  printf '%s\n' "$$skipped"; fi
-MERGE_COBERTURA = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/merge-cobertura/merge-cobertura.dll,$(DOTNET) run --file src/build/coverage/merge-cobertura.cs --)
-KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/kover-line-percent/kover-line-percent.dll,$(DOTNET) run --file src/build/coverage/kover-line-percent.cs --)
+MERGE_COBERTURA = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/merge-cobertura/merge-cobertura.dll,$(DOTNET_SDK) run --file src/build/coverage/merge-cobertura.cs --)
+KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/kover-line-percent/kover-line-percent.dll,$(DOTNET_SDK) run --file src/build/coverage/kover-line-percent.cs --)
 
 # The public surface. Everything under it is an internal step or a CI leg.
 .PHONY: build ci test lint fmt clean audit setup \
@@ -165,7 +165,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
         _deploy-rust _deploy-sidecars \
         _kill _clean-rider _clean-artifacts _vscode-deps
 
-# The sidecars build against the SDK pinned in global.json ([DIST-RUNTIME-ACQUIRE]).
+# The sidecars build against the SDK pinned in src/global.json ([DIST-RUNTIME-ACQUIRE]).
 # `dotnet --list-sdks | grep '^10\.'` was never that check: a 10.0.2xx SDK passes
 # it, and then `dotnet publish` dies with a bare exit 155, because `rollForward:
 # latestPatch` does not cross SDK feature bands. So let the dotnet host evaluate
@@ -189,11 +189,20 @@ SHARPLSP_DOTNET_ROOT := $(shell \
 		/usr/local/share/dotnet "$$LOCALAPPDATA/Microsoft/dotnet" \
 		"$$ProgramFiles/dotnet"; do \
 		[ -n "$$root" ] && [ -x "$$root/dotnet$(EXE_EXT)" ] || continue; \
-		DOTNET_ROOT="$$root" "$$root/dotnet$(EXE_EXT)" --version >/dev/null 2>&1 || continue; \
+		(cd src && DOTNET_ROOT="$$root" "$$root/dotnet$(EXE_EXT)" --version) >/dev/null 2>&1 || continue; \
 		$(NATIVE_DIR) "$$root"; break; \
 	done)
 endif
 export SHARPLSP_DOTNET_ROOT
+
+# The pin lives in src/global.json, and the dotnet host only reads global.json
+# above its WORKING directory - so every recipe here, run from the repository
+# root, would otherwise get the newest installed SDK. The host resolves the pin
+# once, from src/, and recipes run that SDK's own CLI by path ([DIST-RUNTIME-ACQUIRE]).
+ifeq ($(origin SHARPLSP_DOTNET_SDK),undefined)
+SHARPLSP_DOTNET_SDK := $(if $(SHARPLSP_DOTNET_ROOT),$(shell cd src && "$(SHARPLSP_DOTNET_ROOT)/dotnet$(EXE_EXT)" --version))
+endif
+export SHARPLSP_DOTNET_SDK
 
 ifneq ($(SHARPLSP_DOTNET_ROOT),)
 export DOTNET_ROOT := $(SHARPLSP_DOTNET_ROOT)
@@ -235,15 +244,17 @@ endif
 # shell runs `/c/Program` - exit 127, and `_build-dotnet` died before it
 # compiled anything. Ubuntu cannot reproduce it: /usr/share/dotnet has no space.
 DOTNET = "$(if $(SHARPLSP_DOTNET_ROOT),$(SHARPLSP_DOTNET_ROOT)/,)dotnet$(EXE_EXT)"
+# The pinned SDK's CLI: build, test, publish, restore, run and tool commands.
+DOTNET_SDK = $(DOTNET)$(if $(SHARPLSP_DOTNET_SDK), "$(SHARPLSP_DOTNET_ROOT)/sdk/$(SHARPLSP_DOTNET_SDK)/dotnet.dll",)
 
 CHECK_DOTNET_PIN = \
 	if [ -z "$$SHARPLSP_DOTNET_ROOT" ]; then \
-		echo "ERROR: no dotnet on this machine satisfies the SDK pinned in global.json." >&2; \
+		echo "ERROR: no dotnet on this machine satisfies the SDK pinned in src/global.json." >&2; \
 		$(DOTNET) --version 2>&1 | sed 's/^/       /' >&2 || true; \
 		echo "       Install the pinned SDK with: make install-dotnet-10" >&2; \
 		exit 1; \
 	fi; \
-	echo "==> SDK: $$("$$SHARPLSP_DOTNET_ROOT/dotnet$(EXE_EXT)" --version) from $$SHARPLSP_DOTNET_ROOT"
+	echo "==> SDK: $$SHARPLSP_DOTNET_SDK from $$SHARPLSP_DOTNET_ROOT"
 
 # ── Build ─────────────────────────────────────────────────────────
 
@@ -264,10 +275,10 @@ _build-rust:
 _build-dotnet:
 	@$(CHECK_DOTNET_PIN)
 	@echo "==> Building sidecars ($(DOTNET_CFG))..."
-	$(DOTNET) publish $(SIDECAR_CS)/SharpLsp.Sidecar.CSharp.csproj --configuration $(DOTNET_CFG) $(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) --no-self-contained -p:DebugType=none -p:DebugSymbols=false $(if $(VERSION),-p:Version=$(VERSION) -p:PackageVersion=$(VERSION),) --output $(SIDECAR_CS_OUT)
-	$(DOTNET) publish $(SIDECAR_FS)/SharpLsp.Sidecar.FSharp.fsproj --configuration $(DOTNET_CFG) $(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) --no-self-contained -p:DebugType=none -p:DebugSymbols=false $(if $(VERSION),-p:Version=$(VERSION) -p:PackageVersion=$(VERSION),) --output $(SIDECAR_FS_OUT)
+	$(DOTNET_SDK) publish $(SIDECAR_CS)/SharpLsp.Sidecar.CSharp.csproj --configuration $(DOTNET_CFG) $(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) --no-self-contained -p:DebugType=none -p:DebugSymbols=false $(if $(VERSION),-p:Version=$(VERSION) -p:PackageVersion=$(VERSION),) --output $(SIDECAR_CS_OUT)
+	$(DOTNET_SDK) publish $(SIDECAR_FS)/SharpLsp.Sidecar.FSharp.fsproj --configuration $(DOTNET_CFG) $(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) --no-self-contained -p:DebugType=none -p:DebugSymbols=false $(if $(VERSION),-p:Version=$(VERSION) -p:PackageVersion=$(VERSION),) --output $(SIDECAR_FS_OUT)
 	rm -rf $(PROFILER_ENGINE_OUT)
-	$(DOTNET) publish $(PROFILER_ENGINE)/SharpLsp.Profiler.Engine.csproj --configuration $(DOTNET_CFG) --runtime $(ENGINE_RID) --self-contained false -p:DebugType=none -p:DebugSymbols=false --output $(PROFILER_ENGINE_OUT)
+	$(DOTNET_SDK) publish $(PROFILER_ENGINE)/SharpLsp.Profiler.Engine.csproj --configuration $(DOTNET_CFG) --runtime $(ENGINE_RID) --self-contained false -p:DebugType=none -p:DebugSymbols=false --output $(PROFILER_ENGINE_OUT)
 
 # [DIST-CI-ARTIFACT-TESTS] Compile product and tests together, once. Publishing
 # afterwards copies these exact Release assemblies; coverage retains their PDBs.
@@ -278,12 +289,12 @@ _build-dotnet-tests: _lint-dotnet
 # [DIST-CI-ARTIFACT-TESTS] Stage the source builder already compiled by the
 # normal FSharpLint project reference, plus the verified upstream input.
 _build-lint-source-tests: $(if $(DOTNET_TESTS_PREBUILT),,_build-dotnet-tests)
-	$(DOTNET) publish src/build/fsharp-lint-source/LintSourceBuild.fsproj --configuration $(DOTNET_CFG) --no-build --no-restore --no-self-contained -o target/lint-source-builder
+	$(DOTNET_SDK) publish src/build/fsharp-lint-source/LintSourceBuild.fsproj --configuration $(DOTNET_CFG) --no-build --no-restore --no-self-contained -o target/lint-source-builder
 	cp src/third_party/FSharpLint.Core/obj/pinned-source/upstream.tar.gz target/lint-source-builder/upstream.tar.gz
 
 _build-coverage-tools:
-	$(DOTNET) publish src/build/coverage/merge-cobertura.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/merge-cobertura
-	$(DOTNET) publish src/build/coverage/kover-line-percent.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/kover-line-percent
+	$(DOTNET_SDK) publish src/build/coverage/merge-cobertura.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/merge-cobertura
+	$(DOTNET_SDK) publish src/build/coverage/kover-line-percent.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/kover-line-percent
 
 # [DIST-VSIX-CONTENTS] The gate runs BEFORE the package, not after: `vsce ls` is
 # the same file list `vsce package` writes, so verifying the staged tree is
@@ -332,7 +343,7 @@ _rebuild-vsix-binaries:
 	node src/build/vsix/clean-sidecar-output.mjs
 	$(MAKE) _build-rust
 	$(MAKE) _build-dotnet
-	$(DOTNET) test $(SIDECAR_CS).Tests/SharpLsp.Sidecar.CSharp.Tests.csproj --configuration $(DOTNET_CFG) --filter FullyQualifiedName~Repo_pinned_sdk_ships_exactly_the_bundled_roslyn
+	$(DOTNET_SDK) test $(SIDECAR_CS).Tests/SharpLsp.Sidecar.CSharp.Tests.csproj --configuration $(DOTNET_CFG) --filter FullyQualifiedName~Repo_pinned_sdk_ships_exactly_the_bundled_roslyn
 
 # [DIST-VSIX-REBUILD] Ordered sub-makes keep clean/build/copy sequential under
 # make -j. This is the DEFAULT path: a local tree's incremental Rust and sidecar
@@ -491,8 +502,8 @@ _audit-dotnet:
 	@mkdir -p $(dir $(AUDIT_DOTNET_JSON))
 	@status=0; for project in $(AUDIT_DOTNET_TARGETS); do \
 		echo "==> dotnet list package --vulnerable $$project"; \
-		$(DOTNET) restore "$$project" --verbosity quiet && \
-		$(DOTNET) list "$$project" package --vulnerable --include-transitive --format json > $(AUDIT_DOTNET_JSON) && \
+		$(DOTNET_SDK) restore "$$project" --verbosity quiet && \
+		$(DOTNET_SDK) list "$$project" package --vulnerable --include-transitive --format json > $(AUDIT_DOTNET_JSON) && \
 		node src/build/audit/dotnet-vulnerable.mjs $(AUDIT_DOTNET_JSON) $(AUDIT_LEVEL) || status=1; \
 	done; exit $$status
 
@@ -520,7 +531,7 @@ RUST_FIXTURES_DIR = src/sharplsp/tests/fixtures
 
 _build-rust-fixtures:
 	@echo "==> Pre-building the Rust e2e fixture apps..."
-	@set -e; for app in $(RUST_FIXTURE_APPS); do $(DOTNET) build $(RUST_FIXTURES_DIR)/$$app -c Release --nologo -v q; done
+	@set -e; for app in $(RUST_FIXTURE_APPS); do $(DOTNET_SDK) build $(RUST_FIXTURES_DIR)/$$app -c Release --nologo -v q; done
 
 _archive-rust-fixtures: _build-rust-fixtures
 	mkdir -p target
@@ -763,7 +774,7 @@ _test-rider:
 _test-dotnet: $(if $(VSIX_PREBUILT),,_build-dotnet)
 	@echo "==> Running .NET sidecar tests..."
 	@rm -rf target/coverage-dotnet
-	$(DOTNET) test $(SIDECAR_SLN) --configuration $(DOTNET_CFG) \
+	$(DOTNET_SDK) test $(SIDECAR_SLN) --configuration $(DOTNET_CFG) \
 		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) \
 		--collect:"XPlat Code Coverage" \
 		--results-directory target/coverage-dotnet \
@@ -793,11 +804,11 @@ DOTNET_WIN_FSHARP_FILTER = FullyQualifiedName~SharpLsp.Sidecar.FSharp.Tests.FSha
 
 _test-dotnet-win-transport:
 	@echo "==> Running win32 named-pipe transport tests..."
-	$(DOTNET) test $(SIDECAR_COMMON_TESTS) --configuration $(DOTNET_CFG) \
+	$(DOTNET_SDK) test $(SIDECAR_COMMON_TESTS) --configuration $(DOTNET_CFG) \
 		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) \
 		--filter "$(DOTNET_WIN_TRANSPORT_FILTER)" \
 		--blame-hang-timeout 2min --blame-hang-dump-type none
-	$(DOTNET) test $(SIDECAR_FS).Tests/SharpLsp.Sidecar.FSharp.Tests.fsproj --configuration $(DOTNET_CFG) \
+	$(DOTNET_SDK) test $(SIDECAR_FS).Tests/SharpLsp.Sidecar.FSharp.Tests.fsproj --configuration $(DOTNET_CFG) \
 		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) \
 		--filter "$(DOTNET_WIN_FSHARP_FILTER)" \
 		--blame-hang-timeout 2min --blame-hang-dump-type none
@@ -900,7 +911,7 @@ _check-memory-invariants:
 # like `/p:...` on Windows (strips the `/`, MSBuild then reads it as a project
 # path and fails with MSB1008). Dash-form behaves identically on all platforms.
 _lint-dotnet:
-	$(DOTNET) build $(SIDECAR_SLN) --configuration $(DOTNET_CFG) -warnaserror \
+	$(DOTNET_SDK) build $(SIDECAR_SLN) --configuration $(DOTNET_CFG) -warnaserror \
 		-p:UseSharedCompilation=false -nodeReuse:false -maxcpucount:1
 
 # [DIAG-HYGIENE-GUARD] The repository's own Problems panel stays empty: the host
@@ -909,7 +920,7 @@ _lint-dotnet:
 # references its compilers read; the host and sidecars are the ones already
 # built (PREBUILT=1 in CI, where they are downloaded artifacts).
 _check-workspace-diagnostics: $(if $(PREBUILT),,_build-rust _build-dotnet)
-	$(DOTNET) build $(SIDECAR_SLN) --nologo -v q
+	$(DOTNET_SDK) build $(SIDECAR_SLN) --nologo -v q
 	$(RUST_E2E_SIDECARS) node src/build/ci/workspace-diagnostics.mjs --server $(BINARY) --list
 
 # ── Format ───────────────────────────────────────────────────────
@@ -927,8 +938,8 @@ _fmt-vsix:
 	cd $(VSCODE_DIR) && npx prettier --write 'src/**/*.ts'
 
 _fmt-dotnet:
-	cd $(dir $(SIDECAR_SLN)) && $(DOTNET) csharpier format .
-	$(DOTNET) format $(SIDECAR_SLN)
+	cd $(dir $(SIDECAR_SLN)) && $(DOTNET_SDK) csharpier format .
+	$(DOTNET_SDK) format $(SIDECAR_SLN)
 
 # ── Screenshots ───────────────────────────────────────────────────
 
@@ -1301,8 +1312,8 @@ setup:
 	cargo install cargo-llvm-cov || true
 	cargo install cargo-audit --locked || true
 	npm install --prefix $(VSCODE_DIR)
-	$(DOTNET) restore $(SIDECAR_SLN)
-	cd $(dir $(SIDECAR_SLN)) && $(DOTNET) tool restore
+	$(DOTNET_SDK) restore $(SIDECAR_SLN)
+	cd $(dir $(SIDECAR_SLN)) && $(DOTNET_SDK) tool restore
 	@echo "==> Setup complete. Run 'make ci' to validate."
 
 # ── .NET 10 SDK + Runtime install/uninstall ───────────────────────
