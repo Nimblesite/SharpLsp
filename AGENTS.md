@@ -10,6 +10,7 @@ SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the com
 
 # 🔁 Workflow
 
+- 🏷️ **TMC names = repo + harness + number** (`SharpLspClaude1`, `SharpLspCodex1`, `SharpLspPi1`): anyone reading TMC must see which repo and which harness an agent is. Register under that name; ❌ names without both
 - 🚫 **Sub agents are illegal.** Delegate only to `pi` sessions on GLM 5.4 (`zai/glm-5.4`) — you **own** their output
 - 📋 **Plans (`docs/plans/`) are the backlog; GitHub issues track problems.** Check off plan items; delete a plan once complete
 - 🔒 **Close an issue only after testing a published release** — never as you fix it

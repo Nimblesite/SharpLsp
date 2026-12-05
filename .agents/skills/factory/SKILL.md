@@ -27,17 +27,17 @@ Run the [one-branch step](../choose-work-item/SKILL.md#0-one-branch-first) of `c
 ## 1. Join the factory on TMC
 
 1. **Factory ID:** `F=$(printf '%s@%s' "$(git rev-parse --show-toplevel)" "$(git branch --show-current)" | shasum | cut -c1-8)`. Agents share a factory only if they have the same `F`.
-2. `register` as `Factory<F><N>`; `plan update` goal "Factory <F> until <HH:MM>".
+2. `register` as `SharpLsp<Harness><N>-<F>` (repo, harness, number, factory ID: `SharpLspClaude1-<F>`, `SharpLspCodex2-<F>`); `plan update` goal "Factory <F> until <HH:MM>".
 3. `lock query factory:<F>`.
    - **Held** → its `reason` is the deadline epoch: adopt it, even if it differs from your `<hours>`. Its holder is **captain**.
    - **Free** → `lock acquire factory:<F>` with reason `<now + hours*3600>`. You are captain.
 4. `echo <epoch> > target/factory/deadline`.
-5. **Agree before working.** Every factory message starts with `FACTORY[<F>]`; ignore any other `FACTORY[...]` message. Send factory messages only directly to agents named `Factory<F>*`; ❌ broadcast `*`. Drop any message whose tag is not your `<F>`. 🛑 ❌ loop until the deadline is acknowledged on both sides:
-   - Captain sends each `Factory<F>*` agent: "FACTORY[<F>] DEADLINE <epoch> (<HH:MM>), captain <name>". It starts its own loop right away.
+5. **Agree before working.** Every factory message starts with `FACTORY[<F>]`; ignore any other `FACTORY[...]` message. Send factory messages only directly to agents whose name ends in `-<F>`; ❌ broadcast `*`. Drop any message whose tag is not your `<F>`. 🛑 ❌ loop until the deadline is acknowledged on both sides:
+   - Captain sends each agent whose name ends in `-<F>`: "FACTORY[<F>] DEADLINE <epoch> (<HH:MM>), captain <name>". It starts its own loop right away.
    - Every other agent sends the captain "FACTORY[<F>] ACK <name> <epoch> mode <mode> scope <plan | #n,#n | any>" and waits.
    - Captain checks the epoch: it matches → replies "FACTORY[<F>] AGREED <name>" and adds the agent to the roster in `target/factory/roster`; it doesn't match → resends the DEADLINE message.
    - Agents start the loop only after AGREED. No reply in 10 minutes → query the lock again and resend the ACK. Late joiners do the same; the deadline never moves.
-6. Captain keeps `factory:<F>` alive with `lock renew` every turn. Captain lost → the first agent to see the lock free re-acquires it with the SAME epoch and sends every `Factory<F>*` agent "FACTORY[<F>] CAPTAIN <name>".
+6. Captain keeps `factory:<F>` alive with `lock renew` every turn. Captain lost → the first agent to see the lock free re-acquires it with the SAME epoch and sends every agent whose name ends in `-<F>` "FACTORY[<F>] CAPTAIN <name>".
 
 ## 2. Loop
 

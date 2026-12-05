@@ -53,7 +53,7 @@ Offload bounded legwork. **You own every line.**
 
 - **Models:** `zai/glm-5.4` and `kimi-coding/k3.1-pro` only. Run `pi auth check --model <id>` first; on a 429, switch models.
 - **Leash:** one file-scoped task per pi, run under `timeout`, and read its log. ❌ commits, pushes, stash/reset/checkout, threshold or gate edits, suppressions, deleting or weakening tests.
-- **TMC:** it registers as `PiSharpLsp<Task><N>`, locks before editing and posts its status. A silent pi, or one editing unlocked files: kill it, revert its work, relaunch narrower.
+- **TMC:** it registers as `SharpLspPi<N>` (repo, harness, number), locks before editing and posts its status. A silent pi, or one editing unlocked files: kill it, revert its work, relaunch narrower.
 - **Review the whole diff:**
   - clippy/tsc/eslint clean;
   - no dropped cases or assertions;
