@@ -206,3 +206,67 @@ async fn an_interactive_request_preempts_in_flight_diagnostics_and_shutdown_canc
     anyhow::ensure!(held.await?.is_err(), "shutdown cancelled diagnostics");
     Ok(())
 }
+
+/// Passive editor decorations fired automatically after every edit
+/// (`documentHighlight`, `semanticTokens`, `inlayHint`, `codeAction`, etc.)
+/// must wait their turn behind `workspace/diagnostics` instead of starving it,
+/// while explicit user gestures and document edits still preempt diagnostics.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn passive_editor_requests_do_not_starve_in_flight_diagnostics() -> Result<()> {
+    let (manager, mut compiler) = Compiler::attach(None).await?;
+    let client = CancellationToken::new();
+    let held = {
+        let manager = Arc::clone(&manager);
+        let client = client.clone();
+        tokio::spawn(async move {
+            manager
+                .request_cancellable("workspace/diagnostics", Vec::new(), Some(&client))
+                .await
+        })
+    };
+    let in_flight = compiler.request("workspace/diagnostics").await?;
+
+    for passive in [
+        "textDocument/documentHighlight",
+        "textDocument/semanticTokens/full",
+        "textDocument/inlayHint",
+        "textDocument/codeAction",
+        "textDocument/documentSymbol",
+        "textDocument/foldingRange",
+    ] {
+        manager.yield_to(passive);
+        anyhow::ensure!(
+            compiler.hears_no_notice().await,
+            "{passive} must not preempt in-flight diagnostics"
+        );
+    }
+
+    compiler.answer(&in_flight, b"clean").await?;
+    anyhow::ensure!(
+        held.await?? == b"clean",
+        "diagnostics finished without starvation"
+    );
+
+    // Explicit interactive gestures and document edits still preempt diagnostics.
+    for interactive in [
+        "textDocument/hover",
+        "textDocument/completion",
+        "textDocument/definition",
+        "textDocument/didChange",
+    ] {
+        let client = CancellationToken::new();
+        let held = {
+            let manager = Arc::clone(&manager);
+            let client = client.clone();
+            tokio::spawn(async move {
+                manager
+                    .request_cancellable("workspace/diagnostics", Vec::new(), Some(&client))
+                    .await
+            })
+        };
+        let in_flight = compiler.request("workspace/diagnostics").await?;
+        preempts(&manager, &mut compiler, interactive, &in_flight).await?;
+        assert_preempted(held, &client).await?;
+    }
+    Ok(())
+}
