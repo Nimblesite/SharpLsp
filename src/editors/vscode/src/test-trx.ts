@@ -22,9 +22,9 @@
 
 import * as fs from 'node:fs';
 import { joinPath } from './paths';
-import { XMLParser } from 'fast-xml-parser';
 import type { TestOutcome } from './test-run-output.js';
 import { withoutAdapterUniqueId } from './test-names.js';
+import { TypedXmlParser } from './xml-parse.js';
 
 /** A run-level message VSTest recorded, outside any individual test. */
 export interface TrxRunInfo {
@@ -120,7 +120,7 @@ const REPEATED = new Set(['UnitTestResult', 'UnitTest', 'RunInfo']);
 /** `<Message>` repeats only as a written line; `ErrorInfo/Message` is ONE text. */
 const WRITTEN_LINE = 'TestRun.Results.UnitTestResult.Output.TextMessages.Message';
 
-const trxParser = new XMLParser({
+const trxParser = new TypedXmlParser<TrxDocument>({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   parseAttributeValue: false,
@@ -165,8 +165,7 @@ export function parseTrx(xml: string): TrxTestResult[] {
  * the report is what lets a run recover instead of reporting a phantom failure.
  */
 export function parseTrxReport(xml: string): TrxReport {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- fast-xml-parser is untyped; TrxDocument mirrors the TRX schema
-  const doc: TrxDocument = trxParser.parse(xml);
+  const doc = trxParser.parse(xml);
   const definitions = doc.TestRun?.TestDefinitions?.UnitTest ?? [];
   const namesById = new Map(definitions.map((unit) => [unit['@_id'] ?? '', qualifiedName(unit)]));
   const sourcesById = new Map(

@@ -4,8 +4,8 @@ Every lint suppression in SharpLsp is either removed with the code fixed, or kep
 
 - [ ] Rust: `#[allow]` / `#[expect]` (143 at start)
 - [ ] C#: `#pragma warning disable` (396), `[SuppressMessage]` (39), csproj `NoWarn`
-- [ ] F#: `#nowarn`
-- [ ] TypeScript: `eslint-disable` (6)
+- [x] F#: `#nowarn` (1 site audited and justified; 0 `.fsproj` `NoWarn`)
+- [x] TypeScript: `eslint-disable` (6 → 3; remaining 3 audited and justified)
 
 ## Rust log
 
@@ -60,3 +60,19 @@ Every lint suppression in SharpLsp is either removed with the code fixed, or kep
 - `tests/e2e_modules/mod.rs` `allow(dead_code)` "future tests" → REMOVED: dead fixture paths and positions deleted, drop-guard `TempDir` fields named `_tmp`, the Linux-only `Barrier::source` gated to Linux.
 - `needless_pass_by_value` → REMOVED: helpers move their JSON into the message (`with_member`), take `&str` for borrowed URIs and `&Value` for retried pull params; `NoSidecarResult` is `Copy`.
 - `too_many_lines` `allow` → `expect`, reason cites the repo's long use-case test policy.
+
+## F# log
+
+- Total `#nowarn`: 1 (`src/sidecars/SharpLsp.Sidecar.FSharp/FSharpConversionFixes.fs:10`, `#nowarn "57"`). Total `.fsproj` `NoWarn`: 0.
+- `FSharpConversionFixes.fs:10` → KEPT (reason: `TypeMismatchDiagnosticExtendedData` is FCS's only structured source of FS0001 expected/actual types and is marked experimental (`FS0057`); the only alternative is parsing localized prose messages, which violates the AST/typed-data rule).
+
+## TypeScript log
+
+- Starting inventory: 6 `eslint-disable` sites across `src/editors/vscode/src/`.
+- REMOVED (3):
+  - `src/editors/vscode/src/test/suite/netfx-msbuild-kit.ts:42` (`@typescript-eslint/no-deprecated`): deleted duplicate `XMLBuilder` instance and imported shared `projectBuilder` from `./dotnet-project-kit`.
+  - Consolidated 3 repeated `fast-xml-parser` `no-unsafe-assignment`/`no-unsafe-return` disables (`dependencies.ts:81`, `test-coverage.ts:159`, `test-trx.ts:168`) into 1 typed parser wrapper `src/editors/vscode/src/xml-parse.ts` (`TypedXmlParser<T>`).
+- KEPT (3):
+  - `src/editors/vscode/src/xml-parse.ts:16` (`@typescript-eslint/no-unsafe-return`): `fast-xml-parser` types `XMLParser.parse()` as `any` and `consistent-type-assertions` forbids `as`.
+  - `src/editors/vscode/src/test-profiles.ts:45` (`@typescript-eslint/require-await`): VS Code `loadDetailedCoverage` requires a `Thenable` return while `promise-function-async` forbids non-`async` `Promise.resolve(...)`.
+  - `src/editors/vscode/src/test/suite/dotnet-project-kit.ts:168` (`@typescript-eslint/no-deprecated`): `XMLBuilder` in `fast-xml-parser` 5 is deprecated in favor of a brand-new package; kept for fixture XML serialization without adding a new dependency.

@@ -2,9 +2,10 @@ import * as fs from 'node:fs';
 import { extensionOf, fileNameOf } from './paths';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { XMLValidator } from 'fast-xml-parser';
 import * as log from './log.js';
 import { getErrorMessage } from './utils.js';
+import { TypedXmlParser } from './xml-parse.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -13,7 +14,7 @@ const execFileAsync = promisify(execFile);
 // be readily available. The NuGet browser panel uses LSP exclusively
 // via sharplsp/nuget/* custom requests.
 
-const xmlParser = new XMLParser({
+const xmlParser = new TypedXmlParser<XmlDocument>({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   isArray: (tagName) => tagName === 'PackageReference' || tagName === 'ProjectReference',
@@ -78,8 +79,7 @@ export function parseProjectXml(content: string): ProjectDependencies {
     return emptyProjectDependencies();
   }
   try {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- fast-xml-parser returns untyped output; XmlDocument mirrors the known csproj/fsproj structure
-    const doc: XmlDocument = xmlParser.parse(content);
+    const doc = xmlParser.parse(content);
     const itemGroups = collectItemGroups(doc);
     return {
       nugetPackages: extractPackageReferences(itemGroups),

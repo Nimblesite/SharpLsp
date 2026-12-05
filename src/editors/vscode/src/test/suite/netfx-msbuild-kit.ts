@@ -21,7 +21,6 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { XMLBuilder } from 'fast-xml-parser';
 import * as vscode from 'vscode';
 import {
   buildProjectXml,
@@ -29,28 +28,16 @@ import {
   dotnet,
   installedFrameworkPair,
   installedNetCoreTargets,
+  projectBuilder,
 } from './dotnet-project-kit';
 import { declared, type ProjectFrameworks } from './netfx-context-kit';
 import type { LoadedFixture } from './netfx-language-kit';
 import type { Anchor } from './real-repo-kit';
 import { isolateFromRepoMsbuild, writeLaunchSettings } from './run-debug-fixtures';
 
-// `XMLBuilder` is marked deprecated in fast-xml-parser 5 in favour of the
-// days-old `fast-xml-builder` package — the same trade dotnet-project-kit makes:
-// MSBuild files must come out of a real serializer, and taking a brand-new
-// package into the extension's dependency tree for a test fixture is worse.
-// eslint-disable-next-line @typescript-eslint/no-deprecated -- see above; the replacement package is days old
-const msbuildWriter = new XMLBuilder({
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  format: true,
-  indentBy: '  ',
-  suppressEmptyNode: true,
-});
-
 /** Serialize one `<Project>` (a Directory.Build.* file) to `file`. */
 function writeMsbuild(file: string, project: Readonly<Record<string, unknown>>): void {
-  const xml: string = msbuildWriter.build({ Project: project });
+  const xml: string = projectBuilder.build({ Project: project });
   fs.writeFileSync(file, xml.trimStart(), 'utf8');
 }
 
