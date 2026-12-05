@@ -399,9 +399,7 @@ public sealed class CodeFixAllTests : IDisposable
         var (code, output) = DotnetBuild.Restore(_slnPath);
         Assert.True(code == 0, $"restore failed: {output}");
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Exercising the real solution-loading boundary
         var opened = await manager.OpenAsync(_slnPath);
-#pragma warning restore CS0618
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
         return manager;
     }

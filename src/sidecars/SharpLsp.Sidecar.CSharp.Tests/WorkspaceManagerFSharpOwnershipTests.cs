@@ -140,9 +140,7 @@ public sealed class WorkspaceManagerFSharpOwnershipTests : IDisposable
     private static async Task<WorkspaceManager> OpenAsync(string target)
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var open = await manager.OpenAsync(target);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
         Assert.True(manager.IsLoaded, $"{target} must load");
         return manager;

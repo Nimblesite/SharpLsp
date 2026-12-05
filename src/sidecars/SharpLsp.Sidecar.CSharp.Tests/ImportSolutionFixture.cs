@@ -61,9 +61,7 @@ public sealed class ImportSolutionFixture : IAsyncLifetime
         WriteSolution();
         var (exitCode, output) = DotnetBuild.Restore(Path("all.slnx"));
         Assert.True(exitCode == 0, output);
-#pragma warning disable CS0618 // Exercise the real solution-loading boundary
         var opened = await Manager.OpenAsync(Path("all.slnx"));
-#pragma warning restore CS0618
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
     }
 

@@ -60,9 +60,7 @@ internal sealed class RefactoringProject : IDisposable
     public async Task<WorkspaceManager> OpenAsync()
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Exercise the real solution-loading boundary
         var opened = await manager.OpenAsync(CsprojPath);
-#pragma warning restore CS0618
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
         Assert.True(manager.IsLoaded, "workspace must be loaded for code actions");
         return manager;

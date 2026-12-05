@@ -376,9 +376,7 @@ public sealed class WorkspaceManagerTargetFrameworkTests : IDisposable
     private static async Task<WorkspaceManager> OpenAsync(string project)
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // OpenAsync is the real entry point, marked obsolete as a placeholder
         var open = await manager.OpenAsync(project);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", error => error));
         return manager;
     }

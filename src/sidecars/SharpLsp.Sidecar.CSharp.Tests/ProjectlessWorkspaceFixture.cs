@@ -50,7 +50,6 @@ internal sealed class ProjectlessWorkspaceFixture : IDisposable
     // OpenAsync is [Obsolete] as a design placeholder, not because it is unsafe. The tests must
     // exercise the real entry point rather than a private shim, so the warning is suppressed at
     // this single call site.
-#pragma warning disable CS0618
     public static Task<Outcome.Result<Outcome.Unit, string>> OpenAsync(
         WorkspaceManager manager,
         string path
@@ -58,7 +57,6 @@ internal sealed class ProjectlessWorkspaceFixture : IDisposable
     {
         return manager.OpenAsync(path);
     }
-#pragma warning restore CS0618
 
     /// <summary>Every diagnostic the sidecar publishes for <paramref name="path"/>.</summary>
     public static async Task<List<DiagnosticResult>> DiagnosticsAsync(

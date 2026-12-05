@@ -192,9 +192,7 @@ public sealed class WorkspaceManagerOwningProjectTests : IDisposable
         Build(_lone, "--framework", "net8.0");
         var outputs = NativePaths.Join(NativePaths.DirectoryOf(_lone), "bin", "Debug");
         using var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder: the discovery boundary
         var open = await manager.OpenAsync(_root);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
 
         var length = await HoverWithinAsync(manager, _guard, 8, 47);
@@ -236,9 +234,7 @@ public sealed class WorkspaceManagerOwningProjectTests : IDisposable
         Build(_lone);
         Build(fixture);
         using var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder: the discovery boundary
         var open = await manager.OpenAsync(_root);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
 
         // Interaction 1 — the listed project and its true sibling both loaded on open.
@@ -346,9 +342,7 @@ public sealed class WorkspaceManagerOwningProjectTests : IDisposable
         // The owned file answers from Apps.csproj: Shared resolves, with its docs.
         using (var manager = new WorkspaceManager())
         {
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
             Assert.False((await manager.OpenAsync(folder)).IsError);
-#pragma warning restore CS0618
             var opened = await manager.UpdateDocumentTextAsync(
                 owned,
                 await File.ReadAllTextAsync(owned)
@@ -362,9 +356,7 @@ public sealed class WorkspaceManagerOwningProjectTests : IDisposable
         // The file-based app stays one: its own local answers, the project's type does not.
         using (var manager = new WorkspaceManager())
         {
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
             Assert.False((await manager.OpenAsync(folder)).IsError);
-#pragma warning restore CS0618
             var opened = await manager.UpdateDocumentTextAsync(
                 tool,
                 await File.ReadAllTextAsync(tool)
@@ -381,9 +373,7 @@ public sealed class WorkspaceManagerOwningProjectTests : IDisposable
     private async Task<WorkspaceManager> OpenHomeAsync()
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var open = await manager.OpenAsync(_home);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
         return manager;
     }

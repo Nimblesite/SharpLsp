@@ -54,9 +54,7 @@ public sealed class WorkspaceManagerDegenerateCoverageTests : IDisposable
     private async Task<WorkspaceManager> OpenAsync()
     {
         var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var open = await manager.OpenAsync(_csprojPath).ConfigureAwait(true);
-#pragma warning restore CS0618
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
         return manager;
     }
@@ -156,9 +154,7 @@ public sealed class WorkspaceManagerDegenerateCoverageTests : IDisposable
         Directory.CreateDirectory(emptyDir);
         using var manager = new WorkspaceManager();
 
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var result = await manager.OpenAsync(emptyDir);
-#pragma warning restore CS0618
 
         Assert.False(result.IsError, "opening a project-less directory succeeds lazily");
     }
@@ -183,9 +179,7 @@ public sealed class WorkspaceManagerDegenerateCoverageTests : IDisposable
             )
             .ConfigureAwait(true);
 
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var open = await manager.OpenAsync(_csprojPath);
-#pragma warning restore CS0618
 
         Assert.False(open.IsError, open.Match(_ => "ok", err => err));
         Assert.True(manager.IsLoaded);

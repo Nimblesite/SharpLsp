@@ -85,9 +85,7 @@ public sealed class WorkspaceManagerPackagesCoverageTests
             ? @"\\?\" + NativePaths.NormalizeFullPath(_fixture.CsprojPath)
             : _fixture.CsprojPath;
         using var manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var open = await manager.OpenAsync(openPath);
-#pragma warning restore CS0618
         Assert.True(
             open.Match(_ => true, _ => false),
             "verbatim workspace open must succeed: " + open.Match(_ => "ok", err => err)
@@ -180,9 +178,7 @@ public sealed class WorkspaceManagerPackagesFixture : IAsyncLifetime, IDisposabl
         Restore(_root);
 
         _manager = new WorkspaceManager();
-#pragma warning disable CS0618 // Obsolete OpenAsync placeholder
         var openResult = await _manager.OpenAsync(CsprojPath).ConfigureAwait(false);
-#pragma warning restore CS0618
         OpenError = openResult.Match<string?>(_ => null, err => err);
     }
 
