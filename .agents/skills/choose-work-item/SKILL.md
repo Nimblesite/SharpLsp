@@ -30,6 +30,8 @@ grep -rc '^\s*- \[x\]' docs/plans    # done plan items
 
 Drop anything another agent has locked or named on Too Many Cooks (`status`).
 
+Candidates also come from the [factory's quality goal](../factory/SKILL.md#-goal-higher-software-quality): dead or duplicate code, lax lints, doc drift, unanswered issue sentiment, slow paths or CI, avoidable spend, stale packages, coverage or mutation gaps, unproved code, UI/UX defects, unclear docs, stale SEO metadata.
+
 ## 2. Filters
 
 - **Safety first:** an open memory-safety or security issue, or a `showstopper`/`critical` label, beats everything.
