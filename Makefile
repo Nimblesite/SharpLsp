@@ -199,10 +199,7 @@ export SHARPLSP_DOTNET_ROOT
 # above its WORKING directory - so every recipe here, run from the repository
 # root, would otherwise get the newest installed SDK. The host resolves the pin
 # once, from src/, and recipes run that SDK's own CLI by path ([DIST-RUNTIME-ACQUIRE]).
-ifeq ($(origin SHARPLSP_DOTNET_SDK),undefined)
 SHARPLSP_DOTNET_SDK := $(if $(SHARPLSP_DOTNET_ROOT),$(shell cd src && "$(SHARPLSP_DOTNET_ROOT)/dotnet$(EXE_EXT)" --version))
-endif
-export SHARPLSP_DOTNET_SDK
 
 ifneq ($(SHARPLSP_DOTNET_ROOT),)
 export DOTNET_ROOT := $(SHARPLSP_DOTNET_ROOT)
@@ -254,7 +251,7 @@ CHECK_DOTNET_PIN = \
 		echo "       Install the pinned SDK with: make install-dotnet-10" >&2; \
 		exit 1; \
 	fi; \
-	echo "==> SDK: $$SHARPLSP_DOTNET_SDK from $$SHARPLSP_DOTNET_ROOT"
+	echo "==> SDK: $$(cd src && "$$SHARPLSP_DOTNET_ROOT/dotnet$(EXE_EXT)" --version) from $$SHARPLSP_DOTNET_ROOT"
 
 # ── Build ─────────────────────────────────────────────────────────
 
