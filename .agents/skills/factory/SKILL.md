@@ -1,0 +1,73 @@
+---
+name: factory
+description: Runs unattended for a set number of hours, looping choose-work-item (easy or hard) to pick, fix, test and commit one item after another, synchronized with every other factory agent on Too Many Cooks, then all agents switch to one release together. Use when the user says "factory", "run the factory", "work for N hours", or "grind through issues".
+argument-hint: "<hours> easy | hard [docs/plans/<file>.md | #<n> #<n> ...]"
+---
+
+# Factory
+
+`/factory 4 hard`, `/factory 2 easy docs/plans/<file>.md` or `/factory 3 hard #12 #34`. Missing hours → 2; missing mode → `hard`.
+
+**Scope (optional):** a plan file or a list of GitHub issues. Given one, work only from it, ordered by the mode's scoring in `choose-work-item` (open unchecked plan items, or open issues); skip anything another agent has claimed or locked. Scope exhausted → fall back to `/choose-work-item <mode>` for the rest of the run.
+
+```
+one branch → join or set the SHARED deadline on TMC → loop { choose → do → check → commit } until deadline
+            → barrier: every agent reports DONE → captain runs /release from ci-prep, the rest assist
+```
+
+🛑 **Never stop early, never ask.** A failed item is parked; only the deadline ends the loop.
+🛑 **No full suite before the release.** ❌ `make ci`, `make test` or any whole-repo suite or lint run until `/release` starts at `/ci-prep`; it runs there once, for everyone's work. Before that, run only the tests and checks related to your item.
+🛑 **Sync is mandatory.** Every factory agent works to the SAME deadline and no one starts the release until all are DONE. TMC is the only source of that truth: ❌ private deadlines, ❌ releasing alone.
+🛑 **Same factory ID only.** A factory is one working tree on one branch, identified by its factory ID `<F>` (step 1). Any agent with a different factory ID, or none, MUST be EXCLUDED from all factory conversation on TMC: never message it about the factory, never read or answer its factory messages, never wait on it, never put it on the roster.
+
+## 0. One branch
+
+Run the [one-branch step](../choose-work-item/SKILL.md#0-one-branch-first) of `choose-work-item` once; every loop turn reuses that branch.
+
+## 1. Join the factory on TMC
+
+1. **Factory ID:** `F=$(printf '%s@%s' "$(git rev-parse --show-toplevel)" "$(git branch --show-current)" | shasum | cut -c1-8)`. Agents share a factory only if they have the same `F`.
+2. `register` as `Factory<F><N>`; `plan update` goal "Factory <F> until <HH:MM>".
+3. `lock query factory:<F>`.
+   - **Held** → its `reason` is the deadline epoch: adopt it, even if it differs from your `<hours>`. Its holder is **captain**.
+   - **Free** → `lock acquire factory:<F>` with reason `<now + hours*3600>`. You are captain.
+4. `echo <epoch> > target/factory/deadline`.
+5. **Agree before working.** Every factory message starts with `FACTORY[<F>]`; ignore any other `FACTORY[...]` message. Send factory messages only directly to agents named `Factory<F>*`; ❌ broadcast `*`. Drop any message whose tag is not your `<F>`. 🛑 ❌ loop until the deadline is acknowledged on both sides:
+   - Captain sends each `Factory<F>*` agent: "FACTORY[<F>] DEADLINE <epoch> (<HH:MM>), captain <name>". It starts its own loop right away.
+   - Every other agent sends the captain "FACTORY[<F>] ACK <name> <epoch> mode <mode> scope <plan | #n,#n | any>" and waits.
+   - Captain checks the epoch: it matches → replies "FACTORY[<F>] AGREED <name>" and adds the agent to the roster in `target/factory/roster`; it doesn't match → resends the DEADLINE message.
+   - Agents start the loop only after AGREED. No reply in 10 minutes → query the lock again and resend the ACK. Late joiners do the same; the deadline never moves.
+6. Captain keeps `factory:<F>` alive with `lock renew` every turn. Captain lost → the first agent to see the lock free re-acquires it with the SAME epoch and sends every `Factory<F>*` agent "FACTORY[<F>] CAPTAIN <name>".
+
+## 2. Loop
+
+Each turn:
+
+1. **Sync:** read TMC messages. Past the deadline in `target/factory/deadline` → step 3.
+2. **Choose:** next unclaimed item in the scope, claimed per [choose-work-item step 4](../choose-work-item/SKILL.md#4-claim); no scope or scope exhausted → `/choose-work-item <mode>`. Mode exhausted → switch modes.
+3. **Do it.** Bugs through `/fix-bug`. Mid-item, run only the item's own test or repro.
+4. **Check once when done:** the tests that cover the code you touched, plus build, format and lint of the touched crate or package. Fix red, rerun only what failed, commit locally. ❌ weakened, skipped or deleted tests.
+5. **Push:** Push committed work; a branch push never needs `make ci`.
+6. **Log:** one line in `target/factory/log.md`: item, SHA, `done` or `parked: <why>`.
+
+Park an item that won't finish in ~2 hours or needs a user decision: commit what passes, patch the rest to `target/parked/`, comment its state on the issue, unclaim it. Physically blocked → iMessage the user, keep going.
+
+## 3. Barrier, then release
+
+All agents, at the deadline:
+
+1. Finish the current item if within ~30 minutes; otherwise park it. Never start a new item.
+2. Release your file locks and claims (`gh issue edit <n> --remove-assignee @me`, drop `(in progress)` from plans).
+3. Send the captain "FACTORY[<F>] DONE <name> <last SHA>", or "FACTORY[<F>] DONE <name> none".
+
+Captain:
+
+4. Wait until every agent in the roster has sent DONE. An agent silent 45 minutes past the deadline: one direct message, then 15 more minutes, then mark it `absent` in the log and proceed without its unpushed work.
+5. Nothing committed by anyone → no release; send the roster "FACTORY[<F>] END no release".
+6. Otherwise send the roster "FACTORY[<F>] RELEASE starting at ci-prep, I am release captain", release `factory:<F>`, and run **`/release`** from step 1 (`/ci-prep`) to a live, verified release. The release is outside the time budget.
+
+Everyone else: stay registered and take the release captain's assignments per [`/release`](../release/SKILL.md) until it broadcasts the tag. ❌ pushes, ❌ new items.
+
+## Report
+
+Two sentences: items done and parked by all agents (TMC DONE messages and `target/factory/log.md`), and the release tag and URL.
