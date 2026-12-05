@@ -64,11 +64,14 @@ export class Session {
     }
 }
 
-/** Start the server on `root`, initialize as an editor does, and wait for every project to load. */
-export async function openSession(server, root, timeoutSeconds) {
+/**
+ * Start the server on `root`, initialize as an editor does — `initializationOptions`
+ * carries editor settings shaped like sharplsp.toml — and wait for every project to load.
+ */
+export async function openSession(server, root, timeoutSeconds, initializationOptions = {}) {
     const session = new Session(server, root);
     const capabilities = { textDocument: { diagnostic: {} }, workspace: { diagnostics: { refreshSupport: true } } };
-    await session.request("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href, capabilities });
+    await session.request("initialize", { processId: process.pid, rootUri: pathToFileURL(root).href, capabilities, initializationOptions });
     session.send({ method: "initialized", params: {} });
     await Promise.race([session.loaded, sleep(timeoutSeconds * 1000)]);
     return session;

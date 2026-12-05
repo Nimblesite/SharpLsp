@@ -8,7 +8,7 @@
 // the allow-list has a diagnostic at or above the failing severity. The
 // allow-list is the fixtures that exist to demonstrate diagnostics.
 //
-// Usage: node src/build/ci/workspace-diagnostics.mjs [--root <dir>] [--server <path>]
+// Usage: node src/build/ci/workspace-diagnostics.mjs [--root <dir>] [--server <path>] [--solution <path>]
 //          [--allow <path-part>]... [--fail-on error|warning|information|hint]
 //          [--timeout <seconds>] [--list]
 import { dirname, join, resolve } from "node:path";
@@ -36,8 +36,11 @@ export function parseArguments(argv) {
         failOn: "hint",
         timeout: 1800,
         list: false,
+        // The repository's own solution, relative to `root`, sent as an editor
+        // setting: the repository keeps no sharplsp.toml for fixtures to inherit.
+        solution: "src/sidecars/SharpLsp.Sidecars.sln",
     };
-    const values = { "--root": "root", "--server": "server", "--fail-on": "failOn", "--timeout": "timeout" };
+    const values = { "--root": "root", "--server": "server", "--fail-on": "failOn", "--timeout": "timeout", "--solution": "solution" };
     for (let index = 0; index < argv.length; index += 1) {
         const flag = argv[index];
         if (flag === "--list") options.list = true;
@@ -85,7 +88,8 @@ export function summary(rows) {
 async function main() {
     const options = parseArguments(process.argv.slice(2));
     const deadline = Date.now() + options.timeout * 1000;
-    const session = await openSession(options.server, options.root, options.timeout);
+    const settings = { sharplsp: { csharp: { solution_path: options.solution } } };
+    const session = await openSession(options.server, options.root, options.timeout, settings);
     const rows = rowsOf(await settledReports(session, deadline));
     await closeSession(session);
 
