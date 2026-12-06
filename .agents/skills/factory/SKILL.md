@@ -12,8 +12,10 @@ argument-hint: "<hours> easy | hard [docs/plans/<file>.md | #<n> #<n> ...]"
 
 ```
 one branch → join or set the SHARED deadline on TMC → loop { choose → do → check → commit } until deadline
-            → every agent DONE → all agents run /release together
+            → every agent DONE → adversarial review of the diff with main → all agents run /release together
 ```
+
+🎯 **One run = ONE PR and ONE RELEASE.** Every agent's commits land on the one branch, go through one review, one PR and one tag.
 
 🛑 **Never stop early, never ask.** A failed item is parked; only the deadline ends the loop.
 🛑 **No full suite before the release.** ❌ `make ci`, `make test` or any whole-repo suite or lint run until `/release` starts at `/ci-prep`; it runs there once, for everyone's work. Before that, run only the tests and checks related to your item.
@@ -63,6 +65,15 @@ Each turn:
 
 Park an item that won't finish in ~2 hours or needs a user decision: commit what passes, patch the rest to `target/parked/`, comment its state on the issue, unclaim it. Physically blocked → iMessage the user, keep going.
 
-## 3. Release
+## 3. Review
 
-When every agent is DONE, all agents run [`/release`](../release/SKILL.md) together, coordinating every step on TMC.
+When every agent is DONE, review the whole run before anything ships. Captain splits `git diff origin/main...HEAD` into file sets and assigns one to each agent on TMC.
+
+1. **Attack the diff.** Hunt regressions, memory-safety holes, weakened, skipped or deleted tests, lower coverage, mutation or proof figures, duplication and dead code, using the [release-review](../release-review/SKILL.md) checklist. Add one or two pi sessions (`zai/glm-5.4`, `kimi-coding/k3.1-pro`, registered as `SharpLspPi<N>`), each given one file set and told to be hostile: assume every change is broken until proven otherwise.
+2. **Protect CI.** Check every change to `.github/workflows/`, build scripts and make targets, dependencies, cache keys, timeouts, test runtime and per-platform paths (Linux, macOS, Windows); nothing may slow, break or flake a CI job, or drop a coverage or quality floor.
+3. **Fix it.** Each confirmed finding goes through `/fix-bug` and is committed. Verify every pi claim yourself; ❌ unreviewed pi output.
+4. **Repeat** until a full pass finds nothing, then send the captain "FACTORY[<F>] REVIEWED <name>".
+
+## 4. Release
+
+When every agent has sent REVIEWED, all agents run [`/release`](../release/SKILL.md) together on the one branch, coordinating every step on TMC: one PR, one release.
