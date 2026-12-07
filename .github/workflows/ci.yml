@@ -259,22 +259,24 @@ jobs:
     if: ${{ !cancelled() && needs.detect-changes.outputs.code_changed == 'true' && needs.build.result == 'success' }}
 
   # ══ PHASE 5 — COVERAGE CHECK ════════════════════════════════════════
-  # Only the SHARDED suites need a job here: no Rust partition and no VS Code
-  # chunk holds a complete tracefile, so the ratchet runs over the union of all
-  # of them. The unsharded legs (.NET, Zed, Rider) gate inside their own test
-  # job, where the tracefile is already whole.
+  # Only the SHARDED suites need a job here: no Rust partition, .NET project
+  # shard or VS Code chunk holds a complete tracefile, so the ratchet runs over
+  # the union of all of them. The unsharded legs (Zed, Rider) gate inside their
+  # own test job, where the tracefile is already whole.
   coverage:
     name: Coverage
     needs:
       - detect-changes
       - test-rust
+      - test-dotnet
       - test-vsix
       - test-vsix-windows
     uses: ./.github/workflows/ci-coverage.yml
     secrets: inherit
     if: >-
       ${{ !cancelled() && needs.detect-changes.outputs.code_changed == 'true'
-          && needs.test-rust.result == 'success' && needs.test-vsix.result == 'success'
+          && needs.test-rust.result == 'success' && needs.test-dotnet.result == 'success'
+          && needs.test-vsix.result == 'success'
           && needs.test-vsix-windows.result == 'success' }}
 
   # NOTE: the former `coverage` job that git-committed+pushed ratcheted

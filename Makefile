@@ -158,7 +158,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
         _gate-rust-coverage _test-vsix _run-vsix-suite _test-vsix-shard \
         _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations \
         _verify-vsix-payload _verify-staged-vsix-payload _rebuild-vsix-binaries _copy-vsix-binaries \
-        _test-dotnet _test-dotnet-win-transport _test-tooling _test-website \
+        _test-dotnet _test-dotnet-shard _gate-dotnet-coverage _test-dotnet-win-transport _test-tooling _test-website \
         _lint-rust _lint-zed _lint-vsix _lint-dotnet _check-workspace-diagnostics \
         _fmt-rust _fmt-zed _fmt-vsix _fmt-dotnet \
         _package-vsix _package-archive \
@@ -768,15 +768,31 @@ _test-rider:
 	   echo "ERROR: no Kover report at $$report" >&2; exit 1; \
 	 fi
 
-_test-dotnet: $(if $(VSIX_PREBUILT),,_build-dotnet)
-	@echo "==> Running .NET sidecar tests..."
+# [DIST-CI-DOTNET-SHARDS] The projects one invocation tests: the whole solution
+# locally, one CI shard's share when the workflow names them. Side by side, the
+# three big assemblies fought for the runner's four cores.
+DOTNET_TEST_PROJECTS ?= $(SIDECAR_SLN)
+
+# Runs the tests and collects coverage; gates nothing, because a shard holds
+# only part of the tracefile.
+_test-dotnet-shard: $(if $(VSIX_PREBUILT),,_build-dotnet)
+	@echo "==> Running .NET sidecar tests: $(DOTNET_TEST_PROJECTS)"
 	@rm -rf target/coverage-dotnet
-	$(DOTNET_SDK) test $(SIDECAR_SLN) --configuration $(DOTNET_CFG) \
+	@set -e; for project in $(DOTNET_TEST_PROJECTS); do \
+	  $(DOTNET_SDK) test "$$project" --configuration $(DOTNET_CFG) \
 		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) \
 		--collect:"XPlat Code Coverage" \
 		--results-directory target/coverage-dotnet \
 		--settings src/build/coverage/coverlet.runsettings \
-		-- RunConfiguration.FailFastEnabled=true
+		-- RunConfiguration.FailFastEnabled=true; \
+	done
+
+_test-dotnet: _test-dotnet-shard
+	@$(MAKE) --no-print-directory _gate-dotnet-coverage
+
+# [DIST-CI-DOTNET-SHARDS] The ratchet over every Cobertura report under
+# target/coverage-dotnet: one run's locally, the union of the shards' in CI.
+_gate-dotnet-coverage:
 	@_check_cov() { \
 	   local pkg=$$1 label=$$2 ; \
 	   pct=$$($(MERGE_COBERTURA) "$$pkg" target/coverage-dotnet/*/coverage.cobertura.xml) ; \
