@@ -117,7 +117,8 @@ async function assertProjectStep(
   fs.writeFileSync(project, accuracyProjectXml(scenario, { properties }));
   await assertProjectBuild(fixture, scenario, broken);
   const global = { ...fixture, scenario: { ...scenario, code: scenario.projectCode } };
-  await assertCompilerProblem(global, vscode.Uri.file(project), broken ? 1 : 0, 0);
+  // Project-file edits trigger a full MSBuild reload + diagnostic pull (#686).
+  await assertCompilerProblem(global, vscode.Uri.file(project), broken ? 1 : 0, 0, SIDECAR_COLD_MS);
   await assertProjectPull(global, project, broken ? 1 : 0);
   await assertClosedProblem(fixture, 0);
 }
@@ -184,7 +185,14 @@ async function assertGeneratorStep(fixture: AccuracyFixture, enabled: boolean): 
   const build = dotnet(['build', fixture.solution, '--no-restore', '--nologo'], fixture.root);
   if (enabled) await assert.rejects(build, /CS0029/, 'the SDK compiles the generated source');
   else await build;
-  await assertCompilerProblem(fixture, vscode.Uri.file(project), enabled ? 1 : 0, 0);
+  // Adding/removing a source generator forces a full MSBuild reload + generator run (#686).
+  await assertCompilerProblem(
+    fixture,
+    vscode.Uri.file(project),
+    enabled ? 1 : 0,
+    0,
+    SIDECAR_COLD_MS,
+  );
   await assertProjectPull(fixture, project, enabled ? 1 : 0);
   await assertClosedProblem(fixture, 0);
 }
