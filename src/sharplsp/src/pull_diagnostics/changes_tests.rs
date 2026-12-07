@@ -250,8 +250,10 @@ mod contract {
             std::thread::sleep(Duration::from_millis(20));
         }
         let mark = compiler.mark()?;
-        // A rescan reloads only what changed since its open (#153): edit B, past
+        // A rescan reloads only what changed since its open (#153): once that
+        // open has completed (it holds the workspace until then), edit B, past
         // the coarse clock Linux stamps files from.
+        drop(runtime.block_on(compiler.manager.lock_workspace()));
         std::thread::sleep(Duration::from_millis(50));
         std::fs::write(&second, "edited")?;
         apply(&runtime, &compiler, &vfs, &rescan())?;
