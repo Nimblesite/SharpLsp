@@ -203,8 +203,8 @@ impl LoadedGraph {
     /// Whether anything it opened or loaded changed after its last open: a source or
     /// project file, the directory holding one (a file added or removed beside it),
     /// configuration and restore assets around its projects, or the solution or folder
-    /// it opened. A compiler that
-    /// loaded nothing has nothing to compare and reloads.
+    /// it opened. A compiler that loaded nothing compares only what it opened: a
+    /// reload on every rescan re-walked the folder without end (#153).
     fn changed_since_open(&self) -> bool {
         let directories = self.files.iter().filter_map(paths::directory_of);
         let ambient = self
@@ -218,11 +218,9 @@ impl LoadedGraph {
             .target
             .iter()
             .flat_map(|target| paths::opened_workspace_inputs(target, &self.files));
-        self.files.is_empty()
-            || self
-                .files
-                .iter()
-                .any(|file| written_after(file, self.settled))
+        self.files
+            .iter()
+            .any(|file| written_after(file, self.settled))
             || directories
                 .chain(ambient)
                 .chain(opened)

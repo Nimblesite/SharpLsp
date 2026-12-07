@@ -250,6 +250,10 @@ mod contract {
             std::thread::sleep(Duration::from_millis(20));
         }
         let mark = compiler.mark()?;
+        // A rescan reloads only what changed since its open (#153): edit B, past
+        // the coarse clock Linux stamps files from.
+        std::thread::sleep(Duration::from_millis(50));
+        std::fs::write(&second, "edited")?;
         apply(&runtime, &compiler, &vfs, &rescan())?;
 
         assert_eq!(
