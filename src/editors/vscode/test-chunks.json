@@ -156,13 +156,18 @@
         "test-build-output.test.js"
       ]
     },
-    "testexplorer": {
-      "description": "The Test Explorer a user READS: discovery, the reactive tree, the target `dotnet` refuses while still exiting zero, Windows path handling, TRX/console result parsing, the fully-qualified name reader (adapter decoration stripped, NUnit case names untouched), the testing lens actions, the STATUS half of [TEST-STATUS-LENS] observed as a real CodeLens above a real test method, and the Run-with-Coverage profile against a two-test-project solution over one library — one Cobertura report per invoked test project, selections scoped to their owning project, every invoked report parsed and attached, a freshly emptied `.sharplsp-coverage` between runs, and the plain Run profile collecting nothing. Implements [TEST-STATUS-LENS], [TEST-COVERAGE] and [TEST-BUILD-GRAPH].",
+    "testexplorer-discovery": {
+      "description": "Test discovery end to end: real C# and F# discovery, the reactive tree, and the solution the loader chooses. Split from `testexplorer` because together they ran 18 minutes on Windows, the slowest chunk in the matrix and past the 15-minute ceiling ([DIST-CI-WIN-VSIX]); these three suites are 7.4 minutes of it. Implements [TEST-REACTIVITY].",
       "files": [
         "test-explorer-e2e.test.js",
-        "test-explorer-refusals.test.js",
         "test-explorer-reactive.test.js",
-        "test-explorer-solution-choice.test.js",
+        "test-explorer-solution-choice.test.js"
+      ]
+    },
+    "testexplorer": {
+      "description": "The Test Explorer a user READS, apart from the discovery suites in `testexplorer-discovery`: the target `dotnet` refuses while still exiting zero, Windows path handling, TRX/console result parsing, the fully-qualified name reader (adapter decoration stripped, NUnit case names untouched), the testing lens actions, the STATUS half of [TEST-STATUS-LENS] observed as a real CodeLens above a real test method, and the Run-with-Coverage profile against a two-test-project solution over one library — one Cobertura report per invoked test project, selections scoped to their owning project, every invoked report parsed and attached, a freshly emptied `.sharplsp-coverage` between runs, and the plain Run profile collecting nothing. Implements [TEST-STATUS-LENS], [TEST-COVERAGE] and [TEST-BUILD-GRAPH].",
+      "files": [
+        "test-explorer-refusals.test.js",
         "test-explorer-multitarget.test.js",
         "test-explorer-windows.test.js",
         "test-explorer-parsers.test.js",
