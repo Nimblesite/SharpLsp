@@ -1100,7 +1100,7 @@ Invariants:
 
 ### [DIST-CI-RUST-SHARDS] Rust Test Shards
 
-The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (4) nextest **hash partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition hash:<n>/<count>`), run as the `test-rust` job matrix.
+The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (4) nextest **count partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition count:<n>/<count>`), run as the `test-rust` job matrix. Count deals the tests out in turn, so every shard holds the same number of them: measured on one run, hash partitions spanned 11.8 to 17.5 minutes of tests and count partitions 13.6 to 15.2.
 
 Invariants:
 

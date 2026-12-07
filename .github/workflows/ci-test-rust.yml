@@ -21,7 +21,7 @@ jobs:
   test-rust:
     name: Shard ${{ matrix.shard }}/4
     # The e2e suite runs single-threaded (tests spawn real Roslyn/FCS sidecars),
-    # so wall time scales with test count, not cores. Four nextest hash
+    # so wall time scales with test count, not cores. Four nextest count
     # partitions keep each shard well inside the job timeout (two drifted to
     # 27-30 minutes and were cancelled). Each shard exports lcov; the
     # single ratcheted gate runs over the union in PHASE 5 (ci-coverage.yml),
