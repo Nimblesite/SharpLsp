@@ -222,6 +222,26 @@ fn a_rescan_never_reloads_a_compiler_that_loaded_nothing_until_its_folder_change
         );
     }
 
+    // Six rescans so far. Each may ask the compiler what it loaded (its
+    // documents and its projects) and nothing more: several hosts run side by
+    // side, and build churn never stops.
+    let asked = |method: &str| -> Result<usize> { Ok(fsharp.since(folder, method)?.len()) };
+    assert_eq!(
+        (
+            asked("workspace/diagnostics/documents")?,
+            asked("workspace/diagnostics/projects")?,
+            fsharp.mark()? - folder,
+            csharp.mark()? - unopened,
+        ),
+        (6, 6, 12, 0),
+        "an idle rescan costs an open compiler its two graph queries, an unopened one nothing"
+    );
+    assert_eq!(
+        (fsharp.replayed(folder)?, csharp.replayed(unopened)?),
+        (Vec::new(), Vec::new()),
+        "and replays no buffer into either"
+    );
+
     write_later(&dir.path().join("App.fsproj"), "<Project/>")?;
     assert_eq!(
         reopens_after_rescan()?,
