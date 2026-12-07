@@ -2,7 +2,7 @@
 //! a touched path belongs to, so a project no compiler loaded never reloads one.
 //! [DIAG-LSP-REFRESH] [DIAG-ARCHITECTURE-SCOPE] [DIAG-RESTORE]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
@@ -207,13 +207,16 @@ impl LoadedGraph {
     /// reload on every rescan re-walked the folder without end (#153).
     fn changed_since_open(&self) -> bool {
         let directories = self.files.iter().filter_map(paths::directory_of);
-        let ambient = self
+        // Projects share every ancestor but their own directory: each ambient
+        // path is checked once, however many projects inherit it. (#694)
+        let ambient: BTreeSet<_> = self
             .projects
             .iter()
             .flat_map(|project| {
                 paths::project_ambient_inputs(Path::new(project)).collect::<Vec<_>>()
             })
-            .filter(|path| path.exists());
+            .collect();
+        let ambient = ambient.into_iter().filter(|path| path.exists());
         let opened = self
             .target
             .iter()
