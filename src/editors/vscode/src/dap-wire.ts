@@ -236,34 +236,32 @@ export class AdapterWire {
     farewellSeq: number,
   ): void {
     let buffer = initial;
-    const stop = (): void => {
-      buffer = Buffer.alloc(0);
-      old.stdout.removeAllListeners('data');
-    };
-    const drain = (): void => {
-      for (;;) {
-        if (this.host.isClosed() || this.host.isDisposed()) {
-          stop();
-          return;
-        }
-        const next = splitFrame(buffer);
-        if (next.kind === 'corrupt') {
-          stop();
-          return;
-        }
-        if (next.kind === 'incomplete') return;
-        buffer = next.rest;
-        const frame = this.tryParseOutgoing(next.text);
-        if (frame?.type === 'response' && Number(frame.request_seq ?? -1) !== farewellSeq) {
-          this.host.onFrame(frame);
-        }
-      }
+    const pump = (chunk?: Buffer): void => {
+      const input = chunk !== undefined ? Buffer.concat([buffer, chunk]) : buffer;
+      const next = this.drainOutgoingBuffer(input, farewellSeq);
+      buffer = next ?? Buffer.alloc(0);
+      if (next === undefined) old.stdout.removeAllListeners('data');
     };
     old.stdout.on('data', (chunk: Buffer) => {
-      buffer = Buffer.concat([buffer, chunk]);
-      drain();
+      pump(chunk);
     });
-    drain();
+    pump();
+  }
+
+  /** Drain every complete outgoing response from `buffer`, or `undefined` to detach. */
+  private drainOutgoingBuffer(initial: Buffer, farewellSeq: number): Buffer | undefined {
+    let buffer = initial;
+    for (;;) {
+      if (this.host.isClosed() || this.host.isDisposed()) return undefined;
+      const next = splitFrame(buffer);
+      if (next.kind === 'corrupt') return undefined;
+      if (next.kind === 'incomplete') return buffer;
+      buffer = next.rest;
+      const frame = this.tryParseOutgoing(next.text);
+      if (frame?.type === 'response' && Number(frame.request_seq ?? -1) !== farewellSeq) {
+        this.host.onFrame(frame);
+      }
+    }
   }
 
   /** Parse one outgoing child frame without failing the replacement session on truncation. */
