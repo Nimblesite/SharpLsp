@@ -60,7 +60,13 @@ for (const language of ['fsharp', 'csharp'] as const) {
                 command === 'setFunctionBreakpoints' ? { breakpoints: [] } : { filters: [] },
               ),
             );
-            driver.answerReverse(reverse, false);
+            // Windows returns success=true with no attachable processId (shellProcessId only);
+            // POSIX falls back the same way when the response carries no pid.
+            driver.answerReverse(
+              reverse,
+              configureFirst.length === 2,
+              configureFirst.length === 2 ? {} : undefined,
+            );
             for (const [index, answer] of (await Promise.all(configuring)).entries()) {
               const command = configureFirst[index] ?? '';
               assert.equal(

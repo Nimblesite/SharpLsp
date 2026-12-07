@@ -85,6 +85,26 @@ function parseContentLength(header: string): number | undefined {
   return undefined;
 }
 
+/** Split one raw frame body off `buffer`, or report incomplete / corrupt header. */
+function splitFrame(
+  buffer: Buffer,
+):
+  | { readonly kind: 'frame'; readonly text: string; readonly rest: Buffer }
+  | { readonly kind: 'incomplete' }
+  | { readonly kind: 'corrupt' } {
+  const end = buffer.indexOf(HEADER_END);
+  if (end < 0) return { kind: 'incomplete' };
+  const length = parseContentLength(buffer.subarray(0, end).toString('utf8'));
+  if (length === undefined) return { kind: 'corrupt' };
+  const start = end + HEADER_END.length;
+  if (buffer.length < start + length) return { kind: 'incomplete' };
+  return {
+    kind: 'frame',
+    text: buffer.subarray(start, start + length).toString('utf8'),
+    rest: buffer.subarray(start + length),
+  };
+}
+
 /** What the wire needs from its owning router. */
 export interface WireHost {
   /** Route one complete frame the child produced towards VS Code. */
@@ -113,7 +133,7 @@ export interface WireHost {
 /** Owns the netcoredbg child process and the DAP frames on its stdio. */
 export class AdapterWire {
   private child: cp.ChildProcessWithoutNullStreams;
-  private buffer = Buffer.alloc(0);
+  private buffer: Buffer = Buffer.alloc(0);
   /**
    * The child a respawn is deliberately killing.
    *
@@ -180,15 +200,18 @@ export class AdapterWire {
    * the previous run suspended at its breakpoint, reparented to init, for good.
    */
   public respawn(attachArgs: readonly string[], farewell: DapMessage, onReady?: () => void): void {
+    const outgoingBuffer = this.buffer;
     this.buffer = Buffer.alloc(0);
     const old = this.child;
     // Marked BEFORE the farewell, or the exit races the flag: the death below is
     // ordered by us, so it must not be reported as the session dying.
     this.replaced = old;
     old.stdout.removeAllListeners('data');
+    this.drainOutgoingResponses(old, outgoingBuffer, Number(farewell.seq ?? -1));
     const cancelSignals = escalate(old, sayFarewell(old, farewell) ? FAREWELL_GRACE_MS : 0);
     old.once('exit', () => {
       cancelSignals();
+      old.stdout.removeAllListeners('data');
       // A router disposed mid-respawn has no session left for a replacement.
       if (this.host.isDisposed()) return;
       this.child = this.spawn(attachArgs);
@@ -198,6 +221,48 @@ export class AdapterWire {
       onReady?.();
       this.flushQueued();
     });
+  }
+
+  /**
+   * Keep draining late responses from a child being replaced until it exits.
+   *
+   * Dropping stdout at respawn lost answers the outgoing child was about to
+   * write to in-flight client requests, stalling the workbench before
+   * `configurationDone`. Events and the router's farewell reply stay ignored.
+   */
+  private drainOutgoingResponses(
+    old: cp.ChildProcessWithoutNullStreams,
+    initial: Buffer,
+    farewellSeq: number,
+  ): void {
+    let buffer = initial;
+    const drain = (): void => {
+      for (;;) {
+        if (this.host.isClosed() || this.host.isDisposed()) return;
+        const next = splitFrame(buffer);
+        if (next.kind !== 'frame') return;
+        buffer = next.rest;
+        const frame = this.tryParseOutgoing(next.text);
+        if (frame?.type === 'response' && Number(frame.request_seq ?? -1) !== farewellSeq) {
+          this.host.onFrame(frame);
+        }
+      }
+    };
+    old.stdout.on('data', (chunk: Buffer) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      drain();
+    });
+    drain();
+  }
+
+  /** Parse one outgoing child frame without failing the replacement session on truncation. */
+  private tryParseOutgoing(text: string): DapMessage | undefined {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      return isRecord(parsed) ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Send everything held during the respawn, in the order it was written. */
@@ -305,20 +370,16 @@ export class AdapterWire {
    */
   private takeFrame(): DapMessage | undefined {
     if (this.host.isClosed()) return undefined;
-    const end = this.buffer.indexOf(HEADER_END);
-    if (end < 0) return undefined;
-    const length = parseContentLength(this.buffer.subarray(0, end).toString('utf8'));
-    if (length === undefined) {
+    const next = splitFrame(this.buffer);
+    if (next.kind === 'incomplete') return undefined;
+    if (next.kind === 'corrupt') {
       // A header without a parseable Content-Length is a corrupt wire: the
       // buffer can never drain past it, so every later frame would be lost.
       this.host.onGone('sent a corrupt DAP header');
       return undefined;
     }
-    const start = end + HEADER_END.length;
-    if (this.buffer.length < start + length) return undefined;
-    const text = this.buffer.subarray(start, start + length).toString('utf8');
-    this.buffer = this.buffer.subarray(start + length);
-    return this.parseFrame(text);
+    this.buffer = next.rest;
+    return this.parseFrame(next.text);
   }
 
   /** Parse one frame body, ending the session if it is not JSON. */

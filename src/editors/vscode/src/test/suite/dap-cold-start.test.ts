@@ -11,10 +11,13 @@
 //
 // Implements [DEBUG-ARCHITECTURE-ROUTER] "Adapter lifecycle" and
 // [DEBUG-FEATURES-LAUNCH].
+import * as assert from 'node:assert/strict';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { DapMessage } from '../../dap-emulate';
-import { assertContainsAll, eq } from './test-helpers';
+import { AdapterWire } from '../../dap-wire';
+import { assertContainsAll, eq, pollUntilResult } from './test-helpers';
+import { COMMAND_MS } from './test-timeouts';
 import { withDriver } from './debug-flow-kit';
 import {
   BEHAVIOUR,
@@ -97,4 +100,92 @@ suite('An adapter whose launched runtime misses its startup wait', () => {
       await settle();
       eq(perProcess(driver).length, 1, 'no fresh adapter for an attach');
     }));
+});
+
+/** Tiny Node DAP peer that answers queued seq 3 only when farewell disconnect arrives. */
+const RESPAWN_PEER_SCRIPT = `
+let buf = Buffer.alloc(0);
+const pending = [];
+const write = (msg) => {
+  const body = JSON.stringify(msg);
+  process.stdout.write('Content-Length: ' + Buffer.byteLength(body) + '\\r\\n\\r\\n' + body);
+};
+process.stdin.on('data', (chunk) => {
+  buf = Buffer.concat([buf, chunk]);
+  for (;;) {
+    const end = buf.indexOf('\\r\\n\\r\\n');
+    if (end < 0) return;
+    const len = Number.parseInt(buf.subarray(0, end).toString('utf8').split('Content-Length: ')[1], 10);
+    const start = end + 4;
+    if (buf.length < start + len) return;
+    const msg = JSON.parse(buf.subarray(start, start + len).toString('utf8'));
+    buf = buf.subarray(start + len);
+    if (msg.command === 'setFunctionBreakpoints') {
+      pending.push(msg);
+    } else if (msg.command === 'disconnect') {
+      for (const req of pending) {
+        write({ type: 'response', request_seq: req.seq, command: req.command, success: true, body: {} });
+      }
+      write({ type: 'event', event: 'terminated', body: {} });
+      write({ type: 'response', request_seq: msg.seq, command: 'disconnect', success: true, body: {} });
+      process.exit(0);
+    } else {
+      write({ type: 'response', request_seq: msg.seq, command: msg.command, success: true, body: {} });
+    }
+  }
+});
+`;
+
+suite('AdapterWire respawn drains in-flight responses', () => {
+  test('late outgoing responses are forwarded while outgoing events and farewell replies stay suppressed', async function () {
+    this.timeout(COMMAND_MS * 2);
+    const frames: DapMessage[] = [];
+    const gone: (string | undefined)[] = [];
+    let readyCount = 0;
+    const wire = new AdapterWire(
+      process.execPath,
+      ['-e', RESPAWN_PEER_SCRIPT],
+      {},
+      {
+        onFrame: (frame) => frames.push(frame),
+        onGone: (why) => gone.push(why),
+        onUndeliverable: () => undefined,
+        announcedTerminated: () => false,
+        isClosed: () => false,
+        isDisposed: () => false,
+      },
+    );
+    try {
+      wire.write({ seq: 3, type: 'request', command: 'setFunctionBreakpoints', arguments: {} });
+      wire.respawn([], { seq: 99, type: 'request', command: 'disconnect', arguments: {} }, () => {
+        readyCount += 1;
+      });
+      wire.write({ seq: 4, type: 'request', command: 'configurationDone', arguments: {} });
+      await pollUntilResult(
+        async () => frames,
+        (seen) => seen.some((f) => f.request_seq === 4),
+        COMMAND_MS,
+        25,
+        'replacement adapter to answer queued configurationDone',
+      );
+      eq(readyCount, 1, 'onReady fires once when the replacement spawns');
+      assert.ok(
+        frames.some((f) => f.type === 'response' && f.request_seq === 3 && f.success === true),
+        `late setFunctionBreakpoints response from outgoing child must be forwarded: ${JSON.stringify(frames)}`,
+      );
+      assert.equal(
+        frames.some((f) => f.type === 'event' && f.event === 'terminated'),
+        false,
+        'outgoing child events must never leak into the replacement session',
+      );
+      assert.equal(
+        frames.some((f) => f.type === 'response' && f.request_seq === 99),
+        false,
+        'farewell disconnect response must stay suppressed',
+      );
+      eq(gone.length, 0, 'ordered respawn never reports child death');
+    } finally {
+      wire.dispose();
+    }
+  });
 });
