@@ -116,9 +116,13 @@ suite('CPU sessions — list, snapshot and presets over the wire', () => {
     assertListed(listed, target.pid);
     assert.equal(listed.runtime_version, started.runtime_version);
     assert.ok(!Number.isNaN(Date.parse(listed.started_at)), `RFC 3339 start: ${listed.started_at}`);
-    await untilSampling(started.session_id);
-    await sleep(SAMPLE_WINDOW_MS);
-    const later = (await sessions()).find((s) => s.session_id === started.session_id);
+    const later = await pollUntilResult(
+      async () => (await sessions()).find((s) => s.session_id === started.session_id),
+      (entry) => entry !== undefined && entry.duration_secs >= 1 && entry.sample_count > 0,
+      PROCESS_START_MS,
+      SAMPLE_WINDOW_MS / 4,
+      'live duration and sample count to grow',
+    );
     assert.ok(later, 'still listed');
     assert.ok(later.duration_secs >= 1, `duration advances: ${later.duration_secs}`);
     // The .NET backend records in segments and streams each finished one
@@ -149,7 +153,13 @@ suite('CPU sessions — list, snapshot and presets over the wire', () => {
       (await sessions()).some((s) => s.session_id === started.session_id),
       'the session is still listed after a snapshot',
     );
-    await sleep(SAMPLE_WINDOW_MS);
+    await pollUntilResult(
+      () => execute<ProfileReport>('cpu.snapshot', { session_id: started.session_id }),
+      (next) => next.total_samples > snap.total_samples,
+      PROCESS_START_MS,
+      SAMPLE_WINDOW_MS / 4,
+      'the session to keep collecting samples past the first snapshot',
+    );
     const report = await stop(started.session_id);
     assert.ok(
       report.total_samples > snap.total_samples,
@@ -218,7 +228,13 @@ suite('CPU sessions — list, snapshot and presets over the wire', () => {
     this.timeout(STOP_MS);
     const { target } = live;
     const started = await start(target.pid, { duration_secs: 1 });
-    await sleep(SAMPLE_WINDOW_MS * 2);
+    await pollUntilResult(
+      () => sessions(),
+      (list) => !list.some((s) => s.session_id === started.session_id),
+      PROCESS_START_MS,
+      SAMPLE_WINDOW_MS / 4,
+      'the timed session to end by itself',
+    );
     const report = await stop(started.session_id);
     assert.equal(report.session_id, started.session_id);
     assert.ok(report.total_samples > 0, 'the kept report has the samples it took');
