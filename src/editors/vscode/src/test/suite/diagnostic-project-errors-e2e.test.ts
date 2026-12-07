@@ -18,7 +18,7 @@ import {
 } from './diagnostic-accuracy-fixtures';
 import { dotnet } from './dotnet-project-kit';
 import { setCompilerGenerator, writeCompilerGenerator } from './diagnostic-generator-fixtures';
-import { waitForHoverResult } from './test-helpers';
+import { pollUntilResult, waitForHoverResult } from './test-helpers';
 import { FIXTURE_BUILD_MS, LSP_RESPONSE_MS, SIDECAR_COLD_MS } from './test-timeouts';
 
 interface ProjectCase extends AccuracyCase {
@@ -94,8 +94,13 @@ async function assertProjectPull(
 ): Promise<void> {
   const client = fixture.api.getLspClient();
   assert.ok(client);
-  const report = await workspaceReport(client);
-  const found = projectErrors(report, fixture.scenario.code);
+  const found = await pollUntilResult(
+    async () => projectErrors(await workspaceReport(client), fixture.scenario.code),
+    (items) => items.length === count,
+    LSP_RESPONSE_MS,
+    undefined,
+    `${String(count)} ${fixture.scenario.code} project error(s) in workspace/diagnostic`,
+  );
   assert.equal(
     found.length,
     count,
@@ -117,8 +122,7 @@ async function assertProjectStep(
   fs.writeFileSync(project, accuracyProjectXml(scenario, { properties }));
   await assertProjectBuild(fixture, scenario, broken);
   const global = { ...fixture, scenario: { ...scenario, code: scenario.projectCode } };
-  // Project-file edits trigger a full MSBuild reload + diagnostic pull (#686).
-  await assertCompilerProblem(global, vscode.Uri.file(project), broken ? 1 : 0, 0, SIDECAR_COLD_MS);
+  await assertCompilerProblem(global, vscode.Uri.file(project), broken ? 1 : 0, 0);
   await assertProjectPull(global, project, broken ? 1 : 0);
   await assertClosedProblem(fixture, 0);
 }
@@ -151,6 +155,10 @@ suite('Diagnostic accuracy — generated compiler errors', () => {
     assert.ok(selected);
     fixture = await prepareProjectCase(selected);
     writeCompilerGenerator(fixture);
+    // Pay the generator's cold Microsoft.CodeAnalysis.CSharp restore + build once in setup (#686).
+    const generator = joinPath(fixture.root, 'Generator', 'Generator.csproj');
+    await dotnet(['restore', generator, '--nologo'], fixture.root);
+    await dotnet(['build', generator, '--no-restore', '--nologo'], fixture.root);
     const client = fixture.api.getLspClient();
     assert.ok(client);
     await client.sendNotification('workspace/didChangeConfiguration', {
@@ -185,14 +193,10 @@ async function assertGeneratorStep(fixture: AccuracyFixture, enabled: boolean): 
   const build = dotnet(['build', fixture.solution, '--no-restore', '--nologo'], fixture.root);
   if (enabled) await assert.rejects(build, /CS0029/, 'the SDK compiles the generated source');
   else await build;
-  // Adding/removing a source generator forces a full MSBuild reload + generator run (#686).
-  await assertCompilerProblem(
-    fixture,
-    vscode.Uri.file(project),
-    enabled ? 1 : 0,
-    0,
-    SIDECAR_COLD_MS,
-  );
+  // Wait for the sidecar's FIFO workspace/open reload to finish before starting the 15s poll (#686).
+  const hover = await waitForHoverResult(fixture.entryUri, fixture.scenario.hover, SIDECAR_COLD_MS);
+  assert.ok(hover.length > 0, 'sidecar finished reloading the project before diagnostics poll');
+  await assertCompilerProblem(fixture, vscode.Uri.file(project), enabled ? 1 : 0, 0);
   await assertProjectPull(fixture, project, enabled ? 1 : 0);
   await assertClosedProblem(fixture, 0);
 }
