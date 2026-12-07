@@ -2,7 +2,7 @@
 //! a touched path belongs to, so a project no compiler loaded never reloads one.
 //! [DIAG-LSP-REFRESH] [DIAG-ARCHITECTURE-SCOPE] [DIAG-RESTORE]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
@@ -203,26 +203,27 @@ impl LoadedGraph {
     /// Whether anything it opened or loaded changed after its last open: a source or
     /// project file, the directory holding one (a file added or removed beside it),
     /// configuration and restore assets around its projects, or the solution or folder
-    /// it opened. A compiler that
-    /// loaded nothing has nothing to compare and reloads.
+    /// it opened. A compiler that loaded nothing compares only what it opened: a
+    /// reload on every rescan re-walked the folder without end (#153).
     fn changed_since_open(&self) -> bool {
         let directories = self.files.iter().filter_map(paths::directory_of);
-        let ambient = self
+        // Projects share every ancestor but their own directory: each ambient
+        // path is checked once, however many projects inherit it. (#694)
+        let ambient: BTreeSet<_> = self
             .projects
             .iter()
             .flat_map(|project| {
                 paths::project_ambient_inputs(Path::new(project)).collect::<Vec<_>>()
             })
-            .filter(|path| path.exists());
+            .collect();
+        let ambient = ambient.into_iter().filter(|path| path.exists());
         let opened = self
             .target
             .iter()
             .flat_map(|target| paths::opened_workspace_inputs(target, &self.files));
-        self.files.is_empty()
-            || self
-                .files
-                .iter()
-                .any(|file| written_after(file, self.settled))
+        self.files
+            .iter()
+            .any(|file| written_after(file, self.settled))
             || directories
                 .chain(ambient)
                 .chain(opened)

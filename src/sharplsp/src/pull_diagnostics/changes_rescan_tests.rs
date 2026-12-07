@@ -181,3 +181,88 @@ fn a_rescan_reloads_when_the_opened_solution_or_folder_changed() -> Result<()> {
     assert_eq!(reopens_after_rescan(folder)?, 1, "and reloads once");
     Ok(())
 }
+
+/// A compiler that loaded nothing (F# in a folder with no F# project, either
+/// compiler in a folder with no .NET at all) has no file to compare, and every
+/// rescan used to reload it: build churn raises rescans constantly, so the
+/// sidecar re-walked the folder without end and held a core for hours (#153).
+/// Only the folder it opened can tell it anything: a project new to it reloads.
+#[test]
+fn a_rescan_never_reloads_a_compiler_that_loaded_nothing_until_its_folder_changes() -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let dir = workspace(&[
+        ("README.md", "no .NET here"),
+        ("target/debug/output.bin", "built"),
+    ])?;
+    let path = |relative: &str| dir.path().join(relative).to_string_lossy().into_owned();
+    let fsharp = Fake::connect_as(&runtime, LangId::FSharp, answering(graph(&[])));
+    let csharp = Fake::connect_as(&runtime, LangId::CSharp, answering(graph(&[])));
+    let compilers = [Some(&csharp.manager), Some(&fsharp.manager)];
+    pull_session_over(&runtime, compilers)?;
+    select_and_open(&runtime, &fsharp, &path(""))?;
+    let (folder, unopened) = (fsharp.mark()?, csharp.mark()?);
+    let vfs = Arc::new(Vfs::new());
+    let reopens_after_rescan = || -> Result<(usize, usize)> {
+        apply_over(&runtime, compilers, &vfs, &rescan())?;
+        Ok((fsharp.opened(folder)?.len(), csharp.opened(unopened)?.len()))
+    };
+
+    assert_eq!(
+        reopens_after_rescan()?,
+        (0, 0),
+        "an untouched folder with no project reloads no compiler"
+    );
+    for round in 0..5 {
+        write_later(&dir.path().join("target/debug/output.bin"), "rebuilt")?;
+        write_later(&dir.path().join("target/debug/deps/new.bin"), "churn")?;
+        assert_eq!(
+            reopens_after_rescan()?,
+            (0, 0),
+            "build churn round {round} reloads no compiler that loaded nothing"
+        );
+    }
+
+    // Six rescans so far. Each may ask the compiler what it loaded (its
+    // documents and its projects) and nothing more: several hosts run side by
+    // side, and build churn never stops.
+    let asked = |method: &str| -> Result<usize> { Ok(fsharp.since(folder, method)?.len()) };
+    assert_eq!(
+        (
+            asked("workspace/diagnostics/documents")?,
+            asked("workspace/diagnostics/projects")?,
+            fsharp.mark()? - folder,
+            csharp.mark()? - unopened,
+        ),
+        (6, 6, 12, 0),
+        "an idle rescan costs an open compiler its two graph queries, an unopened one nothing"
+    );
+    assert_eq!(
+        (fsharp.replayed(folder)?, csharp.replayed(unopened)?),
+        (Vec::new(), Vec::new()),
+        "and replays no buffer into either"
+    );
+
+    write_later(&dir.path().join("App.fsproj"), "<Project/>")?;
+    assert_eq!(
+        reopens_after_rescan()?,
+        (1, 0),
+        "a project new to the opened folder reloads the compiler that opened it"
+    );
+    assert_eq!(
+        reopens_after_rescan()?,
+        (1, 0),
+        "that reload's open consumed the new project"
+    );
+    write_later(&dir.path().join("src/Lib/Lib.fsproj"), "<Project/>")?;
+    assert_eq!(
+        reopens_after_rescan()?,
+        (2, 0),
+        "a project in a new directory of the folder reloads it once more"
+    );
+    assert_eq!(
+        reopens_after_rescan()?,
+        (2, 0),
+        "and a compiler that opened no workspace never reloads"
+    );
+    Ok(())
+}

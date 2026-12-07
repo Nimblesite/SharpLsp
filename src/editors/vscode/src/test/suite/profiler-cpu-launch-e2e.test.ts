@@ -24,7 +24,13 @@ import {
 import type { ProfileReport } from '@nimblesite/lsp-profiler-ui/out/src/wire-generated';
 import * as fs from 'node:fs';
 import { State } from 'vscode-languageclient/node';
-import { execute, lspClient, profilerStore, untilSampling } from './profiler-kit';
+import {
+  execute,
+  lspClient,
+  profilerStore,
+  untilSampling,
+  waitForFirstSamples,
+} from './profiler-kit';
 import { comparablePath } from './test-helpers';
 import { assertHardened, assertHtml, pollUntilResult } from './profiler-ui-helpers';
 import {
@@ -104,6 +110,7 @@ suite('CPU profiling — debug-launched end-to-end', () => {
       processesViewState().message?.includes('Profiling PID') === true,
       `the panel must show the live profile: ${String(processesViewState().message)}`,
     );
+    await waitForFirstSamples();
     await delay(SAMPLE_WINDOW_MS);
 
     await vscode.commands.executeCommand('sharplsp.profiler.profileStop');
@@ -142,6 +149,7 @@ suite('CPU profiling — debug-launched end-to-end', () => {
     };
     disposeFlamegraphPanel();
     try {
+      await waitForFirstSamples();
       await delay(SAMPLE_WINDOW_MS);
       await vscode.commands.executeCommand('sharplsp.profiler.profileStop');
     } finally {

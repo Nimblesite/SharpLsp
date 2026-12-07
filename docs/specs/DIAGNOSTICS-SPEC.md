@@ -68,6 +68,8 @@ Compiler notifications refresh this input scope independently of the configured 
 
 Native watcher rescan flags and observation errors invalidate the complete owned input scope; their path subset cannot describe the lost events. The observer must supersede pending diagnostic work before forwarding a full compiler-workspace reload, preserve unsaved overlays, and trigger the standard refresh. Repaired closed-file errors must disappear and subsequent compiler errors must appear without restarting the host or either compiler. Observation loss is logged with structured counts, never file contents ([DIAG-LSP-REFRESH], [#490](https://github.com/Nimblesite/SharpLsp/issues/490)).
 
+A rescan reloads a compiler only when something it opened or loaded changed on disk after its last open. A compiler that loaded nothing — F# in a folder with no F# project, either compiler in a folder with no .NET — compares only the workspace it opened: a project created at the top level of that folder, or in a directory new to it, reloads it; build churn beneath it never does; and a compiler that opened no workspace never reloads. A project created in a subdirectory that already existed reaches such a compiler only through the watcher's own event, never through a rescan ([#694](https://github.com/Nimblesite/SharpLsp/issues/694)). Reloading it on every rescan re-walked the folder without end and held a core for hours ([DIAG-LSP-REFRESH], [#153](https://github.com/Nimblesite/SharpLsp/issues/153)).
+
 ## [DIAG-CONFIG] Configuration
 
 ```toml

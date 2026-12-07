@@ -120,6 +120,21 @@ function pct(share: number): string {
   return `${(share * 100).toFixed(1)}%`;
 }
 
+/** Verify no ground-truth stage accumulated Stopwatch time between two stats replies (#477). */
+function assertStagesUnchanged(
+  first: Readonly<Record<string, number>>,
+  second: Readonly<Record<string, number>>,
+  why: string,
+): void {
+  for (const stage of GROUND_TRUTH) {
+    assert.equal(
+      count(second, `${stage.stage}_us`),
+      count(first, `${stage.stage}_us`),
+      `${stage.stage}: ${why}`,
+    );
+  }
+}
+
 async function sessions(): Promise<ProfileSessionList['sessions']> {
   return (await execute<ProfileSessionList>('cpu.list', {})).sessions;
 }
@@ -347,19 +362,21 @@ suite('F# CPU profiling — FsPricingEngine, one F# shape at a time', () => {
   test('the profiler tells the truth about four sustained F# workloads: sampled shares match the fixture’s Stopwatch and materially different stages rank in the same order', async function () {
     this.timeout(STOP_MS * 3);
     const { target } = live;
-    await command(target, 'run parse');
+    // [PROF-AGGREGATION-LOGIC]: keep the target idle outside [before, after] so neither
+    // EventPipe attach nor stop rundown leaks samples or Stopwatch time across the window (#477).
+    const beforeAttach = await command(target, 'idle');
     await showSources(ENGINE, ['Csv.fs', 'Search.fs', 'Routing.fs']);
     await profileRow(await processRow(target.pid));
-    await awaitLiveProgress();
-    // [PROF-AGGREGATION-LOGIC]: shares are of the profiled window, so the Stopwatch
-    // window opens once samples flow, never while the profiler is still attaching.
     const before = await command(target, 'stats');
+    assertStagesUnchanged(beforeAttach, before, 'must stay idle while the profiler attaches');
     for (const stage of GROUND_TRUTH) {
       await command(target, `run ${stage.stage}`);
       await delay(SAMPLE_MS);
     }
+    const after = await command(target, 'idle');
     await stopProfiling(STOP_MS);
-    const after = await command(target, 'stats');
+    const afterStop = await command(target, 'stats');
+    assertStagesUnchanged(after, afterStop, 'must stay idle while the profiler stops');
     const result = lastProfileResult();
     assert.ok(result);
     assertRanked(result);

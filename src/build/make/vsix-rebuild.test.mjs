@@ -48,7 +48,7 @@ test("Rider artifact tests forbid both Java and Kotlin compilation", () => {
     assert.ok(!recipe.includes("dotnet\" run --file"), "coverage helpers are precompiled too");
 });
 
-for (const target of ["_test-dotnet", "_test-dotnet-win-transport"]) {
+for (const target of ["_test-dotnet", "_test-dotnet-shard", "_test-dotnet-win-transport"]) {
     test(`${target} executes precompiled Release tests without build or restore`, () => {
         const recipe = dryRun(target, ["VSIX_PREBUILT=1", "DOTNET_TESTS_PREBUILT=1"]);
         assert.ok(recipe.includes("--no-build --no-restore"), "test must not silently compile");

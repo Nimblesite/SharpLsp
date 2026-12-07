@@ -12,8 +12,10 @@ argument-hint: "<hours> easy | hard [docs/plans/<file>.md | #<n> #<n> ...]"
 
 ```
 one branch → join or set the SHARED deadline on TMC → loop { choose → do → check → commit } until deadline
-            → barrier: every agent reports DONE → captain runs /release from ci-prep, the rest assist
+            → every agent DONE → adversarial review of the diff with main → all agents run /release together
 ```
+
+🎯 **One run = ONE PR and ONE RELEASE.** Every agent's commits land on the one branch, go through one review, one PR and one tag.
 
 🛑 **Never stop early, never ask.** A failed item is parked; only the deadline ends the loop.
 🛑 **No full suite before the release.** ❌ `make ci`, `make test` or any whole-repo suite or lint run until `/release` starts at `/ci-prep`; it runs there once, for everyone's work. Before that, run only the tests and checks related to your item.
@@ -52,7 +54,7 @@ Run the [one-branch step](../choose-work-item/SKILL.md#0-one-branch-first) of `c
 
 Each turn:
 
-1. **Sync:** read TMC messages. Past the deadline in `target/factory/deadline` → step 3.
+1. **Sync:** read TMC messages. Past the deadline in `target/factory/deadline` → finish what you're doing, write what's left into its plan checklist or GitHub issue, send the captain "FACTORY[<F>] DONE <name> <last SHA | none>" and stop looping.
 2. **Choose:** next unclaimed item in the scope, claimed per [choose-work-item step 4](../choose-work-item/SKILL.md#4-claim); no scope or scope exhausted → `/choose-work-item <mode>`. Mode exhausted → switch modes.
 3. **Do it.** Bugs through `/fix-bug`. Mid-item, run only the item's own test or repro.
 4. **Check once when done:** the tests that cover the code you touched, plus build, format and lint of the touched crate or package. Fix red, rerun only what failed, commit locally. ❌ weakened, skipped or deleted tests.
@@ -63,22 +65,15 @@ Each turn:
 
 Park an item that won't finish in ~2 hours or needs a user decision: commit what passes, patch the rest to `target/parked/`, comment its state on the issue, unclaim it. Physically blocked → iMessage the user, keep going.
 
-## 3. Barrier, then release
+## 3. Review
 
-All agents, at the deadline:
+When every agent is DONE, review the whole run before anything ships. Captain splits `git diff origin/main...HEAD` into file sets and assigns one to each agent on TMC.
 
-1. Finish the current item if within ~30 minutes; otherwise park it. Never start a new item.
-2. Release your file locks and claims (`gh issue edit <n> --remove-assignee @me`, drop `(in progress)` from plans). Kill your stray processes and delete your temporary files. Kill your stray processes and delete your temporary files.
-3. Send the captain "FACTORY[<F>] DONE <name> <last SHA>", or "FACTORY[<F>] DONE <name> none".
+1. **Attack the diff.** Hunt regressions, memory-safety holes, weakened, skipped or deleted tests, lower coverage, mutation or proof figures, duplication and dead code, using the [release-review](../release-review/SKILL.md) checklist. Add one or two pi sessions (`zai/glm-5.4`, `kimi-coding/k3.1-pro`, registered as `SharpLspPi<N>`), each given one file set and told to be hostile: assume every change is broken until proven otherwise.
+2. **Protect CI.** Check every change to `.github/workflows/`, build scripts and make targets, dependencies, cache keys, timeouts, test runtime and per-platform paths (Linux, macOS, Windows); nothing may slow, break or flake a CI job, or drop a coverage or quality floor.
+3. **Fix it.** Each confirmed finding goes through `/fix-bug` and is committed. Verify every pi claim yourself; ❌ unreviewed pi output.
+4. **Repeat** until a full pass finds nothing, then send the captain "FACTORY[<F>] REVIEWED <name>".
 
-Captain:
+## 4. Release
 
-4. Wait until every agent in the roster has sent DONE. An agent silent 45 minutes past the deadline: one direct message, then 15 more minutes, then mark it `absent` in the log and proceed without its unpushed work.
-5. Nothing committed by anyone → no release; send the roster "FACTORY[<F>] END no release".
-6. Otherwise send the roster "FACTORY[<F>] RELEASE starting at ci-prep, I am release captain", release `factory:<F>`, and run **`/release`** from step 1 (`/ci-prep`) to a live, verified release. The release is outside the time budget.
-
-Everyone else: stay registered and take the release captain's assignments per [`/release`](../release/SKILL.md) until it broadcasts the tag. ❌ pushes, ❌ new items.
-
-## Report
-
-Two sentences: items done and parked by all agents (TMC DONE messages and `target/factory/log.md`), and the release tag and URL.
+When every agent has sent REVIEWED, all agents run [`/release`](../release/SKILL.md) together on the one branch, coordinating every step on TMC: one PR, one release.

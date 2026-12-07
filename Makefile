@@ -84,10 +84,13 @@ RUST_TEST_THREADS ?= 1
 # exports a quieter RUST_LOG. Tests may opt into another filter explicitly via
 # RUST_TEST_LOG without inheriting editor/session logging preferences.
 RUST_TEST_LOG     ?= info
-# [DIST-CI-RUST-SHARDS] CI splits the Rust e2e suite into nextest hash
+# [DIST-CI-RUST-SHARDS] CI splits the Rust e2e suite into nextest count
 # partitions (`_test-rust-shard`); SHARD_COUNT is the total number of slices.
-SHARD_COUNT       ?= 2
+# Count deals the tests out in turn, so the slices hold equal numbers of them;
+# hash left one slice at 17.5 minutes beside another at 11.8.
+SHARD_COUNT       ?= 4
 PLAYWRIGHT_DEPS_FLAG = $(if $(filter windows,$(DETECTED_OS)),,--with-deps)
+RUST_PARTITION = count:$(SHARD)/$(SHARD_COUNT)
 
 # The shared profiler ([PROFILER-SHARED-LIBRARY]) is lspkit (https://lspkit.dev),
 # taken only as crates.io crates and the @nimblesite/lsp-profiler-ui npm package.
@@ -158,7 +161,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
         _gate-rust-coverage _test-vsix _run-vsix-suite _test-vsix-shard \
         _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations \
         _verify-vsix-payload _verify-staged-vsix-payload _rebuild-vsix-binaries _copy-vsix-binaries \
-        _test-dotnet _test-dotnet-win-transport _test-tooling _test-website \
+        _test-dotnet _test-dotnet-shard _gate-dotnet-coverage _test-dotnet-win-transport _test-tooling _test-website \
         _lint-rust _lint-zed _lint-vsix _lint-dotnet _check-workspace-diagnostics \
         _fmt-rust _fmt-zed _fmt-vsix _fmt-dotnet \
         _package-vsix _package-archive \
@@ -570,7 +573,7 @@ endif
 	@$(CHECK_COV) sharplsp-zed --json target/coverage-zed.json data.0.totals.lines.percent
 
 # [DIST-CI-RUST-SHARDS] One CI slice of the suite: identical tests, identical
-# serialization (RUST_TEST_THREADS), but only the hash:$(SHARD)/$(SHARD_COUNT)
+# serialization (RUST_TEST_THREADS), but only the $(RUST_PARTITION)
 # nextest partition. Exports lcov instead of JSON so _gate-rust-coverage can
 # union the shards. The coverage gate deliberately does NOT run here — a
 # partition can never meet the full-suite threshold on its own.
@@ -579,11 +582,11 @@ _test-rust-shard: _prepare-rust-tests
 	@echo "==> Running sharplsp test shard $(SHARD)/$(SHARD_COUNT) with coverage..."
 ifneq ($(CARGO_TESTS_PREBUILT),)
 	$(RUST_E2E_SIDECARS) SHARD=$(SHARD) bash src/build/ci/cargo-artifacts.sh test rust \
-		--test-threads $(RUST_TEST_THREADS) --partition hash:$(SHARD)/$(SHARD_COUNT)
+		--test-threads $(RUST_TEST_THREADS) --partition $(RUST_PARTITION)
 else
 	$(RUST_E2E_SIDECARS) \
 		cargo llvm-cov nextest --config-file src/sharplsp/nextest.toml --lcov --output-path target/coverage-rust-shard$(SHARD).lcov \
-			--no-fail-fast --test-threads $(RUST_TEST_THREADS) --partition hash:$(SHARD)/$(SHARD_COUNT)
+			--no-fail-fast --test-threads $(RUST_TEST_THREADS) --partition $(RUST_PARTITION)
 endif
 
 # [DIST-CI-RUST-SHARDS] Union-merge the shard tracefiles and enforce the same
@@ -768,15 +771,32 @@ _test-rider:
 	   echo "ERROR: no Kover report at $$report" >&2; exit 1; \
 	 fi
 
-_test-dotnet: $(if $(VSIX_PREBUILT),,_build-dotnet)
-	@echo "==> Running .NET sidecar tests..."
+# [DIST-CI-DOTNET-SHARDS] The projects one invocation tests: the whole solution
+# locally, one CI shard's share when the workflow names them. Side by side, the
+# three big assemblies fought for the runner's four cores.
+DOTNET_TEST_PROJECTS ?= $(SIDECAR_SLN)
+
+# Runs the tests and collects coverage; gates nothing, because a shard holds
+# only part of the tracefile. Every project runs even after one fails, so one
+# run names every failing assembly.
+_test-dotnet-shard: $(if $(VSIX_PREBUILT),,_build-dotnet)
+	@echo "==> Running .NET sidecar tests: $(DOTNET_TEST_PROJECTS)"
 	@rm -rf target/coverage-dotnet
-	$(DOTNET_SDK) test $(SIDECAR_SLN) --configuration $(DOTNET_CFG) \
+	@failed=0; for project in $(DOTNET_TEST_PROJECTS); do \
+	  $(DOTNET_SDK) test "$$project" --configuration $(DOTNET_CFG) \
 		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) \
 		--collect:"XPlat Code Coverage" \
 		--results-directory target/coverage-dotnet \
 		--settings src/build/coverage/coverlet.runsettings \
-		-- RunConfiguration.FailFastEnabled=true
+		-- RunConfiguration.FailFastEnabled=true || failed=1; \
+	done; exit $$failed
+
+_test-dotnet: _test-dotnet-shard
+	@$(MAKE) --no-print-directory _gate-dotnet-coverage
+
+# [DIST-CI-DOTNET-SHARDS] The ratchet over every Cobertura report under
+# target/coverage-dotnet: one run's locally, the union of the shards' in CI.
+_gate-dotnet-coverage:
 	@_check_cov() { \
 	   local pkg=$$1 label=$$2 ; \
 	   pct=$$($(MERGE_COBERTURA) "$$pkg" target/coverage-dotnet/*/coverage.cobertura.xml) ; \

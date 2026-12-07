@@ -14,6 +14,7 @@ open FsPricingEngine.Domain
 type private Workload = { Name: string; Step: (unit -> unit) option }
 
 let private gate = obj ()
+let private stepGate = obj ()
 let private current = ref { Name = "idle"; Step = None }
 let mutable private completed = 0L
 let mutable private stopping = false
@@ -100,7 +101,8 @@ let private handle (line: string) : string =
         | None -> unknown line
     | [ "idle" ] ->
         switchTo idle
-        replyIdle ()
+        // Drain any in-flight step so stageTicks is quiescent before replying (#477).
+        lock stepGate (fun () -> replyIdle ())
     | [ "stats" ] -> replyStats ()
     | _ -> unknown line
 
@@ -109,8 +111,9 @@ let private workloadLoop () =
         match (readCurrent ()).Step with
         | None -> Thread.Sleep 20
         | Some step ->
-            step ()
-            countIteration ()
+            lock stepGate (fun () ->
+                step ()
+                countIteration ())
 
 let private isProcessAlive (pid: int) : bool =
     try

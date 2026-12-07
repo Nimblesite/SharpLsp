@@ -328,16 +328,16 @@ export class DapRecorder implements vscode.Disposable {
   }
 
   /**
-   * Wait until every command the workbench sent has an answer. VS Code sends
-   * `disconnect` in reply to `terminated`, so its answer can trail the event a
-   * test just waited for: checking at once raced it. A request never answered
-   * still fails, named.
+   * Wait until every request the workbench sent has an answer. VS Code sends
+   * `disconnect` asynchronously in reply to `terminated`, so callers should
+   * await session termination before checking answers (#511). A request never
+   * answered still fails, named.
    */
   public async waitForAnswers(timeoutMs = DEBUG_SESSION_MS): Promise<void> {
     await pollUntilResult(
       async () =>
         [...new Set(this.requestedCommands())].filter(
-          (command) => this.responses(command).length === 0,
+          (command) => this.responses(command).length < this.requests(command).length,
         ),
       (unanswered) => unanswered.length === 0,
       timeoutMs,

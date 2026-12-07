@@ -132,12 +132,13 @@ export async function completeAfterProbe(
   awaited: string,
 ): Promise<vscode.CompletionList> {
   const doc = editor.document;
+  const startOffset = doc.offsetAt(at);
   const applied = await editor.edit((edit) => {
     edit.insert(at, probe);
   });
   assert.ok(applied, 'probe edit must apply');
   try {
-    const cursor = doc.positionAt(doc.getText().indexOf(probe) + probe.length);
+    const cursor = doc.positionAt(startOffset + probe.length);
     return await pollUntilResult(
       async () =>
         (await vscode.commands.executeCommand<vscode.CompletionList>(
@@ -151,7 +152,13 @@ export async function completeAfterProbe(
       2_000,
     );
   } finally {
-    await vscode.commands.executeCommand('undo');
+    // Deterministic range delete avoids racing editor undo with in-flight didChange.
+    const reverted = await editor.edit((edit) => {
+      edit.delete(
+        new vscode.Range(doc.positionAt(startOffset), doc.positionAt(startOffset + probe.length)),
+      );
+    });
+    assert.ok(reverted, 'probe revert edit must apply');
   }
 }
 

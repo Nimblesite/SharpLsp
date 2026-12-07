@@ -27,7 +27,7 @@ import {
   assertReferencesSpan,
 } from './real-repo-kit';
 import { waitForDocumentSymbols } from './test-helpers';
-import { LSP_RESPONSE_MS } from './test-timeouts';
+import { LSP_RESPONSE_MS, SETTLE_MS } from './test-timeouts';
 
 const RESULT_FS = 'src/FsToolkit.ErrorHandling/Result.fs';
 const ASYNC_RESULT_FS = 'src/FsToolkit.ErrorHandling/AsyncResult.fs';
@@ -92,7 +92,9 @@ suite('Real repo stress — FsToolkit.ErrorHandling (F#)', () => {
   // ([DIAG-PUSH-GATE]) and funneled every F# per-file analysis through one
   // canonical overlay-aware check ([HOVER-FSHARP-OVERLAY]).
   test('diagnostics round-trip: an F# type error surfaces and clears', async function () {
-    this.timeout(LSP_RESPONSE_MS);
+    // Two sequential LSP_RESPONSE_MS polls (surface + clear); ceiling sits above both
+    // so each poll prints its own diagnostic rather than an opaque mocha timeout.
+    this.timeout(2 * LSP_RESPONSE_MS + SETTLE_MS);
     const { doc, uri, editor } = await openRepoFile(repoDir(), RESULT_FS);
     const pristineLength = doc.getText().length;
     const probe = '\n    let __sharpLspBad: int = "not an int"\n';

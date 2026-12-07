@@ -466,7 +466,7 @@ suite('Debug protocol — the DAP 1.71.0 handshake and the capability table', ()
   debugTest(
     'every request is answered and every event is well-formed DAP',
     debuggee,
-    async ({ recorder }) => {
+    async ({ recorder, sessions }) => {
       // Interaction 1 — a session that runs from launch to termination, so the
       // whole conversation is on the wire.
       await runToFirstStop(debuggee(), 'main-accumulate', { mode: MODE.plain });
@@ -475,8 +475,9 @@ suite('Debug protocol — the DAP 1.71.0 handshake and the capability table', ()
 
       // Interaction 2 — every request the workbench sent must have an answer.
       // An unanswered request is a spinner that never stops, and DAP has no
-      // timeout of its own. The `disconnect` sent in reply to `terminated` is
-      // answered after it, so the answers are awaited before they are judged.
+      // timeout of its own. VS Code sends `disconnect` asynchronously after
+      // `terminated`, so wait for session termination before awaiting answers (#511).
+      await sessions.waitForTermination(1, DEBUG_SESSION_MS);
       await recorder.waitForAnswers();
       const commands = [...new Set(recorder.requestedCommands())];
       assert.ok(commands.length >= 5, 'a real session exchanges more than a handful of commands');

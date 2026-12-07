@@ -311,6 +311,7 @@ function pollCompilerDiagnostics(
   fixture: AccuracyFixture,
   uri: vscode.Uri,
   count: number,
+  timeoutMs: number = LSP_RESPONSE_MS,
 ): Promise<vscode.Diagnostic[]> {
   return pollUntilResult(
     async () =>
@@ -318,7 +319,7 @@ function pollCompilerDiagnostics(
         .getDiagnostics(uri)
         .filter((diagnostic) => diagnosticCode(diagnostic) === fixture.scenario.code),
     (found) => found.length === count,
-    LSP_RESPONSE_MS,
+    timeoutMs,
   );
 }
 
@@ -328,8 +329,9 @@ export async function assertCompilerProblem(
   uri: vscode.Uri,
   count: number,
   line: number,
+  timeoutMs: number = LSP_RESPONSE_MS,
 ): Promise<void> {
-  const diagnostics = await pollCompilerDiagnostics(fixture, uri, count);
+  const diagnostics = await pollCompilerDiagnostics(fixture, uri, count, timeoutMs);
   assert.equal(
     diagnostics.length,
     count,

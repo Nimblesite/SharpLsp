@@ -213,6 +213,28 @@ fn processes_lists_the_dotnet_target_and_refuses_to_kill_a_foreign_pid() {
     client.shutdown_and_exit();
 }
 
+/// Poll `cpu.list` until the profile `started` holds more than `min_samples`.
+/// The failure names no session: the listing it prints already holds each one.
+fn wait_for_samples(client: &mut LspClient, started: &str, min_samples: i64) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let listed = result(&command(client, "cpu.list", json!({})), "cpu.list");
+        let count = listed["sessions"]
+            .as_array()
+            .and_then(|list| list.iter().find(|s| s["session_id"] == started))
+            .and_then(|s| s["sample_count"].as_i64())
+            .unwrap_or(0);
+        if count > min_samples {
+            return listed;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the CPU session never exceeded {min_samples} samples (last {count}): {listed}"
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 #[test]
 fn cpu_profiling_the_target_reports_its_hot_functions_and_artifacts() {
     let target = Target::start();
@@ -234,8 +256,7 @@ fn cpu_profiling_the_target_reports_its_hot_functions_and_artifacts() {
         "ALREADY_PROFILING: {again}"
     );
 
-    std::thread::sleep(Duration::from_secs(3));
-    let listed = result(&command(&mut client, "cpu.list", json!({})), "cpu.list");
+    let listed = wait_for_samples(&mut client, &session_id, 100);
     assert!(
         listed["sessions"]
             .as_array()

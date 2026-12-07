@@ -284,6 +284,23 @@ export class DebugSessionRecorder {
     );
   }
 
+  /** Wait until at least `count` SharpLsp sessions have finished terminating. */
+  public async waitForTermination(
+    count = 1,
+    timeoutMs = DEBUG_SESSION_MS,
+  ): Promise<readonly string[]> {
+    return pollUntilResult(
+      async () => {
+        const ourIds = new Set(this.ours.map((session) => session.id));
+        return this.terminatedIds.filter((id) => ourIds.has(id));
+      },
+      (ended) => ended.length >= count,
+      timeoutMs,
+      50,
+      `${String(count)} terminated debug session(s)`,
+    );
+  }
+
   /** Settle, then assert no SharpLsp session started. Proves a clean refusal. */
   public async assertNoSession(reason: string, quietMs = QUIET_MS): Promise<void> {
     await sleep(quietMs);

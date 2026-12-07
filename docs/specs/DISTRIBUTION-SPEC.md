@@ -809,9 +809,10 @@ Phase invariants:
   — the Windows transport job runs `_test-dotnet-win-transport`, not the whole
   Common test project.
 - **PHASE 5 gates only what phase 4 could not.** A ratchet needs a complete
-  tracefile. The sharded suites (Rust partitions, VS Code chunks) have none in
-  any single job, so they merge and gate in `ci-coverage.yml`; the unsharded
-  legs (.NET, Zed, Rider) gate inside their own test job.
+  tracefile. The sharded suites (Rust partitions, .NET project shards, VS Code
+  chunks) have none in any single job, so they merge and gate in
+  `ci-coverage.yml`; the unsharded legs (Zed, Rider) gate inside their own test
+  job.
 - **An install is cached by its RESULT, not its inputs.** `npm ci` for the
   VS Code extension costs 3m16 on Ubuntu and 4m31 on Windows even with a warm
   `~/.npm`, because the cost is unpacking 524 packages and running their
@@ -1087,9 +1088,19 @@ disagree ([DIST-RUNTIME-ACQUIRE]). All sidecar publish steps use
 
 Stable toolchain. Cross-compilation targets must be added via `dtolnay/rust-toolchain@stable` with explicit `targets:`.
 
+### [DIST-CI-DOTNET-SHARDS] .NET Test Shards
+
+The sidecar suite runs as two jobs split by test project (`make _test-dotnet-shard DOTNET_TEST_PROJECTS="<projects>"`): `csharp` runs the C# assembly alone, and `fsharp-common` runs the F#, Common and profiler-engine assemblies one after another. Side by side on the 4-core runner the three big assemblies fought for cores and the C# one took 20m32s, the slowest leg of the pipeline.
+
+Invariants:
+
+- **Every project in exactly one shard.** The shards together list every test project in `SharpLsp.Sidecars.sln`; none is filtered or run twice.
+- **One gate, over the union.** A shard uploads its Cobertura reports (`coverage-dotnet-<shard>`) and gates nothing. The `.NET` job of `ci-coverage.yml` downloads both and runs `make _gate-dotnet-coverage`: the same `merge-cobertura.cs` merge and `check-coverage.mjs` ratchet per sidecar project that a single run applies.
+- **Local runs stay unsharded.** `make test` / `make _test-dotnet` test the whole solution in one invocation and gate inline.
+
 ### [DIST-CI-RUST-SHARDS] Rust Test Shards
 
-The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (4) nextest **hash partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition hash:<n>/<count>`), run as the `test-rust` job matrix.
+The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (4) nextest **count partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition count:<n>/<count>`), run as the `test-rust` job matrix. Count deals the tests out in turn, so every shard holds the same number of them: measured on one run, hash partitions spanned 11.8 to 17.5 minutes of tests and count partitions 13.6 to 15.2.
 
 Invariants:
 
@@ -1289,7 +1300,7 @@ hide one project behind another.
    lands through the reviewed PR diff, never a bot commit ([DIST-CI-LAYOUT]).
 4. **Where each number comes from.** `sharplsp` (Rust) is the union of the shard
    tracefiles ([DIST-CI-RUST-SHARDS]); each sidecar project is its merged
-   Cobertura report (`src/build/coverage/merge-cobertura.cs`, with the exclusions of
+   Cobertura report over both test shards ([DIST-CI-DOTNET-SHARDS]) (`src/build/coverage/merge-cobertura.cs`, with the exclusions of
    `src/build/coverage/coverlet.runsettings`); `vscode-extension` is the union of
    every VS Code shard on both platforms ([DIST-CI-VSIX-COVERAGE]);
    `sharplsp-zed` and `sharplsp-rider` come from their own legs

@@ -326,6 +326,16 @@ export function stopTracking(): Promise<void> {
   return stopAndWait('memoryStop', () => profilerStore().profiler.value.memory, PROCESS_START_MS);
 }
 
+/** Wait until the live UI CPU session reports its first samples (#363). */
+export async function waitForFirstSamples(timeoutMs = PROCESS_START_MS): Promise<void> {
+  await waitFor(
+    () => profilerStore().profiler.value.sampleCount,
+    (count) => count > 0,
+    timeoutMs,
+    'the live session to collect its first samples',
+  );
+}
+
 /**
  * Profile `pid` from its panel row for `sampleMs`: the live session profiles it
  * and shows in the status bar. Then stop it through the real command.
@@ -341,12 +351,7 @@ export async function profileFromRowFor(
     profilerStatusText()?.includes('Profiling'),
     `status bar shows the live session: ${profilerStatusText()}`,
   );
-  await waitFor(
-    () => profilerStore().profiler.value.sampleCount,
-    (count) => count > 0,
-    PROCESS_START_MS,
-    'the live session to collect its first samples',
-  );
+  await waitForFirstSamples();
   await new Promise((resolve) => setTimeout(resolve, sampleMs));
   await stopProfiling(stopMs);
 }

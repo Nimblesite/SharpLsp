@@ -188,17 +188,30 @@ export async function linkSdkMajor(stored: string, target: string, major: number
   );
 }
 
-/** Every hostfxr the source ships: the muxer picks the newest it can find. */
-async function copyFxr(source: string, root: string): Promise<void> {
-  const versions = namesUnder(source, FXR).map((version) => joinPath(FXR, version));
-  await Promise.all(versions.map((fxr) => cloneAsync(source, fxr, joinPath(root, fxr))));
+/** Every hostfxr the source ships, linked from the scratch's one copy. */
+async function linkFxr(scratch: string, source: string, root: string): Promise<void> {
+  const versions = namesUnder(source, FXR);
+  fs.mkdirSync(joinPath(root, FXR), { recursive: true });
+  await Promise.all(
+    versions.map(async (version) => {
+      const stored = await storedCopy(scratch, source, joinPath(FXR, version));
+      fs.symlinkSync(stored, joinPath(root, FXR, version), 'junction');
+    }),
+  );
 }
 
-/** Real runtime bits, advertised under the version name being tested. */
-async function copyRuntime(source: string, root: string, advertised: string): Promise<void> {
+/** Real runtime bits, linked from the scratch's one copy under the advertised name. */
+async function linkRuntime(
+  scratch: string,
+  source: string,
+  root: string,
+  advertised: string,
+): Promise<void> {
   const real = newestVersion(realRuntimes(source), '10.') ?? realRuntimes(source)[0];
   assert.ok(real, 'the source install must carry a real runtime to compose from');
-  await cloneAsync(source, joinPath(FRAMEWORK, real), joinPath(root, FRAMEWORK, advertised));
+  const stored = await storedCopy(scratch, source, joinPath(FRAMEWORK, real));
+  fs.mkdirSync(joinPath(root, FRAMEWORK), { recursive: true });
+  fs.symlinkSync(stored, joinPath(root, FRAMEWORK, advertised), 'junction');
 }
 
 /** Where the machine's newest real SDK of `major` lives: its root and its `sdk/<version>`. */
@@ -259,25 +272,25 @@ async function linkTree(from: string, to: string): Promise<void> {
   );
 }
 
-/** Where a scratch keeps the one real SDK copy per major that its roots link. */
+/** Where a scratch keeps the one real copy of each component that its roots link. */
 const SDK_STORE = 'sdk-store';
 
-/** One copy per scratch and SDK, however many roots composed in parallel ask for it. */
-const storedSdks = new Map<string, Promise<string>>();
+/** One copy per scratch and component, however many roots composed in parallel ask for it. */
+const storedCopies = new Map<string, Promise<string>>();
 
 /**
- * The scratch's OWN copy of the machine's real SDK of `major`, made once, off the
+ * The scratch's OWN copy of one component under `source`, made once, off the
  * event loop. Roots link this copy and never the machine's install: the extension
  * host's Node 24 `rmSync` descends through a Windows junction and empties what it
  * points at, so a link into the install put it one fallen-back teardown from being
  * wiped, on a runner that is an administrator. Only a copy this scratch owns is
  * ever linked, as `linkTree` requires.
  */
-function storedSdk(scratch: string, major: number): Promise<string> {
-  const { source, relative } = realSdk(major);
+function storedCopy(scratch: string, source: string, relative: string): Promise<string> {
   const stored = joinPath(scratch, SDK_STORE, relative);
-  const copied = storedSdks.get(stored) ?? cloneAsync(source, relative, stored).then(() => stored);
-  storedSdks.set(stored, copied);
+  const copied =
+    storedCopies.get(stored) ?? cloneAsync(source, relative, stored).then(() => stored);
+  storedCopies.set(stored, copied);
   return copied;
 }
 
@@ -289,7 +302,8 @@ function storedSdk(scratch: string, major: number): Promise<string> {
  * resolves its packs and runtime through the link's target, not the root composed.
  */
 async function linkSdk(scratch: string, root: string, major: number): Promise<void> {
-  const stored = await storedSdk(scratch, major);
+  const { source, relative } = realSdk(major);
+  const stored = await storedCopy(scratch, source, relative);
   fs.mkdirSync(joinPath(root, 'sdk'), { recursive: true });
   fs.symlinkSync(stored, joinPath(root, 'sdk', fileNameOf(stored)), 'junction');
 }
@@ -301,10 +315,10 @@ async function linkSdk(scratch: string, root: string, major: number): Promise<vo
  * path, so a symlinked one reports the SOURCE root's runtimes and every
  * assertion against it would silently be about the wrong machine.
  *
- * `runtimeAs` renames real runtime bits to the version under test. hostfxr
- * selects frameworks by directory NAME, which is the mechanism being tested;
- * the binaries inside stay real, so the process genuinely starts whenever the
- * name says it may.
+ * `runtimeAs` links the scratch's one real runtime copy under the version name
+ * under test. hostfxr selects frameworks by directory NAME, which is the
+ * mechanism being tested; the binaries inside stay real, so the process genuinely
+ * starts whenever the name says it may, without copying hundreds of MB per root.
  */
 export async function composeRoot(
   scratch: string,
@@ -318,8 +332,8 @@ export async function composeRoot(
   installMuxer(source, root);
   await Promise.all([
     linkSdk(scratch, root, sdkMajor),
-    copyFxr(source, root),
-    copyRuntime(source, root, runtimeAs),
+    linkFxr(scratch, source, root),
+    linkRuntime(scratch, source, root, runtimeAs),
   ]);
   return dotnetExecutable(root);
 }
