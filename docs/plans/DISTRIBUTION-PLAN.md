@@ -185,7 +185,7 @@ AGENTS.md mandates hierarchical IDs (`[GROUP-TOPIC]`), uppercase, hyphen-separat
 
 ### CI wall-clock ([DIST-CI-RUST-SHARDS])
 
-- [x] Split `test-rust` into 2 nextest hash-partition shards (`make _test-rust-shard`)
+- [x] Split `test-rust` into 4 nextest count-partition shards (`make _test-rust-shard`)
 - [x] Union-merge shard lcov + single ratchet gate (`coverage-rust` job, `src/build/coverage/merge-lcov.mjs`)
 - [x] Move the `--version` contract checks to a dedicated `version-contract` job
 - [x] Run test jobs concurrently with `lint` (removed `needs: lint`)

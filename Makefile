@@ -88,7 +88,7 @@ RUST_TEST_LOG     ?= info
 # partitions (`_test-rust-shard`); SHARD_COUNT is the total number of slices.
 # Count deals the tests out in turn, so the slices hold equal numbers of them;
 # hash left one slice at 17.5 minutes beside another at 11.8.
-SHARD_COUNT       ?= 2
+SHARD_COUNT       ?= 4
 PLAYWRIGHT_DEPS_FLAG = $(if $(filter windows,$(DETECTED_OS)),,--with-deps)
 RUST_PARTITION = count:$(SHARD)/$(SHARD_COUNT)
 
@@ -777,18 +777,19 @@ _test-rider:
 DOTNET_TEST_PROJECTS ?= $(SIDECAR_SLN)
 
 # Runs the tests and collects coverage; gates nothing, because a shard holds
-# only part of the tracefile.
+# only part of the tracefile. Every project runs even after one fails, so one
+# run names every failing assembly.
 _test-dotnet-shard: $(if $(VSIX_PREBUILT),,_build-dotnet)
 	@echo "==> Running .NET sidecar tests: $(DOTNET_TEST_PROJECTS)"
 	@rm -rf target/coverage-dotnet
-	@set -e; for project in $(DOTNET_TEST_PROJECTS); do \
+	@failed=0; for project in $(DOTNET_TEST_PROJECTS); do \
 	  $(DOTNET_SDK) test "$$project" --configuration $(DOTNET_CFG) \
 		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) \
 		--collect:"XPlat Code Coverage" \
 		--results-directory target/coverage-dotnet \
 		--settings src/build/coverage/coverlet.runsettings \
-		-- RunConfiguration.FailFastEnabled=true; \
-	done
+		-- RunConfiguration.FailFastEnabled=true || failed=1; \
+	done; exit $$failed
 
 _test-dotnet: _test-dotnet-shard
 	@$(MAKE) --no-print-directory _gate-dotnet-coverage

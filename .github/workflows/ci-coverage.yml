@@ -3,8 +3,9 @@
 # PHASE 5 — COVERAGE CHECK.
 #
 # The SHARDED suites gate here, and only here. A gate needs a complete
-# tracefile, and neither of these produces one in any single job: the Rust suite
-# runs as 2 nextest partitions ([DIST-CI-RUST-SHARDS]) and the VS Code suite as
+# tracefile, and none of these produces one in any single job: the Rust suite
+# runs as 4 nextest partitions ([DIST-CI-RUST-SHARDS]), the .NET suite as two
+# project shards ([DIST-CI-DOTNET-SHARDS]) and the VS Code suite as
 # ~26 Ubuntu plus ~23 Windows feature chunks ([DIST-CI-VSIX-SHARDS],
 # [DIST-CI-WIN-VSIX]). No shard can meet the line threshold alone, so every
 # shard exports lcov and gates nothing, and the ratchet runs once over the union.

@@ -2,7 +2,8 @@
 ---
 # PHASE 4 — TEST. The .NET sidecar leg.
 #
-# EVERY TEST RUNS EXACTLY ONCE. The Ubuntu job runs the whole sidecar solution.
+# EVERY TEST RUNS EXACTLY ONCE. The two Ubuntu shards run the whole sidecar
+# solution between them, each project in exactly one ([DIST-CI-DOTNET-SHARDS]).
 # The Windows job runs ONLY tests whose behaviour is platform-dependent -
 # named-pipe connection setup, the real sidecar handshake, NTFS-held compiler reads
 # and project metadata sharing with editor saves

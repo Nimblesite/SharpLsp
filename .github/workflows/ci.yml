@@ -21,7 +21,7 @@
 #   ci-test-vsix-windows.yml   PHASE 4  VS Code feature chunks (Windows)
 #   ci-test-editors.yml        PHASE 4  Zed + Rider
 #   ci-test-tooling.yml        PHASE 4  the repo's own build tooling
-#   ci-coverage.yml            PHASE 5  the two SHARDED ratchets
+#   ci-coverage.yml            PHASE 5  the three SHARDED ratchets
 #
 # The two rules that keep this honest, and that the pipeline previously broke:
 #
