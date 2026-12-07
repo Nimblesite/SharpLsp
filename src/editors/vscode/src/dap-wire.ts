@@ -236,11 +236,22 @@ export class AdapterWire {
     farewellSeq: number,
   ): void {
     let buffer = initial;
+    const stop = (): void => {
+      buffer = Buffer.alloc(0);
+      old.stdout.removeAllListeners('data');
+    };
     const drain = (): void => {
       for (;;) {
-        if (this.host.isClosed() || this.host.isDisposed()) return;
+        if (this.host.isClosed() || this.host.isDisposed()) {
+          stop();
+          return;
+        }
         const next = splitFrame(buffer);
-        if (next.kind !== 'frame') return;
+        if (next.kind === 'corrupt') {
+          stop();
+          return;
+        }
+        if (next.kind === 'incomplete') return;
         buffer = next.rest;
         const frame = this.tryParseOutgoing(next.text);
         if (frame?.type === 'response' && Number(frame.request_seq ?? -1) !== farewellSeq) {

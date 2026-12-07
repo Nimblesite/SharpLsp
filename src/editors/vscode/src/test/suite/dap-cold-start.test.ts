@@ -102,8 +102,9 @@ suite('An adapter whose launched runtime misses its startup wait', () => {
     }));
 });
 
-/** Tiny Node DAP peer that answers queued seq 3 only when farewell disconnect arrives. */
-const RESPAWN_PEER_SCRIPT = `
+/** Tiny Node DAP peer with customizable `disconnect` handling for respawn tests. */
+function respawnPeerScript(onDisconnect: string): string {
+  return `
 let buf = Buffer.alloc(0);
 const pending = [];
 const write = (msg) => {
@@ -123,18 +124,14 @@ process.stdin.on('data', (chunk) => {
     if (msg.command === 'setFunctionBreakpoints') {
       pending.push(msg);
     } else if (msg.command === 'disconnect') {
-      for (const req of pending) {
-        write({ type: 'response', request_seq: req.seq, command: req.command, success: true, body: {} });
-      }
-      write({ type: 'event', event: 'terminated', body: {} });
-      write({ type: 'response', request_seq: msg.seq, command: 'disconnect', success: true, body: {} });
-      process.exit(0);
+      ${onDisconnect}
     } else {
       write({ type: 'response', request_seq: msg.seq, command: msg.command, success: true, body: {} });
     }
   }
 });
 `;
+}
 
 suite('AdapterWire respawn drains in-flight responses', () => {
   test('late outgoing responses are forwarded while outgoing events and farewell replies stay suppressed', async function () {
@@ -142,9 +139,17 @@ suite('AdapterWire respawn drains in-flight responses', () => {
     const frames: DapMessage[] = [];
     const gone: (string | undefined)[] = [];
     let readyCount = 0;
+    const script = respawnPeerScript(`
+      for (const req of pending) {
+        write({ type: 'response', request_seq: req.seq, command: req.command, success: true, body: {} });
+      }
+      write({ type: 'event', event: 'terminated', body: {} });
+      write({ type: 'response', request_seq: msg.seq, command: 'disconnect', success: true, body: {} });
+      process.exit(0);
+    `);
     const wire = new AdapterWire(
       process.execPath,
-      ['-e', RESPAWN_PEER_SCRIPT],
+      ['-e', script],
       {},
       {
         onFrame: (frame) => frames.push(frame),
@@ -184,6 +189,51 @@ suite('AdapterWire respawn drains in-flight responses', () => {
         'farewell disconnect response must stay suppressed',
       );
       eq(gone.length, 0, 'ordered respawn never reports child death');
+    } finally {
+      wire.dispose();
+    }
+  });
+
+  test('corrupt header from an outgoing child detaches its drain listener without breaking the replacement', async function () {
+    this.timeout(COMMAND_MS * 2);
+    const frames: DapMessage[] = [];
+    const gone: (string | undefined)[] = [];
+    const script = respawnPeerScript(`
+      process.stdout.write('Garbage-Header: nope\\r\\n\\r\\n');
+      setTimeout(() => {
+        write({ type: 'response', request_seq: 3, command: 'setFunctionBreakpoints', success: true, body: {} });
+        process.exit(0);
+      }, 30);
+    `);
+    const wire = new AdapterWire(
+      process.execPath,
+      ['-e', script],
+      {},
+      {
+        onFrame: (frame) => frames.push(frame),
+        onGone: (why) => gone.push(why),
+        onUndeliverable: () => undefined,
+        announcedTerminated: () => false,
+        isClosed: () => false,
+        isDisposed: () => false,
+      },
+    );
+    try {
+      wire.respawn([], { seq: 99, type: 'request', command: 'disconnect', arguments: {} });
+      wire.write({ seq: 4, type: 'request', command: 'configurationDone', arguments: {} });
+      await pollUntilResult(
+        async () => frames,
+        (seen) => seen.some((f) => f.request_seq === 4),
+        COMMAND_MS,
+        25,
+        'replacement adapter to answer queued configurationDone after corrupt outgoing output',
+      );
+      assert.equal(
+        frames.some((f) => f.request_seq === 3),
+        false,
+        'corrupt header must detach stdout drain so later outgoing chunks are dropped',
+      );
+      eq(gone.length, 0, 'corrupt output on a dying child must not kill the replacement');
     } finally {
       wire.dispose();
     }
