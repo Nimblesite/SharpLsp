@@ -165,10 +165,13 @@ pub(crate) async fn solution_model(
         .context("sidecar solution/read request")?;
     let model: Arc<SolutionFileModel> =
         Arc::new(rmp_serde::from_slice(&response).context("deserialize solution/read response")?);
-    if let Some(now) = now {
-        let _kept = with_store(solution, |store| {
+    if let Some(now) = now
+        && with_store(solution, |store| {
             store.model = Some((now, Arc::clone(&model)));
-        });
+        })
+        .is_some()
+    {
+        READ_AHEAD_CHANGED.notify_waiters();
     }
     Ok(model)
 }
@@ -289,8 +292,8 @@ pub(crate) const READ_AHEAD_WAIT: std::time::Duration = std::time::Duration::fro
 
 /// Read-aheads scheduled but not finished, by solution comparison key.
 static PENDING: Mutex<pending::Pending<String>> = Mutex::new(Vec::new());
-/// Wakes every walk waiting on a read-ahead once one finishes.
-static SETTLED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+/// Wakes Explorer requests when a model becomes available or a read-ahead finishes.
+static READ_AHEAD_CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// Announce, synchronously where an open is scheduled, that a read-ahead of
 /// `target` is coming: a walk that arrives before it starts waits for it
@@ -317,19 +320,29 @@ impl Drop for Settles {
         let mut held = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
         pending::settle(&mut *held, &self.0);
         drop(held);
-        SETTLED.notify_waiters();
+        READ_AHEAD_CHANGED.notify_waiters();
     }
 }
 
 /// Wait, at most `limit`, until no read-ahead of `solution` is pending.
 pub(crate) async fn read_ahead_settled(solution: &str, limit: std::time::Duration) {
+    wait_for_read_ahead(solution, limit, || false).await;
+}
+
+/// A lazy listing needs only the solution model. Full symbol read-ahead can keep running.
+pub(crate) async fn read_ahead_model_ready(solution: &str, limit: std::time::Duration) {
+    wait_for_read_ahead(solution, limit, || cached_model(solution).is_some()).await;
+}
+
+/// Wait until a read-ahead provides what the caller needs, or none is pending.
+async fn wait_for_read_ahead(solution: &str, limit: std::time::Duration, ready: impl Fn() -> bool) {
     let key = crate::paths::comparison_key(solution);
     let wait = async {
         loop {
-            let notified = SETTLED.notified();
+            let notified = READ_AHEAD_CHANGED.notified();
             tokio::pin!(notified);
             let woken = notified.as_mut().enable();
-            if pending(&key) == 0 {
+            if pending(&key) == 0 || ready() {
                 return;
             }
             if !woken {

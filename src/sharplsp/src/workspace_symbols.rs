@@ -256,7 +256,10 @@ fn listing(
         model
     } else {
         let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;
-        settled(solution, runtime);
+        runtime.block_on(crate::explorer_cache::read_ahead_model_ready(
+            solution,
+            crate::explorer_cache::READ_AHEAD_WAIT,
+        ));
         runtime.block_on(crate::explorer_cache::solution_model(solution, sidecar))?
     };
     debug!(

@@ -4,6 +4,109 @@ use super::file_symbols::reparent_file_scoped_members;
 use super::model::*;
 use super::*;
 
+/// [PERF-PROGRESSIVE-LOAD] Hold the two separate F# IPC phases to exercise a
+/// lazy request that arrived before the solution model existed.
+#[tokio::test]
+async fn a_cold_lazy_listing_returns_before_fsharp_read_ahead_settles() {
+    use crate::explorer_cache::{announce, prefetch};
+    use crate::sidecar::{protocol::Envelope, transport::FramedTransport};
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let root = tempfile::tempdir().unwrap();
+    let solution = root
+        .path()
+        .join("Mixed.slnx")
+        .to_string_lossy()
+        .into_owned();
+    let project = root
+        .path()
+        .join("Library.fsproj")
+        .to_string_lossy()
+        .into_owned();
+    std::fs::write(
+        &solution,
+        r#"<Solution><Project Path="Library.fsproj" /></Solution>"#,
+    )
+    .unwrap();
+    std::fs::write(&project, r#"<Project Sdk="Microsoft.NET.Sdk" />"#).unwrap();
+    let (host, compiler) = tokio::io::duplex(4096);
+    let sidecar =
+        Arc::new(SidecarManager::compiler_on_stream_for_tests(host, LangId::FSharp).await);
+    let mut compiler = FramedTransport::from_stream(compiler);
+    announce(&solution);
+    let (read_sidecar, target) = (Arc::clone(&sidecar), solution.clone());
+    let read_ahead = tokio::spawn(async move {
+        prefetch(&read_sidecar, &target, &Vfs::new()).await;
+    });
+    let read = compiler.read_envelope().await.unwrap().unwrap();
+    assert_eq!(read.method.as_deref(), Some("solution/read"));
+
+    let runtime = Handle::current();
+    let (lazy_sidecar, target) = (Arc::clone(&sidecar), solution.clone());
+    let mut lazy = tokio::task::spawn_blocking(move || {
+        let params = WorkspaceSymbolsParams {
+            solution: target,
+            lazy: true,
+        };
+        handle(
+            &params,
+            &Vfs::new(),
+            &runtime,
+            Some(&lazy_sidecar),
+            Some(&lazy_sidecar),
+        )
+    });
+    assert!(
+        timeout(Duration::from_millis(100), &mut lazy)
+            .await
+            .is_err(),
+        "listing needs the model"
+    );
+
+    let model = serde_json::json!({
+        "path": solution, "format": "slnx", "folders": [], "files": [],
+        "projects": [{
+            "displayName": "Library", "path": project, "relativePath": "Library.fsproj",
+            "projectType": "fsproj", "identity": "library", "declarationOrder": 0
+        }]
+    });
+    compiler
+        .write_envelope(&Envelope {
+            id: read.id,
+            method: None,
+            error: None,
+            payload: rmp_serde::to_vec_named(&model).unwrap(),
+        })
+        .await
+        .unwrap();
+    let compile = compiler.read_envelope().await.unwrap().unwrap();
+    assert_eq!(compile.method.as_deref(), Some("project/compileItems"));
+    let early = timeout(Duration::from_secs(2), &mut lazy).await;
+    assert!(
+        !read_ahead.is_finished(),
+        "the compiler is still evaluating project files"
+    );
+    compiler
+        .write_envelope(&Envelope {
+            id: compile.id,
+            method: None,
+            error: None,
+            payload: rmp_serde::to_vec(&Vec::<String>::new()).unwrap(),
+        })
+        .await
+        .unwrap();
+    read_ahead.await.unwrap();
+
+    let tree = early
+        .expect("lazy listing must return before the compile-item response")
+        .unwrap()
+        .unwrap();
+    assert_eq!(tree.projects.len(), 1);
+    assert_eq!(tree.projects[0].path, project);
+    assert!(tree.projects[0].symbols.is_empty());
+}
+
 fn make_symbol(name: &str, kind: &str) -> SymbolNode {
     SymbolNode {
         name: name.to_string(),
