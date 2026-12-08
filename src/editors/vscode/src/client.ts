@@ -222,6 +222,7 @@ function withLoadingHover(
         state.loadPhase.peek(),
         state.loadProgress.peek(),
         document.languageId,
+        state.pendingLoadLanguages.peek(),
       );
       if (notice !== undefined) {
         return new Hover(new MarkdownString(notice));

@@ -77,7 +77,12 @@ export class SharpLspStatusBar implements Disposable {
     if (this.disposed) return;
     const progress =
       current === ServerState.Running
-        ? summarizeLoadProgress(state.loadPhase.value, state.loadProgress.value)
+        ? summarizeLoadProgress(
+            state.loadPhase.value,
+            state.loadProgress.value,
+            state.pendingLoadLanguages.value,
+            state.solutionPath.value,
+          )
         : undefined;
     if (progress !== undefined) {
       this.item.text = `$(loading~spin) ${EXTENSION_NAME} · ${progress.statusText}`;

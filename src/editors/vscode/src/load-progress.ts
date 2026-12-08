@@ -6,25 +6,26 @@
  */
 import { Disposable, type Progress, window } from 'vscode';
 import { VIEW_SOLUTION_EXPLORER } from './constants.js';
-import { fileNameOf, fileStemOf, normalizePath, samePath } from './paths';
+import type * as Model from './load-progress-model.generated.js';
+import { fileNameOf, fileStemOf, hasExtension, normalizePath, samePath } from './paths';
 import { effect, type Signal } from './signals.js';
 
 /** Language sidecar emitting a `sharplsp/loadProgress` notification. */
-export type LoadProgressLanguage = 'csharp' | 'fsharp';
+export type LoadProgressLanguage = Model.LoadProgressLanguage['kind'];
 
 /** Lifecycle phase reported per project (`restoring|loading|loaded|failed`) or language (`ready|failed`). */
-export type LoadProgressPhase = 'restoring' | 'loading' | 'loaded' | 'ready' | 'failed';
+export type LoadProgressPhase = Model.LoadProgressPhase['kind'];
 
-/** Wire payload for `sharplsp/loadProgress` ([PERF-PROGRESSIVE-LOAD]). */
-export interface LoadProgressNotification {
-  readonly solutionPath: string;
-  readonly language: LoadProgressLanguage;
-  readonly phase: LoadProgressPhase;
-  readonly project?: string;
-  readonly done: number;
-  readonly total: number;
-  readonly message?: string;
-}
+type OptionalNotificationField = 'project' | 'message';
+
+/** Normalized `sharplsp/loadProgress` payload ([PERF-PROGRESSIVE-LOAD]). */
+export type LoadProgressNotification = Readonly<
+  Omit<Model.LoadProgressNotification, OptionalNotificationField | 'language' | 'phase'> &
+    Partial<Pick<Model.LoadProgressNotification, OptionalNotificationField>> & {
+      language: LoadProgressLanguage;
+      phase: LoadProgressPhase;
+    }
+>;
 
 /** Client-side solution selection / tree-fetch phase ([SE-LOADING-FEEDBACK]). */
 export type LoadPhase =
@@ -158,6 +159,8 @@ export function projectLoadStateFor(
 export function summarizeLoadProgress(
   phase: LoadPhase,
   progress: SolutionLoadProgress | undefined,
+  pendingLanguages?: ReadonlySet<LoadProgressLanguage>,
+  solutionPath?: string,
 ): LoadProgressSummary | undefined {
   if (phase.kind === 'discovering') {
     return {
@@ -169,8 +172,14 @@ export function summarizeLoadProgress(
   if (progress !== undefined && isLoadProgressActive(progress)) {
     return summarizeActiveProgress(progress);
   }
-  if (phase.kind === 'loading') {
-    const name = fileNameOf(phase.solutionPath);
+  const loadingPath =
+    phase.kind === 'loading'
+      ? phase.solutionPath
+      : (pendingLanguages?.size ?? 0) > 0
+        ? solutionPath
+        : undefined;
+  if (loadingPath !== undefined) {
+    const name = fileNameOf(loadingPath);
     return {
       text: `Loading ${name}…`,
       statusText: `Loading ${name}…`,
@@ -178,6 +187,18 @@ export function summarizeLoadProgress(
     };
   }
   return undefined;
+}
+
+/** Languages present among a solution's project paths (`.csproj`/`.vbproj` -> csharp, `.fsproj` -> fsharp). */
+export function languagesInProjects(
+  projects: readonly { readonly path: string }[],
+): ReadonlySet<LoadProgressLanguage> {
+  const present = new Set<LoadProgressLanguage>();
+  for (const project of projects) {
+    if (hasExtension(project.path, '.fsproj')) present.add('fsharp');
+    if (hasExtension(project.path, '.csproj', '.vbproj')) present.add('csharp');
+  }
+  return present;
 }
 
 /**
@@ -191,6 +212,7 @@ export function loadingHoverMessage(
   phase: LoadPhase,
   progress: SolutionLoadProgress | undefined,
   languageId: string,
+  pendingLanguages?: ReadonlySet<LoadProgressLanguage>,
 ): string | undefined {
   const language: LoadProgressLanguage | undefined =
     languageId === 'csharp' || languageId === 'fsharp' ? languageId : undefined;
@@ -202,6 +224,7 @@ export function loadingHoverMessage(
       langState.total > 0 ? ` (${String(langState.done)}/${String(langState.total)} projects)` : '';
     return `Loading solution…${detail}`;
   }
+  if (pendingLanguages?.has(language) === true) return 'Loading solution…';
   return phase.kind === 'loading' ? 'Loading solution…' : undefined;
 }
 
@@ -209,25 +232,52 @@ export function loadingHoverMessage(
 export function wireLoadProgressBar(
   phaseSignal: Signal<LoadPhase>,
   progressSignal: Signal<SolutionLoadProgress | undefined>,
+  pendingSignal?: Signal<ReadonlySet<LoadProgressLanguage>>,
+  solutionSignal?: Signal<string | undefined>,
 ): Disposable {
   let activeBar: ActiveProgressBar | undefined;
+  let progressState: ProgressBarTrack = { percent: 0, determinate: false };
   const finish = (): void => {
+    progressState = { percent: 0, determinate: false };
     if (activeBar === undefined) return;
     const closing = activeBar;
     activeBar = undefined;
+    closing.closed = true;
     closing.resolve();
   };
+  const reportCurrent = (bar: ActiveProgressBar, summary: LoadProgressSummary): void => {
+    progressState = reportProgressBar(bar, summary, progressState);
+  };
   const disposeEffect = effect(() => {
-    const summary = summarizeLoadProgress(phaseSignal.value, progressSignal.value);
+    const summary = summarizeLoadProgress(
+      phaseSignal.value,
+      progressSignal.value,
+      pendingSignal?.value,
+      solutionSignal?.value,
+    );
     if (summary === undefined) {
       finish();
       return;
     }
     if (activeBar === undefined) {
-      activeBar = startProgressBar(summary, () => activeBar);
+      progressState = { percent: 0, determinate: false };
+      startProgressBar(
+        (bar) => {
+          activeBar = bar;
+        },
+        (bar) => {
+          const current = summarizeLoadProgress(
+            phaseSignal.peek(),
+            progressSignal.peek(),
+            pendingSignal?.peek(),
+            solutionSignal?.peek(),
+          );
+          if (current !== undefined) reportCurrent(bar, current);
+        },
+      );
       return;
     }
-    reportProgressBar(activeBar, summary);
+    reportCurrent(activeBar, summary);
   });
   return new Disposable(() => {
     disposeEffect();
@@ -239,43 +289,56 @@ export function wireLoadProgressBar(
 
 interface ActiveProgressBar {
   reporter?: Progress<{ message?: string; increment?: number }>;
-  pending: LoadProgressSummary;
-  lastPercent: number;
+  closed: boolean;
   readonly resolve: () => void;
 }
 
+interface ProgressBarTrack {
+  readonly percent: number;
+  readonly determinate: boolean;
+}
+
 function startProgressBar(
-  initial: LoadProgressSummary,
-  current: () => ActiveProgressBar | undefined,
-): ActiveProgressBar {
+  onCreated: (bar: ActiveProgressBar) => void,
+  onReady: (bar: ActiveProgressBar) => void,
+): void {
   let resolveBar = (): void => {
     // Assigned synchronously inside the Promise executor below.
   };
   const done = new Promise<void>((resolve) => {
     resolveBar = resolve;
   });
-  const bar: ActiveProgressBar = { pending: initial, lastPercent: 0, resolve: resolveBar };
+  const bar: ActiveProgressBar = { closed: false, resolve: resolveBar };
+  // Publish handle BEFORE calling withProgress: native VS Code invokes the task
+  // callback synchronously before withProgress returns.
+  onCreated(bar);
   void window.withProgress({ location: { viewId: VIEW_SOLUTION_EXPLORER } }, async (progress) => {
-    if (current() !== bar) return;
+    if (bar.closed) return;
     bar.reporter = progress;
-    reportProgressBar(bar, bar.pending);
+    onReady(bar);
     await done;
   });
-  return bar;
 }
 
-function reportProgressBar(bar: ActiveProgressBar, summary: LoadProgressSummary): void {
-  bar.pending = summary;
-  if (bar.reporter === undefined) return;
-  const delta =
-    summary.percent !== undefined ? Math.max(0, summary.percent - bar.lastPercent) : undefined;
-  if (summary.percent !== undefined && summary.percent > bar.lastPercent) {
-    bar.lastPercent = summary.percent;
-  }
+function reportProgressBar(
+  bar: ActiveProgressBar,
+  summary: LoadProgressSummary,
+  previous: ProgressBarTrack,
+): ProgressBarTrack {
+  if (bar.reporter === undefined) return previous;
+  const determinate = previous.determinate || summary.percent !== undefined;
+  const nextPercent =
+    summary.percent !== undefined && summary.percent > previous.percent
+      ? summary.percent
+      : previous.percent;
+  const delta = nextPercent - previous.percent;
+  // Once determinate, VS Code's withCompositeProgress switches back to infinite
+  // if `increment` is omitted; always pass `increment: delta` (including 0).
   bar.reporter.report({
     message: summary.text,
-    ...(delta !== undefined && delta > 0 ? { increment: delta } : {}),
+    ...(determinate ? { increment: delta } : {}),
   });
+  return { percent: nextPercent, determinate };
 }
 
 function toLanguageState(
@@ -286,7 +349,9 @@ function toLanguageState(
   const activeProject =
     event.project !== undefined && event.project.length > 0 ? event.project : undefined;
   const total = event.total > 0 ? event.total : !active ? (previous?.total ?? 0) : 0;
-  const done = !active && event.done === 0 ? total : Math.max(0, event.done);
+  const sameActivePhase = previous?.active === true && previous.phase === event.phase;
+  const rawDone = !active && event.done === 0 ? total : Math.max(0, event.done);
+  const done = sameActivePhase ? Math.max(previous.done, rawDone) : rawDone;
   return {
     language: event.language,
     phase: event.phase,
@@ -335,6 +400,9 @@ function settleLanguageProjects(
   }
 }
 
+const RESTORE_PERCENT_SHARE = 40;
+const LOAD_PERCENT_SHARE = 59;
+
 function summarizeActiveProgress(progress: SolutionLoadProgress): LoadProgressSummary {
   const { done, total, restoring, activeProject } = aggregateCounts(progress);
   const verb = restoring ? 'Restoring' : 'Loading';
@@ -344,7 +412,13 @@ function summarizeActiveProgress(progress: SolutionLoadProgress): LoadProgressSu
   const text =
     activeProject !== undefined ? `${countText} — ${fileStemOf(activeProject)}` : countText;
   const statusText = total > 0 ? `${verb} ${String(done)}/${String(total)}` : `${verb} ${name}…`;
-  const percent = total > 0 ? Math.min(99, Math.floor((done / total) * 100)) : undefined;
+  const percent =
+    total > 0
+      ? restoring
+        ? Math.min(RESTORE_PERCENT_SHARE, Math.floor((done / total) * RESTORE_PERCENT_SHARE))
+        : RESTORE_PERCENT_SHARE +
+          Math.min(LOAD_PERCENT_SHARE, Math.floor((done / total) * LOAD_PERCENT_SHARE))
+      : undefined;
   return {
     text,
     statusText,
@@ -365,25 +439,11 @@ function aggregateCounts(progress: SolutionLoadProgress): {
   let activeProject: string | undefined;
   for (const lang of progress.languages.values()) {
     total += lang.total;
-    done += completedForLanguage(lang, progress.projects);
+    done += !lang.active ? (lang.total > 0 ? lang.total : lang.done) : lang.done;
     if (lang.active && lang.phase === 'restoring') restoring = true;
     if (lang.active && lang.activeProject !== undefined) activeProject = lang.activeProject;
   }
   return { done: Math.min(done, total), total, restoring, activeProject };
-}
-
-function completedForLanguage(
-  lang: LanguageLoadState,
-  projects: ReadonlyMap<string, ProjectLoadState>,
-): number {
-  if (!lang.active) return lang.total > 0 ? lang.total : lang.done;
-  if (lang.phase === 'restoring') return lang.done;
-  let finished = 0;
-  for (const project of projects.values()) {
-    if (project.language !== lang.language) continue;
-    if (project.phase === 'loaded' || project.phase === 'failed') finished += 1;
-  }
-  return Math.max(finished, lang.done);
 }
 
 function readStringField(record: object, key: string): string | undefined {

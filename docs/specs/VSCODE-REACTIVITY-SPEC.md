@@ -50,7 +50,13 @@ The extension maintains these **global signals** (module-level exports). Every U
 | `fetchGeneration` | [state.ts](../../src/editors/vscode/src/state.ts) | Monotonic generation guarding async `workspaceSymbols` fetches against stale writes |
 | `solutionChoices` | [state.ts](../../src/editors/vscode/src/state.ts) | Discovered solutions rendered as tree choices when the picker is dismissed |
 | `loadProgress` | [state.ts](../../src/editors/vscode/src/state.ts) | Live per-language and per-project background load progress from `sharplsp/loadProgress` ([PERF-PROGRESSIVE-LOAD]) |
+| `loadProgressView` | [state.ts](../../src/editors/vscode/src/state.ts) | Centrally coalesced load-progress updates with dirty project keys for O(changed) explorer icon refreshes |
+| `pendingLoadLanguages` | [state.ts](../../src/editors/vscode/src/state.ts) | Languages awaiting terminal `ready`/`failed` after `sharplsp/loadSolution`, closing the warm-load hover gap |
+| `refreshRevision` | [state.ts](../../src/editors/vscode/src/state.ts) | Debounced workspace refresh revision written by source and solution file watchers |
 | `sortOrder` | [state.ts](../../src/editors/vscode/src/state.ts) | Solution Explorer sort cycle |
+| `explorerTree` | [explorer-state.ts](../../src/editors/vscode/src/explorer-state.ts) | Centralized Solution Explorer tree snapshot (`roots`, `projectNodes`) derived from state signals |
+| `explorerInvalidation` | [explorer-state.ts](../../src/editors/vscode/src/explorer-state.ts) | Full or granular single-node invalidations consumed by the stateless `SolutionExplorerProvider` adapter |
+| `activeEditorUri`, `explorerVisible`, `autoRevealEnabled`, `treeSelection` | [activation-state.ts](../../src/editors/vscode/src/activation-state.ts) | Centralized workbench view state driving auto-reveal and F# selection context via `effect()` |
 | `projectDependencies` | [project-deps-store.ts](../../src/editors/vscode/src/project-deps-store.ts) | Authoritative `Map<projectPath, ProjectDependencies>` state for PackageReferences and ProjectReferences; not memoization |
 
 New source-of-truth state MUST live in one of these modules or a peer store and MUST NOT be shadowed in a UI field. Derived flags and version strings, including package installation state, MUST be computed from live signals during rendering rather than stored in selection snapshots.
@@ -80,16 +86,14 @@ After an external `.csproj` or `.fsproj` write, every surface that reads `projec
 
 ### Solution Explorer Tree `[VSCODE-REACTIVITY-SURFACES-TREE]`
 
-Implementation: [`tree.ts`](../../src/editors/vscode/src/tree.ts).
+Implementations: [`explorer-state.ts`](../../src/editors/vscode/src/explorer-state.ts) and [`tree.ts`](../../src/editors/vscode/src/tree.ts).
 
-`SolutionExplorerProvider` subscribes to:
+Centralized derivation in `explorer-state.ts` derives `explorerTree` and `explorerInvalidation`, and `SolutionExplorerProvider` is a stateless VS Code `TreeDataProvider` adapter over them:
 
-- `symbolsState` → full rebuild
-- `sortOrder` → full rebuild
-- `nestNamespaces` → full rebuild
-- `loadPhase` → full rebuild
-- `loadProgress` → full rebuild (updates per-project spinners/descriptions reactively without replacing the tree)
-- `projectDependencies` → full rebuild
+- `symbolsState`, `sortOrder`, `nestNamespaces`, `loadPhase`, `solutionChoices`, `projectDependencies` → rebuild `explorerTree` and emit full invalidation
+- `loadProgressView` → O(changed) granular single-node refreshes (`onDidChangeTreeData(projectNode)`) preserving `ExplorerNode` identity and user expansions (only rebuilding early placeholder rows before `symbolsState` arrives)
+- `activeEditorUri`, `explorerVisible`, `autoRevealEnabled`, `explorerTree` → reactive `treeView.reveal` effect
+- `treeSelection` → reactive `sharplsp.fsProjectSelected` context key effect
 
 `SharpLspStatusBar` ([status.ts](../../src/editors/vscode/src/status.ts)) and the Solution Explorer progress bar ([load-progress.ts](../../src/editors/vscode/src/load-progress.ts)) subscribe to `loadPhase` and `loadProgress` so background solution progress updates reactively and clears automatically when loading completes.
 

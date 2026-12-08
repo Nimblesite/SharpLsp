@@ -11,11 +11,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { State, type LanguageClient } from 'vscode-languageclient/node';
-import { buildInitializationOptions, soleSolutionInDirectory } from '../../solution-load.js';
 import { VIEW_SOLUTION_EXPLORER } from '../../constants.js';
-import type { SharpLspExtensionApi } from '../../extension.js';
 import {
-  loadingHoverMessage,
   type LoadProgressNotification,
   parseLoadProgressNotification,
   wireLoadProgressBar,
@@ -27,8 +24,8 @@ import { SolutionExplorerProvider } from '../../tree.js';
 import { type ExplorerNode } from '../../tree-nodes.js';
 import { buildNonSymbolTooltip } from '../../tree-tooltip.js';
 import { recordProgress } from './progress-kit';
-import { EXTENSION_ID, pollUntilResult, removeDirRecursive } from './test-helpers';
-import { COMMAND_MS, LSP_RESPONSE_MS } from './test-timeouts';
+import { removeDirRecursive } from './test-helpers';
+import { COMMAND_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
 
 const MINIMAL_PROJ = `<Project Sdk="Microsoft.NET.Sdk">
@@ -123,7 +120,7 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
   let savedServerState: ServerState;
 
   setup(() => {
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-prog-'));
+    tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-prog-')));
     savedClient = state.client.peek();
     savedServerState = state.serverState.peek();
     state.clear();
@@ -449,104 +446,5 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
       treeSub.dispose();
       provider.dispose();
     }
-  });
-
-  test('loadingHoverMessage answers promptly until language ready, and buildInitializationOptions carries solutionPath', async function () {
-    this.timeout(LSP_RESPONSE_MS);
-    const sln = path.join(tmpRoot, 'HoverTest.sln');
-    const fsProj = makeFakeProject(tmpRoot, 'FsApp', '.fsproj');
-
-    // Interaction 1: early loadPhase=loading before first host loadProgress promptly says
-    // "Loading solution…", then per-language loadProgress scopes it per language.
-    const earlyPhase = state.beginLoading(sln);
-    assert.strictEqual(
-      loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'fsharp'),
-      'Loading solution…',
-      'loadPhase=loading provides immediate hover fallback before first host loadProgress arrives',
-    );
-    state.endLoadPhase(earlyPhase);
-
-    state.solutionPath.value = sln;
-    state.recordLoadProgress(progressEvent(sln, 'fsharp', 'restoring', fsProj.path, 0, 2));
-    const duringLoad = loadingHoverMessage(
-      state.loadPhase.peek(),
-      state.loadProgress.peek(),
-      'fsharp',
-    );
-    assert.ok(
-      duringLoad?.startsWith('Loading solution…'),
-      `F# hover during load must promptly say Loading solution…; got: ${String(duringLoad)}`,
-    );
-    assert.strictEqual(
-      loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'csharp'),
-      undefined,
-      'idle language proceeds directly to semantic hover',
-    );
-
-    // Interaction 2: per-project `loaded` still holds IPC until language `ready`, so Loading hover
-    // stays active until terminal `ready` frees the compiler for normal semantic hover.
-    state.recordLoadProgress(progressEvent(sln, 'fsharp', 'loaded', fsProj.path, 1, 2));
-    assert.ok(
-      loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'fsharp')?.startsWith(
-        'Loading solution…',
-      ),
-      'Loading hover stays active until language terminal ready frees IPC',
-    );
-    state.recordLoadProgress(progressEvent(sln, 'fsharp', 'ready', undefined, 2, 2));
-    assert.strictEqual(
-      loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'fsharp'),
-      undefined,
-      'terminal ready immediately unlocks full semantic hover',
-    );
-
-    // Interaction 3: malformed wire events are rejected safely; initializationOptions includes solutionPath.
-    assert.strictEqual(parseLoadProgressNotification(null), undefined);
-    assert.strictEqual(
-      parseLoadProgressNotification({ language: 'vb', phase: 'ready' }),
-      undefined,
-    );
-    assert.deepStrictEqual(buildInitializationOptions([], sln), {
-      solutionPicker: true,
-      solutionPath: sln,
-    });
-    assert.deepStrictEqual(buildInitializationOptions(['razorx'], undefined), {
-      solutionPicker: true,
-      sharplsp: { templates: { extensions: ['razorx'] } },
-    });
-    const soleDir = path.join(tmpRoot, 'sole-root');
-    fs.mkdirSync(soleDir, { recursive: true });
-    const soleSln = path.join(soleDir, 'Only.sln');
-    fs.writeFileSync(soleSln, '');
-    assert.strictEqual(
-      soleSolutionInDirectory(soleDir),
-      soleSln,
-      'sole root solution auto-resolves',
-    );
-    fs.writeFileSync(path.join(soleDir, 'Second.slnx'), '<Solution />');
-    assert.strictEqual(
-      soleSolutionInDirectory(soleDir),
-      undefined,
-      'multiple root solutions stay ambiguous for the picker',
-    );
-
-    // Interaction 4: live extension E2E — load real TestFixtures.sln and verify explorer + hover.
-    const ext = vscode.extensions.getExtension<SharpLspExtensionApi>(EXTENSION_ID);
-    assert.ok(ext, 'SharpLsp extension must be installed');
-    const api = await ext.activate();
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    assert.ok(root, 'fixture workspace folder exists');
-    const fixtureSln = path.join(root, 'TestFixtures.sln');
-    await api.explorerProvider.loadSolution(fixtureSln);
-    const liveRoots = await pollUntilResult(
-      async () => (api.explorerProvider.getChildren() as ExplorerNode[] | undefined) ?? [],
-      (nodes) => nodes.some((n) => n.contextValue === 'solution'),
-      LSP_RESPONSE_MS,
-      250,
-    );
-    assert.strictEqual(nodeLabel(liveRoots[0]!), 'TestFixtures.sln');
-    assert.ok(
-      (liveRoots[0]?.children.length ?? 0) >= 2,
-      'live TestFixtures.sln renders both C# and F# projects',
-    );
   });
 });

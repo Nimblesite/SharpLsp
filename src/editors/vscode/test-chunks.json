@@ -251,6 +251,7 @@
         "solution-memory.test.js",
         "solution-configured.test.js",
         "progressive-solution-load.test.js",
+        "progressive-solution-load-e2e.test.js",
         "csharp-reference-import.test.js",
         "context-menus.test.js",
         "project-deps-watcher-e2e.test.js",

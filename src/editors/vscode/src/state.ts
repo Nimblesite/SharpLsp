@@ -1,11 +1,14 @@
 import { State, type LanguageClient } from 'vscode-languageclient/node';
 import {
   applyLoadProgress,
+  isLoadProgressActive,
+  languagesInProjects,
   type LoadPhase,
+  type LoadProgressLanguage,
   type LoadProgressNotification,
   type SolutionLoadProgress,
 } from './load-progress.js';
-import { samePath } from './paths';
+import { normalizePath, samePath } from './paths';
 import { Signal } from './signals.js';
 import { type SolutionSelection } from './solution.js';
 import * as log from './log.js';
@@ -139,14 +142,47 @@ export const loadPhase = new Signal<LoadPhase>({ kind: 'idle' });
 /** Monotonic generation guarding solution selection (`pickAndLoad` / `load`). */
 export const selectionGeneration = new Signal<number>(0);
 
+/** Monotonic revision triggered after debounced source or solution file changes. */
+export const refreshRevision = new Signal<number>(0);
+
+const refreshDebounceTimer = new Signal<ReturnType<typeof setTimeout> | undefined>(undefined);
 /** Monotonic generation guarding async `workspaceSymbols` fetches ([VSCODE-REACTIVITY-STATE]). */
 export const fetchGeneration = new Signal<number>(0);
+
+/** Schedule a debounced `refreshRevision` tick after source or solution file changes. */
+export function scheduleWorkspaceRefresh(delayMs: number): void {
+  clearRefreshDebounceTimer();
+  refreshDebounceTimer.value = setTimeout(() => {
+    refreshDebounceTimer.value = undefined;
+    refreshRevision.value = refreshRevision.peek() + 1;
+  }, delayMs);
+}
 
 /** Discovered solutions shown as tree rows when the picker is dismissed ([SE-SOLUTION]). */
 export const solutionChoices = new Signal<readonly SolutionSelection[]>([]);
 
+export interface LoadProgressViewUpdate {
+  readonly progress: SolutionLoadProgress | undefined;
+  /** Normalized project paths changed since last flush; `undefined` checks all nodes (terminal/reset). */
+  readonly dirtyProjects: readonly string[] | undefined;
+}
+
+/** Coalescing window for per-project progress bursts on large solutions ([SE-LOADING-FEEDBACK]). */
+const PROGRESS_COALESCE_MS = 32;
+const pendingDirtyProjects = new Signal<Set<string>>(new Set());
+const progressCoalesceTimer = new Signal<ReturnType<typeof setTimeout> | undefined>(undefined);
+
 /** Per-language and per-project background load progress ([PERF-PROGRESSIVE-LOAD]). */
 export const loadProgress = new Signal<SolutionLoadProgress | undefined>(undefined);
+
+/** Languages awaiting terminal `ready`/`failed` after `sharplsp/loadSolution` ([HOVER-ERRORS]). */
+export const pendingLoadLanguages = new Signal<ReadonlySet<LoadProgressLanguage>>(new Set());
+
+/** Coalesced view of `loadProgress` for tree progress icons (flushed immediately on terminal events). */
+export const loadProgressView = new Signal<LoadProgressViewUpdate>({
+  progress: undefined,
+  dirtyProjects: undefined,
+});
 
 /** Advance the centralized solution-selection generation and return the new token. */
 export function nextSelectionGeneration(): number {
@@ -171,41 +207,29 @@ export function cycleSortOrder(): void {
   sortOrder.value = next;
 }
 
-/**
- * Announce that the workspace scan for solutions has started. Returns the
- * phase token to hand back to {@link endLoadPhase} — only that exact phase
- * clears, so a stale scan finishing after a newer selection began never
- * resets a phase it does not own.
- */
+/** Announce workspace scan started; returns identity token for {@link endLoadPhase}. */
 export function beginDiscovery(): LoadPhase {
   const phase: LoadPhase = { kind: 'discovering' };
   loadPhase.value = phase;
   return phase;
 }
 
-/**
- * Announce that a specific solution is being loaded. Same token contract as
- * {@link beginDiscovery}.
- */
+/** Announce a solution load started; returns identity token for {@link endLoadPhase}. */
 export function beginLoading(solutionFilePath: string): LoadPhase {
   const phase: LoadPhase = { kind: 'loading', solutionPath: solutionFilePath };
   loadPhase.value = phase;
   return phase;
 }
 
-/**
- * Clear a phase started by {@link beginDiscovery}/{@link beginLoading}.
- * Identity-checked: a superseded run leaves whatever phase the newer run set.
- */
+/** Clear `phase` only if it is still the active phase token. */
 export function endLoadPhase(phase: LoadPhase): void {
-  if (loadPhase.value === phase) {
-    loadPhase.value = { kind: 'idle' };
-  }
+  if (loadPhase.value === phase) loadPhase.value = { kind: 'idle' };
 }
 
 /** Apply one `sharplsp/loadProgress` notification to reactive state, dropping stale solutions. */
 export function recordLoadProgress(event: LoadProgressNotification): void {
-  const active = solutionPath.value;
+  const phase = loadPhase.peek();
+  const active = solutionPath.peek() ?? (phase.kind === 'loading' ? phase.solutionPath : undefined);
   if (
     active !== undefined &&
     event.solutionPath.length > 0 &&
@@ -215,39 +239,58 @@ export function recordLoadProgress(event: LoadProgressNotification): void {
     return;
   }
   const previous = loadProgress.value;
+  const hadProjects = (previous?.projects.size ?? 0) > 0;
   const updated = applyLoadProgress(previous, event);
+  if (event.phase === 'ready' || event.phase === 'failed') {
+    settlePendingLanguage(event.language);
+  }
   if (updated === previous) {
     loadProgress.notify();
   } else {
     loadProgress.value = updated;
   }
+  publishCoalescedProgress(updated, event.project, !hadProjects && updated.projects.size > 0);
   log.traceInfo(
     `Load progress: ${event.language} ${event.phase} ${String(event.done)}/${String(event.total)}` +
       (event.project !== undefined ? ` (${event.project})` : ''),
   );
 }
 
+/** Mark languages pending when a live `sharplsp/loadSolution` starts, closing the hover gap. */
+export function markSidecarLoadPending(
+  languages: readonly LoadProgressLanguage[] = ['csharp', 'fsharp'],
+): void {
+  pendingLoadLanguages.value = new Set(languages);
+}
+
 /** Clear any active background load progress (e.g. on server stop or switch). */
 export function clearLoadProgress(): void {
+  clearProgressCoalesceTimer();
+  pendingDirtyProjects.peek().clear();
+  pendingLoadLanguages.value = new Set();
   loadProgress.value = undefined;
+  loadProgressView.value = { progress: undefined, dirtyProjects: undefined };
 }
 
 /** Prepare state before loading `solutionFilePath`: drop stale state only when switching solutions. */
 export function prepareSolutionSwitch(solutionFilePath: string): void {
   solutionChoices.value = [];
-  const previous = solutionPath.value;
+  const previous = solutionPath.peek();
   if (previous !== undefined && !samePath(previous, solutionFilePath)) {
     nextFetchGeneration();
     symbolsState.value = { kind: 'empty' };
   }
-  const currentProgress = loadProgress.value;
+  const currentProgress = loadProgress.peek();
   if (
     currentProgress !== undefined &&
     currentProgress.solutionPath.length > 0 &&
     !samePath(currentProgress.solutionPath, solutionFilePath)
   ) {
-    loadProgress.value = undefined;
+    clearLoadProgress();
   }
+  // Publish target path BEFORE `sharplsp/loadSolution` starts so early
+  // `sharplsp/loadProgress` notifications for the new solution are accepted.
+  solutionPath.value = solutionFilePath;
 }
 
 /** Load a solution file path and fetch workspace symbols. */
@@ -272,7 +315,8 @@ export function clear(): void {
   solutionChoices.value = [];
   symbolsState.value = { kind: 'empty' };
   loadPhase.value = { kind: 'idle' };
-  loadProgress.value = undefined;
+  clearRefreshDebounceTimer();
+  clearLoadProgress();
 }
 
 /** Refresh workspace symbols from the LSP server. */
@@ -337,6 +381,7 @@ async function tryFetch(
       return true;
     }
     logSymbolCounts(response);
+    narrowPendingLanguages(response);
     symbolsState.value = { kind: 'loaded', response };
     return true;
   } catch (err: unknown) {
@@ -370,6 +415,74 @@ function logSymbolCounts(response: WorkspaceSymbolsResponse): void {
     `Symbols loaded: ${String(response.projects.length)} projects, ` +
       `${String(count)} top-level symbols`,
   );
+}
+
+function publishCoalescedProgress(
+  updated: SolutionLoadProgress,
+  projectPath: string | undefined,
+  immediateFirst: boolean,
+): void {
+  const terminal = projectPath === undefined || !isLoadProgressActive(updated);
+  if (terminal) {
+    pendingDirtyProjects.peek().clear();
+    flushLoadProgressView(updated, undefined);
+    return;
+  }
+  pendingDirtyProjects.peek().add(normalizePath(projectPath));
+  if (immediateFirst) {
+    flushLoadProgressView(updated, takeDirtyProjects());
+    return;
+  }
+  if (progressCoalesceTimer.peek() !== undefined) return;
+  progressCoalesceTimer.value = setTimeout(() => {
+    progressCoalesceTimer.value = undefined;
+    flushLoadProgressView(loadProgress.peek(), takeDirtyProjects());
+  }, PROGRESS_COALESCE_MS);
+}
+
+function takeDirtyProjects(): readonly string[] {
+  const bucket = pendingDirtyProjects.peek();
+  const dirty = [...bucket];
+  bucket.clear();
+  return dirty;
+}
+
+function flushLoadProgressView(
+  progress: SolutionLoadProgress | undefined,
+  dirtyProjects: readonly string[] | undefined,
+): void {
+  clearProgressCoalesceTimer();
+  loadProgressView.value = { progress, dirtyProjects };
+}
+
+function clearProgressCoalesceTimer(): void {
+  const timer = progressCoalesceTimer.peek();
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  progressCoalesceTimer.value = undefined;
+}
+
+function settlePendingLanguage(language: LoadProgressLanguage): void {
+  const current = pendingLoadLanguages.peek();
+  if (!current.has(language)) return;
+  const next = new Set(current);
+  next.delete(language);
+  pendingLoadLanguages.value = next;
+}
+
+function narrowPendingLanguages(response: WorkspaceSymbolsResponse): void {
+  const current = pendingLoadLanguages.peek();
+  if (current.size === 0) return;
+  const present = languagesInProjects(response.projects);
+  const next = new Set([...current].filter((lang) => present.has(lang)));
+  if (next.size !== current.size) pendingLoadLanguages.value = next;
+}
+
+function clearRefreshDebounceTimer(): void {
+  const timer = refreshDebounceTimer.peek();
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  refreshDebounceTimer.value = undefined;
 }
 
 async function delay(ms: number): Promise<void> {

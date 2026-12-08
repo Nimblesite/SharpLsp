@@ -4,7 +4,7 @@
  * file changes. Implements [SE-SOLUTION] and [SE-LOADING-FEEDBACK].
  */
 import * as fs from 'node:fs';
-import { type ExtensionContext, type Memento, Uri, window, workspace } from 'vscode';
+import { Disposable, type ExtensionContext, type Memento, Uri, window, workspace } from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
 import * as log from './log.js';
 import { hasExtension, isAbsolutePath, joinPath } from './paths';
@@ -18,7 +18,7 @@ export interface SolutionLoaderDeps {
   readonly client: () => LanguageClient | undefined;
   readonly explorer: () => SolutionExplorerProvider | undefined;
   /** Per-workspace storage that outlives a window reload; absent until activation. */
-  readonly memory?: Memento;
+  readonly memory?: Memento | undefined;
 }
 
 /** Solution selection and loading bound to one extension activation. */
@@ -114,31 +114,28 @@ async function configured(
 
 /** Build the loader; centralized selection generations make a superseded pick a no-op. */
 export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
-  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-
   const isCurrent = (started: number, initialSolution: string | undefined): boolean =>
     started === sharedState.selectionGeneration.peek() &&
     sharedState.solutionPath.value === initialSolution;
 
   const scheduleRefresh = (reason: string): void => {
     log.traceInfo(reason);
-    if (debounceTimer !== undefined) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      log.traceInfo('Debounced tree refresh triggered');
-      void deps.explorer()?.refresh();
-    }, REFRESH_DEBOUNCE_MS);
+    sharedState.scheduleWorkspaceRefresh(REFRESH_DEBOUNCE_MS);
   };
 
   const load = async (selected: solution.SolutionSelection): Promise<void> => {
-    sharedState.nextSelectionGeneration();
+    const token = sharedState.nextSelectionGeneration();
+    const stillSelected = (): boolean => token === sharedState.selectionGeneration.peek();
     log.info(`Loading solution: ${selected.path}`);
     sharedState.prepareSolutionSwitch(selected.path);
     const phase = sharedState.beginLoading(selected.path);
     // `finally`, never a trailing statement: a throw out of the explorer load
     // would otherwise leave the phase set forever ([SE-LOADING-FEEDBACK]).
     try {
-      await reloadSidecars(deps.client(), selected.path);
+      await reloadSidecars(deps.client(), selected.path, stillSelected);
+      if (!stillSelected()) return;
       await deps.explorer()?.loadSolution(selected.path);
+      if (!stillSelected()) return;
       await deps.memory?.update(REMEMBERED_SOLUTION, selected.path);
     } finally {
       sharedState.endLoadPhase(phase);
@@ -184,11 +181,16 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
         scheduleRefresh(`Document changed: ${event.document.uri.fsPath}`);
       }),
     );
+    const stopRefresh = sharedState.refreshRevision.subscribe(() => {
+      log.traceInfo('Debounced tree refresh triggered');
+      void deps.explorer()?.refresh();
+    });
     const solutionWatcher = workspace.createFileSystemWatcher(SOLUTION_FILE_GLOB);
     const onSolutionFile = (uri: { readonly fsPath: string }): void => {
       scheduleRefresh(`Solution file changed: ${uri.fsPath}`);
     };
     context.subscriptions.push(
+      new Disposable(stopRefresh),
       solutionWatcher,
       solutionWatcher.onDidChange(onSolutionFile),
       solutionWatcher.onDidCreate(onSolutionFile),
@@ -247,11 +249,17 @@ async function discoverSolutions(): Promise<readonly solution.SolutionSelection[
  * it the sidecar uses the workspace root and may pick the wrong solution when
  * several exist — breaking hover, definition, etc.
  */
-async function reloadSidecars(client: LanguageClient | undefined, path: string): Promise<void> {
+async function reloadSidecars(
+  client: LanguageClient | undefined,
+  path: string,
+  stillSelected: () => boolean,
+): Promise<void> {
   if (client === undefined) return;
+  sharedState.markSidecarLoadPending();
   try {
     await client.sendRequest('sharplsp/loadSolution', { solutionPath: path });
   } catch (err: unknown) {
+    if (stillSelected()) sharedState.clearLoadProgress();
     log.error(`sharplsp/loadSolution failed: ${getErrorMessage(err)}`);
   }
 }
