@@ -1,20 +1,15 @@
-// Test-first regressions for GitHub #705: per-run test timeouts strictly below
-// suite timeouts, stdin closure for spawned test processes, never retrying a
-// killed run unfiltered, and structured command + TFM logging on start, finish,
-// and termination across `dotnet test` and `Run on <tfm>` (`dotnet vstest`).
+// Test-first regressions for GitHub #705: stdin closure for spawned test
+// processes, never retrying a killed run unfiltered, and structured command +
+// TFM logging on start, finish, and termination across `dotnet test` and
+// `Run on <tfm>` (`dotnet vstest`), while keeping the full DOTNET_TIMEOUT_MS
+// budget for users' long-running test suites.
 //
-// Covers [NETFX-TEST-PROFILES], [TEST-RUN-TRX], [TEST-FILTER-ESCAPE], and
-// [DIST-CI-VSIX-SHARDS-TIMEOUTS].
+// Covers [NETFX-TEST-PROFILES], [TEST-RUN-TRX], and [TEST-FILTER-ESCAPE].
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import {
-  DOTNET_TIMEOUT_MS,
-  TEST_RUN_TIMEOUT_MS,
-  formatCommand,
-  runProcess,
-} from '../../dotnet-process.js';
+import { DOTNET_TIMEOUT_MS, formatCommand, runProcess } from '../../dotnet-process.js';
 import { logFilePath } from '../../log.js';
 import {
   earnsUnfilteredRetry,
@@ -34,13 +29,7 @@ import {
   XUNIT_PACKAGES,
 } from './dotnet-project-kit';
 import { pollUntilResult, removeDirRecursive } from './test-helpers';
-import {
-  DOTNET_CLI_MS,
-  FAST_MS,
-  FIXTURE_BUILD_MS,
-  REAL_REPO_MS,
-  REAL_REPO_WARMUP_MS,
-} from './test-timeouts';
+import { DOTNET_CLI_MS, FAST_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 
 /** Read every line appended to SharpLsp's file log since `offset` bytes. */
 function logSince(offset: number): string[] {
@@ -94,25 +83,9 @@ function jsonEvents(lines: readonly string[], event: string): Record<string, unk
   return events;
 }
 
-suite('Test run timeout ceiling and command/TFM logging (#705)', () => {
-  test('TEST_RUN_TIMEOUT_MS sits strictly below REAL_REPO_MS / 2 and formatCommand bounds long filters', function () {
+suite('Test run command/TFM logging, stdin closure, and kill handling (#705)', () => {
+  test('formatCommand bounds long filters and FrameworkIndex.frameworksForIds orders listed and unlisted TFMs', function () {
     this.timeout(FAST_MS);
-    assert.ok(
-      TEST_RUN_TIMEOUT_MS < DOTNET_TIMEOUT_MS,
-      `per-run timeout (${TEST_RUN_TIMEOUT_MS}ms) must sit strictly below DOTNET_TIMEOUT_MS (${DOTNET_TIMEOUT_MS}ms)`,
-    );
-    assert.ok(
-      TEST_RUN_TIMEOUT_MS < REAL_REPO_WARMUP_MS,
-      `per-run timeout (${TEST_RUN_TIMEOUT_MS}ms) must sit strictly below REAL_REPO_WARMUP_MS (${REAL_REPO_WARMUP_MS}ms)`,
-    );
-    assert.ok(
-      TEST_RUN_TIMEOUT_MS * 2 < REAL_REPO_MS,
-      `two back-to-back runs (${TEST_RUN_TIMEOUT_MS * 2}ms) must fit under REAL_REPO_MS (${REAL_REPO_MS}ms)`,
-    );
-    assert.ok(
-      TEST_RUN_TIMEOUT_MS >= 120_000,
-      `per-run timeout must still allow real multi-target builds, got ${TEST_RUN_TIMEOUT_MS}ms`,
-    );
 
     const shortCmd = formatCommand('/usr/local/bin/dotnet', [
       'test',
@@ -328,7 +301,7 @@ suite('Test run timeout ceiling and command/TFM logging (#705)', () => {
           startedTest['command'].includes('dotnet test'),
         `testRun started command: ${String(startedTest['command'])}`,
       );
-      assert.strictEqual(startedTest['timeoutMs'], TEST_RUN_TIMEOUT_MS);
+      assert.strictEqual(startedTest['timeoutMs'], DOTNET_TIMEOUT_MS);
       assert.strictEqual(finishedTest['killed'], false);
       assert.ok(
         Array.isArray(finishedTest['announcedTfms']) &&
@@ -341,14 +314,14 @@ suite('Test run timeout ceiling and command/TFM logging (#705)', () => {
       const vstestStart = fwEvents.find((e) => e['phase'] === 'vstest' && e['state'] === 'started');
       const vstestEnd = fwEvents.find((e) => e['phase'] === 'vstest' && e['state'] === 'finished');
       assert.deepStrictEqual(buildStart?.['frameworks'], ['net10.0']);
-      assert.strictEqual(buildStart?.['timeoutMs'], TEST_RUN_TIMEOUT_MS);
+      assert.strictEqual(buildStart?.['timeoutMs'], DOTNET_TIMEOUT_MS);
       assert.deepStrictEqual(vstestStart?.['frameworks'], ['net10.0']);
       assert.ok(
         typeof vstestStart?.['command'] === 'string' &&
           vstestStart['command'].includes('dotnet vstest'),
         `vstest started command: ${String(vstestStart?.['command'])}`,
       );
-      assert.strictEqual(vstestStart?.['timeoutMs'], TEST_RUN_TIMEOUT_MS);
+      assert.strictEqual(vstestStart?.['timeoutMs'], DOTNET_TIMEOUT_MS);
       assert.strictEqual(vstestEnd?.['killed'], false);
       assert.strictEqual(typeof vstestEnd?.['durationMs'], 'number');
     } finally {

@@ -16,7 +16,7 @@ import * as os from 'node:os';
 import { joinPath } from './paths';
 import * as vscode from 'vscode';
 import {
-  TEST_RUN_TIMEOUT_MS,
+  DOTNET_TIMEOUT_MS,
   cancellationSignal,
   currentDotnetExecutable,
   formatCommand,
@@ -87,7 +87,7 @@ async function invokeVsTest(
   fs.mkdirSync(dir, { recursive: true });
   const before = new Set(trxFiles(dir));
   const started = Date.now();
-  const timeoutMs = options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
   const args = vstestArgs(assemblies, ids, dir);
   const meta = {
     phase: 'vstest',
@@ -154,7 +154,7 @@ async function builtAssemblies(
   targets: readonly string[],
   options: TestRunOptions,
 ): Promise<Result<string[]>> {
-  const timeoutMs = options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
   const assemblies: string[] = [];
   for (const project of targets) {
     if (options.signal?.aborted === true) return err('Run cancelled before building');

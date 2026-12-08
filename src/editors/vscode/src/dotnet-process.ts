@@ -31,14 +31,6 @@ import { getErrorMessage } from './utils.js';
  */
 export const DOTNET_TIMEOUT_MS = 600_000;
 
-/**
- * Per-invocation ceiling for test execution (`dotnet test`, `dotnet vstest`,
- * MTP module runs), strictly below `REAL_REPO_MS` (600 s) so a hung child is
- * terminated and logged inside the run instead of burning the whole suite
- * budget silently ([DIST-CI-VSIX-SHARDS-TIMEOUTS], #705).
- */
-export const TEST_RUN_TIMEOUT_MS = 240_000;
-
 const MAX_LOGGED_FILTER_CHARS = 120;
 const VSTEST_FILTER_PREFIX = '--TestCaseFilter:';
 

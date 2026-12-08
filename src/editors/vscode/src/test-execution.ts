@@ -23,7 +23,7 @@ import { testConfigurationArgs } from './test-configuration';
 import { joinPath } from './paths';
 import type * as vscode from 'vscode';
 import {
-  TEST_RUN_TIMEOUT_MS,
+  DOTNET_TIMEOUT_MS,
   currentDotnetExecutable,
   formatCommand,
   runDotnet,
@@ -235,7 +235,7 @@ async function invoke(
     ...runArgs(testIds, resultsDirectory, options),
     ...(await testConfigurationArgs(options.target ?? cwd)),
   ];
-  const timeoutMs = options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
   const meta = testRunMeta(testIds, cwd, args, options, timeoutMs);
   info(JSON.stringify({ event: 'testRun', state: 'started', ...meta }));
   const started = Date.now();

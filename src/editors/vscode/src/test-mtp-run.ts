@@ -21,7 +21,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { extensionOf, fileNameOf, joinPath } from './paths';
 import { batchByWidth, MAX_ARG_CHARS } from './test-batching.js';
-import { TEST_RUN_TIMEOUT_MS, type DotnetRun } from './dotnet-process.js';
+import { DOTNET_TIMEOUT_MS, type DotnetRun } from './dotnet-process.js';
 import type { MtpModuleRun, MtpRunPlan } from './test-listing-model.js';
 import { MTP_INVALID_COMMAND_LINE, rejectedMtpOption } from './test-mtp.js';
 import { rejectedXunitOption } from './test-mtp-cli.js';
@@ -357,7 +357,7 @@ async function rebuild(
   previous: readonly MtpModuleRun[],
   options: TestRunOptions,
 ): Promise<Result<MtpModuleRun[]>> {
-  const timeoutMs = options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
   const warnings = await buildTarget(target, dirOf(target), timeoutMs, options.signal);
   if (warnings.length > 0) return err(warnings.join('\n'));
   // OutputPath, AssemblyName and target frameworks may have changed since
@@ -440,7 +440,7 @@ async function relisted(
   context: RunContext,
 ): Promise<MtpModuleRun[]> {
   if (testIds.length === 0) return [...modules];
-  const timeoutMs = context.options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
+  const timeoutMs = context.options.timeoutMs ?? DOTNET_TIMEOUT_MS;
   const fresh: MtpModuleRun[] = [];
   for (const module of modules) fresh.push(await relistModule(module, context.cwd, timeoutMs));
   return fresh;
