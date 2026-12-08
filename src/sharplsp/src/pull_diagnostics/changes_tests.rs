@@ -194,22 +194,26 @@ mod contract {
         }
         compiler.manager.set_document_source(&vfs);
         let workspace = dir.path().join("W.sln").to_string_lossy().into_owned();
-        select_and_open(&runtime, &compiler, &workspace)?;
-        let mark = compiler.mark()?;
         let (sender, notifications) = crossbeam_channel::unbounded();
+        crate::pull_diagnostics::events::start(
+            [None, Some(&compiler.manager)],
+            &runtime,
+            &sender,
+            &vfs,
+        );
+        select_and_open(&runtime, &compiler, &workspace)?;
+        let _initial_ready = notifications.recv_timeout(Duration::from_secs(5))?;
+        let mark = compiler.mark()?;
         let sidecars = [Some(&compiler.manager), None];
         runtime.block_on(apply_batch(&rescan(), sidecars, &vfs, &sender))?;
-        let progress = notifications.try_iter().find_map(|message| match message {
-            Message::Notification(notification)
-                if notification.method == crate::load_progress::METHOD =>
-            {
-                Some(notification.params)
-            }
-            _ => None,
-        });
+        let Message::Notification(progress) = notifications.recv_timeout(Duration::from_secs(5))?
+        else {
+            anyhow::bail!("a watcher reopen must emit a progress notification")
+        };
+        assert_eq!(progress.method, crate::load_progress::METHOD);
         assert_eq!(
-            progress,
-            Some(json!({"language": "csharp", "phase": "ready", "solutionPath": workspace})),
+            progress.params,
+            json!({"language": "csharp", "phase": "ready", "solutionPath": workspace}),
             "a watcher reopen settles the editor's progress"
         );
 

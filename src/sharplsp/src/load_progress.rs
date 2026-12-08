@@ -4,8 +4,11 @@
 //! Implements [PERF-PROGRESSIVE-LOAD].
 
 use anyhow::Result;
+#[cfg(test)]
 use crossbeam_channel::Sender;
-use lsp_server::{Message, Notification};
+#[cfg(test)]
+use lsp_server::Message;
+use lsp_server::Notification;
 use serde_json::{Value, json};
 use tracing::{debug, warn};
 
@@ -41,41 +44,37 @@ pub(crate) fn params(step: &Step, language: &str, solution: Option<&str>) -> Val
     })
 }
 
-/// Forward one compiler step, decoded from its `payload`. The compiler names
+/// Decode one compiler step from its `payload`. The compiler names
 /// the target of the open that took it, so a step that arrives after the editor
 /// switched solutions is never relabelled as the new one's.
-pub(crate) fn forward(payload: &[u8], language: &str, sender: &Sender<Message>) -> Result<()> {
+pub(crate) fn project_step(payload: &[u8], language: &str) -> Result<Notification> {
     let step: Step = rmp_serde::from_slice(payload)?;
     let (done, total) = (u32::try_from(step.done)?, u32::try_from(step.total)?);
     debug!(language, phase = %step.phase, done, total, "Load step");
     let target = Some(step.target.as_str()).filter(|target| !target.is_empty());
-    send(params(&step, language, target), sender)
+    Ok(Notification::new(
+        METHOD.to_owned(),
+        params(&step, language, target),
+    ))
+}
+
+#[cfg(test)]
+fn forward(payload: &[u8], language: &str, sender: &Sender<Message>) -> Result<()> {
+    sender.send(Message::Notification(project_step(payload, language)?))?;
+    Ok(())
 }
 
 /// Close `sidecar`'s load of `solution`: `ready` when it opened, else `failed`.
-pub(crate) fn finished(
-    sidecar: &SidecarManager,
-    solution: &str,
-    opened: bool,
-    sender: &Sender<Message>,
-) {
+pub(crate) fn finished(sidecar: &SidecarManager, solution: &str, opened: bool) {
     let params = json!({
         "solutionPath": solution,
         "language": language_name(sidecar),
         "phase": if opened { "ready" } else { "failed" },
     });
-    if let Err(error) = send(params, sender) {
+    let event = Notification::new(METHOD.to_owned(), params);
+    if let Err(error) = sidecar.queue_load_progress(event) {
         warn!(%error, "Load completion not delivered");
     }
-}
-
-/// Send `params` to the editor.
-fn send(params: Value, sender: &Sender<Message>) -> Result<()> {
-    sender.send(Message::Notification(Notification::new(
-        METHOD.to_owned(),
-        params,
-    )))?;
-    Ok(())
 }
 
 #[cfg(test)]

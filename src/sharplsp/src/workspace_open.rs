@@ -33,8 +33,6 @@ pub(crate) struct OpenFollowUp {
     report: Option<Sender<Message>>,
     /// Consulted by the diagnostics scan so it never clobbers live edits.
     vfs: Arc<Vfs>,
-    /// Where load progress goes. [PERF-PROGRESSIVE-LOAD]
-    client: Option<Sender<Message>>,
 }
 
 impl OpenFollowUp {
@@ -54,7 +52,6 @@ impl OpenFollowUp {
             diagnostics,
             report: report.cloned(),
             vfs: Arc::clone(vfs),
-            client: scan.cloned(),
         }
     }
 }
@@ -108,9 +105,6 @@ async fn open_and_follow_up(
         return false;
     }
     sidecar.mark_workspace_open_finished();
-    if let Some(sender) = &follow_up.client {
-        crate::load_progress::finished(sidecar, target, opened.is_ok(), sender);
-    }
     if let Err(err) = opened {
         error!("Failed to open workspace in sidecar: {err:#}");
         if let Some(sender) = &follow_up.report {
@@ -179,12 +173,17 @@ pub(crate) async fn open_workspace_if_current(
     if !generation.is_none_or(state::is_current_workspace) {
         return Ok(false);
     }
-    if holds(&opened, root) {
+    let result = if holds(&opened, root) {
         info!(sidecar = %sidecar.name(), target = root, "Workspace already open");
-        return Ok(true);
+        Ok(())
+    } else {
+        open_workspace_locked(sidecar, &mut opened, root, true).await
+    };
+    if generation.is_none_or(state::is_current_workspace) {
+        crate::load_progress::finished(sidecar, root, result.is_ok());
     }
-    open_workspace_locked(sidecar, &mut opened, root, true).await?;
-    Ok(true)
+    drop(opened);
+    result.map(|()| true)
 }
 
 /// Whether `opened` is `target`, loaded by an open that succeeded.

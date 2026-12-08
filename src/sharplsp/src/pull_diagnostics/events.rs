@@ -5,7 +5,7 @@ use std::sync::Arc;
 use lsp_server::{Message, Notification};
 use tracing::warn;
 
-use crate::sidecar::manager::SidecarManager;
+use crate::sidecar::manager::{CompilerEvent, SidecarManager};
 use crate::vfs::Vfs;
 
 /// Wire both engines' idle notification readers before workspace initialization.
@@ -23,17 +23,15 @@ pub fn start(
         };
         let (sender, sidecar, vfs) = (sender.clone(), Arc::clone(sidecar), Arc::clone(vfs));
         drop(runtime.spawn(async move {
-            while let Some(notification) = notifications.recv().await {
-                let method = notification.method.as_deref();
-                if method == Some(crate::load_progress::SIDECAR_METHOD) {
-                    let language = if fsharp { "fsharp" } else { "csharp" };
-                    if let Err(error) =
-                        crate::load_progress::forward(&notification.payload, language, &sender)
-                    {
-                        warn!(%error, "Load step not forwarded");
+            while let Some(event) = notifications.recv().await {
+                let notification = match event {
+                    CompilerEvent::Sidecar(notification) => notification,
+                    CompilerEvent::LoadProgress(progress) => {
+                        send_load_progress(progress, &sender);
+                        continue;
                     }
-                    continue;
-                }
+                };
+                let method = notification.method.as_deref();
                 if let Err(error) = refresh(method, &sender) {
                     warn!(%error, "Sidecar diagnostic event failed");
                 }
@@ -42,6 +40,13 @@ pub fn start(
                 }
             }
         }));
+    }
+}
+
+/// Only the event pump waits for the editor. The IPC reader never does.
+fn send_load_progress(event: Notification, sender: &crossbeam_channel::Sender<Message>) {
+    if let Err(error) = sender.send(Message::Notification(event)) {
+        warn!(%error, "Load progress not delivered");
     }
 }
 

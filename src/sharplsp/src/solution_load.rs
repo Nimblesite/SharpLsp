@@ -87,7 +87,6 @@ pub(crate) async fn open_solution(
         return;
     }
     sidecar.mark_workspace_open_finished();
-    crate::load_progress::finished(&sidecar, target, opened.is_ok(), &sender);
     if let Err(err) = opened {
         error!("{} sidecar workspace/open failed: {err:#}", sidecar.name());
         return;

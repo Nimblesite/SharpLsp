@@ -172,14 +172,18 @@ fn each_step_names_the_solution_its_own_open_loads_through_a_switch() {
     );
 
     // Closing a load names the solution it closes and the phase.
-    finished(&csharp, "/w/B.sln", true, &sender);
-    finished(&fsharp, "/w/B.sln", false, &sender);
-    let closes: Vec<Value> = receiver
-        .try_iter()
-        .map(|message| match message {
-            Message::Notification(notification) => notification.params,
-            other => panic!("{other:?}"),
-        })
+    finished(&csharp, "/w/B.sln", true);
+    finished(&fsharp, "/w/B.sln", false);
+    let closes: Vec<Value> = [csharp, fsharp]
+        .iter()
+        .map(
+            |manager| match manager.take_notification_receiver().unwrap().try_recv() {
+                Ok(crate::sidecar::manager::CompilerEvent::LoadProgress(notification)) => {
+                    notification.params
+                }
+                _ => panic!("expected a terminal progress event"),
+            },
+        )
         .collect();
     assert_eq!(closes.len(), 2);
     assert_eq!(closes[0]["phase"], "ready");

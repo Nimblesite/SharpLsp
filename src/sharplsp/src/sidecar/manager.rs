@@ -12,7 +12,7 @@ use tokio::sync::Mutex;
 use tracing::{Instrument as _, debug, error, info, warn};
 
 use super::protocol::Envelope;
-use super::transport::FramedTransport;
+use super::transport::{FramedTransport, ProgressOutput};
 
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
@@ -114,9 +114,22 @@ pub struct SidecarManager {
     /// [`SidecarManager::take_event_receiver`].
     events_rx: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<String>>>,
     /// Typed IPC notifications, independent of request/response traffic.
-    notifications_tx: tokio::sync::mpsc::UnboundedSender<Envelope>,
+    notifications_tx: tokio::sync::mpsc::UnboundedSender<CompilerEvent>,
     /// Single consumer for compiler-workspace invalidations.
-    notifications_rx: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<Envelope>>>,
+    notifications_rx: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<CompilerEvent>>>,
+}
+
+/// Messages handled by the compiler's one event pump, in queue order.
+pub(crate) enum CompilerEvent {
+    /// An ordinary IPC notification.
+    Sidecar(Envelope),
+    /// An already-decoded project step or the host's terminal progress event.
+    LoadProgress(lsp_server::Notification),
+}
+
+/// Each single-consumer queue hands its receiver out once.
+fn take_receiver<T>(receiver: &std::sync::Mutex<Option<T>>) -> Option<T> {
+    receiver.lock().ok().and_then(|mut slot| slot.take())
 }
 
 impl SidecarManager {
@@ -165,17 +178,29 @@ impl SidecarManager {
     /// Hand out the single receiver for this sidecar's out-of-band stdout
     /// events (`SHARPLSP-EVENT` lines). Returns `None` after the first call.
     pub fn take_event_receiver(&self) -> Option<tokio::sync::mpsc::UnboundedReceiver<String>> {
-        self.events_rx.lock().ok().and_then(|mut slot| slot.take())
+        take_receiver(&self.events_rx)
     }
 
     /// Receive sidecar-originated notifications even with no request in flight.
     pub fn take_notification_receiver(
         &self,
-    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<Envelope>> {
-        self.notifications_rx
-            .lock()
-            .ok()
-            .and_then(|mut receiver| receiver.take())
+    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<CompilerEvent>> {
+        take_receiver(&self.notifications_rx)
+    }
+
+    /// Order the end of an open after its IPC progress. This queue never blocks the compiler.
+    pub(crate) fn queue_load_progress(&self, event: lsp_server::Notification) -> Result<()> {
+        self.notifications_tx
+            .send(CompilerEvent::LoadProgress(event))?;
+        Ok(())
+    }
+
+    /// The IPC decoder and the terminal callback send through the same FIFO.
+    pub(crate) fn progress_output(&self) -> ProgressOutput {
+        (
+            crate::load_progress::language_name(self),
+            self.notifications_tx.clone(),
+        )
     }
 
     /// Whether the first `workspace/open` has answered, so a sidecar that is still
@@ -295,7 +320,12 @@ impl SidecarManager {
                     let sender = self.notifications_tx.clone();
                     drop(tokio::spawn(async move {
                         while let Some(notification) = notifications.recv().await {
-                            if sender.send(notification).is_err() {
+                            if notification.method.as_deref()
+                                == Some(crate::load_progress::SIDECAR_METHOD)
+                            {
+                                continue; // The IPC decoder already queued this step.
+                            }
+                            if sender.send(CompilerEvent::Sidecar(notification)).is_err() {
                                 return;
                             }
                         }
@@ -479,7 +509,7 @@ impl SidecarManager {
 
         let socket_path = self.wait_for_ready(&mut child).await?;
 
-        let transport = connect_transport(&socket_path).await?;
+        let transport = connect_transport(&socket_path, self.progress_output()).await?;
         Ok((child, transport))
     }
 
