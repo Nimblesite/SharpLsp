@@ -150,8 +150,11 @@ export async function start(
   const razorHtml = createRazorHtml(serverProjection(() => client));
 
   const memory: Memento | undefined = context.workspaceState;
-  const initialSolution = resolveInitialSolutionPath(memory);
-  const initializationOptions = buildInitializationOptions(templateExts, initialSolution);
+  const initializationOptions = (): Record<string, unknown> =>
+    buildInitializationOptions(
+      templateExts,
+      state.solutionPath.peek() ?? resolveInitialSolutionPath(memory),
+    );
 
   const clientOptions: LanguageClientOptions = {
     documentSelector,

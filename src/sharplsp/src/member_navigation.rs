@@ -61,6 +61,9 @@ pub fn handle(
     let path = crate::paths::uri_to_path(params.text_document.uri.as_str())?;
     let symbols = match LangId::from_uri(&params.text_document.uri) {
         Some(LangId::CSharp) => syntax_symbols(&path, parsers, vfs)?,
+        Some(LangId::FSharp) if engines[1].is_some_and(|e| e.loading_workspace()) => {
+            syntax_symbols(&path, parsers, vfs)?
+        }
         Some(LangId::Razor) => sidecar_symbols(runtime, engines[0], path)?,
         Some(LangId::FSharp) => sidecar_symbols(runtime, engines[1], path)?,
         Some(LangId::Template) | None => anyhow::bail!("unsupported file type"),

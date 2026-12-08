@@ -166,6 +166,7 @@ pub(crate) fn reconfigure(
         .solution
         .settings_changed(&services.configuration, compilers[0], vfs, runtime);
     if changed(&services.applied.analyzers, &config.analyzers) {
+        crate::solution_load::configure_live_analyzers(&config.analyzers);
         configure_analyzers(&config, compilers, runtime);
     }
     // Both travel to the compilers with the diagnostic configuration below.

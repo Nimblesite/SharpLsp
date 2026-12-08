@@ -32,4 +32,52 @@ theorem noPendingReadAheadLetsEitherRequestProceed (state : State) (settled : st
     listingMayProceed state ∧ fullSymbolsMayProceed state := by
   exact ⟨Or.inl settled, settled⟩
 
+/-- Request classification for the pending `workspace/open` barrier in `SidecarManager`. -/
+inductive RequestClass where
+  | bootstrap
+  | semantic
+  deriving DecidableEq
+
+/-- Counting-ticket barrier state for one compiler manager (`pending_workspace_opens`). -/
+structure OpenGateState where
+  pendingOpens : Nat
+  shuttingDown : Bool
+
+def requestMayEnter (gate : OpenGateState) (cls : RequestClass) : Prop :=
+  cls = .bootstrap ∨ gate.pendingOpens = 0 ∨ gate.shuttingDown = true
+
+def beginOpen (gate : OpenGateState) : OpenGateState :=
+  { gate with pendingOpens := gate.pendingOpens + 1 }
+
+def releaseOpen (gate : OpenGateState) : OpenGateState :=
+  { gate with pendingOpens := gate.pendingOpens - 1 }
+
+theorem bootstrapNeverDeadlocksOnPendingOpen (gate : OpenGateState) :
+    requestMayEnter gate .bootstrap := by
+  exact Or.inl rfl
+
+theorem semanticCannotOvertakeScheduledOpen (gate : OpenGateState)
+    (alive : gate.shuttingDown = false) :
+    ¬ requestMayEnter (beginOpen gate) .semantic := by
+  intro h
+  rcases h with h | h | h
+  · cases h
+  · exact Nat.succ_ne_zero _ h
+  · simp [beginOpen, alive] at h
+
+theorem releasingSoleOpenRestoresSemantic (gate : OpenGateState) (idle : gate.pendingOpens = 0) :
+    requestMayEnter (releaseOpen (beginOpen gate)) .semantic := by
+  simp [requestMayEnter, releaseOpen, beginOpen, idle]
+
+/-- Callers that already hold `lock_workspace()` (`request_holding_workspace`)
+    never wait on `pendingOpens`, ruling out AB-BA deadlock when a concurrent
+    `sharplsp/loadSolution` holds a ticket while waiting for `lock_workspace()`. -/
+def holdingWorkspaceMayEnter (gate : OpenGateState) (cls : RequestClass) (holdingWorkspace : Bool) :
+    Prop :=
+  holdingWorkspace = true ∨ requestMayEnter gate cls
+
+theorem workspaceHolderNeverDeadlocksOnConcurrentTicket (gate : OpenGateState) (cls : RequestClass) :
+    holdingWorkspaceMayEnter (beginOpen gate) cls true := by
+  exact Or.inl rfl
+
 end SharpLsp.ExplorerReadAhead

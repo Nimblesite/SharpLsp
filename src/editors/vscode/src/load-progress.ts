@@ -199,6 +199,14 @@ export function languagesInProjects(
   return present;
 }
 
+/** The hover a document gets while its language's compiler loads ([PERF-PROGRESSIVE-LOAD]). */
+export const LOADING_HOVER = 'Loading solution…';
+
+/** Whether `text` is the loading notice rather than a compiler's answer. */
+export function isLoadingHover(text: string): boolean {
+  return text.startsWith(LOADING_HOVER);
+}
+
 /**
  * Prompt non-blocking hover message while `languageId`'s sidecar is still
  * actively loading (or before the first `loadProgress` arrives while
@@ -220,10 +228,10 @@ export function loadingHoverMessage(
     if (!langState.active) return undefined;
     const detail =
       langState.total > 0 ? ` (${String(langState.done)}/${String(langState.total)} projects)` : '';
-    return `Loading solution…${detail}`;
+    return `${LOADING_HOVER}${detail}`;
   }
-  if (pendingLanguages?.has(language) === true) return 'Loading solution…';
-  return phase.kind === 'loading' ? 'Loading solution…' : undefined;
+  if (pendingLanguages?.has(language) === true) return LOADING_HOVER;
+  return phase.kind === 'loading' ? LOADING_HOVER : undefined;
 }
 
 /** Drive VS Code's Solution Explorer title progress bar reactively from signals. */

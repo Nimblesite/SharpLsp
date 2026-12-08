@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { pollUntilResult, pollProvider } from './test-helpers';
+import { isLoadingHover } from '../../load-progress.js';
+import { hoverText, pollUntilResult, pollProvider } from './test-helpers';
 import { SIDECAR_COLD_MS } from './test-timeouts';
 
 /**
@@ -73,7 +74,7 @@ export function nthPositionOf(
   return doc.positionAt(index + offsetIntoMatch);
 }
 
-/** Poll a hover provider at a position until it returns content. */
+/** Poll a hover provider at a position until the compiler returns real content. */
 export async function pollHover(
   uri: vscode.Uri,
   position: vscode.Position,
@@ -82,7 +83,10 @@ export async function pollHover(
   return pollProvider<vscode.Hover>(
     'vscode.executeHoverProvider',
     [uri, position],
-    (hovers) => hovers.length > 0 && hoverText(hovers).trim().length > 0,
+    (hovers) => {
+      const text = hoverText(hovers).trim();
+      return hovers.length > 0 && text.length > 0 && !isLoadingHover(text);
+    },
     timeoutMs,
     2_000,
   );
@@ -123,15 +127,7 @@ export async function pollReferences(
   );
 }
 
-/** Flatten a Hover[] into a single searchable string. */
-export function hoverText(hovers: vscode.Hover[]): string {
-  return hovers
-    .flatMap((hover) => hover.contents)
-    .map((content) =>
-      typeof content === 'string' ? content : (content as vscode.MarkdownString).value,
-    )
-    .join('\n');
-}
+export { hoverText } from './test-helpers';
 
 /** Normalize a Location | LocationLink into a Location. */
 export function normalizeLocation(loc: vscode.Location | vscode.LocationLink): vscode.Location {

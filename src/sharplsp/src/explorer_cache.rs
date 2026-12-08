@@ -378,7 +378,10 @@ pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) 
     }
     let _settles = settles;
     let started = std::time::Instant::now();
-    match prefetch_solution(sidecar, target, vfs).await {
+    match sidecar
+        .read_ahead(prefetch_solution(sidecar, target, vfs))
+        .await
+    {
         Ok(files) => info!(
             sidecar = %sidecar.name(),
             files,

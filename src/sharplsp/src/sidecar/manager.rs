@@ -20,6 +20,8 @@ mod launch;
 use launch::{LOG_LEVEL_VAR, connect_transport, ipc_path, sidecar_launch, sidecar_log_level};
 #[cfg(test)]
 use launch::{fxhash, installed_sidecar_exe, sidecar_launch_on};
+mod open_gate;
+pub(crate) use open_gate::WorkspaceOpenTicket;
 mod preemption;
 mod recovery;
 mod shutdown;
@@ -28,6 +30,8 @@ mod warm_up;
 #[cfg(test)]
 mod arrival_order_tests;
 
+#[cfg(test)]
+mod preemption_rules_tests;
 #[cfg(test)]
 mod preemption_tests;
 
@@ -87,6 +91,10 @@ pub struct SidecarManager {
     monitored: AtomicBool,
     /// Set once the first `workspace/open` has answered, whatever it answered.
     workspace_open_finished: AtomicBool,
+    /// Selection generations of scheduled opens whose `workspace/open` has not completed.
+    pending_workspace_opens: open_gate::PendingOpens,
+    /// Wakes semantic requests waiting for scheduled workspace opens to complete.
+    workspace_open_notify: tokio::sync::Notify,
     /// Whether any `workspace/open` was asked of this sidecar, even one still
     /// queued: until then its first document opens its own workspace.
     /// [SCRIPT-ROUTE-LAZY]
@@ -156,6 +164,8 @@ impl SidecarManager {
             shutting_down: AtomicBool::new(false),
             monitored: AtomicBool::new(false),
             workspace_open_finished: AtomicBool::new(false),
+            pending_workspace_opens: open_gate::PendingOpens::default(),
+            workspace_open_notify: tokio::sync::Notify::new(),
             workspace_open_requested: AtomicBool::new(false),
             ever_connected: AtomicBool::new(false),
             connections: AtomicU64::new(0),
@@ -225,6 +235,20 @@ impl SidecarManager {
     /// Whether a `workspace/open` was ever asked of this sidecar.
     pub fn workspace_open_requested(&self) -> bool {
         self.workspace_open_requested.load(Ordering::Acquire)
+    }
+
+    /// Synchronously reserve a pending `workspace/open` slot before spawning read-ahead.
+    /// Dropping or releasing the returned ticket wakes waiting semantic callers.
+    pub(crate) fn begin_workspace_open(
+        self: &Arc<Self>,
+        generation: Option<u64>,
+    ) -> WorkspaceOpenTicket {
+        let _ = self.request_workspace_open();
+        self.announce_open(generation);
+        WorkspaceOpenTicket {
+            sidecar: Some(Arc::clone(self)),
+            generation,
+        }
     }
 
     /// Record that the first `workspace/open` has answered.
@@ -396,6 +420,17 @@ impl SidecarManager {
             .await
     }
 
+    /// Send a request to the sidecar without waiting on `pending_workspace_opens`
+    /// (for requests made while already holding `lock_workspace()`).
+    pub(crate) async fn request_holding_workspace(
+        &self,
+        method: &str,
+        payload: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        self.request_budgeted(method, payload, request_budget(method), None, false)
+            .await
+    }
+
     /// [`SidecarManager::request`] with an explicit response budget — health
     /// pings use a much shorter one than semantic requests.
     async fn request_with_budget(
@@ -404,7 +439,8 @@ impl SidecarManager {
         payload: Vec<u8>,
         budget: Duration,
     ) -> Result<Vec<u8>> {
-        self.request_budgeted(method, payload, budget, None).await
+        self.request_budgeted(method, payload, budget, None, true)
+            .await
     }
 
     /// Propagate the real diagnostic request lifetime through serialized compiler IPC.
@@ -414,7 +450,7 @@ impl SidecarManager {
         payload: Vec<u8>,
         cancel: Option<&lspkit_server::CancellationToken>,
     ) -> Result<Vec<u8>> {
-        self.request_budgeted(method, payload, request_budget(method), cancel)
+        self.request_budgeted(method, payload, request_budget(method), cancel, true)
             .await
     }
 
@@ -427,15 +463,25 @@ impl SidecarManager {
         payload: Vec<u8>,
         budget: Duration,
         cancel: Option<&lspkit_server::CancellationToken>,
+        wait_open: bool,
     ) -> Result<Vec<u8>> {
         if self.is_shutting_down() {
             bail!("{} sidecar is shutting down", self.name);
         }
-        // An interactive request cancels the code lenses ahead of it before it
-        // waits its turn; a lens waits as a preemptible one. [SHARPLSP-FEATURES-CODE-LENS]
+        // An interactive request cancels the background work ahead of it before
+        // it waits its turn — read-ahead included, so it never waits behind a
+        // held read-ahead for the load. [SHARPLSP-FEATURES-CODE-LENS] [PERF-PROGRESSIVE-LOAD]
         self.preemption.preempt_for(method);
+        if wait_open {
+            self.wait_for_pending_open(method, cancel).await?;
+        }
         let background = self.preemption.begin(method, cancel);
-        let cancel = background.as_ref().map(|work| &work.token).or(cancel);
+        let read_ahead = preemption::read_ahead_token();
+        let cancel = background
+            .as_ref()
+            .map(|work| &work.token)
+            .or(cancel)
+            .or(read_ahead.as_ref());
         let mut transport_guard =
             lspkit::sidecar::cancellation::until_cancelled(self.transport.lock(), cancel).await?;
         self.session.remember(method, &payload)?;

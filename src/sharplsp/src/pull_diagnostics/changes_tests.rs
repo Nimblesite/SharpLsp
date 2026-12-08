@@ -476,7 +476,7 @@ mod contract {
             let picked = Arc::clone(&compiler.manager);
             let vfs = Arc::new(Vfs::new());
             runtime.block_on(crate::solution_load::open_solution(
-                picked, &target, generation, sender, vfs,
+                picked, &target, generation, None, sender, vfs,
             ));
             assert_eq!(compiler.opened(mark)?, [target], "the pick opens");
             let configured = compiler.since(mark, "diagnostics/configure")?;
@@ -506,6 +506,7 @@ mod contract {
                 Arc::clone(&compiler.manager),
                 target,
                 generation,
+                None,
                 sender.clone(),
                 Arc::clone(&vfs),
             ));
@@ -514,6 +515,58 @@ mod contract {
         open("/w/Older.sln", older);
         assert_eq!(compiler.opened(mark)?, ["/w/Latest.sln"]);
         assert_eq!(state::workspace()?.as_deref(), Some("/w/Latest.sln"));
+        Ok(())
+    }
+
+    /// Re-picking an unchanged solution in the same generation is a no-op,
+    /// while a restore-policy toggle or an `A -> B -> A` return visit reopens.
+    #[test]
+    fn held_solution_skips_same_generation_but_reopens_on_policy_or_round_trip() -> Result<()> {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let compiler = empty_compiler(&runtime)?;
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let vfs = Arc::new(Vfs::new());
+        let target = "/w/Held.sln";
+        let g1 = state::select_workspace_with_generation(target)?;
+        let open = |generation| {
+            runtime.block_on(crate::solution_load::open_solution(
+                Arc::clone(&compiler.manager),
+                target,
+                generation,
+                None,
+                sender.clone(),
+                Arc::clone(&vfs),
+            ));
+        };
+        let mark = compiler.mark()?;
+        open(g1);
+        assert_eq!(compiler.opened(mark)?.len(), 1, "initial open runs once");
+        let after_first = compiler.mark()?;
+        open(g1);
+        assert!(
+            compiler.opened(after_first)?.is_empty(),
+            "same generation and restore policy skips redundant reload"
+        );
+        let current = state::configuration()?;
+        state::configure(&DiagnosticsConfig {
+            auto_restore_on_open: !current.auto_restore_on_open,
+            ..current
+        })?;
+        open(g1);
+        assert_eq!(
+            compiler.opened(after_first)?.len(),
+            1,
+            "restore policy toggle must reopen even in the same generation"
+        );
+        let after_policy = compiler.mark()?;
+        let _other = state::select_workspace_with_generation("/w/Other.sln")?;
+        let g3 = state::select_workspace_with_generation(target)?;
+        open(g3);
+        assert_eq!(
+            compiler.opened(after_policy)?.len(),
+            1,
+            "returning to a solution after switching away advances generation and reopens"
+        );
         Ok(())
     }
 

@@ -18,26 +18,23 @@ use crate::configuration::Configuration;
 use crate::diagnostics;
 use crate::paths::native_paths_equal;
 use crate::pull_diagnostics::state;
-use crate::sidecar::manager::SidecarManager;
+use crate::sidecar::manager::{SidecarManager, WorkspaceOpenTicket};
 use crate::vfs::Vfs;
 
-/// What follows a sidecar's `workspace/open`: its analyzers, the solution-wide
-/// diagnostics scan, and where a failure is shown.
+/// Follow-up work after `workspace/open`: analyzers, scan target, failure sink, VFS.
 pub(crate) struct OpenFollowUp {
     /// Pushed to the sidecar once the workspace opens.
     analyzers: AnalyzersConfig,
-    /// Where solution-wide diagnostics publish, and the projects they cover;
-    /// `None` when the scan is off.
+    /// Solution-wide diagnostics sink and project filter (`None` when off).
     diagnostics: Option<(Sender<Message>, Vec<String>)>,
-    /// Where an open failure is shown; `None` when no one should see it.
+    /// Open-failure report channel (`None` when suppressed).
     report: Option<Sender<Message>>,
     /// Consulted by the diagnostics scan so it never clobbers live edits.
     vfs: Arc<Vfs>,
 }
 
 impl OpenFollowUp {
-    /// The follow-up `config` asks for. `scan` is where solution-wide
-    /// diagnostics publish, when `config` enables them.
+    /// Build follow-up actions from `config`.
     pub(crate) fn new(
         config: &SharpLspConfig,
         vfs: &Arc<Vfs>,
@@ -56,10 +53,7 @@ impl OpenFollowUp {
     }
 }
 
-/// Open `target` in a sidecar, then monitor its health. Monitoring waits for
-/// `workspace/open`: a health check that races the load can time out on the
-/// transport lock and kill a healthy sidecar. A reopen after a failed first
-/// open starts it then; one already running is left as it is.
+/// Open `target` in a sidecar, then monitor its health after `workspace/open` finishes.
 pub(crate) fn start_sidecar(
     sidecar: Option<&Arc<SidecarManager>>,
     target: Option<&PathBuf>,
@@ -70,17 +64,29 @@ pub(crate) fn start_sidecar(
         sidecar.set_document_source(&follow_up.vfs);
     }
     if let (Some(sidecar), Some(target)) = (sidecar, target) {
-        let _already = sidecar.request_workspace_open();
-        let sidecar = Arc::clone(sidecar);
         let target = target.to_string_lossy().to_string();
-        let generation = state::workspace_generation().ok();
+        let generation = selection_generation(&target);
+        let ticket = sidecar.begin_workspace_open(generation);
+        let sidecar = Arc::clone(sidecar);
         crate::explorer_cache::announce(&target);
         drop(runtime.spawn(async move {
-            if open_and_follow_up(&sidecar, &target, generation, follow_up).await {
+            if open_and_follow_up(&sidecar, &target, generation, ticket, follow_up).await {
                 watch(sidecar).await;
             }
         }));
     }
+}
+
+/// The selection generation an open of `target` must still match when it
+/// finishes: only an open of the selected workspace is superseded by a newer
+/// selection. A folder or single-file open is no selection; gating it would let
+/// any later pick abandon it before its compiler is marked open, leaving that
+/// compiler loading forever. [PERF-PROGRESSIVE-LOAD]
+fn selection_generation(target: &str) -> Option<u64> {
+    let selected = state::workspace().ok().flatten()?;
+    native_paths_equal(&selected, target)
+        .then(|| state::workspace_generation().ok())
+        .flatten()
 }
 
 /// After a successful open: warm the compiler and monitor its health. Each
@@ -96,11 +102,13 @@ async fn open_and_follow_up(
     sidecar: &Arc<SidecarManager>,
     target: &str,
     generation: Option<u64>,
+    mut ticket: WorkspaceOpenTicket,
     follow_up: OpenFollowUp,
 ) -> bool {
     // The explorer's tree is read before the compiler takes the load. [PERF-PROGRESSIVE-LOAD]
     crate::explorer_cache::prefetch(sidecar, target, &follow_up.vfs).await;
     let opened = open_workspace_if_current(sidecar, target, generation).await;
+    ticket.release();
     if matches!(opened, Ok(false)) || !generation.is_none_or(state::is_current_workspace) {
         return false;
     }
@@ -130,31 +138,26 @@ async fn open_and_follow_up(
     true
 }
 
-/// The workspace a sidecar last opened. Each sidecar keeps its own: the C#
-/// sidecar opens the configured solution while the F# sidecar opens the root,
-/// so a reload reopens what each one opened, never another's selection.
-/// [DIAG-LSP-REFRESH] [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]
+/// The workspace a sidecar last opened ([DIAG-LSP-REFRESH],
+/// [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]).
 #[derive(Default)]
 pub(crate) struct OpenedWorkspace {
     /// The solution, project, folder or file the last open sent.
     pub(crate) target: Option<String>,
-    /// When the last open began: every input written before it was read by
-    /// that open, so a watcher event for one reloads nothing. [DIAG-LSP-REFRESH]
+    /// When the last open began ([DIAG-LSP-REFRESH]).
     pub(crate) started: Option<SystemTime>,
-    /// The project and configuration files that open read, by content, so a
-    /// restored timestamp never hides an edit. [DIAG-LSP-REFRESH]
-    pub(crate) read: std::collections::HashMap<String, u64>,
-    /// When the last open completed: restore outputs written before it were
-    /// consumed by that open's own restore. [DIAG-RESTORE]
+    /// Project and config files read, by content hash ([DIAG-LSP-REFRESH]).
+    pub(crate) read: std::collections::HashMap<String, (PathBuf, u64)>,
+    /// When the last open completed ([DIAG-RESTORE]).
     pub(crate) settled: Option<SystemTime>,
+    /// Workspace-selection generation at which this open completed.
+    pub(crate) generation: Option<u64>,
+    /// Whether `auto_restore_on_open` was enabled when this workspace opened.
+    pub(crate) auto_restore: Option<bool>,
 }
 
 /// Open the workspace in a sidecar, serialized against every other open of
 /// this sidecar so the last one always wins ([DIAG-LSP-REFRESH], #494).
-///
-/// A target this sidecar already holds, from an open that succeeded, is not
-/// loaded again: the editor's pick of the solution the host opened at startup
-/// costs nothing. [PERF-PROGRESSIVE-LOAD]
 #[cfg(test)]
 pub(crate) async fn open_workspace(sidecar: &SidecarManager, root: &str) -> Result<()> {
     open_workspace_if_current(sidecar, root, None)
@@ -173,34 +176,44 @@ pub(crate) async fn open_workspace_if_current(
     if !generation.is_none_or(state::is_current_workspace) {
         return Ok(false);
     }
-    let result = if holds(&opened, root) {
+    let result = if holds(&opened, root, generation) {
         info!(sidecar = %sidecar.name(), target = root, "Workspace already open");
         Ok(())
     } else {
-        open_workspace_locked(sidecar, &mut opened, root, true).await
+        let res = open_workspace_locked(sidecar, &mut opened, root, true).await;
+        if res.is_ok() {
+            opened.generation = generation;
+        }
+        res
     };
-    if generation.is_none_or(state::is_current_workspace) {
-        crate::load_progress::finished(sidecar, root, result.is_ok());
-    }
+    crate::load_progress::finished(sidecar, root, result.is_ok());
     drop(opened);
     result.map(|()| true)
 }
 
-/// Whether `opened` is `target`, loaded by an open that succeeded.
-fn holds(opened: &OpenedWorkspace, target: &str) -> bool {
+/// Whether `opened` still holds `target` for `generation`, with unchanged restore policy and inputs.
+fn holds(opened: &OpenedWorkspace, target: &str, generation: Option<u64>) -> bool {
     let succeeded = opened
         .started
         .zip(opened.settled)
         .is_some_and(|(started, settled)| settled >= started);
+    let same_gen = match (opened.generation, generation) {
+        (Some(held), Some(requested)) => held == requested,
+        _ => true,
+    };
+    let same_restore =
+        opened.auto_restore == state::configuration().ok().map(|c| c.auto_restore_on_open);
     succeeded
+        && same_gen
+        && same_restore
+        && crate::pull_diagnostics::inputs_unchanged(&opened.read)
         && opened
             .target
             .as_deref()
             .is_some_and(|held| native_paths_equal(held, target))
 }
 
-/// Open `target` while the caller holds the sidecar's workspace, recording it
-/// as the workspace this sidecar opened and, once loaded, when.
+/// Open `target` while holding the workspace lock.
 pub(crate) async fn open_workspace_locked(
     sidecar: &SidecarManager,
     opened: &mut OpenedWorkspace,
@@ -210,15 +223,12 @@ pub(crate) async fn open_workspace_locked(
     opened.target = Some(target.to_owned());
     opened.started = Some(SystemTime::now());
     let config = crate::pull_diagnostics::state::configuration()?;
-    configure_diagnostics(
-        sidecar,
-        config.analyzers_enabled,
-        restore_stale_inputs && config.auto_restore_on_open,
-    )
-    .await?;
+    let auto_restore = restore_stale_inputs && config.auto_restore_on_open;
+    configure_diagnostics(sidecar, config.analyzers_enabled, auto_restore).await?;
     let payload = rmp_serde::to_vec(target).context("serialize workspace path")?;
     drop(sidecar.request("workspace/open", payload).await?);
     opened.settled = Some(SystemTime::now());
+    opened.auto_restore = Some(auto_restore);
     sidecar.workspace_opened();
     opened.read = crate::pull_diagnostics::read_inputs(sidecar, target).await;
     info!("Workspace opened in {} sidecar", sidecar.name());

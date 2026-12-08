@@ -29,6 +29,7 @@ impl SidecarManager {
     pub async fn shutdown(&self) {
         self.shutting_down
             .store(true, std::sync::atomic::Ordering::Release);
+        self.workspace_open_notify.notify_waiters();
         info!(sidecar = %self.name, "Shutting down sidecar");
         // A warm-up or code lens in flight holds the compiler's one request
         // slot; waiting it out would spend the acknowledgement budget.

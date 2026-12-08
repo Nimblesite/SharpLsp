@@ -167,6 +167,7 @@ pub(crate) fn open_workspaces(
     options: Option<&serde_json::Value>,
     config: &config::SharpLspConfig,
 ) -> Result<workspace_open::SolutionChoice> {
+    crate::solution_load::configure_live_analyzers(&config.analyzers);
     let picker = workspace_open::client_picks_solution(options);
     let solution = workspace_open::SolutionChoice::new(
         workspace_root,

@@ -15,7 +15,7 @@ import * as projectDeps from '../../project-deps-store.js';
 import * as state from '../../state.js';
 import { SolutionExplorerProvider } from '../../tree.js';
 import { type ExplorerNode, NodeType } from '../../tree-nodes.js';
-import { EXTENSION_ID, pollUntilResult } from './test-helpers';
+import { EXTENSION_ID, pollUntilResult, removeDirRecursive } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
 
@@ -162,7 +162,7 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
     state.clear();
     state.client.value = undefined;
     projectDeps.resetForTests();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    removeDirRecursive(tmpRoot);
   });
 
   test('120-project lazy load sends lazy:true (<200KB), expands one project with spinner, auto-reveals owner, selectively refreshes, and drops stale replies on switch', async () => {

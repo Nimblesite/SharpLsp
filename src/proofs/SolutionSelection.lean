@@ -96,3 +96,46 @@ theorem readdingTheSameProjectRejectsTheFirstReply (request : Request) :
   simp [accepts, forget, issue]
 
 end SharpLsp.ProjectRequestIdentity
+
+namespace SharpLsp.WorkspaceHold
+
+set_option warningAsError true
+
+/-- The workspace a compiler currently holds, matching `OpenedWorkspace` in `workspace_open.rs`. -/
+structure Held (Target : Type) where
+  target : Target
+  generation : Nat
+  autoRestore : Bool
+  inputsDigest : Nat
+
+def maySkipReopen {Target : Type} (held : Held Target) (target : Target)
+    (generation : Nat) (autoRestore : Bool) (inputsDigest : Nat) : Prop :=
+  held.target = target ∧
+  held.generation = generation ∧
+  held.autoRestore = autoRestore ∧
+  held.inputsDigest = inputsDigest
+
+theorem sameSelectionUnchangedSkipsReopen {Target : Type} (held : Held Target) :
+    maySkipReopen held held.target held.generation held.autoRestore held.inputsDigest := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem returnVisitAfterSwitchNeverSkipsReopen {Target : Type} (held : Held Target)
+    (newGeneration : Nat) (switched : held.generation < newGeneration)
+    (autoRestore : Bool) (digest : Nat) :
+    ¬ maySkipReopen held held.target newGeneration autoRestore digest := by
+  intro h
+  exact Nat.ne_of_lt switched h.2.1
+
+theorem restorePolicyToggleNeverSkipsReopen {Target : Type} (held : Held Target)
+    (digest : Nat) :
+    ¬ maySkipReopen held held.target held.generation (!held.autoRestore) digest := by
+  intro h
+  cases hr : held.autoRestore <;> simp [maySkipReopen, hr] at h
+
+theorem changedInputDigestNeverSkipsReopen {Target : Type} (held : Held Target)
+    (newDigest : Nat) (changed : held.inputsDigest ≠ newDigest) :
+    ¬ maySkipReopen held held.target held.generation held.autoRestore newDigest := by
+  intro h
+  exact changed h.2.2.2
+
+end SharpLsp.WorkspaceHold

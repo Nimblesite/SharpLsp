@@ -84,10 +84,15 @@ impl SessionInputs {
 }
 
 /// These calls can use a compiler before it has a current semantic workspace.
-fn workspace_independent(method: &str) -> bool {
+pub(super) fn workspace_independent(method: &str) -> bool {
     matches!(
         method,
-        "solution/read" | "ping" | "analyzers/configure" | "diagnostics/configure"
+        "solution/read"
+            | "project/compileItems"
+            | "textDocument/documentSymbols"
+            | "ping"
+            | "analyzers/configure"
+            | "diagnostics/configure"
     )
 }
 
@@ -115,6 +120,7 @@ impl SidecarManager {
     /// Whether compiler-dependent requests would wait for a workspace open.
     pub(crate) fn loading_workspace(&self) -> bool {
         self.workspace.try_lock().is_err()
+            || self.open_pending()
             || (self.workspace_open_requested() && !self.workspace_open_finished())
     }
 
