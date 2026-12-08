@@ -114,8 +114,19 @@ pub fn select_workspace(target: &str) -> Result<()> {
 }
 
 /// Record the selection and return the generation its async opens must check.
+///
+/// Selecting the workspace already selected — the editor's pick of the solution
+/// the host opened at startup — keeps its generation, its diagnostics and the
+/// semantic memo: nothing it computed is stale. [PERF-PROGRESSIVE-LOAD]
 pub(crate) fn select_workspace_with_generation(target: &str) -> Result<u64> {
     with_session(|session| {
+        let same = session
+            .workspace
+            .as_deref()
+            .is_some_and(|held| crate::paths::native_paths_equal(held, target));
+        if same {
+            return Ok(session.workspace_generation);
+        }
         session.workspace = Some(target.to_owned());
         session.workspace_generation = session.workspace_generation.wrapping_add(1);
         crate::semantic_memo::memo().invalidate();

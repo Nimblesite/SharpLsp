@@ -517,6 +517,40 @@ mod contract {
         Ok(())
     }
 
+    /// The editor's pick of the solution the host already selected at startup
+    /// keeps the selection's generation, so the opens it spawned stay current and
+    /// nothing is invalidated; a different pick, then a return, each move it on.
+    /// [PERF-PROGRESSIVE-LOAD]
+    #[test]
+    fn picking_the_selected_solution_again_keeps_its_generation() -> Result<()> {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let _compiler = empty_compiler(&runtime)?;
+        let first = state::select_workspace_with_generation("/w/Same.sln")?;
+        let again = state::select_workspace_with_generation("/w/Same.sln")?;
+        assert_eq!(
+            again, first,
+            "re-picking the selected solution keeps its generation"
+        );
+        assert!(
+            state::is_current_workspace(first),
+            "its startup opens stay current"
+        );
+        let other = state::select_workspace_with_generation("/w/Other.sln")?;
+        assert_ne!(other, first, "another solution moves the generation on");
+        assert!(
+            !state::is_current_workspace(first),
+            "and supersedes the old opens"
+        );
+        let back = state::select_workspace_with_generation("/w/Same.sln")?;
+        assert_ne!(
+            back, first,
+            "returning is a new selection, never the old one"
+        );
+        assert_ne!(back, other);
+        assert_eq!(state::workspace()?.as_deref(), Some("/w/Same.sln"));
+        Ok(())
+    }
+
     /// A batch of `changes`, with the restore requirement the watcher computes.
     fn batch_of(changes: &[FileEvent]) -> Result<ReloadBatch> {
         Ok(ReloadBatch {
