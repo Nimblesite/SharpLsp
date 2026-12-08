@@ -5,7 +5,7 @@
 import * as fs from 'node:fs';
 import { directoryOf, fileNameOf, hasExtension, joinPath } from './paths';
 import { info } from './log';
-import { DOTNET_TIMEOUT_MS, runDotnet, runProcess, type DotnetRun } from './dotnet-process.js';
+import { TEST_RUN_TIMEOUT_MS, runDotnet, runProcess, type DotnetRun } from './dotnet-process.js';
 import type { TestRunOptions, TestRunOutcome } from './test-execution.js';
 import { netFrameworkDebugRefusal } from './test-frameworks.js';
 import type { MtpModuleRun } from './test-listing-model.js';
@@ -98,7 +98,7 @@ export async function runModule(
   cwd: string,
   options: TestRunOptions,
 ): Promise<DotnetRun> {
-  const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
   const { signal, hooks } = options;
   if (!isNetFrameworkModule(modulePath)) {
     return await runDotnet(['exec', modulePath, ...moduleArgs], cwd, timeoutMs, signal, hooks);

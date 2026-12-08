@@ -21,7 +21,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { extensionOf, fileNameOf, joinPath } from './paths';
 import { batchByWidth, MAX_ARG_CHARS } from './test-batching.js';
-import { DOTNET_TIMEOUT_MS, type DotnetRun } from './dotnet-process.js';
+import { TEST_RUN_TIMEOUT_MS, type DotnetRun } from './dotnet-process.js';
 import type { MtpModuleRun, MtpRunPlan } from './test-listing-model.js';
 import { MTP_INVALID_COMMAND_LINE, rejectedMtpOption } from './test-mtp.js';
 import { rejectedXunitOption } from './test-mtp-cli.js';
@@ -242,6 +242,7 @@ export function mergeOutcomes(left: TestRunOutcome, right: TestRunOutcome): Test
     failure: results.size > 0 ? undefined : (left.failure ?? right.failure),
     runInfos,
     retriedUnfiltered: left.retriedUnfiltered || right.retriedUnfiltered,
+    killed: left.killed === true || right.killed === true,
     durationMs: left.durationMs + right.durationMs,
     output: `${left.output}\n${right.output}`,
   };
@@ -328,22 +329,15 @@ function needsUnfilteredRetry(
 ): boolean {
   // A retry under Debug would only start another module waiting for a debugger.
   if (testIds.length === 0 || context.options.debug === true) return false;
-  if (context.options.signal?.aborted === true) return false;
+  if (outcome.killed === true || context.options.signal?.aborted === true) return false;
   if (outcome.failure === undefined) return false;
-  // A REJECTED option is rejected again without a filter, so retrying only
-  // doubles the wait before the user reads the same message.
+  // A REJECTED option fails again unfiltered; retrying would double the wait.
   if (rejectedMtpOption(outcome.output) !== undefined) return false;
   const mine = testIds.filter((id) => module.uidsById.has(id));
   return mine.some((id) => !outcome.results.has(id));
 }
 
-/**
- * Merge two invocations that answer for DIFFERENT tests: two batches, two
- * modules, or two runners. One that reported nothing is not rescued by one
- * that reported something: its failure is the only account its tests get, and
- * the reason a batch's refusal is retried, so every failure is kept. Only the
- * unfiltered retry — the same tests again — replaces a failure with results.
- */
+/** Merge two invocations for distinct tests; keep every failure alongside results. */
 export function mergeKeepingFailures(left: TestRunOutcome, right: TestRunOutcome): TestRunOutcome {
   const failures = [left.failure, right.failure].filter((failure) => failure !== undefined);
   return {
@@ -363,7 +357,7 @@ async function rebuild(
   previous: readonly MtpModuleRun[],
   options: TestRunOptions,
 ): Promise<Result<MtpModuleRun[]>> {
-  const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
   const warnings = await buildTarget(target, dirOf(target), timeoutMs, options.signal);
   if (warnings.length > 0) return err(warnings.join('\n'));
   // OutputPath, AssemblyName and target frameworks may have changed since
@@ -446,7 +440,7 @@ async function relisted(
   context: RunContext,
 ): Promise<MtpModuleRun[]> {
   if (testIds.length === 0) return [...modules];
-  const timeoutMs = context.options.timeoutMs ?? DOTNET_TIMEOUT_MS;
+  const timeoutMs = context.options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
   const fresh: MtpModuleRun[] = [];
   for (const module of modules) fresh.push(await relistModule(module, context.cwd, timeoutMs));
   return fresh;

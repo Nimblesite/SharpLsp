@@ -23,11 +23,15 @@ import { testConfigurationArgs } from './test-configuration';
 import { joinPath } from './paths';
 import type * as vscode from 'vscode';
 import {
-  DOTNET_TIMEOUT_MS,
+  TEST_RUN_TIMEOUT_MS,
+  currentDotnetExecutable,
+  formatCommand,
   runDotnet,
   type DotnetHooks,
   type DotnetRun,
 } from './dotnet-process.js';
+import { info } from './log.js';
+import { parseAnnouncedFrameworks } from './test-discovery.js';
 import { runTarget } from './test-targets.js';
 import { filterBatches, filterExpression } from './test-filter.js';
 import { parseFailureMessage, parseRunSummary, type TestRunSummary } from './test-run-output.js';
@@ -47,6 +51,8 @@ export interface TestRunOutcome {
   readonly runInfos: readonly TrxRunInfo[];
   /** True when the selection had to be re-run WITHOUT a filter to get results. */
   readonly retriedUnfiltered: boolean;
+  /** True when the underlying process was terminated by timeout, overflow, or cancellation. */
+  readonly killed?: boolean;
   /** Wall-clock time of the whole invocation, including restore and build. */
   readonly durationMs: number;
   /** Combined stdout/stderr, for the extension log. */
@@ -66,6 +72,8 @@ export interface TestRunOptions {
    */
   readonly target?: string;
   readonly timeoutMs?: number;
+  /** Target frameworks targeted by this run, recorded in structured logs (#705). */
+  readonly frameworks?: readonly string[];
   /**
    * The caller's ⏹. Aborting it KILLS the `dotnet test` process tree — the whole
    * selection runs in one invocation, so without this Stop could not prevent a
@@ -105,6 +113,8 @@ export interface RunInvocation {
   readonly coverage: boolean;
   /** Where TRX and coverage land; a private temp directory when absent. */
   readonly resultsDirectory: string | undefined;
+  /** Discovered target frameworks for this selection, for structured logs (#705). */
+  readonly frameworks?: readonly string[];
 }
 
 /**
@@ -126,6 +136,7 @@ export function runOptions(request: RunInvocation, signal: AbortSignal): TestRun
       ? {}
       : { resultsDirectory: request.resultsDirectory }),
     ...(target === undefined ? {} : { target }),
+    ...(request.frameworks === undefined ? {} : { frameworks: request.frameworks }),
   };
 }
 
@@ -224,15 +235,55 @@ async function invoke(
     ...runArgs(testIds, resultsDirectory, options),
     ...(await testConfigurationArgs(options.target ?? cwd)),
   ];
+  const timeoutMs = options.timeoutMs ?? TEST_RUN_TIMEOUT_MS;
+  const meta = testRunMeta(testIds, cwd, args, options, timeoutMs);
+  info(JSON.stringify({ event: 'testRun', state: 'started', ...meta }));
   const started = Date.now();
-  const run = await runDotnet(
-    args,
-    cwd,
-    options.timeoutMs ?? DOTNET_TIMEOUT_MS,
-    options.signal,
-    options.hooks,
+  const run = await runDotnet(args, cwd, timeoutMs, options.signal, options.hooks);
+  const durationMs = Date.now() - started;
+  logTestRunFinished(meta, run, durationMs);
+  return outcomeOf(run, resultsDirectory, before, durationMs);
+}
+
+/** Structured fields identifying one `dotnet test` invocation (#705). */
+interface TestRunMeta {
+  readonly phase: 'filtered' | 'unfiltered';
+  readonly target: string;
+  readonly frameworks: readonly string[];
+  readonly command: string;
+  readonly timeoutMs: number;
+}
+
+function testRunMeta(
+  testIds: readonly string[],
+  cwd: string,
+  args: readonly string[],
+  options: TestRunOptions,
+  timeoutMs: number,
+): TestRunMeta {
+  return {
+    phase: testIds.length === 0 ? 'unfiltered' : 'filtered',
+    target: options.target ?? cwd,
+    frameworks: options.frameworks ?? [],
+    command: formatCommand(currentDotnetExecutable(), args),
+    timeoutMs,
+  };
+}
+
+function logTestRunFinished(meta: TestRunMeta, run: DotnetRun, durationMs: number): void {
+  const announcedTfms = [...new Set(parseAnnouncedFrameworks(run.stdout).values())];
+  info(
+    JSON.stringify({
+      event: 'testRun',
+      state: 'finished',
+      ...meta,
+      announcedTfms,
+      durationMs,
+      failed: run.failed,
+      killed: run.killed,
+      exitCode: run.exitCode,
+    }),
   );
-  return outcomeOf(run, resultsDirectory, before, Date.now() - started);
 }
 
 /**
@@ -253,6 +304,7 @@ export function outcomeOf(
     failure: runFailure(run.failed, run.killed, run.errorMessage, output, report.results.size),
     runInfos: report.runInfos,
     retriedUnfiltered: false,
+    killed: run.killed,
     durationMs,
     output,
   };
@@ -270,7 +322,7 @@ export function earnsUnfilteredRetry(
   testIds: readonly string[],
   options: TestRunOptions,
 ): boolean {
-  if (options.signal?.aborted === true) return false;
+  if (filtered.killed === true || options.signal?.aborted === true) return false;
   if (options.debug === true && !filtered.runInfos.some(refusedSelection)) return false;
   return needsUnfilteredRetry(filtered, testIds);
 }
@@ -294,6 +346,7 @@ export function mergeRuns(filtered: TestRunOutcome, unfiltered: TestRunOutcome):
     failure: results.size > 0 ? undefined : (unfiltered.failure ?? filtered.failure),
     runInfos: [...filtered.runInfos, ...unfiltered.runInfos],
     retriedUnfiltered: true,
+    killed: filtered.killed === true || unfiltered.killed === true,
     durationMs: filtered.durationMs + unfiltered.durationMs,
     output: `${filtered.output}\n${unfiltered.output}`,
   };

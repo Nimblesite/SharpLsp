@@ -361,14 +361,21 @@ export class SharpLspTestController {
     if (cancelled(token)) return;
     for (const test of tests) run.started(test);
     const resultsDirectory = coverage ? freshCoverageDir(cwd) : undefined;
-    const outcome = await this.invoke({ filterIds, cwd, token, coverage, resultsDirectory });
-    // ⏹ means STOP. The whole selection runs in `dotnet test` invocations which
-    // the token has just killed mid-flight, so whatever they managed to write
-    // is a TRUNCATED account of a run the user abandoned: never cache or paint it.
+    const ids = tests.map((test) => test.id);
+    const frameworks = currentFrameworks().frameworksForIds(ids);
+    const outcome = await this.invoke({
+      filterIds,
+      cwd,
+      token,
+      coverage,
+      resultsDirectory,
+      frameworks,
+    });
+    // ⏹ means STOP: killed invocations are truncated, never cached or painted.
     if (cancelled(token)) return;
-    const frameworks = currentFrameworks();
-    reportOutcome(run, tests, outcome, this.results.writer(), frameworks);
-    for (const framework of frameworks.unlistedFrameworks(tests.map((test) => test.id))) {
+    const active = currentFrameworks();
+    reportOutcome(run, tests, outcome, this.results.writer(), active);
+    for (const framework of active.unlistedFrameworks(ids)) {
       info(`Test run: ${framework} reported no result`);
     }
     if (coverage && resultsDirectory !== undefined) addCoverage(run, resultsDirectory);
@@ -461,11 +468,13 @@ export class SharpLspTestController {
 
   /** One `dotnet test` invocation restricted to a single fully-qualified name. */
   private async runOne(testId: string, cwd: string, useTarget: boolean): Promise<CachedTestResult> {
-    // Only the DEFAULT working directory implies the loaded solution. A caller
-    // that overrode `cwd` is pointing at a specific project, and naming the
-    // solution as well would run the wrong thing.
+    // Only the default cwd implies the loaded solution; an overridden cwd targets a project.
     const target = useTarget ? runTarget() : undefined;
-    const options: TestRunOptions = target === undefined ? {} : { target };
+    const frameworks = currentFrameworks().frameworksForIds([testId]);
+    const options: TestRunOptions = {
+      ...(target === undefined ? {} : { target }),
+      ...(frameworks.length === 0 ? {} : { frameworks }),
+    };
     const outcome = await this.enqueue(async () => await this.dispatch([testId], cwd, options));
     const result = outcome.results.get(testId);
     if (result !== undefined) return cachedFrom(result, currentFrameworks());

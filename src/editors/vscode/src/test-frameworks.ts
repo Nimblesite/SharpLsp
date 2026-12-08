@@ -212,6 +212,15 @@ export class FrameworkIndex {
     return [...this.multiTargeted];
   }
 
+  /** Ordered target frameworks (listed and unlisted) covered by `ids`, or all when empty. */
+  public frameworksForIds(ids: readonly string[]): string[] {
+    const found =
+      ids.length === 0
+        ? [...this.assemblies.keys(), ...this.multiTargeted]
+        : [...ids.flatMap((id) => this.frameworksOf(id)), ...this.unlistedFrameworks(ids)];
+    return [...new Set(found)].sort(compareFrameworks);
+  }
+
   /**
    * The framework that built `source` (a TRX `codeBase`): the banner's, else
    * the name of the directory the assembly sits in (`bin/Debug/net48/X.dll`).

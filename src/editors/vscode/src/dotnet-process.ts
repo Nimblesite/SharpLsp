@@ -17,7 +17,7 @@
  */
 
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { fileStemOf } from './paths';
+import { fileStemOf, portableFileNameOf } from './paths';
 import type { CancellationToken } from 'vscode';
 import { info } from './log.js';
 import { err, ok, type Result } from './result.js';
@@ -30,6 +30,17 @@ import { getErrorMessage } from './utils.js';
  * cancellation, not this timeout, is the normal way a run ends early.
  */
 export const DOTNET_TIMEOUT_MS = 600_000;
+
+/**
+ * Per-invocation ceiling for test execution (`dotnet test`, `dotnet vstest`,
+ * MTP module runs), strictly below `REAL_REPO_MS` (600 s) so a hung child is
+ * terminated and logged inside the run instead of burning the whole suite
+ * budget silently ([DIST-CI-VSIX-SHARDS-TIMEOUTS], #705).
+ */
+export const TEST_RUN_TIMEOUT_MS = 240_000;
+
+const MAX_LOGGED_FILTER_CHARS = 120;
+const VSTEST_FILTER_PREFIX = '--TestCaseFilter:';
 
 /** A full solution build log easily exceeds Node's 1 MiB default. */
 export const DOTNET_MAX_BUFFER = 64 * 1024 * 1024;
@@ -144,7 +155,7 @@ export async function runProcess(
   signal?: AbortSignal,
   hooks?: DotnetHooks,
 ): Promise<DotnetRun> {
-  const capture = freshCapture(program);
+  const capture = freshCapture(program, args);
   if (signal?.aborted === true) return terminated(capture, CANCELLED);
   const child = startChild(program, args, spawnOptions(cwd, hooks?.env));
   if (!child.ok) return failedToRun(capture, child.error);
@@ -240,6 +251,8 @@ const CANCELLED = 'cancelled';
 interface Capture {
   /** The program's name in every message: `dotnet`, or a test module's name. */
   readonly program: string;
+  /** Bounded single-line command summary for timeout/cancellation logs (#705). */
+  readonly command: string;
   stdout: string;
   stderr: string;
   /** Set once this module kills the child: timeout, overflow or cancellation. */
@@ -247,8 +260,35 @@ interface Capture {
 }
 
 /** An empty capture for one invocation of `program`. */
-function freshCapture(program: string): Capture {
-  return { program: programName(program), stdout: '', stderr: '', reason: undefined };
+function freshCapture(program: string, args: readonly string[]): Capture {
+  return {
+    program: programName(program),
+    command: formatCommand(program, args),
+    stdout: '',
+    stderr: '',
+    reason: undefined,
+  };
+}
+
+/** Bounded single-line command summary for logs; collapses huge test filters (#705). */
+export function formatCommand(program: string, args: readonly string[]): string {
+  return [programName(program), ...args.map((arg, index) => redactArg(arg, args[index - 1]))].join(
+    ' ',
+  );
+}
+
+/** Shorten long filter values while keeping subcommand, target, and TFM flags intact. */
+function redactArg(arg: string, previous: string | undefined): string {
+  if (previous === '--filter' && arg.length > MAX_LOGGED_FILTER_CHARS) {
+    return `<${String(arg.length)} chars>`;
+  }
+  if (arg.startsWith(VSTEST_FILTER_PREFIX)) {
+    const value = arg.slice(VSTEST_FILTER_PREFIX.length);
+    if (value.length > MAX_LOGGED_FILTER_CHARS) {
+      return `${VSTEST_FILTER_PREFIX}<${String(value.length)} chars>`;
+    }
+  }
+  return arg;
 }
 
 /**
@@ -256,7 +296,7 @@ function freshCapture(program: string): Capture {
  * `…\dotnet.exe` activation resolved — and a module's own name otherwise.
  */
 function programName(program: string): string {
-  return fileStemOf(program);
+  return fileStemOf(portableFileNameOf(program));
 }
 
 /** The two streams a capture holds, and nothing else of it. */
@@ -286,6 +326,7 @@ function spawnOptions(cwd: string, extraEnv?: Readonly<Record<string, string>>):
   return {
     cwd,
     env: dotnetEnv(extraEnv),
+    stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
     windowsHide: true,
   };
@@ -337,7 +378,9 @@ function watchAbort(
 function kill(capture: Capture, child: ChildProcess, reason: string): void {
   if (capture.reason !== undefined) return;
   capture.reason = reason;
-  info(`Terminating ${capture.program} (pid ${String(child.pid ?? -1)}): ${reason}`);
+  info(
+    `Terminating ${capture.program} (pid ${String(child.pid ?? -1)}): ${reason}; cmd=${capture.command}`,
+  );
   terminateTree(child);
 }
 

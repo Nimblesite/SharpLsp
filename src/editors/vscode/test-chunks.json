@@ -182,7 +182,8 @@
         "test-explorer-mtp-parsers.test.js",
         "test-mtp-native-parsers.test.js",
         "test-explorer-mtp-merges.test.js",
-        "test-discovery-backoff.test.js"
+        "test-discovery-backoff.test.js",
+        "test-run-timeout-logging.test.js"
       ]
     },
     "testexplorer-frameworks": {
