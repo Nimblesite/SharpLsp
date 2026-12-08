@@ -133,7 +133,7 @@ mod tests {
             params: serde_json::Value::Null,
         };
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let value = handle(req, &caller, None).unwrap();
+        let value = handle(req, runtime.handle().into(), None).unwrap();
         assert_eq!(value, serde_json::Value::Null);
     }
 }
