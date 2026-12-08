@@ -57,7 +57,7 @@ impl SidecarManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(generation);
-        self.workspace_open_notify.notify_waiters();
+        self.wake_open_waiters();
     }
 
     /// Wake waiters after the active workspace generation advances so requests
@@ -76,7 +76,7 @@ impl SidecarManager {
             let _settled = pending.swap_remove(at);
         }
         drop(pending);
-        self.workspace_open_notify.notify_waiters();
+        self.wake_open_waiters();
     }
 
     /// Whether any unsuperseded scheduled open is still in flight.
