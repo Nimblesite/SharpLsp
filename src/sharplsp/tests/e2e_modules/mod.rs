@@ -125,6 +125,7 @@ pub mod semantic_memo_session;
 pub mod semantic_tokens_tests;
 pub mod sidecar_orphan;
 pub mod sidecar_shutdown;
+pub mod solution_switch_memory;
 pub mod sort_members;
 pub mod sort_members_extra;
 pub mod standalone_csproj;

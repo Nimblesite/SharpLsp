@@ -10,9 +10,9 @@ use super::fixall_fsharp_tests::write_project;
 use super::*;
 
 /// How long a cold compiler may take once released.
-const COLD: Duration = Duration::from_mins(3);
+pub(super) const COLD: Duration = Duration::from_mins(3);
 /// The longest any answer may take while a compiler is busy loading.
-const PROMPT: Duration = Duration::from_secs(5);
+pub(super) const PROMPT: Duration = Duration::from_secs(5);
 /// Projects per language.
 const PER_LANGUAGE: usize = 5;
 
@@ -65,15 +65,15 @@ fn write_csharp_project(root: &Path, name: &str, files: usize) {
 
 /// The mixed solution: `PER_LANGUAGE` F# and C# projects of three files each,
 /// listed by `Mixed.slnx`, with every restore held by the gate.
-struct Solution {
+pub(super) struct Solution {
     _dir: tempfile::TempDir,
-    root: PathBuf,
-    fsharp: Vec<String>,
-    csharp: Vec<String>,
+    pub(super) root: PathBuf,
+    pub(super) fsharp: Vec<String>,
+    pub(super) csharp: Vec<String>,
 }
 
 impl Solution {
-    fn create() -> Self {
+    pub(super) fn create() -> Self {
         let dir = tempfile::tempdir().expect("solution folder");
         let root = std::fs::canonicalize(dir.path()).expect("canonical folder");
         std::fs::write(root.join("Directory.Build.targets"), RESTORE_GATE).expect("gate");
@@ -90,7 +90,7 @@ impl Solution {
         for name in &csharp {
             write_csharp_project(&root, name, 3);
         }
-        Self::write_slnx(&root, &fsharp, &csharp);
+        Self::write_slnx(&root, "Mixed.slnx", &fsharp, &csharp);
         Self {
             _dir: dir,
             root,
@@ -99,7 +99,7 @@ impl Solution {
         }
     }
 
-    fn write_slnx(root: &Path, fsharp: &[String], csharp: &[String]) {
+    pub(super) fn write_slnx(root: &Path, name: &str, fsharp: &[String], csharp: &[String]) {
         let projects: String = fsharp
             .iter()
             .map(|n| format!("  <Project Path=\"{n}/{n}.fsproj\" />\n"))
@@ -110,14 +110,14 @@ impl Solution {
             )
             .collect();
         let slnx = format!("<Solution>\n{projects}</Solution>\n");
-        std::fs::write(root.join("Mixed.slnx"), slnx).expect("write the solution");
+        std::fs::write(root.join(name), slnx).expect("write the solution");
     }
 
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         self.root.join("Mixed.slnx")
     }
 
-    fn project_path(&self, name: &str) -> String {
+    pub(super) fn project_path(&self, name: &str) -> String {
         let extension = if name.starts_with("Fs") {
             "fsproj"
         } else {
@@ -130,7 +130,7 @@ impl Solution {
             .into_owned()
     }
 
-    fn release(&self) {
+    pub(super) fn release(&self) {
         std::fs::write(self.root.join("restore.release"), "").expect("release the restores");
     }
 
@@ -141,11 +141,11 @@ impl Solution {
 
 /// Every `sharplsp/loadProgress` seen so far, in arrival order.
 #[derive(Default)]
-struct Progress(Vec<Value>);
+pub(super) struct Progress(pub(super) Vec<Value>);
 
 impl Progress {
     /// Keep `messages`' load steps.
-    fn keep(&mut self, messages: impl IntoIterator<Item = Value>) {
+    pub(super) fn keep(&mut self, messages: impl IntoIterator<Item = Value>) {
         self.0.extend(
             messages
                 .into_iter()
@@ -154,20 +154,20 @@ impl Progress {
         );
     }
 
-    fn of(&self, language: &str, phase: &str) -> Vec<&Value> {
+    pub(super) fn of(&self, language: &str, phase: &str) -> Vec<&Value> {
         self.0
             .iter()
             .filter(|step| step["language"] == language && step["phase"] == phase)
             .collect()
     }
 
-    fn ready(&self, language: &str) -> bool {
+    pub(super) fn ready(&self, language: &str) -> bool {
         !self.of(language, "ready").is_empty()
     }
 }
 
 /// Send `method` and time its answer, keeping the load steps that arrive first.
-fn timed(
+pub(super) fn timed(
     client: &mut LspClient,
     progress: &mut Progress,
     method: &str,
@@ -180,7 +180,7 @@ fn timed(
 }
 
 /// Read messages until both languages announced `ready`, or panic after `COLD`.
-fn until_ready(client: &mut LspClient, progress: &mut Progress) {
+pub(super) fn until_ready(client: &mut LspClient, progress: &mut Progress) {
     let deadline = Instant::now() + COLD;
     while !(progress.ready("fsharp") && progress.ready("csharp")) {
         assert!(
