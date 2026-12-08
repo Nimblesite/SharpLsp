@@ -1,6 +1,6 @@
 [workspace]
 members = ["src/sharplsp", "src/load-state"]
-default-members = ["src/sharplsp"]
+default-members = ["src/sharplsp", "src/load-state"]
 resolver = "2"
 
 [workspace.lints.clippy]

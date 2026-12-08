@@ -87,21 +87,43 @@ struct Store {
     read_ahead: std::collections::HashSet<&'static str>,
 }
 
-/// The process-wide store; a solution switch empties it.
+/// The process-wide store; selecting another solution empties it.
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
 
-/// Run `f` on the store for `solution`, emptied first when it held another one.
-fn with_store<T>(solution: &str, f: impl FnOnce(&mut Store) -> T) -> T {
+/// Make `solution` the one the store holds, emptying it of any other. Only the
+/// open of a solution selects: a folder or a single file opened beside it, and
+/// any late answer for a solution no longer selected, leave the store alone.
+fn select(solution: &str) {
+    if !crate::workspace_targets::is_solution(Path::new(solution)) {
+        return;
+    }
+    let key = crate::paths::comparison_key(solution);
     let mut guard = STORE.lock().unwrap_or_else(PoisonError::into_inner);
     let store = guard.get_or_insert_with(Store::default);
-    let solution = crate::paths::comparison_key(solution);
-    if store.solution.as_deref() != Some(solution.as_str()) {
+    if store.solution.as_deref() != Some(key.as_str()) {
         *store = Store {
-            solution: Some(solution),
+            solution: Some(key),
             ..Store::default()
         };
     }
-    let answer = f(store);
+    drop(guard);
+}
+
+/// Run `f` on the store when it holds `solution` (or holds nothing yet, which
+/// `solution` then claims); `None` for any other solution, which is answered
+/// without the cache, so a stale ask never evicts the selected solution.
+fn with_store<T>(solution: &str, f: impl FnOnce(&mut Store) -> T) -> Option<T> {
+    let mut guard = STORE.lock().unwrap_or_else(PoisonError::into_inner);
+    let store = guard.get_or_insert_with(Store::default);
+    let key = crate::paths::comparison_key(solution);
+    let current = match store.solution.as_deref() {
+        None => {
+            store.solution = Some(key);
+            true
+        }
+        Some(held) => held == key,
+    };
+    let answer = current.then(|| f(store));
     drop(guard);
     answer
 }
@@ -114,22 +136,28 @@ fn fresh<T>(entries: &HashMap<String, Entry<T>>, path: &str, now: Option<Stamp>)
         .map(|(_, value)| Arc::clone(value))
 }
 
-/// `solution`'s model, read by `sidecar` only when the file changed since.
-pub(crate) async fn solution_model(
-    solution: &str,
-    sidecar: &SidecarManager,
-) -> Result<Arc<SolutionFileModel>> {
+/// `solution`'s model when the cache holds it fresh, without asking anyone.
+pub(crate) fn cached_model(solution: &str) -> Option<Arc<SolutionFileModel>> {
     let now = stamp(solution, None);
-    let cached = with_store(solution, |store| {
+    with_store(solution, |store| {
         store
             .model
             .as_ref()
             .filter(|(stamp, _)| sharplsp_load_state::fresh::fresh(stamp, now.as_ref()))
             .map(|(_, model)| Arc::clone(model))
-    });
-    if let Some(model) = cached {
+    })
+    .flatten()
+}
+
+/// `solution`'s model, read by `sidecar` only when the file changed since.
+pub(crate) async fn solution_model(
+    solution: &str,
+    sidecar: &SidecarManager,
+) -> Result<Arc<SolutionFileModel>> {
+    if let Some(model) = cached_model(solution) {
         return Ok(model);
     }
+    let now = stamp(solution, None);
     let payload = rmp_serde::to_vec(solution).context("serialize solution/read request")?;
     let response = sidecar
         .request("solution/read", payload)
@@ -138,7 +166,7 @@ pub(crate) async fn solution_model(
     let model: Arc<SolutionFileModel> =
         Arc::new(rmp_serde::from_slice(&response).context("deserialize solution/read response")?);
     if let Some(now) = now {
-        with_store(solution, |store| {
+        let _kept = with_store(solution, |store| {
             store.model = Some((now, Arc::clone(&model)));
         });
     }
@@ -153,12 +181,14 @@ pub(crate) async fn compile_items(
     sidecar: &SidecarManager,
 ) -> Result<Arc<Vec<String>>> {
     let now = project_stamp(project);
-    if let Some(items) = with_store(solution, |store| fresh(&store.compile_items, project, now)) {
+    if let Some(items) =
+        with_store(solution, |store| fresh(&store.compile_items, project, now)).flatten()
+    {
         return Ok(items);
     }
     let items = Arc::new(crate::project_sources::request_compile_items(project, sidecar).await?);
     if let Some(now) = now {
-        with_store(solution, |store| {
+        let _kept = with_store(solution, |store| {
             drop(store.compile_items.insert(
                 crate::paths::comparison_key(project),
                 (now, Arc::clone(&items)),
@@ -217,7 +247,8 @@ pub(crate) async fn fsharp_symbols(
             }
         }
         (found, missing)
-    });
+    })
+    .unwrap_or_else(|| (HashMap::new(), files.to_vec()));
     if missing.is_empty() {
         return Ok(found);
     }
@@ -233,14 +264,21 @@ pub(crate) async fn fsharp_symbols(
         .iter()
         .map(|(file, now)| (file.as_str(), *now))
         .collect();
-    with_store(solution, |store| {
-        for file in answered {
-            let symbols = Arc::new(file.symbols);
-            if let Some(Some(now)) = stamped.get(file.file_path.as_str()) {
-                let key = crate::paths::comparison_key(&file.file_path);
-                drop(store.symbols.insert(key, (*now, Arc::clone(&symbols))));
-            }
-            drop(found.insert(file.file_path, symbols));
+    let mut kept = Vec::with_capacity(answered.len());
+    for file in answered {
+        let symbols = Arc::new(file.symbols);
+        if let Some(Some(now)) = stamped.get(file.file_path.as_str()) {
+            kept.push((
+                crate::paths::comparison_key(&file.file_path),
+                *now,
+                Arc::clone(&symbols),
+            ));
+        }
+        drop(found.insert(file.file_path, symbols));
+    }
+    let _kept = with_store(solution, |store| {
+        for (key, now, symbols) in kept {
+            drop(store.symbols.insert(key, (now, symbols)));
         }
     });
     Ok(found)
@@ -258,6 +296,7 @@ static SETTLED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 /// `target` is coming: a walk that arrives before it starts waits for it
 /// instead of racing it into the compiler's queue behind `workspace/open`.
 pub(crate) fn announce(target: &str) {
+    select(target);
     let key = crate::paths::comparison_key(target);
     pending::announce(
         &mut PENDING.lock().unwrap_or_else(PoisonError::into_inner),
@@ -314,7 +353,11 @@ pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) 
         return;
     }
     let language = crate::load_progress::language_name(sidecar);
-    if !with_store(target, |store| store.read_ahead.insert(language)) {
+    let Some(first) = with_store(target, |store| store.read_ahead.insert(language)) else {
+        // Another solution was selected since: nothing to read ahead for this one.
+        return;
+    };
+    if !first {
         // Another open of this solution reads ahead: this open must not jump
         // the compiler's queue between that read-ahead's requests, so it waits.
         drop(settles);

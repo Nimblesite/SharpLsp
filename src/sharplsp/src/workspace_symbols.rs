@@ -241,12 +241,6 @@ fn listing(
     runtime: &Handle,
     solution_sidecar: Option<&SidecarManager>,
 ) -> Result<(Vec<ProjectInfo>, Vec<SolutionFolderNode>)> {
-    // A read-ahead already scheduled answers from the cache; racing it would
-    // queue this walk behind the compiler's whole load. [PERF-PROGRESSIVE-LOAD]
-    runtime.block_on(crate::explorer_cache::read_ahead_settled(
-        solution,
-        crate::explorer_cache::READ_AHEAD_WAIT,
-    ));
     let target = Path::new(solution);
     if !crate::workspace_targets::is_solution(target) {
         let projects = crate::workspace_targets::projects_of(target)
@@ -256,8 +250,15 @@ fn listing(
             .collect();
         return Ok((projects, Vec::new()));
     }
-    let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;
-    let model = runtime.block_on(crate::explorer_cache::solution_model(solution, sidecar))?;
+    // The project list needs only the model: a cached one answers at once,
+    // before the read-ahead finishes the solution's symbols. [PERF-PROGRESSIVE-LOAD]
+    let model = if let Some(model) = crate::explorer_cache::cached_model(solution) {
+        model
+    } else {
+        let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;
+        settled(solution, runtime);
+        runtime.block_on(crate::explorer_cache::solution_model(solution, sidecar))?
+    };
     debug!(
         solution = %model.path,
         format = %model.format,
@@ -265,6 +266,15 @@ fn listing(
         "Solution model"
     );
     Ok((model_projects(&model), model_folders(&model.folders)))
+}
+
+/// Wait for any read-ahead of `solution`: it answers from the cache, and racing
+/// it would queue this walk behind the compiler's whole load. [PERF-PROGRESSIVE-LOAD]
+fn settled(solution: &str, runtime: &Handle) {
+    runtime.block_on(crate::explorer_cache::read_ahead_settled(
+        solution,
+        crate::explorer_cache::READ_AHEAD_WAIT,
+    ));
 }
 
 /// `projects`' nodes with their symbols: F# from one batched compiler answer,
@@ -276,6 +286,7 @@ fn symbols_of(
     vfs: &Vfs,
     engines: Engines<'_>,
 ) -> Vec<ProjectNode> {
+    settled(solution, engines.runtime);
     let sources = engines
         .runtime
         .block_on(project_sources(solution, projects, engines.fsharp));
