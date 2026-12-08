@@ -25,6 +25,9 @@ responsive editor UI.
 - [x] Restore and F# project evaluation run with bounded concurrency (2–4 SDK restores /
       `SemaphoreSlim(clamp(cpu, 2, 4))` F# evaluations), keeping 100+ project RSS bounded —
       `WorkspaceRestoreConcurrencyTests`, `FSharpWorkspaceLoading.fs`
+- [x] Reuse one Roslyn BuildHost for mixed-solution C# roots that share an SDK pin,
+      preserving F# ownership and avoiding watcher reloads — `WorkspaceManagerFSharpOwnershipTests.cs`,
+      `progressive_load.rs`
 - [x] Explorer read-ahead + coalescing off-loop worker (`explorer_cache.rs`,
       `workspace_symbols/worker.rs`) and off-loop compiler editor queries (`semantic/requests/editor.rs`)
       plus syntax F# outline while loading (`dispatch.rs`) keep the editor responsive during load
@@ -52,6 +55,11 @@ responsive editor UI.
 | 104 projects (mixed) | Published v0.39.1 (cold) | aborted (no answer) | aborted at 25.230 s | >10 GiB (10,312 MiB) | — |
 | 104 projects (mixed) | `#563` integrated (cold) | 0.770 s | 45.878 s | 1,942 MiB | 0 |
 | 104 projects × 3 switches (1 host) | `#563` integrated | — | — | 1,620 MiB peak; settled 496→468→462 MiB | 0 |
+
+A separate A/B run on the same 24-project fixture measured Roslyn ready at 15.65 s cold
+and 8.62 s warm with one BuildHost per C# root, and at 11.57 s cold and 3.63 s warm
+with one shared BuildHost. F# was the longest phase in both runs and varied between
+runs, so these figures measure the Roslyn stage.
 
 ## Latency Targets
 

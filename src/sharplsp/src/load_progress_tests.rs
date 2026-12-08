@@ -4,7 +4,7 @@
 use super::*;
 
 /// The bytes a compiler sends for a step of the open of `/w/S.sln`: a
-/// positional `MessagePack` array, as `LoadProgressEvent` serializes with `[Key(0..4)]`.
+/// positional `MessagePack` array, as declared in the typeDiagram model.
 fn wire(phase: &str, project: &str, done: u32, total: u32) -> Vec<u8> {
     wire_for("/w/S.sln", phase, project, done, total)
 }
@@ -53,6 +53,7 @@ fn a_malformed_step_is_refused_and_nothing_is_sent() {
         rmp_serde::to_vec(&("loaded", "/w/A.csproj")).unwrap(),
         rmp_serde::to_vec(&("loaded", "/w/A.csproj", 1, 2)).unwrap(),
         rmp_serde::to_vec(&(1, 2, 3, 4)).unwrap(),
+        rmp_serde::to_vec(&("loaded", "/w/A.csproj", -1, 2, "/w/S.sln")).unwrap(),
     ] {
         assert!(forward(&payload, "csharp", &sender).is_err(), "{payload:?}");
     }

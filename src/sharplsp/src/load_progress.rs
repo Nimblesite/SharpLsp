@@ -12,25 +12,14 @@ use tracing::{debug, warn};
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::LangId;
 
+#[path = "load_progress_model.rs"]
+mod model;
+use model::LoadProgressEvent as Step;
+
 /// The editor-facing notification.
 pub(crate) const METHOD: &str = "sharplsp/loadProgress";
 /// The compiler's notification for one load step.
 pub(crate) const SIDECAR_METHOD: &str = "workspace/progress";
-
-/// One step as the compiler sends it: positional, like every IPC message.
-#[derive(serde::Deserialize, Debug, PartialEq, Eq)]
-pub(crate) struct Step {
-    /// `restoring` or `loaded`.
-    pub(crate) phase: String,
-    /// Absolute path of the project.
-    pub(crate) project: String,
-    /// Projects finished in this phase so far.
-    pub(crate) done: u32,
-    /// Projects in this phase.
-    pub(crate) total: u32,
-    /// The solution, project or folder the open that took this step loads.
-    pub(crate) target: String,
-}
 
 /// The name a compiler's language goes by on the wire.
 pub(crate) fn language_name(sidecar: &SidecarManager) -> &'static str {
@@ -57,7 +46,8 @@ pub(crate) fn params(step: &Step, language: &str, solution: Option<&str>) -> Val
 /// switched solutions is never relabelled as the new one's.
 pub(crate) fn forward(payload: &[u8], language: &str, sender: &Sender<Message>) -> Result<()> {
     let step: Step = rmp_serde::from_slice(payload)?;
-    debug!(language, phase = %step.phase, done = step.done, total = step.total, "Load step");
+    let (done, total) = (u32::try_from(step.done)?, u32::try_from(step.total)?);
+    debug!(language, phase = %step.phase, done, total, "Load step");
     let target = Some(step.target.as_str()).filter(|target| !target.is_empty());
     send(params(&step, language, target), sender)
 }

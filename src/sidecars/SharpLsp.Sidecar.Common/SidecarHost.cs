@@ -115,16 +115,18 @@ public abstract partial class SidecarHost : IAsyncDisposable
     }
 
     /// Send each step of the open of <paramref name="target" />, remembering the send.
-    private Action<LoadProgressEvent> ProgressSink(
+    private Action<string, string, int, int> ProgressSink(
         string target,
         System.Collections.Concurrent.ConcurrentQueue<Task> sent,
         CancellationToken ct
     )
     {
-        return step =>
+        return (phase, project, done, total) =>
         {
-            step.Target = target;
-            sent.Enqueue(NotifyAsync("workspace/progress", step, ct));
+            var step = new LoadProgressEvent(phase, project, done, total, target);
+            // Tuples encode as positional arrays in the typeDiagram model's field order.
+            var payload = (step.phase, step.project, step.done, step.total, step.target);
+            sent.Enqueue(NotifyAsync("workspace/progress", payload, ct));
         };
     }
 

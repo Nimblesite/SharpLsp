@@ -109,15 +109,23 @@ public sealed class LoadProgressEndToEndTests
     {
         var steps = opened
             .Notifications.TakeWhile(n => n.Method == "workspace/progress")
-            .Select(n => MessagePackSerializer.Deserialize<LoadProgressEvent>(n.Payload))
+            .Select(n =>
+                MessagePackSerializer.Deserialize<(
+                    string Phase,
+                    string Project,
+                    int Done,
+                    int Total,
+                    string Target
+                )>(n.Payload)
+            )
             .ToList();
         Assert.Equal(Projects + 1, steps.Count);
         Assert.All(steps, step => Assert.Equal(target, step.Target));
-        var restoring = Assert.Single(steps, step => step.Phase == "restoring");
-        Assert.Equal(
-            ("/w/Restored.csproj", 1, 1),
-            (restoring.Project, restoring.Done, restoring.Total)
+        var (_, restoredProject, restoredDone, restoredTotal, _) = Assert.Single(
+            steps,
+            step => step.Phase == "restoring"
         );
+        Assert.Equal(("/w/Restored.csproj", 1, 1), (restoredProject, restoredDone, restoredTotal));
         var loaded = steps.Where(step => step.Phase == "loaded").ToList();
         Assert.Equal(Enumerable.Range(1, Projects), loaded.Select(step => step.Done).Order());
         Assert.All(loaded, step => Assert.Equal(Projects, step.Total));

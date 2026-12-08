@@ -217,7 +217,7 @@ or not; opening a file outside every loaded project additionally adopts its owne
 
 Roslyn's `MSBuildProjectLoader` starts and tears down a BuildHost process for every `LoadProjectInfoAsync` call, so loading a solution project by project pays that start once per project (NLog, 15 projects: 21.5s one by one, 8s in one batch). A solution from which **no F# project is reachable** — listed, or referenced by a C# project however deep — is therefore loaded in one `LoadSolutionInfoAsync` batch through one BuildHost.
 
-When an F# project is reachable, the C# sidecar loads each C# project in turn through a `ProjectMap` holding an empty placeholder per F# project, the only public load that accepts one, so Roslyn never design-time-builds the F# project ([SHARPLSP-ARCHITECTURE-PROJECTS-OWNERSHIP], #309).
+When an F# project is reachable, the C# sidecar uses a `ProjectMap` with an empty placeholder per F# project so Roslyn never design-time-builds F# projects ([SHARPLSP-ARCHITECTURE-PROJECTS-OWNERSHIP], #309). For mixed solutions whose C# and VB roots share an SDK pin, a temporary SDK project sends those roots through one Roslyn BuildHost. If batching cannot load every root, or the roots use separate SDK pins, Roslyn loads each root in turn through the same placeholder map. The temporary project uses a private extension so it never triggers a workspace reload.
 
 #### [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-REFERENCES] F# Projects That Reference F# Projects
 
@@ -889,7 +889,7 @@ Opening a solution MUST happen in the background and MUST NEVER freeze the edito
 
 | Field | Type | Meaning |
 |---|---|---|
-| `solutionPath` | `string` | Target of the `workspace/open` that produced the step (stamped by the sidecar from the open payload, MessagePack `Key(4)` `Target` on `LoadProgressEvent`; matched via each tier's centralized path module, [SHARPLSP-ARCHITECTURE-PATHS]). May be a project, folder, or file for lazy/single-file opens — clients MUST ignore steps whose `solutionPath` does not match their current solution |
+| `solutionPath` | `string` | Target of the `workspace/open` that produced the step (stamped by the sidecar from the open payload, index 4 in the positional MessagePack array defined by [the typeDiagram model](../../src/models/load-progress.td)). May be a project, folder, or file for lazy/single-file opens. Clients MUST ignore steps whose `solutionPath` does not match their current solution, using each tier's centralized path module ([SHARPLSP-ARCHITECTURE-PATHS]). |
 | `language` | `"csharp" \| "fsharp"` | Compiler sidecar reporting progress; mixed solutions aggregate `done` and `total` across active languages |
 | `phase` | `"restoring" \| "loaded" \| "ready" \| "failed"` (`"loading"` reserved, not sent) | Per-project wire steps: `"restoring"` (`done` = projects restored so far, `total` = projects to restore including references) and `"loaded"` (`done` = projects loaded, `total` = the language's projects, counting a multi-targeting project once). Per-language terminal events: `"ready"` or `"failed"` (no `project`, `done`, or `total`) |
 | `project` | `string?` | Absolute path to the `.csproj`/`.fsproj` for per-project steps (`"restoring"`, `"loaded"`); omitted on terminal language events (`"ready"`, `"failed"`) |
