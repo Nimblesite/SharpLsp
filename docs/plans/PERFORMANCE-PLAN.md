@@ -64,6 +64,19 @@ and 8.62 s warm with one BuildHost per C# root, and at 11.57 s cold and 3.63 s w
 with one shared BuildHost. F# was the longest phase in both runs and varied between
 runs, so these figures measure the Roslyn stage.
 
+On an 80-project mixed fixture with 2,000 source files, the lazy Explorer project list
+arrived in 2.36 s cold and 2.87 s warm. Both compilers were ready in 114.10 s cold and
+52.49 s warm, compared with 282.00 s and 206.19 s on v0.39.1. Peak process-tree RSS
+was 1,788 MiB cold and 1,120 MiB warm. No unrelated project restored, compared with
+10 per run on v0.39.1. The old build never returned the Explorer tree during either
+400 s run.
+
+On a copy of the 45-project `DataProvider.sln`, the full Explorer tree returned in
+12.96 s and all four F# projects loaded in 26.82 s. The C# sidecar reported the failed
+`Nimblesite.Lql.Browser` and `Nimblesite.Reporting.Integration.Tests` restores separately.
+The other 39 C# projects finished in 174.47 s, including time spent waiting for the
+restore timeout. Peak process-tree RSS was 1,678 MiB.
+
 ## Latency Targets
 
 - [x] Cold start < 3 seconds to first LSP response — `performance_budgets.rs` `hover_completion_and_memory_meet_their_budgets`: 1.4s to the `initialize` response, 1.5s to the first syntax answer (debug host)
