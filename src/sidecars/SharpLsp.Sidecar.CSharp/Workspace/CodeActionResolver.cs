@@ -28,7 +28,7 @@ internal sealed partial class CodeActionResolver
     private static readonly Lazy<ImmutableArray<DiagnosticAnalyzer>> CachedDiagnosticAnalyzers =
         new(() => AnalyzerDiagnosticResolver.DiscoverFixableAnalyzers(CachedFixProviders.Value));
 
-    private readonly ConcurrentDictionary<int, CodeAction> _pendingActions = new();
+    private readonly ConcurrentDictionary<int, PendingAction> _pendingActions = new();
     private int _nextId;
 
     /// <summary>
@@ -59,10 +59,14 @@ internal sealed partial class CodeActionResolver
     /// editor asks for quick fixes, refactorings and source actions together), so an
     /// offer outlives later listings until that many newer ones exist.
     /// </summary>
-    private int Remember(CodeAction action)
+    private int Remember(
+        CodeAction action,
+        Solution? originSolution = null,
+        DocumentId? originDocumentId = null
+    )
     {
         var id = Interlocked.Increment(ref _nextId);
-        _pendingActions[id] = action;
+        _pendingActions[id] = new PendingAction(action, originSolution, originDocumentId);
         var floor = id - PendingActionLimit;
         for (
             var evicted = Volatile.Read(ref _evictedThrough);
@@ -266,7 +270,8 @@ internal sealed partial class CodeActionResolver
                     FixKind(diagnostic),
                     items,
                     null,
-                    FixAllCapabilityOf(provider, action)
+                    FixAllCapabilityOf(provider, action),
+                    document
                 ),
             ct
         );
@@ -284,7 +289,7 @@ internal sealed partial class CodeActionResolver
             .ConfigureAwait(false);
         if (action is not null)
         {
-            CacheAndAdd(action, "refactor.rewrite", items, null);
+            CacheAndAdd(action, "refactor.rewrite", items, null, null, document);
         }
     }
 
@@ -396,7 +401,8 @@ internal sealed partial class CodeActionResolver
         return new CodeRefactoringContext(
             document,
             span,
-            action => CacheAndAdd(action, RefactoringKind(provider, action), items, null),
+            action =>
+                CacheAndAdd(action, RefactoringKind(provider, action), items, null, null, document),
             ct
         );
     }
