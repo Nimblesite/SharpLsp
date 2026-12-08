@@ -8,13 +8,13 @@ use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, InlayHintParams, Posit
 use tracing::debug;
 
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::request_sidecar;
+use crate::utils::{Caller, request_sidecar};
 use crate::vfs::Vfs;
 
 /// Handle `textDocument/inlayHint`.
 pub fn handle_inlay_hint(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
     vfs: &Vfs,
 ) -> Result<serde_json::Value> {
@@ -32,7 +32,7 @@ pub fn handle_inlay_hint(
         end_line: params.range.end.line,
     };
     let Some(items) = request_sidecar::<Vec<SidecarInlayHint>, _>(
-        runtime,
+        caller,
         sidecar,
         "textDocument/inlayHint",
         &request,

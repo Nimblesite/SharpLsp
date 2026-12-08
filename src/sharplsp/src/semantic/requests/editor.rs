@@ -1,0 +1,67 @@
+//! Compiler-backed editor queries that must never block the LSP input loop.
+//! [PERF-PROGRESSIVE-LOAD]
+
+use std::sync::Arc;
+
+use anyhow::{Result, bail};
+use lsp_server::Request;
+use lsp_types::request::{
+    Completion, InlayHintRequest, Request as _, SemanticTokensFullDeltaRequest,
+    SemanticTokensFullRequest, SemanticTokensRangeRequest, SignatureHelpRequest,
+};
+use serde_json::Value;
+
+use crate::sidecar::manager::SidecarManager;
+use crate::utils::Caller;
+use crate::vfs::Vfs;
+use crate::{inlay_hints, razor, semantic, semantic_tokens, signature_help};
+
+/// Compiler-dependent editor queries that can wait while input keeps flowing.
+pub(crate) const METHODS: [&str; 6] = [
+    Completion::METHOD,
+    InlayHintRequest::METHOD,
+    SemanticTokensFullRequest::METHOD,
+    SemanticTokensRangeRequest::METHOD,
+    SemanticTokensFullDeltaRequest::METHOD,
+    SignatureHelpRequest::METHOD,
+];
+
+/// Whether the shared background dispatcher owns this editor query.
+pub(crate) fn handles(method: &str) -> bool {
+    METHODS.contains(&method)
+}
+
+/// Run a query on the same cancellable compiler lane as hover and navigation.
+pub(super) fn answer(
+    req: Request,
+    caller: Caller<'_>,
+    sidecar: Option<&Arc<SidecarManager>>,
+    vfs: &Vfs,
+) -> Result<Value> {
+    match req.method.as_str() {
+        Completion::METHOD => completion(req, caller, sidecar, vfs),
+        InlayHintRequest::METHOD => inlay_hints::handle_inlay_hint(req, caller, sidecar, vfs),
+        SemanticTokensFullRequest::METHOD => semantic_tokens::handle_full(req, caller, sidecar),
+        SemanticTokensRangeRequest::METHOD => semantic_tokens::handle_range(req, caller, sidecar),
+        SemanticTokensFullDeltaRequest::METHOD => {
+            semantic_tokens::handle_delta(req, caller, sidecar)
+        }
+        SignatureHelpRequest::METHOD => signature_help::handle(req, caller, sidecar),
+        _ => bail!("Unknown background editor query {}", req.method),
+    }
+}
+
+/// Razor markup triggers belong to its HTML provider outside Razor code.
+fn completion(
+    req: Request,
+    caller: Caller<'_>,
+    sidecar: Option<&Arc<SidecarManager>>,
+    vfs: &Vfs,
+) -> Result<Value> {
+    if serde_json::from_value(req.params.clone())
+        .is_ok_and(|params| razor::is_markup_trigger_outside_razor(&params))
+    {
+        return Ok(Value::Null);
+    }
+    semantic::completion::handle_completion(req, caller, sidecar, vfs)
+}

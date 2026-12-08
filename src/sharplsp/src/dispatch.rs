@@ -10,13 +10,11 @@ use lsp_types::{
     Uri,
     request::{
         CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, CallHierarchyPrepare,
-        CodeActionRequest, CodeActionResolveRequest, Completion, DocumentDiagnosticRequest,
-        DocumentSymbolRequest, FoldingRangeRequest, HoverRequest, InlayHintRequest,
-        LinkedEditingRange, PrepareRenameRequest, Request as _, ResolveCompletionItem,
-        SelectionRangeRequest, SemanticTokensFullDeltaRequest, SemanticTokensFullRequest,
-        SemanticTokensRangeRequest, SignatureHelpRequest, TypeHierarchyPrepare,
-        TypeHierarchySubtypes, TypeHierarchySupertypes, WorkspaceDiagnosticRequest,
-        WorkspaceSymbolRequest,
+        CodeActionRequest, CodeActionResolveRequest, DocumentDiagnosticRequest,
+        DocumentSymbolRequest, FoldingRangeRequest, HoverRequest, LinkedEditingRange,
+        PrepareRenameRequest, Request as _, ResolveCompletionItem, SelectionRangeRequest,
+        TypeHierarchyPrepare, TypeHierarchySubtypes, TypeHierarchySupertypes,
+        WorkspaceDiagnosticRequest, WorkspaceSymbolRequest,
     },
 };
 use tracing::{debug, error};
@@ -28,9 +26,8 @@ use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::vfs::Vfs;
 use crate::{
-    call_hierarchy, code_actions, document_symbols, handlers, hierarchy, inlay_hints, nuget, razor,
-    semantic, semantic_tokens, signature_help, solution_load, target_framework, type_hierarchy,
-    workspace_symbol_query,
+    call_hierarchy, code_actions, document_symbols, handlers, hierarchy, nuget, razor, semantic,
+    solution_load, target_framework, type_hierarchy, workspace_symbol_query,
 };
 
 mod custom;
@@ -171,8 +168,8 @@ fn syntax_route(
     })
 }
 
-/// Completion, tokens, hints, signatures, rename and code actions: the
-/// document's own compiler answers. No formatting route: `CSharpier` and
+/// Item resolves, rename preparation and code actions use the document's own
+/// compiler. No formatting route: `CSharpier` and
 /// Fantomas own it (`docs/designs/FORMATTING.md`).
 fn semantic_route(
     req: Request,
@@ -181,26 +178,9 @@ fn semantic_route(
 ) -> Routed {
     let RequestContext { vfs, runtime, .. } = ctx;
     Ok(match req.method.as_str() {
-        Completion::METHOD => {
-            if serde_json::from_value(req.params.clone())
-                .is_ok_and(|params| razor::is_markup_trigger_outside_razor(&params))
-            {
-                Ok(serde_json::Value::Null)
-            } else {
-                semantic::completion::handle_completion(req, runtime, sidecar, vfs)
-            }
-        }
         ResolveCompletionItem::METHOD => {
             semantic::completion::handle_completion_resolve(req, runtime, sidecar)
         }
-        SemanticTokensFullRequest::METHOD => semantic_tokens::handle_full(req, runtime, sidecar),
-        SemanticTokensRangeRequest::METHOD => semantic_tokens::handle_range(req, runtime, sidecar),
-        SemanticTokensFullDeltaRequest::METHOD => {
-            semantic_tokens::handle_delta(req, runtime, sidecar)
-        }
-        InlayHintRequest::METHOD => inlay_hints::handle_inlay_hint(req, runtime, sidecar, vfs),
-        // [SHARPLSP-FEATURES-INTELLIGENCE]
-        SignatureHelpRequest::METHOD => signature_help::handle(req, runtime, sidecar),
         // [RENAME-PREPARE], [RENAME-APPLY], [RENAME-CROSSLANGUAGE]
         PrepareRenameRequest::METHOD => {
             semantic::rename::handle_prepare_rename(req, runtime, sidecar)

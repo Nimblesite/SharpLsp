@@ -22,6 +22,8 @@ use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::LangId;
 use crate::vfs::Vfs;
 
+pub(crate) mod editor;
+
 /// The requests answered here: each names one position of one document.
 pub const METHODS: [&str; 7] = [
     "textDocument/hover",
@@ -122,6 +124,11 @@ pub fn handles(method: &str) -> bool {
     METHODS.contains(&method)
 }
 
+/// Whether the shared dispatcher owns this compiler-backed editor request.
+pub(crate) fn handles_background(method: &str) -> bool {
+    handles(method) || editor::handles(method)
+}
+
 /// Apply the configured debounce window.
 pub fn configure(debounce_ms: u64) {
     DEBOUNCE_MS.store(debounce_ms, Ordering::Release);
@@ -181,7 +188,8 @@ pub fn answer(
         primary: primary.cloned(),
         fallback: fallback.cloned(),
     };
-    if !still_wanted(&route) {
+    let editor_query = editor::handles(&request.method);
+    if route.cancel.is_cancelled() || (!editor_query && !still_wanted(&route)) {
         return Ok(Value::Null);
     }
     // Background work yields to this request now: its first exchange may be
@@ -190,11 +198,11 @@ pub fn answer(
         engine.yield_to(&request.method);
     }
     let uri = crate::dispatch::request_document_uri(&request.params);
-    let fsharp_document = uri.as_ref().and_then(LangId::from_uri) == Some(LangId::FSharp);
-    if fsharp_document && request.method != GotoImplementation::METHOD {
-        crate::cross_language::share_csharp_buffers(route.caller(), fsharp, vfs);
-    }
-    let value = super::handle(request, vfs, route)?;
+    let value = if editor_query {
+        editor::answer(request, route.caller(), route.primary.as_ref(), vfs)?
+    } else {
+        navigation(request, vfs, route, fsharp, uri.as_ref())?
+    };
     // Before the answer is sent: see `dispatch::handle_request`. [DIAG-PUSH-GATE]
     crate::diagnostic_publish::converge_provisional_publication(
         uri.as_ref(),
@@ -204,6 +212,22 @@ pub fn answer(
         sender,
     );
     streamed(token.as_ref(), value, partial)
+}
+
+/// Navigation through F# can resolve unsaved declarations from C# buffers.
+fn navigation(
+    request: Request,
+    vfs: &Vfs,
+    route: Route,
+    fsharp: Option<&Arc<SidecarManager>>,
+    uri: Option<&lsp_types::Uri>,
+) -> Result<Value> {
+    if uri.and_then(LangId::from_uri) == Some(LangId::FSharp)
+        && request.method != GotoImplementation::METHOD
+    {
+        crate::cross_language::share_csharp_buffers(route.caller(), fsharp, vfs);
+    }
+    super::handle(request, vfs, route)
 }
 
 /// The token a `textDocument/references` request asks partial results under.
@@ -228,11 +252,11 @@ fn streamed(token: Option<&ProgressToken>, value: Value, partial: Partial<'_>) -
     }
 }
 
-/// A superseded hover or navigation request answers `ContentModified`, which
+/// A superseded editor request answers `ContentModified`, which
 /// every client drops silently; only diagnostics and code lenses retrigger.
 pub fn superseded(method: &str, result: HandlerResult) -> HandlerResult {
     match result {
-        HandlerResult::Err(error) if handles(method) && error.code == SUPERSEDED => {
+        HandlerResult::Err(error) if handles_background(method) && error.code == SUPERSEDED => {
             HandlerResult::Err(JsonRpcError::new(CONTENT_MODIFIED, "Content modified"))
         }
         other => other,

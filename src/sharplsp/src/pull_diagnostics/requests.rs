@@ -275,7 +275,7 @@ fn handles(request: &Request) -> bool {
             | "workspace/diagnostic"
             | "textDocument/codeLens"
             | "textDocument/rename"
-    ) || crate::semantic::requests::handles(&request.method)
+    ) || crate::semantic::requests::handles_background(&request.method)
 }
 
 /// Only diagnostic pulls are reports of the whole store's current truth.
@@ -380,7 +380,7 @@ fn document_request(request: Request, context: &Context, snapshot: &Snapshot) ->
             snapshot.cancellation(),
             &context.sender,
         )
-    } else if crate::semantic::requests::handles(&request.method) {
+    } else if crate::semantic::requests::handles_background(&request.method) {
         crate::semantic::requests::answer(
             request,
             context.engines.each_ref().map(Option::as_ref),

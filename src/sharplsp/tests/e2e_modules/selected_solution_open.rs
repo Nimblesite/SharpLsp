@@ -171,6 +171,13 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
         2,
         "module Inside\nlet value = \"live unsaved text\"\n",
     );
+    let tokens_id = next_id();
+    client.send(&json!({
+        "jsonrpc":"2.0",
+        "id":tokens_id,
+        "method":"textDocument/semanticTokens/full",
+        "params":{"textDocument":{"uri":uri}}
+    }));
     let response = client.request(
         "textDocument/selectionRange",
         json!({"textDocument":{"uri":uri},"positions":[{"line":1,"character":18}]}),
@@ -199,6 +206,7 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
         "{outline}"
     );
 
+    assert_full_tokens(&mut client, tokens_id);
     let hovered = poll_hover_until_ready(&mut client, &uri, 1, 5, COLD);
     let contents = hovered["contents"]["value"].as_str().unwrap_or_default();
     assert!(
@@ -208,4 +216,20 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
     assert!(project.join("restore.ended").exists());
     client.shutdown_and_exit();
     client.wait_with_timeout();
+}
+
+fn assert_full_tokens(client: &mut LspClient, id: i32) {
+    let response = loop {
+        let message = client.recv();
+        if message["id"] == id {
+            break message;
+        }
+    };
+    assert_rpc_ok(&response, "pending semantic tokens finish after restore");
+    assert!(
+        response["result"]["data"]
+            .as_array()
+            .is_some_and(|data| !data.is_empty()),
+        "{response}"
+    );
 }
