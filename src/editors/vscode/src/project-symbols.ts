@@ -77,9 +77,12 @@ export const projectSymbolsView = new Signal<ProjectSymbolsUpdate>({ projectKeys
 /** Monotonic revision triggered after debounced source or solution/project file changes. */
 export const refreshRevision = new Signal<number>(0);
 
-const projectSymbolsGeneration = new Signal<number>(0);
-const projectRequestSeq = new Signal<ReadonlyMap<string, number>>(new Map());
-const inFlightRequests = new Signal<ReadonlyMap<string, Promise<void>>>(new Map());
+interface ProjectRequest {
+  readonly token: symbol;
+  readonly task?: Promise<void>;
+}
+
+const projectRequests = new Signal<ReadonlyMap<string, ProjectRequest>>(new Map());
 const refreshDebounceTimer = new Signal<ReturnType<typeof setTimeout> | undefined>(undefined);
 const pendingChangedDocuments = new Signal<Set<string>>(new Set());
 const pendingStructuralRefresh = new Signal<boolean>(false);
@@ -135,9 +138,7 @@ export interface FetchProjectSymbolsOptions {
 
 /** Clear all per-project symbols and invalidate any in-flight replies (e.g. solution switch). */
 export function resetProjectSymbols(): void {
-  projectSymbolsGeneration.value = projectSymbolsGeneration.peek() + 1;
-  projectRequestSeq.value = new Map();
-  inFlightRequests.value = new Map();
+  projectRequests.value = new Map();
   projectSymbols.value = new Map();
   projectSymbolsView.value = { projectKeys: undefined };
 }
@@ -200,27 +201,32 @@ export async function fetchProjectSymbols(
   const key = normalizePath(projectPath);
   const keepExisting = options?.keepExisting === true;
   if (!keepExisting) {
-    const existing = inFlightRequests.peek().get(key);
+    const existing = projectRequests.peek().get(key)?.task;
     if (existing !== undefined) {
       await existing;
       return;
     }
   }
-  const generation = projectSymbolsGeneration.peek();
-  const seq = bumpRequestSeq(key);
+  const token = Symbol();
+  const next = new Map(projectRequests.peek());
+  next.set(key, { token });
+  projectRequests.value = next;
   if (!keepExisting) setProjectEntry(key, { kind: 'loading' });
-  const task = runProjectSymbolsRequest(
-    lsp,
-    solution,
-    activeSolution,
-    projectPath,
-    key,
-    generation,
-    seq,
-    keepExisting,
-  );
-  trackInFlight(key, task);
-  await task;
+  try {
+    const task = runProjectSymbolsRequest(
+      lsp,
+      solution,
+      activeSolution,
+      projectPath,
+      key,
+      token,
+      keepExisting,
+    );
+    updateProjectRequest(key, token, task);
+    await task;
+  } finally {
+    updateProjectRequest(key, token);
+  }
 }
 
 /**
@@ -288,8 +294,7 @@ async function runProjectSymbolsRequest(
   activeSolution: () => string | undefined,
   projectPath: string,
   key: string,
-  generation: number,
-  seq: number,
+  token: symbol,
   keepExisting: boolean,
 ): Promise<void> {
   try {
@@ -297,13 +302,13 @@ async function runProjectSymbolsRequest(
       solution,
       project: projectPath,
     });
-    if (!isCurrentRequest(generation, solution, activeSolution, key, seq)) {
+    if (!isCurrentRequest(solution, activeSolution, key, token)) {
       log.traceInfo(`Discarding stale projectSymbols response for ${projectPath}`);
       return;
     }
     setProjectEntry(key, { kind: 'loaded', symbols: node.symbols });
   } catch (err: unknown) {
-    if (!isCurrentRequest(generation, solution, activeSolution, key, seq)) return;
+    if (!isCurrentRequest(solution, activeSolution, key, token)) return;
     const message = getErrorMessage(err);
     log.info(`Failed to load project symbols for ${projectPath}: ${message}`);
     if (!keepExisting || projectSymbols.peek().get(key)?.kind !== 'loaded') {
@@ -313,16 +318,14 @@ async function runProjectSymbolsRequest(
 }
 
 function isCurrentRequest(
-  generation: number,
   solution: string,
   activeSolution: () => string | undefined,
   key: string,
-  seq: number,
+  token: symbol,
 ): boolean {
   const active = activeSolution();
   return (
-    generation === projectSymbolsGeneration.peek() &&
-    projectRequestSeq.peek().get(key) === seq &&
+    projectRequests.peek().get(key)?.token === token &&
     active !== undefined &&
     samePath(active, solution)
   );
@@ -335,42 +338,21 @@ function setProjectEntry(key: string, entry: ProjectSymbolsEntry): void {
   projectSymbolsView.value = { projectKeys: [key] };
 }
 
-function bumpRequestSeq(key: string): number {
-  const next = new Map(projectRequestSeq.peek());
-  const seq = (next.get(key) ?? 0) + 1;
-  next.set(key, seq);
-  projectRequestSeq.value = next;
-  return seq;
-}
-
 function pruneRemovedRequests(validKeys: ReadonlySet<string>): void {
-  const prevSeq = projectRequestSeq.peek();
-  if (prevSeq.size > 0) {
-    const nextSeq = new Map<string, number>();
-    for (const [key, seq] of prevSeq) {
-      if (validKeys.has(key)) nextSeq.set(key, seq);
-    }
-    if (nextSeq.size !== prevSeq.size) projectRequestSeq.value = nextSeq;
+  const previous = projectRequests.peek();
+  if (previous.size === 0) return;
+  const next = new Map<string, ProjectRequest>();
+  for (const [key, request] of previous) {
+    if (validKeys.has(key)) next.set(key, request);
   }
-  const prevInFlight = inFlightRequests.peek();
-  if (prevInFlight.size > 0) {
-    const nextInFlight = new Map<string, Promise<void>>();
-    for (const [key, task] of prevInFlight) {
-      if (validKeys.has(key)) nextInFlight.set(key, task);
-    }
-    if (nextInFlight.size !== prevInFlight.size) inFlightRequests.value = nextInFlight;
-  }
+  if (next.size !== previous.size) projectRequests.value = next;
 }
 
-function trackInFlight(key: string, task: Promise<void>): void {
-  const next = new Map(inFlightRequests.peek());
-  next.set(key, task);
-  inFlightRequests.value = next;
-  void task.finally(() => {
-    const current = inFlightRequests.peek();
-    if (current.get(key) !== task) return;
-    const cleaned = new Map(current);
-    cleaned.delete(key);
-    inFlightRequests.value = cleaned;
-  });
+function updateProjectRequest(key: string, token: symbol, task?: Promise<void>): void {
+  const current = projectRequests.peek();
+  if (current.get(key)?.token !== token) return;
+  const next = new Map(current);
+  if (task === undefined) next.delete(key);
+  else next.set(key, { token, task });
+  projectRequests.value = next;
 }

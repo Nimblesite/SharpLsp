@@ -67,3 +67,32 @@ theorem current_callbacks_can_write {Solution : Type} (state : State Solution) (
   simp [step]
 
 end SharpLsp.SolutionSelection
+
+namespace SharpLsp.ProjectRequestIdentity
+
+set_option warningAsError true
+
+/- A fresh token models the unique symbol allocated by each project request.
+   Removing the project discards its current token without reusing it. -/
+structure Request where
+  next : Nat
+  current : Option Nat
+
+def issue (request : Request) : Request :=
+  { next := request.next.succ, current := some request.next }
+
+def forget (request : Request) : Request :=
+  { request with current := none }
+
+def accepts (request : Request) (reply : Nat) : Prop :=
+  request.current = some reply
+
+theorem removalRejectsEveryOldReply (request : Request) (reply : Nat) :
+    ¬ accepts (forget request) reply := by
+  simp [accepts, forget]
+
+theorem readdingTheSameProjectRejectsTheFirstReply (request : Request) :
+    ¬ accepts (issue (forget (issue request))) request.next := by
+  simp [accepts, forget, issue]
+
+end SharpLsp.ProjectRequestIdentity

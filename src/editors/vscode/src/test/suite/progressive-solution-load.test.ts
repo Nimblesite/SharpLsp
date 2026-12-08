@@ -18,6 +18,7 @@ import {
   wireLoadProgressBar,
 } from '../../load-progress.js';
 import { projectDependencies } from '../../project-deps-store.js';
+import { fetchProjectSymbols, seedProjectSymbols } from '../../project-symbols.js';
 import * as state from '../../state.js';
 import { ServerState, SharpLspStatusBar } from '../../status.js';
 import { SolutionExplorerProvider } from '../../tree.js';
@@ -131,6 +132,39 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
     state.client.value = savedClient;
     state.serverState.value = savedServerState;
     removeDirRecursive(tmpRoot);
+  });
+
+  test('a removed and re-added project ignores replies from before it was removed', async () => {
+    const solution = path.join(tmpRoot, 'Chosen.slnx');
+    const loadedProject = makeFakeProject(tmpRoot, 'Library', '.csproj');
+    const project = { ...loadedProject, symbols: [] };
+    const removed = deferred<state.ProjectNode>();
+    const readded = deferred<state.ProjectNode>();
+    let requests = 0;
+    const client = {
+      state: State.Running,
+      sendRequest: () => (++requests === 1 ? removed.promise : readded.promise),
+    } as unknown as LanguageClient;
+    const activeSolution = () => solution;
+    seedProjectSymbols([project]);
+    const beforeRemoval = fetchProjectSymbols(client, solution, activeSolution, project.path);
+    const coalesced = fetchProjectSymbols(client, solution, activeSolution, project.path);
+    assert.equal(requests, 1);
+
+    seedProjectSymbols([]);
+    assert.equal(state.projectSymbols.peek().size, 0);
+    seedProjectSymbols([project]);
+    const afterReadd = fetchProjectSymbols(client, solution, activeSolution, project.path);
+    removed.resolve(project);
+    await Promise.all([beforeRemoval, coalesced]);
+    assert.equal(requests, 2);
+    assert.deepStrictEqual([...state.projectSymbols.peek().values()], [{ kind: 'loading' }]);
+
+    readded.resolve(loadedProject);
+    await afterReadd;
+    assert.deepStrictEqual([...state.projectSymbols.peek().values()], [
+      { kind: 'loaded', symbols: loadedProject.symbols },
+    ]);
   });
 
   test('streams per-project spinners, progress bar, status bar, and allows expanding loaded projects while siblings load', async function () {
