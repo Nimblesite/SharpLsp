@@ -1,0 +1,3 @@
+# Semantic suites share this explicit choice. The .slnx remains available for picker and format tests.
+[csharp]
+solution_path = "TestFixtures.sln"
