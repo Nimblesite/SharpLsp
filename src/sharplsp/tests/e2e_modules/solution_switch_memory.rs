@@ -15,6 +15,8 @@ const SWITCHES: usize = 6;
 /// How much a process may grow over its first settled size, in megabytes,
 /// before the growth counts as retained: compiler caches warm up, then stay.
 const GROWTH_ALLOWANCE_MB: u64 = 200;
+/// Projects of each language in solution A; the rest are B's.
+const SPLIT: usize = 2;
 
 /// Resident megabytes of the host, the C# compiler and the F# compiler.
 #[derive(Debug, Clone, Copy)]
@@ -105,20 +107,19 @@ fn switching_solutions_repeatedly_retains_no_memory() {
     require_dotnet();
     let solution = Solution::create();
     solution.release();
-    let (half_fs, half_cs) = (solution.fsharp.len() / 2, solution.csharp.len() / 2);
     let a = solution.root.join("A.slnx");
     let b = solution.root.join("B.slnx");
     Solution::write_slnx(
         &solution.root,
         "A.slnx",
-        &solution.fsharp[..half_fs],
-        &solution.csharp[..half_cs],
+        &solution.fsharp[..SPLIT],
+        &solution.csharp[..SPLIT],
     );
     Solution::write_slnx(
         &solution.root,
         "B.slnx",
-        &solution.fsharp[half_fs..],
-        &solution.csharp[half_cs..],
+        &solution.fsharp[SPLIT..],
+        &solution.csharp[SPLIT..],
     );
     let paths = |fsharp: &[String], csharp: &[String]| -> BTreeSet<String> {
         fsharp
@@ -127,8 +128,8 @@ fn switching_solutions_repeatedly_retains_no_memory() {
             .map(|name| solution.project_path(name))
             .collect()
     };
-    let in_a = paths(&solution.fsharp[..half_fs], &solution.csharp[..half_cs]);
-    let in_b = paths(&solution.fsharp[half_fs..], &solution.csharp[half_cs..]);
+    let in_a = paths(&solution.fsharp[..SPLIT], &solution.csharp[..SPLIT]);
+    let in_b = paths(&solution.fsharp[SPLIT..], &solution.csharp[SPLIT..]);
     assert!(in_a.is_disjoint(&in_b) && !in_a.is_empty() && !in_b.is_empty());
 
     let mut client = LspClient::spawn_in(Stdio::null(), Some(&solution.root));
