@@ -11,7 +11,7 @@ import {
   type ProjectLoadState,
   type SolutionLoadProgress,
 } from './load-progress.js';
-import { fileNameOf, normalizePath } from './paths';
+import { fileNameOf, normalizePath, resolvePath } from './paths';
 import * as projectDeps from './project-deps-store.js';
 import { type ProjectSymbolsEntry } from './project-symbols.js';
 import { type SolutionSelection } from './solution.js';
@@ -36,8 +36,6 @@ export function buildTree(
   progress?: SolutionLoadProgress,
   projectSymbolsMap?: ReadonlyMap<string, ProjectSymbolsEntry>,
 ): ExplorerNode[] {
-  // Batch-track all project files in one signal publish to avoid O(N^2) tree rebuilds.
-  projectDeps.ensureAllTracked(response.projects.map((project) => project.path));
   const node = makeSolutionNode(solutionPath);
   node.children = response.projects.map((project) =>
     buildProjectNode(project, order, nest, progress, projectSymbolsMap),
@@ -203,7 +201,8 @@ function projectLoadVisual(loadState: ProjectLoadState | undefined): {
 }
 
 function buildDependencyFolder(projectPath: string): ExplorerNode | undefined {
-  const parsed = projectDeps.ensureTracked(projectPath);
+  const parsed = projectDeps.projectDependencies.peek().get(resolvePath(projectPath));
+  if (parsed === undefined) return undefined;
   const hasPackages = parsed.nugetPackages.length > 0;
   const hasProjects = parsed.projectReferences.length > 0;
   if (!hasPackages && !hasProjects) return undefined;

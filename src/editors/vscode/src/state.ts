@@ -9,6 +9,7 @@ import {
   type SolutionLoadProgress,
 } from './load-progress.js';
 import { normalizePath, samePath } from './paths';
+import { setTrackedProjects } from './project-deps-store.js';
 import {
   clearRefreshQueue,
   fetchProjectSymbols,
@@ -113,6 +114,14 @@ export const nestNamespaces = new Signal<boolean>(true);
 
 /** Workspace symbols — empty, loaded, or error. */
 export const symbolsState = new Signal<SymbolsState>({ kind: 'empty' });
+const explorerDependencyOwner = Symbol();
+symbolsState.subscribe((symbols) => {
+  const projects = symbols.kind === 'loaded' ? symbols.response.projects : [];
+  setTrackedProjects(
+    explorerDependencyOwner,
+    projects.map((project) => project.path),
+  );
+});
 
 /** What the solution-loading pipeline is currently doing. */
 export const loadPhase = new Signal<LoadPhase>({ kind: 'idle' });

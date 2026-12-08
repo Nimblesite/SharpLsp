@@ -12,6 +12,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { samePath } from '../../paths.js';
+import { clear, prepareSolutionSwitch, symbolsState } from '../../state.js';
+import { SolutionExplorerProvider } from '../../tree.js';
 import { removeDirRecursive } from './test-helpers';
 import {
   ensureAllTracked,
@@ -47,6 +49,49 @@ suite('Project-deps node watcher survives project dir deletion', () => {
 
   suiteTeardown(() => {
     resetForTests();
+  });
+
+  test('changing the selected projects releases external dependency watchers', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-watch-solutions-'));
+    const project = (name: string): { name: string; path: string; symbols: [] } => {
+      const file = path.join(dir, `${name}.csproj`);
+      fs.writeFileSync(file, CSPROJ);
+      return { name, path: file, symbols: [] };
+    };
+    const first = project('First');
+    const shared = project('Shared');
+    const second = project('Second');
+    const provider = new SolutionExplorerProvider();
+    try {
+      prepareSolutionSwitch(path.join(dir, 'Selected.slnx'));
+      symbolsState.value = { kind: 'loaded', response: { projects: [first, shared] } };
+      const snapshot = projectDependencies.peek().get(shared.path);
+      assert.ok(snapshot !== undefined);
+      assert.ok(projectDependencies.peek().has(first.path));
+
+      symbolsState.value = { kind: 'loaded', response: { projects: [shared, second] } };
+      assert.ok(!projectDependencies.peek().has(first.path), 'the removed project was released');
+      assert.strictEqual(projectDependencies.peek().get(shared.path), snapshot);
+      assert.ok(projectDependencies.peek().has(second.path));
+
+      for (const item of [first, second]) {
+        fs.writeFileSync(item.path, CSPROJ.replace('13.0.4', '13.0.5'));
+      }
+      assert.ok(
+        await pollUntil(
+          () => projectDependencies.peek().get(second.path)?.nugetPackages[0]?.version === '13.0.5',
+          SETTLE_MS,
+        ),
+      );
+      assert.ok(!projectDependencies.peek().has(first.path), 'old file events stay ignored');
+      clear();
+      assert.ok(!projectDependencies.peek().has(shared.path));
+      assert.ok(!projectDependencies.peek().has(second.path));
+    } finally {
+      clear();
+      provider.dispose();
+      removeDirRecursive(dir);
+    }
   });
 
   test('deleting a watched project directory neither crashes the host nor leaves it tracked', async function () {

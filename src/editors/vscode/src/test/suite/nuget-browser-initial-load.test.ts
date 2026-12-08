@@ -5,13 +5,21 @@
 // finished load does, on an empty Browse tab. It must report `unresolved`, and
 // the panel must show why rather than a silent empty list.
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { NuGetBrowserPanel } from '../../nuget-browser.js';
+import { projectDependencies } from '../../project-deps-store.js';
+import { clear, symbolsState } from '../../state.js';
 import {
   fakeContextWithStore,
+  JSON_PROJECT_XML,
   openFreshPanel,
   resetPanelSingleton,
+  scratchCsproj,
   VIRTUAL_PROJECT,
 } from './nuget-browser-kit';
+import { removeDirRecursive } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 
 const NO_CLIENT_TOAST = 'LSP client not available';
@@ -29,6 +37,35 @@ function assertUnresolvedPanel(panel: NuGetBrowserPanel, when: string): void {
 
 suite('NuGet browser — initial load outcome', () => {
   teardown(resetPanelSingleton);
+
+  test('the panel keeps shared dependencies tracked until its last owner closes', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-nuget-owner-'));
+    const project = scratchCsproj(root, 'Shared', JSON_PROJECT_XML);
+    const panel = openFreshPanel(project, 'Shared', () => undefined);
+    try {
+      assert.strictEqual(await panel.waitForInitialLoad(), 'unresolved');
+      const snapshot = projectDependencies.peek().get(project);
+      assert.strictEqual(snapshot?.nugetPackages[0]?.version, '13.0.3');
+      symbolsState.value = {
+        kind: 'loaded',
+        response: {
+          projects: [{ name: 'Shared', path: project, symbols: [] }],
+        },
+      };
+      assert.strictEqual(projectDependencies.peek().get(project), snapshot);
+      clear();
+      assert.strictEqual(projectDependencies.peek().get(project), snapshot);
+      panel.dispose();
+      assert.ok(
+        !projectDependencies.peek().has(project),
+        'closing the final owner releases the project',
+      );
+    } finally {
+      clear();
+      resetPanelSingleton();
+      removeDirRecursive(root);
+    }
+  });
 
   test('a panel with no language client reports an unresolved load, not a finished one', async function () {
     this.timeout(LSP_RESPONSE_MS);

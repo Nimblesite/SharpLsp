@@ -18,6 +18,8 @@ export const nugetTargets = new Signal<NuGetTarget[]>([]);
 
 /** Whether targets are currently loading from the LSP server. */
 export const nugetTargetsLoading = new Signal<boolean>(false);
+export const nugetTargetRequest = new Signal<symbol | undefined>(undefined);
+export const nugetDependencyOwner = Symbol();
 
 /** Selected target id in the target picker. */
 export const nugetSelectedTargetId = new Signal<string | undefined>(undefined);
@@ -135,6 +137,7 @@ export function resetNuGetBrowserState(projectName = ''): void {
   nugetProjectName.value = projectName;
   nugetTargets.value = [];
   nugetTargetsLoading.value = false;
+  nugetTargetRequest.value = undefined;
   nugetSelectedTargetId.value = undefined;
   nugetCurrentTab.value = 'browse';
   nugetSearchQuery.value = '';
