@@ -42,16 +42,38 @@ internal static class RoslynProjectLoading
         var entries = projects ?? await EntriesAsync(target, ct).ConfigureAwait(false);
         var fsharp = FSharpReachedFrom(entries);
         var loader = new MSBuildProjectLoader(workspace, PropertiesFor(workspace, target));
-        return fsharp.Count is 0 && SolutionFileReader.IsSolutionFile(target)
-            ? await LoadWholeSolutionAsync(workspace.CurrentSolution, loader, target, ct)
-                .ConfigureAwait(false)
-            : await LoadEachProjectAsync(
-                    WithPlaceholders(workspace.CurrentSolution, fsharp),
-                    loader,
-                    entries,
-                    ct
-                )
+        var isSolution = SolutionFileReader.IsSolutionFile(target);
+        if (isSolution && fsharp.Count is 0)
+        {
+            return await LoadWholeSolutionAsync(workspace.CurrentSolution, loader, target, ct)
                 .ConfigureAwait(false);
+        }
+        var solution = WithPlaceholders(workspace.CurrentSolution, fsharp);
+        return
+            isSolution
+            && await TryLoadMixedSolutionAsync(solution, loader, entries, ct).ConfigureAwait(false)
+                is { } batched
+            ? batched
+            : await LoadEachProjectAsync(solution, loader, entries, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<Solution?> TryLoadMixedSolutionAsync(
+        Solution solution,
+        MSBuildProjectLoader loader,
+        IReadOnlyList<string> entries,
+        CancellationToken ct
+    )
+    {
+        var projects = entries.Where(IsRoslynProject).ToList();
+        var infos = await RoslynProjectBatch
+            .TryLoadAsync(solution, loader, projects, ct)
+            .ConfigureAwait(false);
+        if (infos is not { } loaded)
+        {
+            return null;
+        }
+        ReportLoaded(projects);
+        return WithNew(solution, loaded);
     }
 
     /// <summary>
@@ -161,11 +183,16 @@ internal static class RoslynProjectLoading
             .OfType<string>()
             .Distinct(NativePaths.Comparer)
             .ToList();
-        foreach (var (project, done) in loaded.Select((project, at) => (project, at + 1)))
-        {
-            LoadProgress.Report("loaded", project, done, loaded.Count);
-        }
+        ReportLoaded(loaded);
         return WithNew(solution, info.Projects);
+    }
+
+    private static void ReportLoaded(List<string> projects)
+    {
+        foreach (var (project, done) in projects.Select((project, index) => (project, index + 1)))
+        {
+            LoadProgress.Report("loaded", project, done, projects.Count);
+        }
     }
 
     /// <summary>
@@ -241,8 +268,9 @@ internal static class RoslynProjectLoading
     /// <summary><paramref name="solution"/> holding one empty placeholder per F# project.</summary>
     private static Solution WithPlaceholders(Solution solution, HashSet<string> fsharp)
     {
-        return fsharp.Aggregate(solution, (current, fsproj) =>
-            current.AddProject(Placeholder(fsproj))
+        return fsharp.Aggregate(
+            solution,
+            (current, fsproj) => current.AddProject(Placeholder(fsproj))
         );
     }
 
@@ -272,8 +300,9 @@ internal static class RoslynProjectLoading
     {
         return infos
             .Where(info => solution.GetProject(info.Id) is null)
-            .Aggregate(solution, (current, info) =>
-                current.AddProject(RazorGenerator.Compatible(info))
+            .Aggregate(
+                solution,
+                (current, info) => current.AddProject(RazorGenerator.Compatible(info))
             );
     }
 
