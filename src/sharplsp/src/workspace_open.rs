@@ -414,28 +414,25 @@ impl SolutionChoice {
         }
     }
 
-    /// What the C# and then the F# compiler open before any document does. A
-    /// configured solution is opened by both, so F# loads that solution's
-    /// projects and never every project under the folder. Otherwise each gets
-    /// the root: discovery for C#, every project beneath it for F#.
-    /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] and
-    /// [PERF-PROGRESSIVE-LOAD].
-    ///
-    /// A compiler whose language has no code for the configured solution
-    /// ([`crate::workspace_targets::solution_languages`]) or under the root opens
-    /// nothing and so never spawns; its first document starts it lazily
-    /// ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
+    /// What the C# and F# compilers open eagerly; unused languages stay lazy
+    /// ([SCRIPT-ROUTE-LAZY]). Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH],
+    /// [PERF-PROGRESSIVE-LOAD], and [SIDECAR-LANGUAGE-GATE] (#662).
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
         let [csharp, fsharp] = self.workspace_targets();
-        let (roslyn, fcs) = match self.configured() {
-            Some(solution) => {
-                crate::workspace_targets::solution_languages(solution, self.root.as_deref())
-            }
-            None => self.root.as_ref().map_or((false, false), |root| {
-                crate::workspace_targets::languages_of(root)
-            }),
-        };
+        let (roslyn, fcs) = self.languages();
         [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
+    }
+
+    /// Which languages the active target needs: (C#, F#). [SIDECAR-LANGUAGE-GATE]
+    fn languages(&self) -> (bool, bool) {
+        self.configured().map_or_else(
+            || {
+                self.root
+                    .as_deref()
+                    .map_or((false, false), crate::workspace_targets::languages_of)
+            },
+            |sln| crate::workspace_targets::solution_languages(sln, self.root.as_deref()),
+        )
     }
 
     /// Where open failures are shown, when they are.
@@ -443,28 +440,34 @@ impl SolutionChoice {
         self.shows_failures.then_some(&self.client)
     }
 
-    /// Reopen the C# sidecar when a settings change moved its target, so
-    /// choosing a solution in the editor takes effect without a restart.
+    /// Reopen wanted compilers when settings moved the target so choosing a
+    /// solution takes effect live without stranding an in-flight F# open.
     pub(crate) fn settings_changed(
         &mut self,
         configuration: &Configuration,
-        sidecar: Option<&Arc<SidecarManager>>,
+        compilers: [Option<&Arc<SidecarManager>>; 2],
         vfs: &Arc<Vfs>,
         runtime: &tokio::runtime::Runtime,
     ) {
-        let Some(sidecar) = sidecar else { return };
+        if compilers.iter().all(Option::is_none) {
+            return;
+        }
         let Some((target, config)) = self.moved(configuration) else {
             return;
         };
-        // The same transition `sharplsp/loadSolution` makes: watchers, relative
-        // project filters and pulls follow the chosen solution. [DIAG-LSP-REFRESH]
-        if let Err(error) =
-            crate::pull_diagnostics::state::select_workspace(&target.to_string_lossy())
-        {
+        if let Err(error) = state::select_workspace(&target.to_string_lossy()) {
             warn!(%error, "Chosen solution not recorded for diagnostics");
         }
-        let follow_up = OpenFollowUp::new(&config, vfs, Some(&self.client), self.report());
-        start_sidecar(Some(sidecar), Some(&target), follow_up, runtime);
+        let (roslyn, fcs) = self.languages();
+        for (sidecar, lang, report) in [
+            (compilers[0], roslyn, self.report()),
+            (compilers[1], fcs, None),
+        ] {
+            if let Some(sidecar) = crate::solution_load::wanted(sidecar, lang) {
+                let follow_up = OpenFollowUp::new(&config, vfs, Some(&self.client), report);
+                start_sidecar(Some(sidecar), Some(&target), follow_up, runtime);
+            }
+        }
     }
 
     /// The target `configuration` names now, with that configuration, when it

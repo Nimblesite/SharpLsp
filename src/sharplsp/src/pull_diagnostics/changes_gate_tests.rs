@@ -151,3 +151,98 @@ fn failed_load_solution_selection_does_not_leak_loading_counter() -> Result<()> 
     );
     Ok(())
 }
+
+/// Wait up to `BOUND` until `condition` holds.
+fn wait_until(condition: impl Fn() -> bool, reason: &str) {
+    let deadline = std::time::Instant::now() + BOUND;
+    while !condition() {
+        assert!(std::time::Instant::now() < deadline, "{reason}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Moving `csharp.solution_path` live while F#'s startup open is in flight must not
+/// strand F# in `loading_workspace() == true`, and must reopen F# when the new
+/// solution holds F# projects. [PERF-PROGRESSIVE-LOAD] [CONFIG-RESOLUTION-LIVE]
+#[test]
+fn settings_changed_reopens_fsharp_and_never_strands_inflight_startup_open() -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let dir = tempfile::tempdir()?;
+    let cs_sln = dir.path().join("CSharpOnly.slnx");
+    let mixed_sln = dir.path().join("Mixed.slnx");
+    std::fs::write(
+        &cs_sln,
+        "<Solution><Project Path=\"App/App.csproj\" /></Solution>",
+    )?;
+    std::fs::write(
+        &mixed_sln,
+        "<Solution><Project Path=\"App/App.csproj\" /><Project Path=\"Lib/Lib.fsproj\" /></Solution>",
+    )?;
+    let cs_str = cs_sln.to_string_lossy().into_owned();
+    let mixed_str = mixed_sln.to_string_lossy().into_owned();
+
+    let csharp = Fake::connect_as(&runtime, LangId::CSharp, Arc::new(|_, _| empty()));
+    let fsharp = Fake::connect_as(&runtime, LangId::FSharp, Arc::new(|_, _| empty()));
+    pull_session_over(&runtime, [Some(&csharp.manager), Some(&fsharp.manager)])?;
+    let vfs = Arc::new(Vfs::new());
+    let (client, _rx) = crossbeam_channel::unbounded();
+    let mut configuration = crate::configuration::Configuration::new(dir.path().to_path_buf());
+    let initial_config = configuration.config()?;
+    let mut choice = crate::workspace_open::SolutionChoice::new(
+        Some(dir.path()),
+        None,
+        &initial_config,
+        &client,
+        true,
+    );
+
+    // 1. Startup selects the folder and spawns F#'s gen=1 open while paused behind lock_workspace.
+    let root = dir.path().to_path_buf();
+    state::select_workspace(&root.to_string_lossy())?;
+    let hold_fsharp = runtime.block_on(fsharp.manager.lock_workspace());
+    let follow_up = crate::workspace_open::OpenFollowUp::new(&initial_config, &vfs, None, None);
+    crate::workspace_open::start_sidecar(Some(&fsharp.manager), Some(&root), follow_up, &runtime);
+    assert!(fsharp.manager.loading_workspace());
+
+    // 2. Live config moves to CSharpOnly.slnx while F#'s gen=1 open is still in flight.
+    configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"CSharpOnly.slnx"}}}))?;
+    choice.settings_changed(
+        &configuration,
+        [Some(&csharp.manager), Some(&fsharp.manager)],
+        &vfs,
+        &runtime,
+    );
+    drop(hold_fsharp);
+
+    wait_until(
+        || csharp.opened(0).is_ok_and(|o| o.contains(&cs_str)),
+        "C# must open CSharpOnly.slnx",
+    );
+    wait_until(
+        || fsharp.manager.workspace_open_finished() && !fsharp.manager.loading_workspace(),
+        "F# must finish loading instead of stranding in loading_workspace() forever",
+    );
+    assert!(
+        fsharp.opened(0)?.contains(&cs_str),
+        "in-flight F# open must be replaced with CSharpOnly.slnx"
+    );
+
+    // 3. Moving to Mixed.slnx opens it in both C# and F#.
+    let fs_mark = fsharp.mark()?;
+    configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"Mixed.slnx"}}}))?;
+    choice.settings_changed(
+        &configuration,
+        [Some(&csharp.manager), Some(&fsharp.manager)],
+        &vfs,
+        &runtime,
+    );
+    wait_until(
+        || csharp.opened(0).is_ok_and(|o| o.contains(&mixed_str)),
+        "C# must open Mixed.slnx",
+    );
+    wait_until(
+        || fsharp.opened(fs_mark).is_ok_and(|o| o.contains(&mixed_str)),
+        "F# must open Mixed.slnx when solution_path moves to a mixed solution",
+    );
+    Ok(())
+}

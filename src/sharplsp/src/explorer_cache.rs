@@ -37,7 +37,7 @@ enum Stamp {
 
 /// The stamp `path` has now, live buffer first; `None` for a file that is gone.
 fn stamp(path: &str, vfs: Option<&Vfs>) -> Option<Stamp> {
-    if let Some(text) = vfs.and_then(|vfs| vfs.get_content_for_path(path)) {
+    if let Some(text) = vfs.and_then(|vfs| vfs.get_content_for_path_canonical(path)) {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         text.hash(&mut hasher);
         return Some(Stamp::Digest(hasher.finish()));
@@ -267,10 +267,14 @@ pub(crate) async fn fsharp_symbols(
         .iter()
         .map(|(file, now)| (file.as_str(), *now))
         .collect();
+    let loading = sidecar.loading_workspace();
     let mut kept = Vec::with_capacity(answered.len());
     for file in answered {
         let symbols = Arc::new(file.symbols);
-        if let Some(Some(now)) = stamped.get(file.file_path.as_str()) {
+        let stale_overlay = loading || sidecar.has_deferred_editor_update(&file.file_path);
+        if let Some(Some(now)) = stamped.get(file.file_path.as_str())
+            && !(stale_overlay && matches!(now, Stamp::Digest(_)))
+        {
             kept.push((
                 crate::paths::comparison_key(&file.file_path),
                 *now,
@@ -413,3 +417,7 @@ async fn prefetch_solution(sidecar: &SidecarManager, solution: &str, vfs: &Vfs) 
             .len(),
     )
 }
+
+#[cfg(test)]
+#[path = "explorer_cache_tests.rs"]
+mod tests;

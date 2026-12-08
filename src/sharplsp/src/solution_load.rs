@@ -89,7 +89,10 @@ pub(crate) fn handle(
 
 /// A compiler opens the pick when the solution holds its language, or when it
 /// already holds a workspace the pick replaces. [SIDECAR-LANGUAGE-GATE]
-fn wanted(sidecar: Option<&Arc<SidecarManager>>, language: bool) -> Option<&Arc<SidecarManager>> {
+pub(crate) fn wanted(
+    sidecar: Option<&Arc<SidecarManager>>,
+    language: bool,
+) -> Option<&Arc<SidecarManager>> {
     sidecar.filter(|sidecar| {
         language
             || sidecar.has_workspace()

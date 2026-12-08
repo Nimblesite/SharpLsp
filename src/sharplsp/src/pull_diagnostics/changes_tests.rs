@@ -272,7 +272,12 @@ mod contract {
 
         configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"app/B.sln"}}}))?;
         let vfs = Arc::new(Vfs::new());
-        choice.settings_changed(&configuration, Some(&compiler.manager), &vfs, &runtime);
+        choice.settings_changed(
+            &configuration,
+            [Some(&compiler.manager), None],
+            &vfs,
+            &runtime,
+        );
         let second = choice
             .target()
             .context("solution B")?

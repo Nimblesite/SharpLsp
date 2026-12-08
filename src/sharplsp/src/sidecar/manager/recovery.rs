@@ -117,6 +117,15 @@ impl SidecarManager {
             })
     }
 
+    /// Whether `path` has a deferred editor update not yet flushed to this compiler.
+    pub(crate) fn has_deferred_editor_update(&self, path: &str) -> bool {
+        self.session.pending_editor_paths.lock().is_ok_and(|paths| {
+            paths
+                .iter()
+                .any(|held| paths::native_paths_equal(held, path))
+        })
+    }
+
     /// Whether compiler-dependent requests would wait for a workspace open.
     pub(crate) fn loading_workspace(&self) -> bool {
         self.workspace.try_lock().is_err()
@@ -245,24 +254,49 @@ impl SidecarManager {
         pending: &str,
     ) -> Result<()> {
         let inputs = self.session.snapshot()?;
-        let workspace = inputs.workspace.filter(|payload| self.still_opens(payload));
         for (method, payload) in [
             ("analyzers/configure", inputs.analyzers),
             ("diagnostics/configure", inputs.diagnostics),
-            ("workspace/open", workspace),
         ] {
-            if let Some(payload) =
-                payload.filter(|_| method != "workspace/open" || pending != method)
-            {
+            if let Some(payload) = payload {
                 let _response = self
                     .exchange(connection, method, payload, request_budget(method))
                     .await?;
             }
         }
-        if pending != "workspace/open" {
-            self.replay_overlays(connection, false).await?;
+        if pending == "workspace/open" {
+            return Ok(());
         }
-        Ok(())
+        match inputs.workspace.filter(|payload| self.still_opens(payload)) {
+            Some(payload) => self.replay_workspace(connection, payload).await,
+            None => self.replay_overlays(connection, false).await,
+        }
+    }
+
+    /// Reopen the remembered workspace and replay buffers, always closing load progress.
+    /// [PERF-PROGRESSIVE-LOAD] [DIAG-TRUTH-RECOVERY]
+    async fn replay_workspace(
+        &self,
+        connection: &mut Option<FramedTransport>,
+        payload: Vec<u8>,
+    ) -> Result<()> {
+        let target = rmp_serde::from_slice::<String>(&payload).ok();
+        let reopened = match self
+            .exchange(
+                connection,
+                "workspace/open",
+                payload,
+                request_budget("workspace/open"),
+            )
+            .await
+        {
+            Ok(_) => self.replay_overlays(connection, false).await,
+            Err(error) => Err(error),
+        };
+        if let Some(target) = target.as_deref() {
+            crate::load_progress::finished(self, target, reopened.is_ok());
+        }
+        reopened
     }
 
     /// Whether the remembered workspace `payload` can still open. One deleted
@@ -295,9 +329,16 @@ impl SidecarManager {
         };
         let overlays = self.replayed_overlays(&documents, scope.as_ref());
         debug!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
-        for overlay in overlays {
-            self.replay_overlay(connection, "textDocument/didChange", &overlay)
+        for overlay in &overlays {
+            self.replay_overlay(connection, "textDocument/didChange", overlay)
                 .await?;
+        }
+        if let Ok(mut pending) = self.session.pending_editor_paths.lock() {
+            pending.retain(|path| {
+                !overlays
+                    .iter()
+                    .any(|replayed| paths::native_paths_equal(path, &replayed.file_path))
+            });
         }
         Ok(())
     }

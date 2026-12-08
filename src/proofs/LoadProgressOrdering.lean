@@ -48,4 +48,37 @@ theorem arbitrarySchedulePreservesOrder {Event : Type} (trace : Trace Event)
   | nil => exact valid
   | cons action rest ih => exact ih (step trace action) (stepPreservesOrder trace action valid)
 
+/-- Progress phases matching `load-progress.ts:isLanguageLoadActive` and `load_progress.rs`. -/
+inductive LoadPhase where
+  | restoring
+  | loading
+  | projectLoaded
+  | projectFailed
+  | ready
+  | languageFailed
+  deriving DecidableEq
+
+/-- Whether one `sharplsp/loadProgress` notification leaves a language actively loading. -/
+def phaseActive : LoadPhase → Bool
+  | .restoring | .loading | .projectLoaded | .projectFailed => true
+  | .ready | .languageFailed => false
+
+/-- Applying a stream of `sharplsp/loadProgress` notifications to one language's `active` flag. -/
+def applyPhases (initial : Bool) (phases : List LoadPhase) : Bool :=
+  phases.foldl (fun _ phase => phaseActive phase) initial
+
+/-- Every `workspace/open` path (initial, watched reopen, or crash-recovery replay)
+    emits zero or more project steps followed by `load_progress::finished` (`ready`
+    or `languageFailed`), which settles `active = false`. -/
+theorem terminalClosureSettlesActive (initial : Bool) (steps : List LoadPhase) (succeeded : Bool) :
+    applyPhases initial (steps ++ [if succeeded then .ready else .languageFailed]) = false := by
+  cases succeeded <;> simp [applyPhases, List.foldl_append, phaseActive]
+
+/-- Without a terminal `load_progress::finished` event, any non-empty stream of project
+    steps leaves `active = true` (the crash-replay wedge ruled out by `replay_workspace`). -/
+theorem unclosedProjectStepLeavesActive (initial : Bool) (prefixSteps : List LoadPhase)
+    (step : LoadPhase) (hProject : phaseActive step = true) :
+    applyPhases initial (prefixSteps ++ [step]) = true := by
+  simp [applyPhases, List.foldl_append, hProject]
+
 end SharpLsp.LoadProgressOrdering

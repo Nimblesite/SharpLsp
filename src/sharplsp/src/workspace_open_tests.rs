@@ -172,7 +172,7 @@ mod contract {
         let runtime = tokio::runtime::Runtime::new()?;
         let vfs = Arc::new(Vfs::new());
         let mut no_csharp = SolutionChoice::new(Some(dir.path()), None, &config, &sender, true);
-        no_csharp.settings_changed(&configuration, None, &vfs, &runtime);
+        no_csharp.settings_changed(&configuration, [None, None], &vfs, &runtime);
         assert_eq!(
             no_csharp.target(),
             Some(&dir.path().to_path_buf()),
