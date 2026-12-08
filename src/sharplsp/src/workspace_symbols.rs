@@ -149,6 +149,12 @@ pub fn handle(
     fsharp_sidecar: Option<&SidecarManager>,
 ) -> Result<WorkspaceSymbolsResponse> {
     let started = std::time::Instant::now();
+    // A read-ahead already scheduled answers this walk from the cache; racing it
+    // would queue the walk behind the compiler's whole load. [PERF-PROGRESSIVE-LOAD]
+    runtime.block_on(crate::explorer_cache::read_ahead_settled(
+        &params.solution,
+        crate::explorer_cache::READ_AHEAD_WAIT,
+    ));
     let target = Path::new(&params.solution);
     let (projects, solution_folders) = if crate::workspace_targets::is_solution(target) {
         let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;

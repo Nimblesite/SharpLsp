@@ -1,7 +1,10 @@
 //! Switching between two mixed solutions again and again retains no memory:
 //! after every switch both compilers announce `ready`, the explorer shows
 //! exactly the selected solution's projects, and the resident memory of the
-//! host and of each compiler settles back near where the first load left it.
+//! host and of each compiler, once warm, stops growing: the last switches stay
+//! within an allowance of the first ones. Measured over 30 switches the
+//! compilers plateau (F# ~300-340 MB, C# ~220-260 MB, host ~29 MB) with GC dips;
+//! a per-switch retention of even 20 MB fails this test.
 //! Implements [PERF-PROGRESSIVE-LOAD] (GitHub #563): "do not leak on reload".
 
 use std::collections::BTreeSet;
@@ -11,10 +14,12 @@ use super::workspace_diagnostic_protocol::recovery::{owned_apphosts, published_a
 use super::*;
 
 /// How many times the editor switches between the two solutions.
-const SWITCHES: usize = 6;
-/// How much a process may grow over its first settled size, in megabytes,
-/// before the growth counts as retained: compiler caches warm up, then stay.
-const GROWTH_ALLOWANCE_MB: u64 = 200;
+const SWITCHES: usize = 12;
+/// The switches whose peak is the warm baseline, and the ones compared with it.
+const WINDOW: usize = 3;
+/// How much a process's last switches may exceed its first ones, in megabytes,
+/// before the growth counts as retained: GC timing moves RSS, a leak keeps climbing.
+const GROWTH_ALLOWANCE_MB: u64 = 120;
 /// Projects of each language in solution A; the rest are B's.
 const SPLIT: usize = 2;
 
@@ -87,18 +92,38 @@ fn switch_to(client: &mut LspClient, slnx: &Path) {
     }
 }
 
-/// Every process stays within the allowance over its first settled size.
-fn assert_no_retained_growth(first: Resident, now: Resident, round: usize) {
-    for (name, before, after) in [
-        ("host", first.host, now.host),
-        ("C# compiler", first.csharp, now.csharp),
-        ("F# compiler", first.fsharp, now.fsharp),
-    ] {
-        assert!(after > 0, "round {round}: the {name} is alive");
-        assert!(
-            after <= before + GROWTH_ALLOWANCE_MB,
-            "round {round}: the {name} retained memory: {before} MB -> {after} MB"
-        );
+/// Each process's peak over `rounds`.
+fn peak(rounds: &[Resident]) -> Resident {
+    rounds.iter().fold(
+        Resident {
+            host: 0,
+            csharp: 0,
+            fsharp: 0,
+        },
+        |max, now| Resident {
+            host: max.host.max(now.host),
+            csharp: max.csharp.max(now.csharp),
+            fsharp: max.fsharp.max(now.fsharp),
+        },
+    )
+}
+
+/// The last `WINDOW` switches stay within the allowance over the first `WINDOW`'s peak.
+fn assert_no_retained_growth(rounds: &[Resident]) {
+    let (warm, last) = (peak(&rounds[..WINDOW]), &rounds[rounds.len() - WINDOW..]);
+    for (round, now) in last.iter().enumerate() {
+        for (name, before, after) in [
+            ("host", warm.host, now.host),
+            ("C# compiler", warm.csharp, now.csharp),
+            ("F# compiler", warm.fsharp, now.fsharp),
+        ] {
+            assert!(after > 0, "late round {round}: the {name} is alive");
+            assert!(
+                after <= before + GROWTH_ALLOWANCE_MB,
+                "late round {round}: the {name} retained memory: warm {before} MB -> {after} MB \
+                 (every round: {rounds:?})"
+            );
+        }
     }
 }
 
@@ -142,11 +167,12 @@ fn switching_solutions_repeatedly_retains_no_memory() {
     // 1. The first load settles, and the explorer lists exactly A.
     switch_to(&mut client, &a);
     assert_eq!(listed(&mut client, &a), in_a, "A's projects, and only A's");
-    let settled = resident(&client);
+    let first = resident(&client);
     assert!(
-        settled.host > 0 && settled.csharp > 0 && settled.fsharp > 0,
-        "{settled:?}"
+        first.host > 0 && first.csharp > 0 && first.fsharp > 0,
+        "{first:?}"
     );
+    let mut rounds = Vec::with_capacity(SWITCHES);
 
     // 2. Every later switch shows the chosen solution and retains nothing.
     for round in 1..=SWITCHES {
@@ -161,8 +187,9 @@ fn switching_solutions_repeatedly_retains_no_memory() {
             expected,
             "round {round}: the chosen projects"
         );
-        assert_no_retained_growth(settled, resident(&client), round);
+        rounds.push(resident(&client));
     }
+    assert_no_retained_growth(&rounds);
 
     // 3. Exactly one compiler of each language served every switch.
     for key in [

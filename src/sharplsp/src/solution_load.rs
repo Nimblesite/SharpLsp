@@ -47,6 +47,7 @@ pub(crate) fn handle(
 
     for sidecar in running {
         let _already = sidecar.request_workspace_open();
+        crate::explorer_cache::announce(sln_path);
         let sidecar = Arc::clone(sidecar);
         let target = sln_path.to_owned();
         let sender = connection.sender.clone();

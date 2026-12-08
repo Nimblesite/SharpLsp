@@ -75,6 +75,7 @@ pub(crate) fn start_sidecar(
         let _already = sidecar.request_workspace_open();
         let sidecar = Arc::clone(sidecar);
         let target = target.to_string_lossy().to_string();
+        crate::explorer_cache::announce(&target);
         drop(runtime.spawn(async move {
             if open_and_follow_up(&sidecar, &target, follow_up).await {
                 watch(sidecar).await;

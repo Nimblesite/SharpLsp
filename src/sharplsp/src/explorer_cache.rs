@@ -80,6 +80,9 @@ struct Store {
     compile_items: HashMap<String, Entry<Vec<String>>>,
     /// Each F# file's symbols, by file path.
     symbols: HashMap<String, Entry<Vec<SidecarDocumentSymbol>>>,
+    /// The compilers that already read this solution ahead of their load: the
+    /// editor's pick of the solution the host opened at startup reads nothing again.
+    read_ahead: std::collections::HashSet<&'static str>,
 }
 
 /// The process-wide store; a solution switch empties it.
@@ -230,13 +233,89 @@ pub(crate) async fn fsharp_symbols(
     Ok(found)
 }
 
+/// The longest anything waits on a scheduled read-ahead before going on.
+pub(crate) const READ_AHEAD_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Read-aheads scheduled but not finished, by solution comparison key.
+static PENDING: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+/// Wakes every walk waiting on a read-ahead once one finishes.
+static SETTLED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Announce, synchronously where an open is scheduled, that a read-ahead of
+/// `target` is coming: a walk that arrives before it starts waits for it
+/// instead of racing it into the compiler's queue behind `workspace/open`.
+pub(crate) fn announce(target: &str) {
+    let key = crate::paths::comparison_key(target);
+    let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    match pending.iter_mut().find(|(held, _)| *held == key) {
+        Some((_, count)) => *count += 1,
+        None => pending.push((key, 1)),
+    }
+}
+
+/// How many read-aheads of `key` are still to finish.
+fn pending(key: &str) -> usize {
+    let pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    pending
+        .iter()
+        .find(|(held, _)| held == key)
+        .map_or(0, |(_, count)| *count)
+}
+
+/// One read-ahead of `key` finished, whatever its outcome.
+struct Settles(String);
+
+impl Drop for Settles {
+    fn drop(&mut self) {
+        let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, count)) = pending.iter_mut().find(|(held, _)| *held == self.0) {
+            *count = count.saturating_sub(1);
+        }
+        pending.retain(|(_, count)| *count > 0);
+        drop(pending);
+        SETTLED.notify_waiters();
+    }
+}
+
+/// Wait, at most `limit`, until no read-ahead of `solution` is pending.
+pub(crate) async fn read_ahead_settled(solution: &str, limit: std::time::Duration) {
+    let key = crate::paths::comparison_key(solution);
+    let wait = async {
+        loop {
+            let notified = SETTLED.notified();
+            tokio::pin!(notified);
+            let woken = notified.as_mut().enable();
+            if pending(&key) == 0 {
+                return;
+            }
+            if !woken {
+                notified.await;
+            }
+        }
+    };
+    if tokio::time::timeout(limit, wait).await.is_err() {
+        debug!(solution, "Explorer walk stopped waiting for a read-ahead");
+    }
+}
+
 /// Read everything the explorer needs from `sidecar` for `target` before the
 /// compiler loads it, so the tree is ready while the load runs. Only a solution
 /// is read ahead; a failure is logged and leaves the explorer to ask later.
 pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) {
+    let settles = Settles(crate::paths::comparison_key(target));
     if !crate::workspace_targets::is_solution(Path::new(target)) {
         return;
     }
+    let language = crate::load_progress::language_name(sidecar);
+    if !with_store(target, |store| store.read_ahead.insert(language)) {
+        // Another open of this solution reads ahead: this open must not jump
+        // the compiler's queue between that read-ahead's requests, so it waits.
+        drop(settles);
+        debug!(sidecar = %sidecar.name(), "Explorer read-ahead under way; waiting");
+        read_ahead_settled(target, READ_AHEAD_WAIT).await;
+        return;
+    }
+    let _settles = settles;
     let started = std::time::Instant::now();
     match prefetch_solution(sidecar, target, vfs).await {
         Ok(files) => info!(
