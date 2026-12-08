@@ -17,6 +17,7 @@ The extension uses the in-repo `Signal<T>` primitive in [`signals.ts`](../../src
 ```ts
 class Signal<T> {
   get value(): T               // read, auto-tracked inside effect()
+  peek(): T                    // read without subscribing the active effect()
   set value(next: T)           // write; Object.is equality skips no-op updates
   subscribe(fn): () => void    // manual subscription, returns a disposer
   notify(): void               // force-notify listeners (for in-place mutable updates)
@@ -40,9 +41,15 @@ The extension maintains these **global signals** (module-level exports). Every U
 | Signal | Module | Purpose |
 |--------|--------|---------|
 | `client` | [state.ts](../../src/editors/vscode/src/state.ts) | Active LSP LanguageClient |
+| `serverState` | [state.ts](../../src/editors/vscode/src/state.ts) | Active server lifecycle state (`starting \| running \| stopped \| error`) |
 | `solutionPath` | [state.ts](../../src/editors/vscode/src/state.ts) | Absolute path of the loaded `.sln` or `.slnx` file |
 | `dotnetPath` | [state.ts](../../src/editors/vscode/src/state.ts) | Resolved .NET executable path |
 | `symbolsState` | [state.ts](../../src/editors/vscode/src/state.ts) | `empty \| loaded \| error` union of workspace symbols |
+| `loadPhase` | [state.ts](../../src/editors/vscode/src/state.ts) | Client solution-load pipeline phase (`idle \| discovering \| loading`) ([SE-LOADING-FEEDBACK]) |
+| `selectionGeneration` | [state.ts](../../src/editors/vscode/src/state.ts) | Monotonic generation guarding solution selection (`pickAndLoad` / `load`) |
+| `fetchGeneration` | [state.ts](../../src/editors/vscode/src/state.ts) | Monotonic generation guarding async `workspaceSymbols` fetches against stale writes |
+| `solutionChoices` | [state.ts](../../src/editors/vscode/src/state.ts) | Discovered solutions rendered as tree choices when the picker is dismissed |
+| `loadProgress` | [state.ts](../../src/editors/vscode/src/state.ts) | Live per-language and per-project background load progress from `sharplsp/loadProgress` ([PERF-PROGRESSIVE-LOAD]) |
 | `sortOrder` | [state.ts](../../src/editors/vscode/src/state.ts) | Solution Explorer sort cycle |
 | `projectDependencies` | [project-deps-store.ts](../../src/editors/vscode/src/project-deps-store.ts) | Authoritative `Map<projectPath, ProjectDependencies>` state for PackageReferences and ProjectReferences; not memoization |
 
@@ -79,7 +86,12 @@ Implementation: [`tree.ts`](../../src/editors/vscode/src/tree.ts).
 
 - `symbolsState` → full rebuild
 - `sortOrder` → full rebuild
+- `nestNamespaces` → full rebuild
+- `loadPhase` → full rebuild
+- `loadProgress` → full rebuild (updates per-project spinners/descriptions reactively without replacing the tree)
 - `projectDependencies` → full rebuild
+
+`SharpLspStatusBar` ([status.ts](../../src/editors/vscode/src/status.ts)) and the Solution Explorer progress bar ([load-progress.ts](../../src/editors/vscode/src/load-progress.ts)) subscribe to `loadPhase` and `loadProgress` so background solution progress updates reactively and clears automatically when loading completes.
 
 The tree's Dependencies → Packages node reads `projectDependencies.value.get(projectPath)` and MUST NOT call `parseProjectDependencies` directly. Parsing and signal updates belong to the store's watcher, mtime-guard, and explicit rescan paths.
 

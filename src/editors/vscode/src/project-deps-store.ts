@@ -26,6 +26,7 @@ export const projectDependencies = new Signal<Map<string, deps.ProjectDependenci
 let watcher: vscode.FileSystemWatcher | undefined;
 let storeContext: vscode.ExtensionContext | undefined;
 let mtimeGuard: NodeJS.Timeout | undefined;
+let mtimeCheckPending: Promise<void> | undefined;
 const pending = new Map<string, NodeJS.Timeout>();
 const projectWatchers = new Map<string, vscode.Disposable>();
 const projectMtimes = new Map<string, number>();
@@ -36,9 +37,39 @@ export function initProjectDepsStore(context: vscode.ExtensionContext): void {
   startMtimeGuard(context);
   if (watcher !== undefined) return;
   watcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
-  context.subscriptions.push(watcher, ...followProjectFiles(watcher));
+  context.subscriptions.push(
+    watcher,
+    ...followProjectFiles(watcher),
+    new vscode.Disposable(() => {
+      disposeAllProjectWatchers();
+    }),
+  );
   log.traceInfo(`project-deps-store: watching ${WATCH_GLOB}`);
   for (const projectPath of projectDependencies.value.keys()) ensureProjectWatcher(projectPath);
+}
+
+/**
+ * Batch-track all project paths of a solution in ONE signal publish, preventing
+ * O(N^2) cascading tree rebuilds on large solutions ([SE-LOADING-FEEDBACK]).
+ */
+export function ensureAllTracked(projectPaths: readonly string[]): void {
+  const current = projectDependencies.value;
+  let next: Map<string, deps.ProjectDependencies> | undefined;
+  for (const projectPath of projectPaths) {
+    const absolute = resolvePath(projectPath);
+    ensureProjectWatcher(absolute);
+    if (current.has(absolute) || next?.has(absolute) === true) {
+      updateProjectMtime(absolute);
+      continue;
+    }
+    next ??= new Map(current);
+    next.set(absolute, deps.parseProjectDependencies(absolute));
+    updateProjectMtime(absolute);
+  }
+  if (next !== undefined) {
+    projectDependencies.value = next;
+    log.traceInfo(`project-deps-store: batch-tracked ${String(next.size)} projects`);
+  }
 }
 
 /**
@@ -77,7 +108,9 @@ export function refreshTracked(projectPath: string): deps.ProjectDependencies | 
 
 function startMtimeGuard(context: vscode.ExtensionContext): void {
   if (mtimeGuard !== undefined) return;
-  mtimeGuard = setInterval(checkTrackedProjectMtimes, MTIME_GUARD_MS);
+  mtimeGuard = setInterval(() => {
+    checkTrackedProjectMtimes();
+  }, MTIME_GUARD_MS);
   context.subscriptions.push(
     new vscode.Disposable(() => {
       if (mtimeGuard !== undefined) clearInterval(mtimeGuard);
@@ -86,8 +119,17 @@ function startMtimeGuard(context: vscode.ExtensionContext): void {
   );
 }
 
+function disposeAllProjectWatchers(): void {
+  for (const disposable of projectWatchers.values()) disposable.dispose();
+  projectWatchers.clear();
+}
+
 function ensureProjectWatcher(projectPath: string): void {
   if (storeContext === undefined || projectWatchers.has(projectPath)) return;
+  // Projects inside workspace folders are already covered by the single global
+  // WATCH_GLOB watcher + async mtimeGuard; skipping per-project FSWatchers avoids
+  // leaking 100+ OS file descriptors on large solutions.
+  if (vscode.workspace.getWorkspaceFolder(vscode.Uri.file(projectPath)) !== undefined) return;
   const projectWatcher = vscode.workspace.createFileSystemWatcher(
     new vscode.RelativePattern(directoryOf(projectPath), fileNameOf(projectPath)),
   );
@@ -97,7 +139,6 @@ function ensureProjectWatcher(projectPath: string): void {
     ...followProjectFiles(projectWatcher),
     ...(nodeWatcher !== undefined ? [nodeWatcher] : []),
   );
-  storeContext.subscriptions.push(subscription);
   projectWatchers.set(projectPath, subscription);
   log.traceInfo(`project-deps-store: watching tracked project ${projectPath}`);
 }
@@ -146,21 +187,41 @@ export function rescanAll(): void {
 }
 
 function checkTrackedProjectMtimes(): void {
-  for (const projectPath of projectDependencies.value.keys()) {
-    const current = readMtime(projectPath);
-    if (current === undefined) {
-      remove(projectPath);
-      continue;
-    }
-    const previous = projectMtimes.get(projectPath);
-    if (previous === undefined) {
-      projectMtimes.set(projectPath, current);
-      continue;
-    }
-    if (previous !== current) {
-      projectMtimes.set(projectPath, current);
-      schedule(projectPath);
-    }
+  if (mtimeCheckPending !== undefined || projectDependencies.value.size === 0) return;
+  const paths = [...projectDependencies.value.keys()];
+  const run = Promise.all(
+    paths.map(async (projectPath) => {
+      await checkProjectMtime(projectPath);
+    }),
+  ).then(() => {
+    if (mtimeCheckPending === run) mtimeCheckPending = undefined;
+  });
+  mtimeCheckPending = run;
+}
+
+async function checkProjectMtime(projectPath: string): Promise<void> {
+  const current = await readMtimeAsync(projectPath);
+  if (current === undefined) {
+    remove(projectPath);
+    return;
+  }
+  const previous = projectMtimes.get(projectPath);
+  if (previous === undefined) {
+    projectMtimes.set(projectPath, current);
+    return;
+  }
+  if (previous !== current) {
+    projectMtimes.set(projectPath, current);
+    schedule(projectPath);
+  }
+}
+
+async function readMtimeAsync(projectPath: string): Promise<number | undefined> {
+  try {
+    const stats = await fs.promises.stat(projectPath);
+    return stats.mtimeMs;
+  } catch {
+    return undefined;
   }
 }
 
@@ -279,12 +340,26 @@ function publish(absolute: string, parsed: deps.ProjectDependencies, verb: strin
 
 function remove(filePath: string): void {
   const absolute = resolvePath(filePath);
+  disposeProjectResources(absolute);
   if (!projectDependencies.value.has(absolute)) return;
   const next = new Map(projectDependencies.value);
   next.delete(absolute);
   projectMtimes.delete(absolute);
   projectDependencies.value = next;
   log.traceInfo(`project-deps-store: removed ${absolute}`);
+}
+
+function disposeProjectResources(absolute: string): void {
+  const activeWatcher = projectWatchers.get(absolute);
+  if (activeWatcher !== undefined) {
+    activeWatcher.dispose();
+    projectWatchers.delete(absolute);
+  }
+  const timer = pending.get(absolute);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    pending.delete(absolute);
+  }
 }
 
 /** Test-only: tear down the watcher so test suites can start fresh. */
@@ -297,8 +372,8 @@ export function resetForTests(): void {
   storeContext = undefined;
   if (mtimeGuard !== undefined) clearInterval(mtimeGuard);
   mtimeGuard = undefined;
-  for (const disposable of projectWatchers.values()) disposable.dispose();
-  projectWatchers.clear();
+  mtimeCheckPending = undefined;
+  disposeAllProjectWatchers();
   projectMtimes.clear();
   for (const timer of pending.values()) clearTimeout(timer);
   pending.clear();

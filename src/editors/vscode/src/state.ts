@@ -1,7 +1,26 @@
 import { State, type LanguageClient } from 'vscode-languageclient/node';
+import {
+  applyLoadProgress,
+  type LoadPhase,
+  type LoadProgressNotification,
+  type SolutionLoadProgress,
+} from './load-progress.js';
+import { samePath } from './paths';
 import { Signal } from './signals.js';
+import { type SolutionSelection } from './solution.js';
 import * as log from './log.js';
 import { getErrorMessage } from './utils.js';
+
+export type { LoadPhase, LoadProgressNotification, SolutionLoadProgress };
+
+// ── Server lifecycle state ──────────────────────────────────────
+
+export const enum ServerState {
+  Starting = 'starting',
+  Running = 'running',
+  Stopped = 'stopped',
+  Error = 'error',
+}
 
 // ── Sort order ──────────────────────────────────────────────────
 
@@ -71,20 +90,8 @@ export type SymbolsState =
   | { readonly kind: 'error'; readonly message: string };
 
 // ── Load-phase feedback ───────────────────────────────────────────
-
-/**
- * What the solution-loading pipeline is currently doing.
- *
- * `discovering`: the workspace scan for .sln/.slnx files is running.
- * `loading`: a specific solution is being loaded (sidecar reload + workspace
- * symbols walk). `idle`: nothing in flight. The Solution Explorer subscribes
- * to this and renders a spinner node instead of staying blank
- * ([SE-LOADING-FEEDBACK]).
- */
-export type LoadPhase =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'discovering' }
-  | { readonly kind: 'loading'; readonly solutionPath: string };
+// `LoadPhase` and `SolutionLoadProgress` live in `./load-progress.ts`
+// ([SE-LOADING-FEEDBACK], [PERF-PROGRESSIVE-LOAD]) and are re-exported above.
 
 // ── Centralized reactive state ──────────────────────────────────
 
@@ -96,6 +103,9 @@ export const client = new Signal<LanguageClient | undefined>(undefined);
 
 /** Whether that client's server is Running: what serves the tree and test locations. */
 export const serverRunning = new Signal<boolean>(false);
+
+/** Centralized server lifecycle state rendered by the status bar ([VSCODE-REACTIVITY-STATE]). */
+export const serverState = new Signal<ServerState>(ServerState.Starting);
 
 /** Path to the currently loaded solution file. */
 export const solutionPath = new Signal<string | undefined>(undefined);
@@ -125,6 +135,32 @@ export const symbolsState = new Signal<SymbolsState>({ kind: 'empty' });
 
 /** What the solution-loading pipeline is currently doing. */
 export const loadPhase = new Signal<LoadPhase>({ kind: 'idle' });
+
+/** Monotonic generation guarding solution selection (`pickAndLoad` / `load`). */
+export const selectionGeneration = new Signal<number>(0);
+
+/** Monotonic generation guarding async `workspaceSymbols` fetches ([VSCODE-REACTIVITY-STATE]). */
+export const fetchGeneration = new Signal<number>(0);
+
+/** Discovered solutions shown as tree rows when the picker is dismissed ([SE-SOLUTION]). */
+export const solutionChoices = new Signal<readonly SolutionSelection[]>([]);
+
+/** Per-language and per-project background load progress ([PERF-PROGRESSIVE-LOAD]). */
+export const loadProgress = new Signal<SolutionLoadProgress | undefined>(undefined);
+
+/** Advance the centralized solution-selection generation and return the new token. */
+export function nextSelectionGeneration(): number {
+  const next = selectionGeneration.peek() + 1;
+  selectionGeneration.value = next;
+  return next;
+}
+
+/** Advance the centralized symbol-fetch generation and return the new token. */
+export function nextFetchGeneration(): number {
+  const next = fetchGeneration.peek() + 1;
+  fetchGeneration.value = next;
+  return next;
+}
 
 // ── Actions ─────────────────────────────────────────────────────
 
@@ -167,9 +203,57 @@ export function endLoadPhase(phase: LoadPhase): void {
   }
 }
 
+/** Apply one `sharplsp/loadProgress` notification to reactive state, dropping stale solutions. */
+export function recordLoadProgress(event: LoadProgressNotification): void {
+  const active = solutionPath.value;
+  if (
+    active !== undefined &&
+    event.solutionPath.length > 0 &&
+    !samePath(active, event.solutionPath)
+  ) {
+    log.traceInfo(`Ignoring stale loadProgress for ${event.solutionPath} (active=${active})`);
+    return;
+  }
+  const previous = loadProgress.value;
+  const updated = applyLoadProgress(previous, event);
+  if (updated === previous) {
+    loadProgress.notify();
+  } else {
+    loadProgress.value = updated;
+  }
+  log.traceInfo(
+    `Load progress: ${event.language} ${event.phase} ${String(event.done)}/${String(event.total)}` +
+      (event.project !== undefined ? ` (${event.project})` : ''),
+  );
+}
+
+/** Clear any active background load progress (e.g. on server stop or switch). */
+export function clearLoadProgress(): void {
+  loadProgress.value = undefined;
+}
+
+/** Prepare state before loading `solutionFilePath`: drop stale state only when switching solutions. */
+export function prepareSolutionSwitch(solutionFilePath: string): void {
+  solutionChoices.value = [];
+  const previous = solutionPath.value;
+  if (previous !== undefined && !samePath(previous, solutionFilePath)) {
+    nextFetchGeneration();
+    symbolsState.value = { kind: 'empty' };
+  }
+  const currentProgress = loadProgress.value;
+  if (
+    currentProgress !== undefined &&
+    currentProgress.solutionPath.length > 0 &&
+    !samePath(currentProgress.solutionPath, solutionFilePath)
+  ) {
+    loadProgress.value = undefined;
+  }
+}
+
 /** Load a solution file path and fetch workspace symbols. */
 export async function loadSolution(solutionFilePath: string): Promise<void> {
   log.traceInfo(`Loading solution into state: ${solutionFilePath}`);
+  prepareSolutionSwitch(solutionFilePath);
   const phase = beginLoading(solutionFilePath);
   try {
     solutionPath.value = solutionFilePath;
@@ -182,13 +266,18 @@ export async function loadSolution(solutionFilePath: string): Promise<void> {
 /** Clear all solution state. */
 export function clear(): void {
   log.traceInfo('Clearing solution state');
+  nextSelectionGeneration();
+  nextFetchGeneration();
   solutionPath.value = undefined;
+  solutionChoices.value = [];
   symbolsState.value = { kind: 'empty' };
   loadPhase.value = { kind: 'idle' };
+  loadProgress.value = undefined;
 }
 
 /** Refresh workspace symbols from the LSP server. */
 export async function refresh(): Promise<void> {
+  const generation = nextFetchGeneration();
   const lsp = client.value;
   const solution = solutionPath.value;
   if (lsp === undefined || solution === undefined) {
@@ -198,21 +287,39 @@ export async function refresh(): Promise<void> {
   }
 
   log.traceInfo(`Refreshing workspace symbols for ${solution}`);
-  await fetchWithRetry(lsp, solution);
+  await fetchWithRetry(lsp, solution, generation);
 }
 
 // ── Internal ────────────────────────────────────────────────────
 
-async function fetchWithRetry(lsp: LanguageClient, solution: string): Promise<void> {
+function isCurrentFetch(generation: number, solution: string): boolean {
+  const active = solutionPath.value;
+  return (
+    generation === fetchGeneration.peek() && active !== undefined && samePath(active, solution)
+  );
+}
+
+async function fetchWithRetry(
+  lsp: LanguageClient,
+  solution: string,
+  generation: number,
+): Promise<void> {
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    if (await tryFetch(lsp, solution, attempt)) return;
+    if (!isCurrentFetch(generation, solution)) return;
+    if (await tryFetch(lsp, solution, attempt, generation)) return;
     if (attempt < MAX_RETRIES) await delay(RETRY_DELAY_MS);
   }
+  if (!isCurrentFetch(generation, solution)) return;
   log.info('All workspace symbol retries exhausted');
   symbolsState.value = { kind: 'error', message: 'All retries exhausted' };
 }
 
-async function tryFetch(lsp: LanguageClient, solution: string, attempt: number): Promise<boolean> {
+async function tryFetch(
+  lsp: LanguageClient,
+  solution: string,
+  attempt: number,
+  generation: number,
+): Promise<boolean> {
   if (lsp.state !== State.Running) {
     log.traceInfo(
       `LSP not running (state=${String(lsp.state)}), ` +
@@ -225,11 +332,15 @@ async function tryFetch(lsp: LanguageClient, solution: string, attempt: number):
     const response = await lsp.sendRequest<WorkspaceSymbolsResponse>('sharplsp/workspaceSymbols', {
       solution,
     });
+    if (!isCurrentFetch(generation, solution)) {
+      log.traceInfo(`Discarding stale workspaceSymbols response for ${solution}`);
+      return true;
+    }
     logSymbolCounts(response);
     symbolsState.value = { kind: 'loaded', response };
     return true;
   } catch (err: unknown) {
-    return handleFetchError(err, attempt);
+    return isCurrentFetch(generation, solution) ? handleFetchError(err, attempt) : true;
   }
 }
 

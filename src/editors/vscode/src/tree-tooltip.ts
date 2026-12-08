@@ -1,4 +1,6 @@
 import { MarkdownString } from 'vscode';
+import { projectLoadStateFor, type ProjectLoadState } from './load-progress.js';
+import * as state from './state.js';
 import { type ExplorerNode } from './tree-nodes.js';
 
 // ── Tooltip ──────────────────────────────────────────────────────
@@ -22,20 +24,34 @@ export const SYMBOL_CONTEXT_VALUES: Record<string, string> = {
 };
 
 /**
- * Build a tooltip for non-symbol nodes (NuGet packages, project refs).
+ * Build a tooltip for non-symbol nodes (projects, NuGet packages, project refs).
  * Symbol nodes use the LSP hover provider (same as code editor hover).
  */
 export function buildNonSymbolTooltip(node: ExplorerNode): MarkdownString | undefined {
   const nodeType: string = node.nodeType;
-
+  if (nodeType === 'project') return buildProjectTooltip(node);
   if (nodeType === 'nugetPackage') {
     const version = typeof node.description === 'string' ? node.description : '';
     return new MarkdownString(`**NuGet Package**\n\n\`${node.sortName}\` ${version}`);
   }
-
   if (nodeType === 'projectRef') {
     return new MarkdownString(`**Project Reference**\n\n\`${node.sortName}\``);
   }
-
   return undefined;
+}
+
+function buildProjectTooltip(node: ExplorerNode): MarkdownString | undefined {
+  if (node.projectFilePath === undefined) return undefined;
+  const loadState = projectLoadStateFor(state.loadProgress.value, node.projectFilePath);
+  if (loadState === undefined || loadState.phase === 'loaded') return undefined;
+  return formatProjectLoadTooltip(loadState);
+}
+
+function formatProjectLoadTooltip(loadState: ProjectLoadState): MarkdownString {
+  if (loadState.phase === 'failed') {
+    const detail = loadState.message !== undefined ? `\n\n${loadState.message}` : '';
+    return new MarkdownString(`**Project load failed** — \`${loadState.name}\`${detail}`);
+  }
+  const verb = loadState.phase === 'restoring' ? 'Restoring packages' : 'Loading project';
+  return new MarkdownString(`**${verb}…** — \`${loadState.name}\``);
 }

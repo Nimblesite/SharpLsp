@@ -25,6 +25,7 @@ import * as sharedState from './state.js';
 import { registerEditorNavigation } from './editor-navigation.js';
 import { registerExplorerCommands } from './explorer-commands.js';
 import { type SolutionLoaderDeps, solutionLoader } from './solution-load.js';
+import { wireLoadProgressBar } from './load-progress.js';
 import * as log from './log.js';
 import { registerProfiler, type SharpLspProfiler } from './profiler-host.js';
 import { SharpLspStatusBar, ServerState } from './status.js';
@@ -66,6 +67,8 @@ export interface SharpLspExtensionApi {
   readonly targetFrameworkStatus?: TargetFrameworkStatus;
   /** The interactive tutorial's progress and panel ([TUTORIAL-TESTING]). */
   readonly tutorial?: TutorialApi;
+  /** The live SharpLsp status bar item ([SE-LOADING-FEEDBACK]). */
+  readonly statusBar?: SharpLspStatusBar;
 }
 
 let lspClient: LanguageClient | undefined;
@@ -204,6 +207,7 @@ async function activateInner(context: ExtensionContext): Promise<SharpLspExtensi
     logUri: context.logUri,
     targetFrameworkStatus: features.targetFrameworks.status,
     tutorial: features.tutorial,
+    statusBar,
   };
 }
 
@@ -220,7 +224,11 @@ function createSolutionExplorer(context: ExtensionContext): {
     treeDataProvider: provider,
     showCollapseAll: true,
   });
-  context.subscriptions.push(solutionTreeView);
+  context.subscriptions.push(
+    provider,
+    solutionTreeView,
+    wireLoadProgressBar(sharedState.loadPhase, sharedState.loadProgress),
+  );
   wireActiveEditorReveal(context, solutionTreeView, provider);
   wireFsProjectContext(solutionTreeView);
   log.info('step 7: initSortContext');

@@ -6,45 +6,52 @@ Performance targets and benchmarking.
 
 - [ ] Performance optimization pass (memory budgets, cache eviction, lazy loading)
 
-## Progressive Solution Load [PERF-PROGRESSIVE-LOAD]
+## Progressive Solution Load ([PERF-PROGRESSIVE-LOAD])
 
-GitHub #563. Opening a solution currently blocks until every project is restored and
-evaluated (30-110 s for TestFixtures.sln from the repo folder), and the Solution
-Explorer shows one spinner until all of it ends ([SE-LOADING-FEEDBACK]). A load MUST be
-progressive: each project appears and becomes usable the moment it is loaded, and the
-user never waits on projects they are not looking at.
+GitHub #563. Opening a solution previously blocked until every project restored and
+evaluated (30-110 s for TestFixtures.sln from the repo folder, and >10 GiB RSS abort on
+104-project solutions), while the Solution Explorer sat behind a single spinner until all
+of it ended ([SE-LOADING-FEEDBACK]). Solution loading now runs progressively in the
+background with bounded concurrency, explorer read-ahead, live progress streaming, and a
+responsive editor UI.
 
-- [ ] F# sidecar opens the selected or configured solution first and never the
-      recursive folder glob while a solution is selected (today it restores and loads
-      all 33 `.fsproj` under the repo before TestFixtures.sln). Done for a configured
-      `csharp.solution_path`: both compilers open it — `selected_solution_open.rs`. Still
-      open for a solution the client picks after start: opening nothing until the pick
-      broke everything that loads without one (122 VS Code suite failures), so it needs
-      the progressive load below first
+- [x] F# and C# sidecars open the configured (`csharp.solution_path`), remembered
+      (`initializationOptions.solutionPath`), or user-picked solution directly without
+      running a recursive folder glob over unrelated projects — `selected_solution_open.rs`,
+      `progressive_load.rs`
 - [x] Restore skips projects whose restore succeeded and whose inputs are unchanged: a
       digest of the graph's bytes and its restore output proves an SDK-evaluated graph
-      current ([DIAG-RESTORE]). This repo's own projects were restored on every open because
-      the root `Directory.Build.props` imports through `$(MSBuildThisFileDirectory)` —
-      `WorkspaceRestoreDigestTests`
-- [x] Restore projects concurrently (bounded: 2-4 SDK restores at once), not one after another;
-      the first failure is reported in project order and never abandons the rest —
-      `WorkspaceRestoreConcurrencyTests`. Evaluation: F# already loads projects with
-      `Task.WhenAll`; Roslyn's `MSBuildWorkspace` evaluates its own solution
+      current ([DIAG-RESTORE]) — `WorkspaceRestoreDigestTests`
+- [x] Restore and F# project evaluation run with bounded concurrency (2–4 SDK restores /
+      `SemaphoreSlim(clamp(cpu, 2, 4))` F# evaluations), keeping 100+ project RSS bounded —
+      `WorkspaceRestoreConcurrencyTests`, `FSharpWorkspaceLoading.fs`
+- [x] Explorer read-ahead + coalescing off-loop worker (`explorer_cache.rs`,
+      `workspace_symbols/worker.rs`) and off-loop compiler editor queries (`semantic/requests/editor.rs`)
+      plus syntax F# outline while loading (`dispatch.rs`) keep the editor responsive during load
+- [x] Sidecars stream per-project `restoring`/`loaded` steps (stamped with their open target
+      and flushed before `workspace/open` answers) and the host emits terminal `ready`/`failed`
+      via `sharplsp/loadProgress` — `load_progress_tests.rs`, `LoadProgressEndToEndTests.cs`
+- [x] Solution Explorer renders progressive project nodes, per-project spinners, view-title
+      progress bar, status bar progress, batched `projectDeps`, and prompt `Loading solution…`
+      hover without sitting behind a solution-wide spinner ([SE-LOADING-FEEDBACK], [HOVER-ERRORS]) —
+      `progressive-solution-load.test.ts`
+- [x] One open per solution (redundant reopens of the already-held solution are skipped) and
+      0 unrelated projects restored outside the selected solution — `progressive_load.rs`
 - [ ] Order the load: the project owning the active editor first, then its
-      references, then the rest of the solution
-- [ ] Sidecars stream per-project progress to the host (`$/progress`-style
-      notification: project loaded, failed, restoring), and the host forwards it
-- [ ] Solution Explorer adds each project node as its load completes. A project
-      still loading shows its own spinner; the tree never sits behind one solution-wide
-      spinner. Update [SE-LOADING-FEEDBACK] in SOLUTION-EXPLORER-SPEC.md first
-- [ ] Features (hover, definition, diagnostics) answer for a loaded project while
-      other projects are still loading; a request for a not-yet-loaded project says so
-      instead of hanging
-- [ ] One F# open per session, not 2-3 consecutive reopens
-- [ ] E2E test: open TestFixtures.sln from a folder containing other `.fsproj` files.
-      Assert that the first project node and the first hover arrive before the last
-      project loads, that nothing outside the solution is restored, and that a second
-      open restores nothing
+      references, then the rest of the solution (follow-up optimization)
+
+### Progressive Load Benchmarks (macOS arm64, .NET SDK 11.0.100, net10.0)
+
+| Fixture | Build / Run | Outline round trip | Full selected open | Peak RSS | Unrelated projects restored |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 24 projects (12 F# + 12 C#) + 12 unrelated F# | Published v0.39.1 (cold) | 17.312 s | 22.437 s | — | 12 |
+| 24 projects (12 F# + 12 C#) + 12 unrelated F# | Published v0.39.1 (warm) | 10.478 s | 16.081 s | — | 0 |
+| 24 projects (12 F# + 12 C#) + 12 unrelated F# | Baseline `a0fafa2` (cold) | 13.455 s | 20.321 s | — | 12 |
+| 24 projects (12 F# + 12 C#) + 12 unrelated F# | `#563` integrated (cold) | 0.391 s | 11.130 s | 1,793 MiB | 0 |
+| 24 projects (12 F# + 12 C#) + 12 unrelated F# | `#563` integrated (warm) | 0.312 s | 7.769 s | 1,245 MiB | 0 |
+| 104 projects (mixed) | Published v0.39.1 (cold) | aborted (no answer) | aborted at 25.230 s | >10 GiB (10,312 MiB) | — |
+| 104 projects (mixed) | `#563` integrated (cold) | 0.770 s | 45.878 s | 1,942 MiB | 0 |
+| 104 projects × 3 switches (1 host) | `#563` integrated | — | — | 1,620 MiB peak; settled 496→468→462 MiB | 0 |
 
 ## Latency Targets
 

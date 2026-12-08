@@ -6,6 +6,11 @@
 import { Position, Range, ThemeColor, ThemeIcon, TreeItemCollapsibleState, Uri } from 'vscode';
 import { CMD_OPEN_SOLUTION } from './constants.js';
 import type * as deps from './dependencies.js';
+import {
+  projectLoadStateFor,
+  type ProjectLoadState,
+  type SolutionLoadProgress,
+} from './load-progress.js';
 import { fileNameOf } from './paths';
 import * as projectDeps from './project-deps-store.js';
 import { type SolutionSelection } from './solution.js';
@@ -27,14 +32,12 @@ export function buildTree(
   response: WorkspaceSymbolsResponse,
   order: SortOrder,
   nest: boolean,
+  progress?: SolutionLoadProgress,
 ): ExplorerNode[] {
-  const name = fileNameOf(solutionPath);
-  const node = new ExplorerNode(name, NodeType.Solution, TreeItemCollapsibleState.Expanded);
-  node.iconPath = new ThemeIcon('package', new ThemeColor('terminal.ansiGreen'));
-  node.sortName = name;
-  node.contextValue = 'solution';
-  node.projectFilePath = solutionPath;
-  node.children = response.projects.map((project) => buildProjectNode(project, nest));
+  // Batch-track all project files in one signal publish to avoid O(N^2) tree rebuilds.
+  projectDeps.ensureAllTracked(response.projects.map((project) => project.path));
+  const node = makeSolutionNode(solutionPath);
+  node.children = response.projects.map((project) => buildProjectNode(project, nest, progress));
   for (const project of node.children) {
     // Wire the project → solution link so TreeView.reveal can walk a complete
     // parent chain from any file node up to the root (issue #118).
@@ -44,14 +47,63 @@ export function buildTree(
   return [node];
 }
 
-function buildProjectNode(project: ProjectNode, nest: boolean): ExplorerNode {
-  const file = fileNameOf(project.path);
-  const label = `${project.name} (${file})`;
-  const node = new ExplorerNode(label, NodeType.Project, TreeItemCollapsibleState.Expanded);
-  node.iconPath = new ThemeIcon('project', new ThemeColor('terminal.ansiCyan'));
+/**
+ * Progressive tree shown when `sharplsp/loadProgress` names projects before
+ * `sharplsp/workspaceSymbols` returns, so the explorer shows each project with
+ * its own spinner instead of a single solution-wide spinner ([SE-LOADING-FEEDBACK]).
+ */
+export function buildProgressiveTree(
+  solutionPath: string,
+  progress: SolutionLoadProgress,
+): ExplorerNode[] {
+  const node = makeSolutionNode(solutionPath);
+  node.children = [...progress.projects.values()].map((project) =>
+    buildProgressiveProjectNode(project, node),
+  );
+  return [node];
+}
+
+function makeSolutionNode(solutionPath: string): ExplorerNode {
+  const name = fileNameOf(solutionPath);
+  const node = new ExplorerNode(name, NodeType.Solution, TreeItemCollapsibleState.Expanded);
+  node.iconPath = new ThemeIcon('package', new ThemeColor('terminal.ansiGreen'));
+  node.sortName = name;
+  node.contextValue = 'solution';
+  node.projectFilePath = solutionPath;
+  return node;
+}
+
+function buildProgressiveProjectNode(
+  project: ProjectLoadState,
+  parent: ExplorerNode,
+): ExplorerNode {
+  const label = `${project.name} (${fileNameOf(project.path)})`;
+  const node = new ExplorerNode(label, NodeType.Project, TreeItemCollapsibleState.None);
   node.sortName = project.name;
   node.contextValue = 'project';
   node.projectFilePath = project.path;
+  node.parent = parent;
+  node.command = {
+    title: 'Open Project File',
+    command: 'vscode.open',
+    arguments: [Uri.file(project.path)],
+  };
+  applyProjectLoadState(node, project);
+  return node;
+}
+
+function buildProjectNode(
+  project: ProjectNode,
+  nest: boolean,
+  progress: SolutionLoadProgress | undefined,
+): ExplorerNode {
+  const file = fileNameOf(project.path);
+  const label = `${project.name} (${file})`;
+  const node = new ExplorerNode(label, NodeType.Project, TreeItemCollapsibleState.Expanded);
+  node.sortName = project.name;
+  node.contextValue = 'project';
+  node.projectFilePath = project.path;
+  applyProjectLoadState(node, projectLoadStateFor(progress, project.path));
   const depFolder = buildDependencyFolder(project.path);
   const symbols = groupByNamespace(project.symbols, nest);
   node.children = depFolder !== undefined ? [depFolder, ...symbols] : symbols;
@@ -61,6 +113,43 @@ function buildProjectNode(project: ProjectNode, nest: boolean): ExplorerNode {
     child.parent = node;
   }
   return node;
+}
+
+/**
+ * Apply live `loadState` icon and description onto a project row. Returns true
+ * when the visible icon or description actually changed so callers only fire
+ * granular `onDidChangeTreeData(projectNode)` updates ([SE-LOADING-FEEDBACK]).
+ */
+export function applyProjectLoadState(
+  node: ExplorerNode,
+  loadState: ProjectLoadState | undefined,
+): boolean {
+  const prevIcon = node.iconPath instanceof ThemeIcon ? node.iconPath.id : '';
+  const prevDesc = typeof node.description === 'string' ? node.description : '';
+  const { icon, desc } = projectLoadVisual(loadState);
+  if (prevIcon === icon.id && prevDesc === desc) return false;
+  node.iconPath = icon;
+  node.description = desc;
+  return true;
+}
+
+function projectLoadVisual(loadState: ProjectLoadState | undefined): {
+  icon: ThemeIcon;
+  desc: string;
+} {
+  if (loadState === undefined || loadState.phase === 'loaded' || loadState.phase === 'ready') {
+    return { icon: new ThemeIcon('project', new ThemeColor('terminal.ansiCyan')), desc: '' };
+  }
+  if (loadState.phase === 'failed') {
+    return {
+      icon: new ThemeIcon('warning', new ThemeColor('list.warningForeground')),
+      desc: 'load failed',
+    };
+  }
+  return {
+    icon: new ThemeIcon('loading~spin'),
+    desc: loadState.phase === 'restoring' ? 'restoring…' : 'loading…',
+  };
 }
 
 function buildDependencyFolder(projectPath: string): ExplorerNode | undefined {

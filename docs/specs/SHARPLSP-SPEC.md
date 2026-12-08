@@ -184,7 +184,7 @@ The host resolves the setting and sends the **solution file** rather than the ro
 
 When the C# `workspace/open` fails, the host shows a `window/showMessage` error (type 1) carrying the sidecar's reason. For a root that discovery refuses to guess for, that reason names every competing solution and `csharp.solution_path`. A client that settles the choice itself declares `initializationOptions.solutionPicker: true`, as VS Code does, and is shown no such error: its picker is the selection flow.
 
-**What opens before any document.** A configured `csharp.solution_path` is opened by both compilers, so the F# compiler loads that solution's projects and never every project under the folder; a project outside it is not restored or loaded on the user's behalf ([PERF-PROGRESSIVE-LOAD]). Without one, each compiler is opened the root: discovery for C#, every project beneath it for F#. A `sharplsp/loadSolution` that is a compiler's first successful open starts that compiler's health monitor and warm-up, as an eager open does.
+**What opens before any document.** A configured `csharp.solution_path` is opened by both compilers, so the F# compiler loads that solution's projects and never every project under the folder; a project outside it is not restored or loaded on the user's behalf ([PERF-PROGRESSIVE-LOAD]). When `csharp.solution_path` is unset, a client may supply `initializationOptions.solutionPath` (for example, the solution the workspace last opened): when it names an existing file, both compilers open that exact solution on startup without scanning or restoring the folder root. A client declaring `initializationOptions.solutionPicker: true` with neither a configured nor a remembered solution settles the choice via its picker and `sharplsp/loadSolution`, so startup does not run a recursive F# folder-glob restore of unrelated projects outside the chosen solution. Without `solutionPicker` or an explicit solution, each compiler opens the root: discovery for C#, every project beneath it for F#. A `sharplsp/loadSolution` that is a compiler's first successful open starts that compiler's health monitor and warm-up, as an eager open does.
 
 A reopen after a failed first open starts the sidecar's health monitor, which runs at most once per sidecar.
 
@@ -864,6 +864,42 @@ source text (GitHub #389).
 | Memory (large solution, ~2M LOC) | <3GB Rust + <5GB sidecar | Resident set size under steady state |
 | Incremental re-parse on keystroke | <1ms | tree-sitter incremental parse time |
 | Sidecar crash recovery | <3 seconds | Time from crash detection to restored functionality |
+
+### [PERF-PROGRESSIVE-LOAD] Progressive Background Solution Loading
+
+Opening a solution MUST happen in the background and MUST NEVER freeze the editor UI or block unrelated requests while projects restore and evaluate (GitHub #563).
+
+- **Non-blocking host request loop and explorer worker:** `sharplsp/workspaceSymbols`, `solution/read`, `project/compileItems`, compiler editor queries (`completion`, `inlayHint`, `semanticTokens`, `signatureHelp`), and sidecar `workspace/open` MUST NOT block the host's main LSP dispatch loop. `sharplsp/workspaceSymbols` is answered by ONE dedicated worker thread (`src/sharplsp/src/workspace_symbols/worker.rs`); requests queued behind a slow answer are coalesced so one walk per solution answers every waiting request. Syntax features (`textDocument/didChange`, folding, selection ranges, C# and F# syntax outlines) stay responsive immediately while compilers load.
+- **Explorer read-ahead cache:** Before each compiler's `workspace/open`, the host reads the solution model (`solution/read`), each F# project's Compile items (`project/compileItems`), and all F# files' symbols (`textDocument/documentSymbols`, one batched request parsed in parallel) into the explorer cache (`src/sharplsp/src/explorer_cache.rs`). Entries are keyed by `paths::comparison_key` and stamped by file mtime and length (open buffers by content hash; projects by the project file plus every `Directory.Build.props`, `Directory.Build.targets`, and `Directory.Packages.props` above it). Choosing another solution empties the cache.
+- **No wasted folder-root open:** When `csharp.solution_path` is configured or the client supplies `initializationOptions.solutionPath` (remembered workspace solution or sole root solution), both sidecars open that exact solution once on startup without globbing or restoring unrelated projects under the workspace root ([SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]). A subsequent `sharplsp/loadSolution` for the same solution does not re-run a redundant open.
+- **Bounded concurrent restore and evaluation:** Independent projects restore concurrently (bounded 2–4 at once) and skip restore when their input digest matches ([DIAG-RESTORE]). F# design-time project evaluation is bounded (`SemaphoreSlim`, 2–4 concurrent evaluations) so large 100+ project solutions stay within strict RSS bounds.
+- **Responsive hover while loading:** While a solution is loading, VS Code's hover middleware promptly returns a Markdown hover reading `Loading solution…` (with live phase/counts when available) for documents whose language sidecar has not yet emitted terminal `ready`/`failed`, instead of waiting behind `workspace/open`; once that language signals `ready`, normal semantic hover runs ([HOVER-ERRORS]).
+- **Structured progress notifications (`sharplsp/loadProgress`):** Sidecars stream per-project load steps to the host, and the host forwards them to clients via the `sharplsp/loadProgress` LSP notification:
+
+```json
+{
+  "solutionPath": "/absolute/path/to/Solution.sln",
+  "language": "csharp",
+  "phase": "restoring",
+  "project": "/absolute/path/to/Project.csproj",
+  "done": 1,
+  "total": 10
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `solutionPath` | `string` | Target of the `workspace/open` that produced the step (stamped by the sidecar from the open payload, MessagePack `Key(4)` `Target` on `LoadProgressEvent`; matched via each tier's centralized path module, [SHARPLSP-ARCHITECTURE-PATHS]). May be a project, folder, or file for lazy/single-file opens — clients MUST ignore steps whose `solutionPath` does not match their current solution |
+| `language` | `"csharp" \| "fsharp"` | Compiler sidecar reporting progress; mixed solutions aggregate `done` and `total` across active languages |
+| `phase` | `"restoring" \| "loaded" \| "ready" \| "failed"` (`"loading"` reserved, not sent) | Per-project wire steps: `"restoring"` (`done` = projects restored so far, `total` = projects to restore including references) and `"loaded"` (`done` = projects loaded, `total` = the language's projects, counting a multi-targeting project once). Per-language terminal events: `"ready"` or `"failed"` (no `project`, `done`, or `total`) |
+| `project` | `string?` | Absolute path to the `.csproj`/`.fsproj` for per-project steps (`"restoring"`, `"loaded"`); omitted on terminal language events (`"ready"`, `"failed"`) |
+| `done` | `number?` | Completed project count for `"restoring"` or `"loaded"`; omitted on terminal `"ready"` / `"failed"` events |
+| `total` | `number?` | Total project count for `"restoring"` or `"loaded"`; omitted on terminal `"ready"` / `"failed"` events |
+| `message` | `string?` | Reserved, not sent by host/sidecars today (clients may display it if present on future `"failed"` events) |
+
+Sidecars await and flush every progress notification before `workspace/open` answers, so no per-project step arrives after that language's terminal `"ready"`. Every started language load MUST conclude with a terminal language-level notification (`"ready"` or `"failed"`, omitting `project`, `done`, and `total`) so client progress bars and per-project spinners can never remain stuck. Stale notifications or delayed `sharplsp/workspaceSymbols` responses from a superseded solution MUST be ignored when the user switches solutions mid-load. Editor UX requirements for Solution Explorer and progress bars live in [SE-LOADING-FEEDBACK].
+
+**Tests:** `src/sharplsp/tests/e2e_modules/progressive_load.rs`, `src/sharplsp/src/load_progress_tests.rs`, `src/sidecars/SharpLsp.Sidecar.Common.Tests/LoadProgressEndToEndTests.cs`, and `src/editors/vscode/src/test/suite/progressive-solution-load.test.ts`.
 
 ## [SHARPLSP-PLAN] Implementation Plan
 

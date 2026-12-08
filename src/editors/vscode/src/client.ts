@@ -1,6 +1,14 @@
-import { joinPath } from './paths';
+import { joinPath, samePath } from './paths';
 import * as fs from 'node:fs';
-import { type ExtensionContext, window, workspace } from 'vscode';
+import {
+  type Disposable,
+  type ExtensionContext,
+  Hover,
+  MarkdownString,
+  type Memento,
+  window,
+  workspace,
+} from 'vscode';
 import {
   CloseAction,
   ErrorAction,
@@ -12,6 +20,7 @@ import {
   LanguageClient,
   type LanguageClientOptions,
   type Message,
+  type Middleware,
   type ServerOptions,
   TransportKind,
   State,
@@ -28,6 +37,12 @@ import { createAnsiStrippingChannel } from './output-filter.js';
 import { serverStdioOptions } from './server-stderr.js';
 import { createCodeActionFailureMiddleware } from './code-action-failures.js';
 import { detectRuntimePlatform } from './platform.js';
+import {
+  loadingHoverMessage,
+  type LoadProgressNotification,
+  parseLoadProgressNotification,
+} from './load-progress.js';
+import { buildInitializationOptions, resolveInitialSolutionPath } from './solution-load.js';
 import * as state from './state.js';
 import { wireBuildDiscovery } from './test-builds.js';
 import { type SharpLspStatusBar, ServerState } from './status.js';
@@ -133,10 +148,9 @@ export async function start(
   // projections only once requests flow through it. [RAZOR-FEATURES-HTML]
   const razorHtml = createRazorHtml(serverProjection(() => client));
 
-  const initializationOptions =
-    templateExts.length > 0
-      ? { solutionPicker: true, sharplsp: { templates: { extensions: [...templateExts] } } }
-      : { solutionPicker: true };
+  const memory: Memento | undefined = context.workspaceState;
+  const initialSolution = resolveInitialSolutionPath(memory);
+  const initializationOptions = buildInitializationOptions(templateExts, initialSolution);
 
   const clientOptions: LanguageClientOptions = {
     documentSelector,
@@ -170,6 +184,7 @@ export async function start(
     middleware: {
       ...openSync.middleware,
       ...razorHtml.middleware,
+      provideHover: withLoadingHover(razorHtml.middleware.provideHover),
       // A failed code action must tell the user it failed, exactly once.
       // [REFACTOR-NEVER-SILENT]
       ...createCodeActionFailureMiddleware(),
@@ -181,18 +196,62 @@ export async function start(
 
   wireClientState(client, statusBar, openSync, context);
   const buildDiscovery = wireBuildDiscovery(client);
+  const loadProgressSub = wireLoadProgressNotifications(client);
 
   statusBar.setState(ServerState.Starting);
   try {
     await client.start();
   } catch (error: unknown) {
     buildDiscovery.dispose();
+    loadProgressSub.dispose();
     // A server that never started serves no projections. [RAZOR-FEATURES-HTML]
     razorHtml.provider.dispose();
     throw error;
   }
-  context.subscriptions.push(buildDiscovery, razorHtml.provider);
+  context.subscriptions.push(buildDiscovery, loadProgressSub, razorHtml.provider);
   return client;
+}
+
+/** Prompt non-blocking hover notice while the document's language sidecar is loading ([PERF-PROGRESSIVE-LOAD]). */
+function withLoadingHover(
+  inner: Middleware['provideHover'],
+): NonNullable<Middleware['provideHover']> {
+  return async (document, position, token, next) => {
+    if (document.lineAt(position.line).text.trim().length > 0) {
+      const notice = loadingHoverMessage(
+        state.loadPhase.peek(),
+        state.loadProgress.peek(),
+        document.languageId,
+      );
+      if (notice !== undefined) {
+        return new Hover(new MarkdownString(notice));
+      }
+    }
+    return inner !== undefined
+      ? await inner(document, position, token, next)
+      : await next(document, position, token);
+  };
+}
+
+/** Subscribe to host `sharplsp/loadProgress` notifications ([PERF-PROGRESSIVE-LOAD]). */
+function wireLoadProgressNotifications(client: LanguageClient): Disposable {
+  return client.onNotification('sharplsp/loadProgress', (raw: unknown) => {
+    const event = parseLoadProgressNotification(raw);
+    if (event === undefined) return;
+    state.recordLoadProgress(event);
+    if (shouldRefreshAfterLoad(event)) {
+      void state.refresh();
+    }
+  });
+}
+
+function shouldRefreshAfterLoad(event: LoadProgressNotification): boolean {
+  if (event.language !== 'fsharp' || event.phase !== 'ready') return false;
+  const active = state.solutionPath.value;
+  return (
+    active !== undefined &&
+    (event.solutionPath.length === 0 || samePath(active, event.solutionPath))
+  );
 }
 
 function sidecarEnv(deploymentPaths: DeploymentPaths, dotnetPath?: string): Record<string, string> {
@@ -228,6 +287,7 @@ function wireClientState(
         log.info('Server is running.');
         break;
       case State.Stopped:
+        state.clearLoadProgress();
         statusBar.setState(ServerState.Stopped);
         log.info('Server stopped.');
         break;
@@ -237,6 +297,7 @@ function wireClientState(
       // the one indicator they have showing a dimmed circle. Error is the state
       // whose tooltip offers the click-to-restart that recovers it.
       case State.StartFailed:
+        state.clearLoadProgress();
         statusBar.setState(ServerState.Error);
         log.error('Server failed to start.');
         break;

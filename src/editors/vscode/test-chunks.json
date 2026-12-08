@@ -250,6 +250,7 @@
         "solution-explorer-linked-sources.test.js",
         "solution-memory.test.js",
         "solution-configured.test.js",
+        "progressive-solution-load.test.js",
         "csharp-reference-import.test.js",
         "context-menus.test.js",
         "project-deps-watcher-e2e.test.js",

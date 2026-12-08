@@ -2,7 +2,7 @@
 
 ## Overview `[SE-OVERVIEW]`
 
-The Solution Explorer is a VS Code tree view that displays the full code hierarchy of a .NET solution: solutions, projects, namespaces, types, and members. It accepts legacy `.sln` and XML `.slnx` solution files. It is powered by a custom LSP request (`sharplsp/workspaceSymbols`) backed by the sidecar `solution/read` model, tree-sitter parsing in the Rust host for C#, and the FCS sidecar's `documentSymbol` for F# ([SE-FSHARP-SYMBOLS]).
+The Solution Explorer is a VS Code tree view that displays the full code hierarchy of a .NET solution: solutions, projects, namespaces, types, and members. It accepts legacy `.sln` and XML `.slnx` solution files. It is powered by a custom LSP request (`sharplsp/workspaceSymbols`) served off-loop by a single coalescing explorer worker thread (`workspace_symbols/worker.rs`), backed by the read-ahead explorer cache (`explorer_cache.rs`), the sidecar `solution/read` model, tree-sitter parsing in the Rust host for C#, and the FCS sidecar's batched `textDocument/documentSymbols` for F# ([SE-FSHARP-SYMBOLS], [PERF-PROGRESSIVE-LOAD]).
 
 ## Architecture `[SE-ARCHITECTURE]`
 
@@ -10,10 +10,11 @@ The Solution Explorer is a VS Code tree view that displays the full code hierarc
 flowchart TB
     VIEW["VS Code Tree View"] --> PROVIDER["SolutionExplorerProvider<br/>TypeScript"]
     PROVIDER --> REQUEST["sharplsp/workspaceSymbols request"]
-    REQUEST --> HOST["Rust Host"]
-    HOST --> SLN["solution/read sidecar request"]
-    HOST --> TS["tree-sitter parsing (C#)"]
-    HOST --> FCS["FCS sidecar documentSymbol (F#)"]
+    REQUEST --> WORKER["Rust Host Explorer Worker<br/>(coalescing, off-loop)"]
+    WORKER --> CACHE["explorer_cache.rs<br/>(read-ahead before workspace/open)"]
+    CACHE --> SLN["solution/read sidecar request"]
+    WORKER --> TS["tree-sitter parsing (C#)"]
+    CACHE --> FCS["FCS sidecar batched documentSymbols (F#)"]
     SLN --> SLNOUT[".sln / .slnx → projects, folders, solution items"]
     TS --> CSOUT[".csproj → .cs files"]
     FCS --> FSOUT[".fsproj → .fs files"]
@@ -26,11 +27,11 @@ Per-file symbols are sourced by language, never by a single parser:
 | Language | Source | Rationale |
 |----------|--------|-----------|
 | C# (`.cs`) | tree-sitter parsing in the Rust host | The host owns the C# grammar. |
-| F# (`.fs`) | FCS sidecar `textDocument/documentSymbol` | The host has no F# grammar; every `.fs` file and its symbols MUST appear under an `.fsproj` exactly as C# does under `.csproj`. |
+| F# (`.fs`) | FCS sidecar batched `textDocument/documentSymbols` (read ahead into `explorer_cache.rs`) | The host has no F# grammar; every `.fs` file and its symbols MUST appear under an `.fsproj` exactly as C# does under `.csproj`, parsed in parallel in one batched sidecar request ahead of compiler load. |
 
-The F# path reuses the sidecar `documentSymbol` request that powers the editor outline. It maps nested FCS modules, namespaces, types, DU cases, and members into the shared `FileSymbol`/`SymbolNode` tree using full ranges. `workspace_symbols::handle` receives the F# sidecar; when unavailable, `.fs` files contribute no symbols without failing the request.
+The F# path sends uncached `.fs` files in ONE batched `textDocument/documentSymbols` request that the FCS sidecar parses in parallel, mapping nested FCS modules, namespaces, types, DU cases, and members into the shared `FileSymbol`/`SymbolNode` tree using full ranges. Before `workspace/open` runs, the host prefetches the solution model, F# Compile items, and F# file symbols into `explorer_cache.rs` so the explorer tree renders immediately while compilers restore and evaluate ([PERF-PROGRESSIVE-LOAD]). When the F# sidecar is unavailable, `.fs` files contribute no symbols without failing the request.
 
-Which files a project lists differs by language too. A `.csproj` lists the `.cs` and `.fs` files under its folder, and so does a `.fsproj` whose sources are just that. A `.fsproj` that turns `EnableDefaultCompileItems` off, or names a Compile include outside its folder, lists its evaluated Compile items instead, in compile order and wherever they sit on disk. A project kept in `.vscode/` that compiles `../Source/Main.fs` (#493) therefore lists `Main.fs`. The F# sidecar's `project/compileItems` decides from the project XML and evaluates only such a project, answering none for any other. `sharplsp/workspaceSymbols` runs on the host's request loop, so an ordinary project must never wait on `MSBuild` there. Signature files are not listed: their symbols are their `.fs` file's. When the sidecar cannot evaluate the project, the host logs why and lists the project's folder instead. Implementation: `src/sharplsp/src/project_sources.rs`.
+Which files a project lists differs by language too. A `.csproj` lists the `.cs` and `.fs` files under its folder, and so does a `.fsproj` whose sources are just that. A `.fsproj` that turns `EnableDefaultCompileItems` off, or names a Compile include outside its folder, lists its evaluated Compile items instead, in compile order and wherever they sit on disk. A project kept in `.vscode/` that compiles `../Source/Main.fs` (#493) therefore lists `Main.fs`. The F# sidecar's `project/compileItems` decides from the project XML and evaluates only such a project, answering none for any other; results are cached in `explorer_cache.rs` stamped by the project file and implicit `Directory.Build.props`/`Directory.Build.targets`/`Directory.Packages.props` ancestors. Signature files are not listed: their symbols are their `.fs` file's. When the sidecar cannot evaluate the project, the host logs why and lists the project's folder instead. Implementations: `src/sharplsp/src/project_sources.rs`, `src/sharplsp/src/explorer_cache.rs`, and `src/sharplsp/src/workspace_symbols/worker.rs`.
 
 Function bindings with parameters and lambda-valued bindings use the `Function` kind,
 including when FCS supplies a field glyph. Classification uses the FCS binding AST;
@@ -182,25 +183,24 @@ Namespaces nest on `.` like folders, in C# and F# alike: `Serilog.Core` is a chi
 
 ### Loading Feedback `[SE-LOADING-FEEDBACK]`
 
-The tree MUST never sit blank or stale while the solution pipeline works. An empty
-tree reads as "broken" and a stale one as "done", and opening a folder used to show
-both: nothing while the solution list was discovered (a workspace scan of up to
-five seconds), then nothing again while the chosen solution loaded.
+Solution loading MUST run in the background with a visible progress bar, and the Solution Explorer and editor UI MUST remain usable throughout ([PERF-PROGRESSIVE-LOAD]). The tree MUST NEVER sit blank, and once a solution's projects are known it MUST NEVER be replaced by a single solution-wide spinner row.
 
-1. A reactive `loadPhase` signal (`state.ts`) holds the pipeline's phase:
-   `discovering` while solutions are found, `loading` (with the solution path)
-   while one is loaded — the LSP `sharplsp/loadSolution` reload and the workspace
-   symbols walk — and `idle` otherwise.
-2. While the phase is not `idle`, the tree's only root is a spinner node
-   (`loading~spin`, `contextValue: feedback`) reading `Searching for solutions…`
-   or `Loading <solution file name>…`. It replaces whatever the tree held.
-3. The view title shows VS Code's native progress bar for the same span
-   (`window.withProgress` on the Solution Explorer view).
-4. The `loading` phase covers the WHOLE load, starting before the LSP reload,
-   which runs before the explorer's own refresh begins.
-5. A phase is ended in `finally`, never by a trailing statement: a failed scan or
-   load clears it, so the tree cannot spin forever on work that already gave up.
-   Ending is identity-checked — a superseded run leaves the phase a newer run set.
+1. **Reactive load state (`state.ts`):**
+   - `loadPhase` tracks the client-side pipeline phase: `discovering` while scanning for `.sln`/`.slnx` files, `loading` (with `solutionPath`) while fetching initial workspace structure, and `idle` otherwise.
+   - `loadProgress` tracks live per-language and per-project background load state populated reactively from `sharplsp/loadProgress` notifications ([PERF-PROGRESSIVE-LOAD]), matched by normalized path ([SHARPLSP-ARCHITECTURE-PATHS]).
+2. **Non-blocking tree rendering (`tree.ts`, `tree-build.ts`):**
+   - Only while `loadPhase` is `discovering`, or while `loadPhase` is `loading` and NO projects are known yet for that solution (neither from `sharplsp/workspaceSymbols` nor from `sharplsp/loadProgress`), the tree shows a single spinner root (`loading~spin`, `contextValue: feedback`) reading `Searching for solutions…` or `Loading <solution file name>…`.
+   - The moment projects are known — whether from `sharplsp/workspaceSymbols` or from early `sharplsp/loadProgress` notifications — the tree displays the solution root and its project nodes immediately and NEVER collapses back to a solution-wide spinner during background sidecar loading or subsequent refreshes. Early placeholder project rows before `sharplsp/workspaceSymbols` open their project file on click (`vscode.open`), and once `sharplsp/workspaceSymbols` answers (off the host request loop), full expandable namespace and symbol trees appear while sibling projects finish loading.
+   - Each project node reflects its own live load phase from `loadProgress`:
+     - `restoring`: `loading~spin` icon, description `restoring…`
+     - `loading`: `loading~spin` icon, description `loading…`
+     - `loaded` (or no active load): cyan `project` icon, full navigable namespaces and symbols usable immediately while sibling projects continue loading
+     - `failed`: `warning` icon (`list.warningForeground`), description `load failed`, with the failure detail in its tooltip
+   - Progress bursts MUST NOT trigger full tree rebuilds or collapse expanded nodes once projects are rendered: `SolutionExplorerProvider` coalesces updates and refreshes only changed project nodes in-place (`onDidChangeTreeData.fire(projectNode)`), and `project-deps-store` batches initial project tracking into one signal emission so loading an N-project solution builds the tree once instead of N+1 times.
+3. **Progress bar and status bar (`solution-load.ts`, `status.ts`, `load-progress.ts`):**
+   - Every solution load path — configured, remembered, auto-selected, user-picked, explicitly opened, or server-initiated via `sharplsp/loadProgress` — drives VS Code's native progress bar on the Solution Explorer view (`window.withProgress` with `{ location: { viewId: VIEW_SOLUTION_EXPLORER } }`) for the entire active span (discovery, initial symbols fetch, and background sidecar loading), reporting progress messages and percentage increments (`Loading N/M projects`).
+   - `SharpLspStatusBar` reactively displays compact background progress (`$(loading~spin) SharpLsp · Loading N/M` or `Restoring N/M`, with a tooltip naming the solution, counts, and active project) and returns cleanly to its normal `ServerState` (`$(flame) SharpLsp`) once loading finishes or stops.
+4. **Guaranteed teardown and stale-load isolation:** Every client load phase ends in `finally` with identity-checking so a superseded load never clears a newer load's feedback. Delayed `sharplsp/workspaceSymbols` responses and late `sharplsp/loadProgress` notifications belonging to a superseded solution are discarded so switching solutions mid-load never corrupts the new tree or wedges its progress bar. Every background progress bar and per-project spinner terminates on terminal `sharplsp/loadProgress` (`ready` / `failed`), `state.clear()`, switching solutions, or server stop, so no progress indicator can spin forever.
 
 ## Sort Order `[SE-SORT]`
 
@@ -722,6 +722,7 @@ When a C# or F# document becomes active through open, focus, navigation, Quick O
 | [extension.ts](../../src/editors/vscode/src/extension.ts) | Activation, tree view creation, server commands |
 | [explorer-commands.ts](../../src/editors/vscode/src/explorer-commands.ts) | Solution Explorer row and dependency commands |
 | [solution-load.ts](../../src/editors/vscode/src/solution-load.ts) | Solution selection, loading and debounced tree refresh |
+| [load-progress.ts](../../src/editors/vscode/src/load-progress.ts) | Reactive `sharplsp/loadProgress` state, progress summary, and view progress bar ([SE-LOADING-FEEDBACK], [PERF-PROGRESSIVE-LOAD]) |
 | [constants.ts](../../src/editors/vscode/src/constants.ts) | Command and view ID constants |
 | [package.json](../../src/editors/vscode/package.json) | VS Code contribution points |
 | [workspace_symbols.rs](../../src/sharplsp/src/workspace_symbols.rs) | Rust handler: sidecar solution model routing, tree-sitter symbol extraction |
