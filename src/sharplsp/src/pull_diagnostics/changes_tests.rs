@@ -436,7 +436,9 @@ mod contract {
         let runtime = tokio::runtime::Runtime::new()?;
         let compiler = Fake::connect(&runtime, answering(empty()));
         pull_session(&runtime, &compiler)?;
-        for live in [false, true, false] {
+        for (index, live) in [false, true, false].into_iter().enumerate() {
+            let target = format!("/w/Picked{index}.sln");
+            let generation = state::select_workspace_with_generation(&target)?;
             let captured = state::configuration()?;
             let changed = DiagnosticsConfig {
                 auto_restore_on_open: live,
@@ -449,12 +451,9 @@ mod contract {
             let picked = Arc::clone(&compiler.manager);
             let vfs = Arc::new(Vfs::new());
             runtime.block_on(crate::solution_load::open_solution(
-                picked,
-                "/w/Picked.sln",
-                sender,
-                vfs,
+                picked, &target, generation, sender, vfs,
             ));
-            assert_eq!(compiler.opened(mark)?, ["/w/Picked.sln"], "the pick opens");
+            assert_eq!(compiler.opened(mark)?, [target], "the pick opens");
             let configured = compiler.since(mark, "diagnostics/configure")?;
             let (analyzers, _, restores, _, _) =
                 rmp_serde::from_slice::<(bool, bool, bool, u64, Vec<String>)>(
@@ -463,6 +462,34 @@ mod contract {
             assert_eq!(restores, live, "the compiler keeps the live restore policy");
             assert_eq!(analyzers, live, "and the live analyzer policy");
         }
+        Ok(())
+    }
+
+    /// A slow read-ahead can finish after the next pick already opened its compiler.
+    /// Releasing it cannot install the old workspace. [PERF-PROGRESSIVE-LOAD]
+    #[test]
+    fn a_superseded_pick_cannot_reopen_its_compiler() -> Result<()> {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let compiler = Fake::connect(&runtime, answering(empty()));
+        pull_session(&runtime, &compiler)?;
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let vfs = Arc::new(Vfs::new());
+        let mark = compiler.mark()?;
+        let older = state::select_workspace_with_generation("/w/Older.sln")?;
+        let latest = state::select_workspace_with_generation("/w/Latest.sln")?;
+        let open = |target, generation| {
+            runtime.block_on(crate::solution_load::open_solution(
+                Arc::clone(&compiler.manager),
+                target,
+                generation,
+                sender.clone(),
+                Arc::clone(&vfs),
+            ));
+        };
+        open("/w/Latest.sln", latest);
+        open("/w/Older.sln", older);
+        assert_eq!(compiler.opened(mark)?, ["/w/Latest.sln"]);
+        assert_eq!(state::workspace()?.as_deref(), Some("/w/Latest.sln"));
         Ok(())
     }
 

@@ -17,6 +17,7 @@ use crate::config::{AnalyzersConfig, SharpLspConfig};
 use crate::configuration::Configuration;
 use crate::diagnostics;
 use crate::paths::native_paths_equal;
+use crate::pull_diagnostics::state;
 use crate::sidecar::manager::SidecarManager;
 use crate::vfs::Vfs;
 
@@ -75,9 +76,10 @@ pub(crate) fn start_sidecar(
         let _already = sidecar.request_workspace_open();
         let sidecar = Arc::clone(sidecar);
         let target = target.to_string_lossy().to_string();
+        let generation = state::workspace_generation().ok();
         crate::explorer_cache::announce(&target);
         drop(runtime.spawn(async move {
-            if open_and_follow_up(&sidecar, &target, follow_up).await {
+            if open_and_follow_up(&sidecar, &target, generation, follow_up).await {
                 watch(sidecar).await;
             }
         }));
@@ -96,11 +98,15 @@ pub(crate) async fn watch(sidecar: Arc<SidecarManager>) {
 async fn open_and_follow_up(
     sidecar: &Arc<SidecarManager>,
     target: &str,
+    generation: Option<u64>,
     follow_up: OpenFollowUp,
 ) -> bool {
     // The explorer's tree is read before the compiler takes the load. [PERF-PROGRESSIVE-LOAD]
     crate::explorer_cache::prefetch(sidecar, target, &follow_up.vfs).await;
-    let opened = open_workspace(sidecar, target).await;
+    let opened = open_workspace_if_current(sidecar, target, generation).await;
+    if matches!(opened, Ok(false)) || !generation.is_none_or(state::is_current_workspace) {
+        return false;
+    }
     sidecar.mark_workspace_open_finished();
     if let Some(sender) = &follow_up.client {
         crate::load_progress::finished(sidecar, target, opened.is_ok(), sender);
@@ -155,13 +161,30 @@ pub(crate) struct OpenedWorkspace {
 /// A target this sidecar already holds, from an open that succeeded, is not
 /// loaded again: the editor's pick of the solution the host opened at startup
 /// costs nothing. [PERF-PROGRESSIVE-LOAD]
+#[cfg(test)]
 pub(crate) async fn open_workspace(sidecar: &SidecarManager, root: &str) -> Result<()> {
+    open_workspace_if_current(sidecar, root, None)
+        .await
+        .map(|_| ())
+}
+
+/// Check the generation while holding the workspace lock, since another open
+/// may have won it while this one was still reading ahead. [PERF-PROGRESSIVE-LOAD]
+pub(crate) async fn open_workspace_if_current(
+    sidecar: &SidecarManager,
+    root: &str,
+    generation: Option<u64>,
+) -> Result<bool> {
     let mut opened = sidecar.lock_workspace().await;
+    if !generation.is_none_or(state::is_current_workspace) {
+        return Ok(false);
+    }
     if holds(&opened, root) {
         info!(sidecar = %sidecar.name(), target = root, "Workspace already open");
-        return Ok(());
+        return Ok(true);
     }
-    open_workspace_locked(sidecar, &mut opened, root, true).await
+    open_workspace_locked(sidecar, &mut opened, root, true).await?;
+    Ok(true)
 }
 
 /// Whether `opened` is `target`, loaded by an open that succeeded.

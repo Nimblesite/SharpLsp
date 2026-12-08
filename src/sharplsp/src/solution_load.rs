@@ -43,7 +43,7 @@ pub(crate) fn handle(
     for _ in &running {
         pull_diagnostics::state::load_started();
     }
-    pull_diagnostics::state::select_workspace(sln_path)?;
+    let generation = pull_diagnostics::state::select_workspace_with_generation(sln_path)?;
 
     for sidecar in running {
         let _already = sidecar.request_workspace_open();
@@ -53,7 +53,7 @@ pub(crate) fn handle(
         let sender = connection.sender.clone();
         let vfs = Arc::clone(vfs);
         drop(runtime.spawn(async move {
-            open_solution(sidecar, &target, sender, vfs).await;
+            open_solution(sidecar, &target, generation, sender, vfs).await;
         }));
     }
     Ok(serde_json::json!({ "success": true }))
@@ -62,7 +62,11 @@ pub(crate) fn handle(
 /// A compiler opens the pick when the solution holds its language, or when it
 /// already holds a workspace the pick replaces. [SIDECAR-LANGUAGE-GATE]
 fn wanted(sidecar: Option<&Arc<SidecarManager>>, language: bool) -> Option<&Arc<SidecarManager>> {
-    sidecar.filter(|sidecar| language || sidecar.has_workspace())
+    sidecar.filter(|sidecar| {
+        language
+            || sidecar.has_workspace()
+            || (sidecar.workspace_open_requested() && !sidecar.workspace_open_finished())
+    })
 }
 
 /// Open `target` in one sidecar, under the live diagnostic policy, then either
@@ -70,13 +74,18 @@ fn wanted(sidecar: Option<&Arc<SidecarManager>>, language: bool) -> Option<&Arc<
 pub(crate) async fn open_solution(
     sidecar: Arc<SidecarManager>,
     target: &str,
+    generation: u64,
     sender: crossbeam_channel::Sender<Message>,
     vfs: Arc<Vfs>,
 ) {
     // The explorer's tree is read before the compiler takes the load. [PERF-PROGRESSIVE-LOAD]
     crate::explorer_cache::prefetch(&sidecar, target, &vfs).await;
-    let opened = workspace_open::open_workspace(&sidecar, target).await;
+    let opened =
+        workspace_open::open_workspace_if_current(&sidecar, target, Some(generation)).await;
     pull_diagnostics::state::load_finished().await;
+    if matches!(opened, Ok(false)) || !pull_diagnostics::state::is_current_workspace(generation) {
+        return;
+    }
     sidecar.mark_workspace_open_finished();
     crate::load_progress::finished(&sidecar, target, opened.is_ok(), &sender);
     if let Err(err) = opened {

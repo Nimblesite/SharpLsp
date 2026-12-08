@@ -32,6 +32,8 @@ struct Session {
     engines: Vec<Arc<SidecarManager>>,
     /// Last explicitly requested compiler workspace, independent of editor root.
     workspace: Option<String>,
+    /// Token for async loads started by the current workspace selection.
+    workspace_generation: u64,
     /// Salsa owns diagnostic result reuse.
     store: PullStore,
     /// Modern clients receive pulls exclusively.
@@ -61,6 +63,7 @@ pub fn initialize(
         inbound: None,
         engines: sidecars.into_iter().flatten().map(Arc::clone).collect(),
         workspace: None,
+        workspace_generation: 0,
         store: PullStore::new_cancellable(analyzer),
         pull: supports_pull(capabilities),
         refresh: supports_refresh(capabilities),
@@ -107,15 +110,31 @@ pub fn configuration() -> Result<DiagnosticsConfig> {
 
 /// Record the workspace request before asynchronous opening, so old completions cannot replace it.
 pub fn select_workspace(target: &str) -> Result<()> {
+    select_workspace_with_generation(target).map(|_| ())
+}
+
+/// Record the selection and return the generation its async opens must check.
+pub(crate) fn select_workspace_with_generation(target: &str) -> Result<u64> {
     with_session(|session| {
         session.workspace = Some(target.to_owned());
+        session.workspace_generation = session.workspace_generation.wrapping_add(1);
         crate::semantic_memo::memo().invalidate();
         session.store.invalidate();
         if let Some(inbound) = &session.inbound {
             session.inputs.replace(target, &session.runtime, inbound)?;
         }
-        Ok(())
+        Ok(session.workspace_generation)
     })
+}
+
+/// The current selection token. A startup load captures it before it is spawned.
+pub(crate) fn workspace_generation() -> Result<u64> {
+    with_session(|session| Ok(session.workspace_generation))
+}
+
+/// Whether an async open still belongs to the current selection.
+pub(crate) fn is_current_workspace(generation: u64) -> bool {
+    workspace_generation().is_ok_and(|current| current == generation)
 }
 
 /// Connect native filesystem inputs once the foreground dispatch queue exists.
