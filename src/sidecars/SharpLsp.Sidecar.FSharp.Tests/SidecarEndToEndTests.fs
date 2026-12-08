@@ -1210,7 +1210,7 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
     /// a missing file answered empty, never dropped. [PERF-PROGRESSIVE-LOAD]
     [<Fact>]
     member _.``batched document symbols answer every file in request order``() = task {
-        let missing = NativePaths.Temp($"sharplsp-missing-{System.Guid.NewGuid():N}.fs")
+        let missing = NativePaths.Temp($"sharplsp-missing-{Guid.NewGuid():N}.fs")
         let request = { FilesRequest.FilePaths = [| fixture.Src; missing; fixture.Src |] }
         let! r = fixture.Send("textDocument/documentSymbols", MessagePackSerializer.Serialize(request))
         Assert.Null(r.Error)
