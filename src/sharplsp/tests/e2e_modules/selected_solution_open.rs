@@ -178,17 +178,17 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
     let tokens_id = queue_request(
         &mut client,
         "textDocument/semanticTokens/full",
-        json!({"textDocument":{"uri":uri}}),
+        &json!({"textDocument":{"uri":uri}}),
     );
     let selection_id = queue_request(
         &mut client,
         "textDocument/selectionRange",
-        json!({"textDocument":{"uri":uri},"positions":[{"line":1,"character":18}]}),
+        &json!({"textDocument":{"uri":uri},"positions":[{"line":1,"character":18}]}),
     );
     let outline_id = queue_request(
         &mut client,
         "textDocument/documentSymbol",
-        json!({"textDocument":{"uri":uri}}),
+        &json!({"textDocument":{"uri":uri}}),
     );
     let (response, outline, tokens) =
         syntax_answers(&mut client, selection_id, outline_id, tokens_id);
@@ -213,7 +213,7 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
     );
 
     assert_full_tokens(
-        tokens.unwrap_or_else(|| next_response(&mut client)),
+        &tokens.unwrap_or_else(|| next_response(&mut client)),
         tokens_id,
     );
     let hovered = poll_hover_until_ready(&mut client, &uri, 1, 5, COLD);
@@ -227,7 +227,7 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
     client.wait_with_timeout();
 }
 
-fn queue_request(client: &mut LspClient, method: &str, params: Value) -> i32 {
+fn queue_request(client: &mut LspClient, method: &str, params: &Value) -> i32 {
     let id = next_id();
     client.send(&json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}));
     id
@@ -265,9 +265,9 @@ fn syntax_answers(
     )
 }
 
-fn assert_full_tokens(response: Value, id: i32) {
+fn assert_full_tokens(response: &Value, id: i32) {
     assert_eq!(response["id"], id, "semantic-token response ID");
-    assert_rpc_ok(&response, "pending semantic tokens finish after restore");
+    assert_rpc_ok(response, "pending semantic tokens finish after restore");
     assert!(
         response["result"]["data"]
             .as_array()
