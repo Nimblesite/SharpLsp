@@ -65,7 +65,13 @@ pub(crate) fn handle(
     for _ in &running {
         pull_diagnostics::state::load_started();
     }
-    let generation = pull_diagnostics::state::select_workspace_with_generation(sln_path)?;
+    let generation = match pull_diagnostics::state::select_workspace_with_generation(sln_path) {
+        Ok(generation) => generation,
+        Err(error) => {
+            pull_diagnostics::state::load_aborted(running.len());
+            return Err(error);
+        }
+    };
 
     for sidecar in running {
         let ticket = sidecar.begin_workspace_open(Some(generation));

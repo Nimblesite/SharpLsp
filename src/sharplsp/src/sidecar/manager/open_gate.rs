@@ -60,6 +60,12 @@ impl SidecarManager {
         self.workspace_open_notify.notify_waiters();
     }
 
+    /// Wake waiters after the active workspace generation advances so requests
+    /// parked behind a superseded open re-check immediately.
+    pub(crate) fn wake_open_waiters(&self) {
+        self.workspace_open_notify.notify_waiters();
+    }
+
     /// Free one slot of `generation` and wake every waiter.
     fn settle_open(&self, generation: Option<u64>) {
         let mut pending = self

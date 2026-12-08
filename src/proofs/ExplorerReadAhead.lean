@@ -80,4 +80,25 @@ theorem workspaceHolderNeverDeadlocksOnConcurrentTicket (gate : OpenGateState) (
     holdingWorkspaceMayEnter (beginOpen gate) cls true := by
   exact Or.inl rfl
 
+/-- Generation-scoped pending-open barrier matching `open_gate.rs`:
+    only opens with `none` (unscoped) or `some currentGen` gate semantic requests. -/
+def gatesAt (currentGen : Nat) : Option Nat → Bool
+  | none => true
+  | some g => decide (g = currentGen)
+
+def genOpenPending (pending : List (Option Nat)) (currentGen : Nat) : Bool :=
+  pending.any (gatesAt currentGen)
+
+theorem supersededOpenNeverGatesNewSelection (oldGen newGen : Nat) (hNe : oldGen ≠ newGen) :
+    genOpenPending [some oldGen] newGen = false := by
+  simp [genOpenPending, gatesAt, hNe]
+
+theorem currentSelectionOpenGatesSemantic (gen : Nat) :
+    genOpenPending [some gen] gen = true := by
+  simp [genOpenPending, gatesAt]
+
+theorem unscopedOpenAlwaysGates (gen : Nat) :
+    genOpenPending [none] gen = true := by
+  simp [genOpenPending, gatesAt]
+
 end SharpLsp.ExplorerReadAhead

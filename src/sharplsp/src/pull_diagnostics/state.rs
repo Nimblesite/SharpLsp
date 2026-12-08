@@ -119,23 +119,27 @@ pub fn select_workspace(target: &str) -> Result<()> {
 /// the host opened at startup — keeps its generation, its diagnostics and the
 /// semantic memo: nothing it computed is stale. [PERF-PROGRESSIVE-LOAD]
 pub(crate) fn select_workspace_with_generation(target: &str) -> Result<u64> {
-    with_session(|session| {
-        let same = session
+    let (generation, wake) = with_session(|session| {
+        if session
             .workspace
             .as_deref()
-            .is_some_and(|held| crate::paths::native_paths_equal(held, target));
-        if same {
-            return Ok(session.workspace_generation);
+            .is_some_and(|held| crate::paths::native_paths_equal(held, target))
+        {
+            return Ok((session.workspace_generation, Vec::new()));
+        }
+        if let Some(inbound) = &session.inbound {
+            session.inputs.replace(target, &session.runtime, inbound)?;
         }
         session.workspace = Some(target.to_owned());
         session.workspace_generation = session.workspace_generation.wrapping_add(1);
         crate::semantic_memo::memo().invalidate();
         session.store.invalidate();
-        if let Some(inbound) = &session.inbound {
-            session.inputs.replace(target, &session.runtime, inbound)?;
-        }
-        Ok(session.workspace_generation)
-    })
+        Ok((session.workspace_generation, session.engines.clone()))
+    })?;
+    for engine in &wake {
+        engine.wake_open_waiters();
+    }
+    Ok(generation)
 }
 
 /// The current selection token. A startup load captures it before it is spawned.
@@ -204,6 +208,18 @@ pub fn engine_changed() {
 /// describes the inputs being replaced and is never settled. [DIAG-TRUTH-GUARANTEES]
 pub fn load_started() {
     let _ = LOADS.fetch_add(1, Ordering::AcqRel);
+}
+
+/// Roll back `count` announced loads if selection failed before spawning them.
+pub(crate) fn load_aborted(count: usize) {
+    if LOADS
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            n.checked_sub(count)
+        })
+        .is_err()
+    {
+        tracing::debug!(count, "Load aborted with fewer loads counted");
+    }
 }
 
 /// A compiler finished loading a selected solution, successfully or not. The

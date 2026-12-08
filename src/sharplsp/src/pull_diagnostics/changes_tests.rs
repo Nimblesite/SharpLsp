@@ -8,6 +8,9 @@ use serde_json::json;
 #[path = "changes_rescan_tests.rs"]
 mod rescan;
 
+#[path = "changes_gate_tests.rs"]
+mod gate;
+
 #[expect(
     clippy::panic_in_result_fn,
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"

@@ -268,14 +268,16 @@ async fn reopen_with_overlays(
     crate::workspace_open::open_workspace_locked(sidecar, opened, target, restore).await?;
     for overlay in sidecar.overlay_snapshot(vfs, Some(owned)) {
         let payload = rmp_serde::to_vec(&overlay)?;
-        let _response = sidecar.request("textDocument/didChange", payload).await?;
+        let _response = sidecar
+            .request_holding_workspace("textDocument/didChange", payload)
+            .await?;
     }
     Ok(())
 }
 
 /// The comparison keys of every input the compiler's loaded graph holds.
 async fn graph(sidecar: &SidecarManager) -> Result<HashSet<String>> {
-    Ok(super::engine_documents(sidecar)
+    Ok(super::engine_documents_holding_workspace(sidecar)
         .await?
         .iter()
         .map(|document| paths::comparison_key(&document.file_path))
