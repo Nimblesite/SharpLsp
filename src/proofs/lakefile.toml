@@ -1,6 +1,6 @@
 name = "sharplsp-proofs"
 version = "0.1.0"
-defaultTargets = ["LoadProgressOrdering", "MemoryBounds", "ProcessGroupOwnership", "RestoreFailureClosure", "SolutionSelection", "ExplorerReadAhead", "TestDiscoveryBackoff"]
+defaultTargets = ["LoadProgressOrdering", "MemoryBounds", "ProcessGroupOwnership", "RestoreFailureClosure", "SolutionSelection", "ExplorerReadAhead", "TestDiscoveryBackoff", "ProgressiveExplorer"]
 
 [[lean_lib]]
 name = "LoadProgressOrdering"
@@ -22,3 +22,6 @@ name = "ExplorerReadAhead"
 
 [[lean_lib]]
 name = "TestDiscoveryBackoff"
+
+[[lean_lib]]
+name = "ProgressiveExplorer"

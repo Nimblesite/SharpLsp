@@ -35,6 +35,7 @@ import { effect, Signal } from './signals.js';
 import * as state from './state.js';
 import {
   applyProjectLoadState,
+  buildProgressiveProjectNode,
   buildProgressiveTree,
   buildSolutionChoiceNode,
   buildTree,
@@ -45,9 +46,17 @@ import {
 import { type ExplorerNode, NodeType } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
 
+interface ProjectDirEntry {
+  readonly key: string;
+  readonly path: string;
+  readonly dir: string;
+}
+
 export interface ExplorerTreeSnapshot {
   readonly roots: readonly ExplorerNode[];
-  readonly projectNodes: ReadonlyMap<string, ExplorerNode>;
+  readonly projectNodes: Map<string, ExplorerNode>;
+  readonly uriIndex: Map<string, ExplorerNode>;
+  readonly projectDirs: readonly ProjectDirEntry[];
 }
 
 export type ExplorerInvalidation =
@@ -57,10 +66,15 @@ export type ExplorerInvalidation =
 export const explorerTree = new Signal<ExplorerTreeSnapshot>({
   roots: [],
   projectNodes: new Map(),
+  uriIndex: new Map(),
+  projectDirs: [],
 });
 
 /** Latest invalidation emitted whenever `explorerTree` or project load icons change. */
 export const explorerInvalidation = new Signal<ExplorerInvalidation>({ kind: 'all' });
+
+/** Bumped ONLY on structural rebuilds or loaded symbol arrivals — never icon-only ticks (pi13 #3). */
+const explorerRevealTick = new Signal<number>(0);
 
 const derivationRefCount = new Signal<number>(0);
 const derivationDisposer = new Signal<(() => void) | undefined>(undefined);
@@ -132,13 +146,13 @@ export function wireActiveEditorReveal(
     const uri = activationState.activeEditorUri.value;
     const visible = activationState.explorerVisible.value;
     const enabled = activationState.autoRevealEnabled.value;
-    // Subscribe to `explorerInvalidation` so reveal re-runs AFTER lazy children populate.
-    const snapshot = activeSnapshot(explorerTree.value, explorerInvalidation.value);
+    // Subscribe ONLY to structural/symbol reveal ticks — never icon-only progress (pi13 #3).
+    const snapshot = activeSnapshot(explorerTree.peek(), explorerRevealTick.value);
     if (uri === undefined || !visible || !enabled) return;
-    const node = findFirstNodeForUri(snapshot.roots, uri);
+    const node = snapshot.uriIndex.get(uri);
     if (node === undefined) {
       const owner = findOwningUnloadedProject(
-        snapshot.projectNodes,
+        snapshot.projectDirs,
         uri,
         state.projectSymbols.peek(),
       );
@@ -194,14 +208,18 @@ export function wireFsProjectContext(
 
 function rebuildExplorerTree(): void {
   const roots = currentRoots();
-  explorerTree.value = { roots, projectNodes: indexProjectNodes(roots) };
+  const projectNodes = indexProjectNodes(roots);
+  explorerTree.value = {
+    roots,
+    projectNodes,
+    uriIndex: buildUriIndex(roots),
+    projectDirs: buildProjectDirIndex(projectNodes),
+  };
   explorerInvalidation.value = { kind: 'all' };
+  explorerRevealTick.value = explorerRevealTick.peek() + 1;
 }
 
-function activeSnapshot(
-  snapshot: ExplorerTreeSnapshot,
-  _invalidation: ExplorerInvalidation,
-): ExplorerTreeSnapshot {
+function activeSnapshot(snapshot: ExplorerTreeSnapshot, _tick: number): ExplorerTreeSnapshot {
   return snapshot;
 }
 
@@ -215,49 +233,69 @@ function applyProjectSymbolsUpdate(update: state.ProjectSymbolsUpdate): void {
   for (const key of update.projectKeys) {
     const node = snapshot.projectNodes.get(key);
     if (node?.projectFilePath === undefined) continue;
+    removeSubtreeUris(node.children, snapshot.uriIndex);
     populateProjectChildren(node, node.projectFilePath, symbolsMap.get(key), order, nest);
+    addSubtreeUris(node.children, snapshot.uriIndex);
     changed.push(node);
   }
   if (changed.length > 0) {
     explorerInvalidation.value = { kind: 'nodes', nodes: changed };
+    explorerRevealTick.value = explorerRevealTick.peek() + 1;
   }
 }
 
 function findOwningUnloadedProject(
-  projectNodes: ReadonlyMap<string, ExplorerNode>,
+  projectDirs: readonly ProjectDirEntry[],
   uri: string,
   symbolsMap: ReadonlyMap<string, state.ProjectSymbolsEntry>,
 ): string | undefined {
   const symbols = state.symbolsState.peek();
   if (symbols.kind !== 'loaded') return undefined;
   const targetPath = filePathFromUri(uri);
-  let bestPath: string | undefined;
-  let bestDirLen = -1;
-  for (const [key, node] of projectNodes) {
-    if (node.projectFilePath === undefined || symbolsMap.has(key)) continue;
-    if (!state.needsProjectSymbolsLoad(node.projectFilePath, symbols.response)) continue;
-    const projectDir = directoryOf(node.projectFilePath);
-    if (isWithin(targetPath, projectDir) && projectDir.length > bestDirLen) {
-      bestDirLen = projectDir.length;
-      bestPath = node.projectFilePath;
-    }
+  for (const entry of projectDirs) {
+    if (symbolsMap.has(entry.key)) continue;
+    if (isWithin(targetPath, entry.dir)) return entry.path;
   }
-  return bestPath;
+  return undefined;
 }
 
 function applyProgressUpdate(update: state.LoadProgressViewUpdate): void {
   const solution = activeSolutionPath(state.solutionPath.peek(), state.loadPhase.peek());
   const matched = progressForSolution(update.progress, solution);
   const snapshot = explorerTree.peek();
-  if (needsProgressiveRebuild(solution, matched, snapshot)) {
+  if (needsInitialProgressiveTree(solution, matched, snapshot)) {
     rebuildExplorerTree();
     return;
   }
   if (!matchesRenderedSolution(snapshot.roots, solution)) return;
+  const appended = appendMissingProgressiveProjects(snapshot, matched);
   const changed = updateProjectLoadIcons(snapshot.projectNodes, matched, update.dirtyProjects);
+  if (appended) {
+    const root = snapshot.roots[0];
+    if (root !== undefined) explorerInvalidation.value = { kind: 'nodes', nodes: [root] };
+    return;
+  }
   if (changed.length > 0) {
     explorerInvalidation.value = { kind: 'nodes', nodes: changed };
   }
+}
+
+function appendMissingProgressiveProjects(
+  snapshot: ExplorerTreeSnapshot,
+  progress: SolutionLoadProgress | undefined,
+): boolean {
+  if (state.symbolsState.peek().kind === 'loaded' || progress === undefined) return false;
+  const root = snapshot.roots[0];
+  if (root === undefined) return false;
+  let appended = false;
+  for (const [key, project] of progress.projects) {
+    if (snapshot.projectNodes.has(key)) continue;
+    const node = buildProgressiveProjectNode(project, root);
+    root.children.push(node);
+    snapshot.projectNodes.set(key, node);
+    appended = true;
+  }
+  return appended;
 }
 
 function updateProjectLoadIcons(
@@ -325,7 +363,40 @@ function matchesRenderedSolution(
   );
 }
 
-function needsProgressiveRebuild(
+function buildUriIndex(roots: readonly ExplorerNode[]): Map<string, ExplorerNode> {
+  const index = new Map<string, ExplorerNode>();
+  addSubtreeUris(roots, index);
+  return index;
+}
+
+function addSubtreeUris(nodes: readonly ExplorerNode[], index: Map<string, ExplorerNode>): void {
+  for (const node of nodes) {
+    if (node.symbolUri !== undefined && !index.has(node.symbolUri)) index.set(node.symbolUri, node);
+    addSubtreeUris(node.children, index);
+  }
+}
+
+function removeSubtreeUris(nodes: readonly ExplorerNode[], index: Map<string, ExplorerNode>): void {
+  for (const node of nodes) {
+    if (node.symbolUri !== undefined && index.get(node.symbolUri) === node) {
+      index.delete(node.symbolUri);
+    }
+    removeSubtreeUris(node.children, index);
+  }
+}
+
+function buildProjectDirIndex(
+  projectNodes: ReadonlyMap<string, ExplorerNode>,
+): readonly ProjectDirEntry[] {
+  const entries: ProjectDirEntry[] = [];
+  for (const [key, node] of projectNodes) {
+    if (node.projectFilePath === undefined) continue;
+    entries.push({ key, path: node.projectFilePath, dir: directoryOf(node.projectFilePath) });
+  }
+  return entries.sort((a, b) => b.dir.length - a.dir.length);
+}
+
+function needsInitialProgressiveTree(
   solution: string | undefined,
   progress: SolutionLoadProgress | undefined,
   snapshot: ExplorerTreeSnapshot,
@@ -334,11 +405,7 @@ function needsProgressiveRebuild(
   if (solution === undefined || progress === undefined || progress.projects.size === 0) {
     return false;
   }
-  if (!matchesRenderedSolution(snapshot.roots, solution)) return true;
-  for (const key of progress.projects.keys()) {
-    if (!snapshot.projectNodes.has(key)) return true;
-  }
-  return false;
+  return !matchesRenderedSolution(snapshot.roots, solution);
 }
 
 function currentRoots(): ExplorerNode[] {

@@ -102,12 +102,7 @@ export const buildCompleted = new Signal<number>(0);
 /** A workspace folder gained or lost a top-level project or solution. [TEST-DISCOVERY-TARGETS] */
 export const buildableFilesChanged = new Signal<number>(0);
 
-/**
- * Absolute path to the `dotnet` executable of the acquired/located .NET 10 SDK
- * (see [DIST-RUNTIME-ACQUIRE]). Set after activation resolves the SDK; consumed
- * by features that spawn `dotnet` (e.g. F# Interactive) so they work even when
- * `dotnet` is not on `$PATH` — the exact case after an off-PATH SDK install.
- */
+/** Absolute path to the resolved .NET 10 SDK `dotnet` executable ([DIST-RUNTIME-ACQUIRE]). */
 export const dotnetPath = new Signal<string | undefined>(undefined);
 
 /** Current sort order for the solution explorer tree. */
@@ -298,12 +293,9 @@ export async function refresh(): Promise<void> {
   const lsp = client.value;
   const solution = solutionPath.value;
   if (lsp === undefined || solution === undefined) {
-    log.traceInfo('Refresh skipped: no client or solution');
     symbolsState.value = { kind: 'empty' };
     return;
   }
-
-  log.traceInfo(`Refreshing workspace symbols for ${solution}`);
   await fetchWithRetry(lsp, solution, generation);
 }
 
@@ -355,6 +347,7 @@ async function fetchWithRetry(
   }
   if (!isCurrentFetch(generation, solution)) return;
   log.info('All workspace symbol retries exhausted');
+  reconcilePendingOnFetchFailure();
   symbolsState.value = { kind: 'error', message: 'All retries exhausted' };
 }
 
@@ -364,25 +357,15 @@ async function tryFetch(
   attempt: number,
   generation: number,
 ): Promise<boolean> {
-  if (lsp.state !== State.Running) {
-    log.traceInfo(
-      `LSP not running (state=${String(lsp.state)}), ` +
-        `attempt ${String(attempt + 1)}/${String(MAX_RETRIES)}`,
-    );
-    return false;
-  }
-
+  if (lsp.state !== State.Running) return false;
   try {
     const response = await lsp.sendRequest<WorkspaceSymbolsResponse>('sharplsp/workspaceSymbols', {
       solution,
       lazy: true,
     });
-    if (!isCurrentFetch(generation, solution)) {
-      log.traceInfo(`Discarding stale workspaceSymbols response for ${solution}`);
-      return true;
-    }
-    logSymbolCounts(response);
+    if (!isCurrentFetch(generation, solution)) return true;
     narrowPendingLanguages(response);
+    pruneRemovedProgressProjects(solution, response.projects);
     const toRefresh = seedProjectSymbols(response.projects);
     symbolsState.value = { kind: 'loaded', response };
     await refreshLoadedProjectSymbols(lsp, solution, () => solutionPath.peek(), toRefresh);
@@ -394,30 +377,13 @@ async function tryFetch(
 
 function handleFetchError(err: unknown, attempt: number): boolean {
   const msg = getErrorMessage(err);
-  if (isTransient(msg) && attempt < MAX_RETRIES) {
-    log.traceInfo(`Transient failure (${String(attempt + 1)}/${String(MAX_RETRIES)}): ${msg}`);
+  if ((msg.includes('disposed') || msg.includes('connection')) && attempt < MAX_RETRIES) {
     return false;
   }
   log.info(`Failed to load workspace symbols: ${msg}`);
+  reconcilePendingOnFetchFailure();
   symbolsState.value = { kind: 'error', message: msg };
   return true;
-}
-
-function isTransient(message: string): boolean {
-  return message.includes('disposed') || message.includes('connection');
-}
-
-function logSymbolCounts(response: WorkspaceSymbolsResponse): void {
-  let count = 0;
-  for (const project of response.projects) {
-    for (const file of project.symbols) {
-      count += file.symbols.length;
-    }
-  }
-  log.traceInfo(
-    `Symbols loaded: ${String(response.projects.length)} projects, ` +
-      `${String(count)} top-level symbols`,
-  );
 }
 
 function publishCoalescedProgress(
@@ -479,6 +445,28 @@ function narrowPendingLanguages(response: WorkspaceSymbolsResponse): void {
   const present = languagesInProjects(response.projects);
   const next = new Set([...current].filter((lang) => present.has(lang)));
   if (next.size !== current.size) pendingLoadLanguages.value = next;
+}
+
+function reconcilePendingOnFetchFailure(): void {
+  if (pendingLoadLanguages.peek().size === 0) return;
+  if (!isLoadProgressActive(loadProgress.peek())) pendingLoadLanguages.value = new Set();
+}
+
+function pruneRemovedProgressProjects(
+  solution: string,
+  projects: readonly { readonly path: string }[],
+): void {
+  const progress = loadProgress.peek();
+  if (progress === undefined || progress.projects.size === 0) return;
+  if (progress.solutionPath.length > 0 && !samePath(progress.solutionPath, solution)) return;
+  const valid = new Set(projects.map((p) => normalizePath(p.path)));
+  const dirty = pendingDirtyProjects.peek();
+  for (const key of [...progress.projects.keys()]) {
+    if (!valid.has(key)) {
+      progress.projects.delete(key);
+      dirty.delete(key);
+    }
+  }
 }
 
 async function delay(ms: number): Promise<void> {

@@ -76,7 +76,7 @@ function makeSolutionNode(solutionPath: string): ExplorerNode {
   return node;
 }
 
-function buildProgressiveProjectNode(
+export function buildProgressiveProjectNode(
   project: ProjectLoadState,
   parent: ExplorerNode,
 ): ExplorerNode {

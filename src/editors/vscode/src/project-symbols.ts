@@ -69,7 +69,7 @@ export interface ProjectSymbolsUpdate {
 }
 
 /** Per-project lazy symbol cache keyed by normalized project path ([VSCODE-REACTIVITY-STATE]). */
-export const projectSymbols = new Signal<ReadonlyMap<string, ProjectSymbolsEntry>>(new Map());
+export const projectSymbols = new Signal<Map<string, ProjectSymbolsEntry>>(new Map());
 
 /** Granular change signal so expanding one project rebuilds only that project node. */
 export const projectSymbolsView = new Signal<ProjectSymbolsUpdate>({ projectKeys: undefined });
@@ -79,10 +79,10 @@ export const refreshRevision = new Signal<number>(0);
 
 interface ProjectRequest {
   readonly token: symbol;
-  readonly task?: Promise<void>;
+  task?: Promise<void>;
 }
 
-const projectRequests = new Signal<ReadonlyMap<string, ProjectRequest>>(new Map());
+const projectRequests = new Signal<Map<string, ProjectRequest>>(new Map());
 const refreshDebounceTimer = new Signal<ReturnType<typeof setTimeout> | undefined>(undefined);
 const pendingChangedDocuments = new Signal<Set<string>>(new Set());
 const pendingStructuralRefresh = new Signal<boolean>(false);
@@ -208,9 +208,8 @@ export async function fetchProjectSymbols(
     }
   }
   const token = Symbol();
-  const next = new Map(projectRequests.peek());
-  next.set(key, { token });
-  projectRequests.value = next;
+  const record: ProjectRequest = { token };
+  projectRequests.peek().set(key, record);
   if (!keepExisting) setProjectEntry(key, { kind: 'loading' });
   try {
     const task = runProjectSymbolsRequest(
@@ -222,17 +221,19 @@ export async function fetchProjectSymbols(
       token,
       keepExisting,
     );
-    updateProjectRequest(key, token, task);
+    if (projectRequests.peek().get(key) === record) record.task = task;
     await task;
   } finally {
-    updateProjectRequest(key, token);
+    const requests = projectRequests.peek();
+    if (requests.get(key) === record) requests.delete(key);
   }
 }
 
 /**
- * Resolve ONLY the already-loaded project paths that own any file in `docPaths`
- * (matching loaded symbol files first for linked sources outside project dirs,
- * else deepest enclosing project directory). Unloaded projects return nothing.
+ * Resolve ONLY the loaded or currently-loading project paths that own any file
+ * in `docPaths` (matching loaded symbol files first for linked sources outside
+ * project dirs, else deepest enclosing loaded/loading project directory so edits
+ * during an initial expand supersede the in-flight request — pi13 #5).
  */
 export function owningLoadedProjects(
   docPaths: readonly string[],
@@ -261,7 +262,8 @@ function findLoadedOwnerForDocument(
   let bestPath: string | undefined;
   let bestDirLen = -1;
   for (const project of projects) {
-    if (loaded.get(normalizePath(project.path))?.kind !== 'loaded') continue;
+    const kind = loaded.get(normalizePath(project.path))?.kind;
+    if (kind !== 'loaded' && kind !== 'loading') continue;
     const projectDir = directoryOf(project.path);
     if (isWithin(docPath, projectDir) && projectDir.length > bestDirLen) {
       bestDirLen = projectDir.length;
@@ -332,27 +334,13 @@ function isCurrentRequest(
 }
 
 function setProjectEntry(key: string, entry: ProjectSymbolsEntry): void {
-  const next = new Map(projectSymbols.peek());
-  next.set(key, entry);
-  projectSymbols.value = next;
+  projectSymbols.peek().set(key, entry);
   projectSymbolsView.value = { projectKeys: [key] };
 }
 
 function pruneRemovedRequests(validKeys: ReadonlySet<string>): void {
-  const previous = projectRequests.peek();
-  if (previous.size === 0) return;
-  const next = new Map<string, ProjectRequest>();
-  for (const [key, request] of previous) {
-    if (validKeys.has(key)) next.set(key, request);
+  const requests = projectRequests.peek();
+  for (const key of requests.keys()) {
+    if (!validKeys.has(key)) requests.delete(key);
   }
-  if (next.size !== previous.size) projectRequests.value = next;
-}
-
-function updateProjectRequest(key: string, token: symbol, task?: Promise<void>): void {
-  const current = projectRequests.peek();
-  if (current.get(key)?.token !== token) return;
-  const next = new Map(current);
-  if (task === undefined) next.delete(key);
-  else next.set(key, { token, task });
-  projectRequests.value = next;
 }
