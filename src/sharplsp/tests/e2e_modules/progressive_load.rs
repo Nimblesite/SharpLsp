@@ -274,6 +274,10 @@ fn assert_language_steps(
     );
     let solution_path = solution.path().to_string_lossy().into_owned();
     assert!(
+        loaded.iter().all(|s| s["solutionPath"] == solution_path),
+        "{language}: every step names the solution it loads"
+    );
+    assert!(
         progress
             .of(language, "ready")
             .iter()

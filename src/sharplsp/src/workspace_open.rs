@@ -186,7 +186,6 @@ pub(crate) async fn open_workspace_locked(
 ) -> Result<()> {
     opened.target = Some(target.to_owned());
     opened.started = Some(SystemTime::now());
-    crate::load_progress::opening(sidecar, target);
     let config = crate::pull_diagnostics::state::configuration()?;
     configure_diagnostics(
         sidecar,

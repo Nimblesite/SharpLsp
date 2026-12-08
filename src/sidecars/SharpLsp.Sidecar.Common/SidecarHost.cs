@@ -98,9 +98,8 @@ public abstract partial class SidecarHost : IAsyncDisposable
             // and only during this open. Every step is flushed before the open
             // answers, so none arrives after the load is done. [PERF-PROGRESSIVE-LOAD]
             var sent = new System.Collections.Concurrent.ConcurrentQueue<Task>();
-            LoadProgress.Attach(
-                announces ? step => sent.Enqueue(NotifyAsync("workspace/progress", step, ct)) : null
-            );
+            var target = OpenTarget(payload);
+            LoadProgress.Attach(announces ? ProgressSink(target, sent, ct) : null);
             ByteResult opened;
             try
             {
@@ -113,6 +112,33 @@ public abstract partial class SidecarHost : IAsyncDisposable
             }
             return await CompleteWorkspaceAsync(opened, announces, ct).ConfigureAwait(false);
         });
+    }
+
+    /// Send each step of the open of <paramref name="target" />, remembering the send.
+    private Action<LoadProgressEvent> ProgressSink(
+        string target,
+        System.Collections.Concurrent.ConcurrentQueue<Task> sent,
+        CancellationToken ct
+    )
+    {
+        return step =>
+        {
+            step.Target = target;
+            sent.Enqueue(NotifyAsync("workspace/progress", step, ct));
+        };
+    }
+
+    /// The path a <c>workspace/open</c> payload names; empty when it names none.
+    private static string OpenTarget(byte[] payload)
+    {
+        try
+        {
+            return MessagePackSerializer.Deserialize<string>(payload) ?? "";
+        }
+        catch (MessagePackSerializationException)
+        {
+            return "";
+        }
     }
 
     // Implements [DIAG-IPC-INITIALIZED]; failed opens never announce completion.

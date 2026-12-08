@@ -3,10 +3,15 @@
 
 use super::*;
 
-/// The bytes a compiler sends: a positional `MessagePack` array, as
-/// `LoadProgressEvent` serializes with `[Key(0..3)]`.
+/// The bytes a compiler sends for a step of the open of `/w/S.sln`: a
+/// positional `MessagePack` array, as `LoadProgressEvent` serializes with `[Key(0..4)]`.
 fn wire(phase: &str, project: &str, done: u32, total: u32) -> Vec<u8> {
-    rmp_serde::to_vec(&(phase, project, done, total)).unwrap()
+    wire_for("/w/S.sln", phase, project, done, total)
+}
+
+/// [`wire`] for the open of `target`.
+fn wire_for(target: &str, phase: &str, project: &str, done: u32, total: u32) -> Vec<u8> {
+    rmp_serde::to_vec(&(phase, project, done, total, target)).unwrap()
 }
 
 #[test]
@@ -35,10 +40,7 @@ fn every_compiler_step_reaches_the_editor_unchanged_with_its_language() {
         assert_eq!(notification.params["done"], done);
         assert_eq!(notification.params["total"], total);
         assert_eq!(notification.params["language"], language);
-        assert!(
-            notification.params.get("solutionPath").is_some(),
-            "the solution field is always present, null before a selection"
-        );
+        assert_eq!(notification.params["solutionPath"], "/w/S.sln");
     }
 }
 
@@ -49,6 +51,7 @@ fn a_malformed_step_is_refused_and_nothing_is_sent() {
         Vec::new(),
         vec![0xC1],
         rmp_serde::to_vec(&("loaded", "/w/A.csproj")).unwrap(),
+        rmp_serde::to_vec(&("loaded", "/w/A.csproj", 1, 2)).unwrap(),
         rmp_serde::to_vec(&(1, 2, 3, 4)).unwrap(),
     ] {
         assert!(forward(&payload, "csharp", &sender).is_err(), "{payload:?}");
@@ -67,6 +70,7 @@ fn the_editor_shape_names_solution_language_and_counts() {
         project: "/w/App/App.fsproj".to_owned(),
         done: 7,
         total: 52,
+        target: "/w/Big.sln".to_owned(),
     };
     let selected = params(&step, "fsharp", Some("/w/Big.sln"));
     assert_eq!(selected["solutionPath"], "/w/Big.sln");
@@ -91,12 +95,13 @@ fn a_decoded_step_round_trips_every_field() {
             project: "/w/X.fsproj".to_owned(),
             done: 0,
             total: 60,
+            target: "/w/S.sln".to_owned(),
         }
     );
 }
 
 #[test]
-fn each_step_names_the_solution_its_own_compiler_is_loading_through_a_switch() {
+fn each_step_names_the_solution_its_own_open_loads_through_a_switch() {
     let root = std::env::temp_dir();
     let (csharp, fsharp) = (SidecarManager::csharp(&root), SidecarManager::fsharp(&root));
     assert_eq!(language_name(&csharp), "csharp");
@@ -107,24 +112,38 @@ fn each_step_names_the_solution_its_own_compiler_is_loading_through_a_switch() {
         other => panic!("one notification, not {other:?}"),
     };
 
-    // C# opens A, F# opens B: each step carries its own compiler's target.
-    opening(&csharp, "/w/A.sln");
-    opening(&fsharp, "/w/B.sln");
-    forward(&wire("loaded", "/w/A/A.csproj", 1, 2), "csharp", &sender).unwrap();
+    // Two opens in flight: each step carries its own open's target.
+    forward(
+        &wire_for("/w/A.sln", "loaded", "/w/A/A.csproj", 1, 2),
+        "csharp",
+        &sender,
+    )
+    .unwrap();
     assert_eq!(solution_of(&receiver), "/w/A.sln");
-    forward(&wire("loaded", "/w/B/B.fsproj", 1, 1), "fsharp", &sender).unwrap();
+    forward(
+        &wire_for("/w/B.sln", "loaded", "/w/B/B.fsproj", 1, 1),
+        "fsharp",
+        &sender,
+    )
+    .unwrap();
     assert_eq!(solution_of(&receiver), "/w/B.sln");
 
-    // The editor switches C# to B; a late step is B's, never relabelled A.
-    opening(&csharp, "/w/B.sln");
-    forward(&wire("loaded", "/w/B/C.csproj", 1, 1), "csharp", &sender).unwrap();
-    assert_eq!(solution_of(&receiver), "/w/B.sln");
-    forward(&wire("restoring", "/w/B/B.fsproj", 1, 1), "fsharp", &sender).unwrap();
-    assert_eq!(
-        solution_of(&receiver),
-        "/w/B.sln",
-        "F# is untouched by C#'s switch"
-    );
+    // A late step of A, after the editor switched to B, stays A's.
+    forward(
+        &wire_for("/w/A.sln", "loaded", "/w/A/C.csproj", 2, 2),
+        "csharp",
+        &sender,
+    )
+    .unwrap();
+    assert_eq!(solution_of(&receiver), "/w/A.sln");
+    // A step without a target names no solution rather than a wrong one.
+    forward(
+        &wire_for("", "restoring", "/w/B/B.fsproj", 1, 1),
+        "fsharp",
+        &sender,
+    )
+    .unwrap();
+    assert!(solution_of(&receiver).is_null());
     assert!(
         receiver.try_recv().is_err(),
         "exactly one notification per step"

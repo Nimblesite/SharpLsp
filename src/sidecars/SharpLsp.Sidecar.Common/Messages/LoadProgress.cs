@@ -26,6 +26,10 @@ public sealed class LoadProgressEvent
     /// <summary>Projects in this phase.</summary>
     [Key(3)]
     public int Total { get; set; }
+
+    /// <summary>The solution, project or folder the open that took this step loads.</summary>
+    [Key(4)]
+    public string Target { get; set; } = "";
 }
 
 /// <summary>

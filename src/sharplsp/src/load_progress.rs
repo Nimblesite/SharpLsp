@@ -3,8 +3,6 @@
 //! editor's progress bar and per-project spinners follow these alone.
 //! Implements [PERF-PROGRESSIVE-LOAD].
 
-use std::sync::{Mutex, PoisonError};
-
 use anyhow::Result;
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
@@ -30,6 +28,8 @@ pub(crate) struct Step {
     pub(crate) done: u32,
     /// Projects in this phase.
     pub(crate) total: u32,
+    /// The solution, project or folder the open that took this step loads.
+    pub(crate) target: String,
 }
 
 /// The name a compiler's language goes by on the wire.
@@ -52,36 +52,14 @@ pub(crate) fn params(step: &Step, language: &str, solution: Option<&str>) -> Val
     })
 }
 
-/// What each language's compiler is opening now, by language name: a step is
-/// stamped with ITS load, never with whatever the editor selected since.
-static OPENING: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
-
-/// Record that `sidecar` begins opening `target`.
-pub(crate) fn opening(sidecar: &SidecarManager, target: &str) {
-    let language = language_name(sidecar);
-    let mut opening = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
-    opening.retain(|(held, _)| *held != language);
-    opening.push((language, target.to_owned()));
-}
-
-/// The target `language`'s compiler is opening, if any.
-fn opened_by(language: &str) -> Option<String> {
-    let opening = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
-    opening
-        .iter()
-        .find(|(held, _)| *held == language)
-        .map(|(_, target)| target.clone())
-}
-
-/// Forward one compiler step, decoded from its `payload`, stamped with the
-/// solution that compiler is loading.
+/// Forward one compiler step, decoded from its `payload`. The compiler names
+/// the target of the open that took it, so a step that arrives after the editor
+/// switched solutions is never relabelled as the new one's.
 pub(crate) fn forward(payload: &[u8], language: &str, sender: &Sender<Message>) -> Result<()> {
     let step: Step = rmp_serde::from_slice(payload)?;
     debug!(language, phase = %step.phase, done = step.done, total = step.total, "Load step");
-    send(
-        params(&step, language, opened_by(language).as_deref()),
-        sender,
-    )
+    let target = Some(step.target.as_str()).filter(|target| !target.is_empty());
+    send(params(&step, language, target), sender)
 }
 
 /// Close `sidecar`'s load of `solution`: `ready` when it opened, else `failed`.
