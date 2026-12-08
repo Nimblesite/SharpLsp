@@ -39,7 +39,7 @@
     <PackageReference Update="Microsoft.CodeAnalysis.CSharp" PrivateAssets="none" />
     <PackageReference Include="Fantomas.Core" Version="8.1.3" />
     <PackageReference Include="FSharpLint.Core" Version="0.27.2" />
-    <PackageReference Include="MessagePack" Version="3.1.12" />
+    <PackageReference Include="MessagePack" Version="4.0.0" />
     <!-- Override transitive 9.0.0 from FSharpLint.Core/Microsoft.Build chain (GHSA-37gx-xxp4-5rgx, GHSA-w3x6-4m5h-cxqf, fixed in 9.0.15). -->
     <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
   </ItemGroup>
