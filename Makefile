@@ -888,7 +888,7 @@ _proofs-kani:
 	cargo kani -p sharplsp-load-state --output-format=terse
 
 _proofs-lean:
-	@set -e; for proof in src/proofs/*.lean; do echo "==> lean $$proof"; lean "$$proof"; done
+	@set -e; cd src/proofs; for proof in *.lean; do echo "==> lean src/proofs/$$proof"; lean "$$proof"; done
 
 lint: build _lint-rust _lint-zed _lint-vsix _lint-dotnet
 	@echo "==> All lints passed."
