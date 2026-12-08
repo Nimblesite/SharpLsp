@@ -216,6 +216,11 @@ impl SidecarManager {
             .map_or(true, |opened| opened.target.is_some())
     }
 
+    /// The language this compiler serves; `None` for a test double.
+    pub fn language(&self) -> Option<crate::tree_sitter_parse::LangId> {
+        self.language
+    }
+
     /// Whether graceful shutdown has begun for this manager.
     pub fn is_shutting_down(&self) -> bool {
         self.shutting_down.load(Ordering::Acquire)

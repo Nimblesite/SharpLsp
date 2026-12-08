@@ -3,50 +3,36 @@
 //! ([SE-FSHARP-SYMBOLS]).
 
 use std::path::Path;
-use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use tree_sitter::Node;
 
 use super::{FileSymbol, SymbolNode, SymbolRange};
-use crate::sidecar::manager::SidecarManager;
 use crate::syntax::collect_declarations;
 use crate::tree_sitter_parse::{LangId, TsParsers, parse_file};
 use crate::utils::usize_to_u32;
 use crate::vfs::Vfs;
 
 /// Extract a file's symbols, dispatching by language: tree-sitter for C#, the
-/// FCS sidecar for F#.
+/// FCS sidecar's batched answer for F#.
 pub(super) fn file_symbols(
     file_path: &str,
     parsers: &TsParsers,
     vfs: &Vfs,
-    runtime: &tokio::runtime::Runtime,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
+    fsharp: &super::FSharpSymbols,
 ) -> Result<FileSymbol> {
     match LangId::from_path(Path::new(file_path)) {
-        Some(LangId::FSharp) => parse_fsharp_file_symbols(file_path, runtime, fsharp_sidecar),
+        Some(LangId::FSharp) => {
+            let items = fsharp
+                .get(file_path)
+                .context("F# compiler gave no symbols for the file")?;
+            Ok(FileSymbol {
+                file: file_path.to_string(),
+                symbols: items.iter().map(map_sidecar_symbol).collect(),
+            })
+        }
         _ => parse_file_symbols(file_path, parsers, vfs),
     }
-}
-
-/// Extract an F# file's symbols via the FCS sidecar's documentSymbol, mapping
-/// the result into the Solution Explorer's symbol model. `[SE-FSHARP-SYMBOLS]`
-fn parse_fsharp_file_symbols(
-    file_path: &str,
-    runtime: &tokio::runtime::Runtime,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<FileSymbol> {
-    let sidecar = fsharp_sidecar.context("F# sidecar unavailable for F# symbol extraction")?;
-    let items = crate::document_symbols::fetch_fsharp_document_symbols(
-        runtime,
-        sidecar,
-        file_path.to_string(),
-    )?;
-    Ok(FileSymbol {
-        file: file_path.to_string(),
-        symbols: items.iter().map(map_sidecar_symbol).collect(),
-    })
 }
 
 /// Map a sidecar document symbol (and its children) into a `SymbolNode`. Uses

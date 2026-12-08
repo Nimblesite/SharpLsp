@@ -182,6 +182,18 @@ type DocumentSymbolResult =
       [<Key(9)>] SelectionEndCharacter: int
       [<Key(10)>] Children: DocumentSymbolResult array }
 
+/// Many files at once: the Solution Explorer's batched symbol request. [PERF-PROGRESSIVE-LOAD]
+[<MessagePackObject(AllowPrivate = true)>]
+[<NoComparison; NoEquality>]
+type FilesRequest = { [<Key(0)>] FilePaths: string array }
+
+/// One file's symbols in a batched answer.
+[<MessagePackObject(AllowPrivate = true)>]
+[<NoComparison; NoEquality>]
+type FileSymbolsResult =
+    { [<Key(0)>] FilePath: string
+      [<Key(1)>] Symbols: DocumentSymbolResult array }
+
 // ── Signature Help Types (wire-compatible with the Rust host) ───
 
 [<MessagePackObject(AllowPrivate = true)>]

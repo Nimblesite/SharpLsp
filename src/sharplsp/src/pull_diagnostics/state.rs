@@ -118,6 +118,13 @@ pub fn select_workspace(target: &str) -> Result<()> {
     })
 }
 
+/// The solution or folder the editor last selected, if any.
+pub fn selected_workspace() -> Option<String> {
+    with_session(|session| Ok(session.workspace.clone()))
+        .ok()
+        .flatten()
+}
+
 /// Connect native filesystem inputs once the foreground dispatch queue exists.
 pub fn connect_inputs(
     inbound: crossbeam_channel::Sender<Message>,

@@ -86,6 +86,9 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
     if nuget::vulnerability::command::dispatch(&req, runtime, sidecars, sender) {
         return Ok(());
     }
+    if custom::spawn_workspace_symbols(&req, ctx) {
+        return Ok(());
+    }
     let (id, method) = (req.id.clone(), req.method.clone());
     let document_uri = request_document_uri(&req.params);
     let result = route(req, ctx);

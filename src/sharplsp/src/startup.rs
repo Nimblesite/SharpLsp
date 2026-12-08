@@ -170,6 +170,7 @@ pub(crate) fn open_workspaces(
 ) -> Result<workspace_open::SolutionChoice> {
     let solution = workspace_open::SolutionChoice::new(
         workspace_root,
+        workspace_open::client_solution(options),
         config,
         host.sender,
         !workspace_open::client_picks_solution(options),

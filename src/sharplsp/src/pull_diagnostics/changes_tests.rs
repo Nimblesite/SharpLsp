@@ -227,8 +227,13 @@ mod contract {
         let mut configuration = Configuration::new(dir.path().to_path_buf());
         configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"app/A.sln"}}}))?;
         let (client, _receiver) = crossbeam_channel::unbounded();
-        let mut choice =
-            SolutionChoice::new(Some(dir.path()), &configuration.config()?, &client, true);
+        let mut choice = SolutionChoice::new(
+            Some(dir.path()),
+            None,
+            &configuration.config()?,
+            &client,
+            true,
+        );
         let first = choice
             .target()
             .context("solution A")?

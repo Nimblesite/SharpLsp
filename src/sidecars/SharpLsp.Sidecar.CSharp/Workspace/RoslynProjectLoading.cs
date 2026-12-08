@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
 using SharpLsp.Sidecar.Common;
+using SharpLsp.Sidecar.Common.Messages;
 using SharpLsp.Sidecar.Common.Solutions;
 using SharpLsp.Sidecar.CSharp.Razor;
 
@@ -153,6 +154,12 @@ internal static class RoslynProjectLoading
         var info = await loader
             .LoadSolutionInfoAsync(target, cancellationToken: ct)
             .ConfigureAwait(false);
+        // One batch: every project lands at once. [PERF-PROGRESSIVE-LOAD]
+        var loaded = info.Projects.Select(project => project.FilePath).OfType<string>().ToList();
+        foreach (var (project, done) in loaded.Select((project, at) => (project, at + 1)))
+        {
+            LoadProgress.Report("loaded", project, done, loaded.Count);
+        }
         return WithNew(solution, info.Projects);
     }
 
@@ -168,12 +175,14 @@ internal static class RoslynProjectLoading
     )
     {
         var map = ProjectMap.Create(solution);
-        foreach (var project in entries.Where(IsRoslynProject))
+        var roslyn = entries.Where(IsRoslynProject).ToList();
+        foreach (var (project, done) in roslyn.Select((project, at) => (project, at + 1)))
         {
             var infos = await loader
                 .LoadProjectInfoAsync(project, map, cancellationToken: ct)
                 .ConfigureAwait(false);
             solution = WithNew(solution, infos);
+            LoadProgress.Report("loaded", project, done, roslyn.Count);
         }
         return solution;
     }

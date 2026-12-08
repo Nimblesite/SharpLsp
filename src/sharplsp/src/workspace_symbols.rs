@@ -5,16 +5,22 @@
 //! referenced by a `.sln` or `.slnx`, parses each with tree-sitter, and returns the
 //! full code hierarchy grouped by project and namespace.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tracing::debug;
+use tokio::runtime::Handle;
+use tracing::{debug, warn};
 
+use crate::document_symbols::SidecarDocumentSymbol;
 use crate::sidecar::manager::SidecarManager;
-use crate::tree_sitter_parse::TsParsers;
+use crate::tree_sitter_parse::{LangId, TsParsers};
 use crate::vfs::Vfs;
+
+/// Each F# file's compiler symbols, by path.
+type FSharpSymbols = HashMap<String, Arc<Vec<SidecarDocumentSymbol>>>;
 
 mod file_symbols;
 use file_symbols::file_symbols;
@@ -129,7 +135,7 @@ pub struct SymbolPosition {
 /// Sidecar DTO returned by `solution/read`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SolutionFileModel {
+pub(crate) struct SolutionFileModel {
     /// Absolute path to the solution file.
     path: String,
     /// Solution format: `sln` or `slnx`.
@@ -140,6 +146,16 @@ struct SolutionFileModel {
     folders: Vec<SolutionFolderEntry>,
     /// Solution item files that are not project nodes.
     files: Vec<SolutionItemEntry>,
+}
+
+impl SolutionFileModel {
+    /// The F# projects the solution lists, by absolute path.
+    pub(crate) fn fsharp_projects(&self) -> impl Iterator<Item = &str> {
+        self.projects
+            .iter()
+            .map(|project| project.path.as_str())
+            .filter(|path| crate::paths::has_extension(path, &["fsproj"]))
+    }
 }
 
 /// Sidecar DTO for a project entry in the solution model.
@@ -198,27 +214,32 @@ struct SolutionItemEntry {
     declaration_order: usize,
 }
 
-/// Handle the `sharplsp/workspaceSymbols` request.
+/// Answer `sharplsp/workspaceSymbols`. The compilers are asked only for what
+/// the explorer cache lacks — read ahead of every load, so the tree never waits
+/// behind one — and the projects are parsed in parallel. Runs on its own thread,
+/// never the request loop. [PERF-PROGRESSIVE-LOAD]
 pub fn handle(
     params: &WorkspaceSymbolsParams,
-    parsers: &TsParsers,
     vfs: &Vfs,
-    runtime: &tokio::runtime::Runtime,
-    solution_sidecar: Option<&Arc<SidecarManager>>,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
+    runtime: &Handle,
+    solution_sidecar: Option<&SidecarManager>,
+    fsharp_sidecar: Option<&SidecarManager>,
 ) -> Result<WorkspaceSymbolsResponse> {
+    let started = std::time::Instant::now();
     let target = Path::new(&params.solution);
     let (projects, solution_folders) = if crate::workspace_targets::is_solution(target) {
-        let sln = read_solution(params, runtime, solution_sidecar)?;
+        let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;
+        let model = runtime.block_on(crate::explorer_cache::solution_model(
+            &params.solution,
+            sidecar,
+        ))?;
         debug!(
-            "sharplsp/workspaceSymbols: {} projects, {} folders, {} files from {} ({})",
-            sln.projects.len(),
-            sln.folders.len(),
-            sln.file_count,
-            sln.path,
-            sln.format
+            solution = %model.path,
+            format = %model.format,
+            items = solution_item_count(&model.files),
+            "Solution model"
         );
-        (sln.projects, sln.folders)
+        (model_projects(&model), model_folders(&model.folders))
     } else {
         let projects = crate::workspace_targets::projects_of(target)
             .iter()
@@ -227,66 +248,99 @@ pub fn handle(
             .collect();
         (projects, Vec::new())
     };
-    let projects = projects
-        .iter()
-        .filter_map(|project| {
-            let mut node =
-                build_project_node(project, parsers, vfs, runtime, fsharp_sidecar).ok()?;
-            node.parent_folder.clone_from(&project.parent_folder);
-            Some(node)
-        })
-        .collect();
+    let sources = runtime.block_on(project_sources(&params.solution, &projects, fsharp_sidecar));
+    let fsharp = fsharp_symbols(&params.solution, &sources, vfs, runtime, fsharp_sidecar);
+    let projects = parse_projects(&projects, &sources, vfs, &fsharp);
+    debug!(
+        projects = projects.len(),
+        folders = solution_folders.len(),
+        ms = started.elapsed().as_millis(),
+        "sharplsp/workspaceSymbols"
+    );
     Ok(WorkspaceSymbolsResponse {
         projects,
         solution_folders,
     })
 }
 
-/// Parsed solution data: projects, folders, and nesting hierarchy.
-struct SolutionData {
-    /// Absolute solution path.
-    path: String,
-    /// Solution format.
-    format: String,
-    /// Project entries discovered in the solution.
-    projects: Vec<ProjectInfo>,
-    /// Solution folder entries.
-    folders: Vec<SolutionFolderNode>,
-    /// Number of solution item files ignored for project tree purposes.
-    file_count: usize,
-}
-
-/// Read solution structure from the sidecar-owned solution model.
-fn read_solution(
-    params: &WorkspaceSymbolsParams,
-    runtime: &tokio::runtime::Runtime,
-    solution_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<SolutionData> {
-    let model = request_solution_model(&params.solution, runtime, solution_sidecar)?;
-    let projects = model_projects(&model);
-    let folders = model_folders(&model.folders);
-    let file_count = solution_item_count(&model.files);
-    Ok(SolutionData {
-        path: model.path,
-        format: model.format,
-        projects,
-        folders,
-        file_count,
-    })
-}
-
-/// Ask the sidecar to read a solution file with the official serializers.
-fn request_solution_model(
+/// Each project's source files, in project order.
+async fn project_sources(
     solution: &str,
-    runtime: &tokio::runtime::Runtime,
-    solution_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<SolutionFileModel> {
-    let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;
-    let payload = rmp_serde::to_vec(solution).context("serialize solution/read request")?;
-    let response = runtime
-        .block_on(sidecar.request("solution/read", payload))
-        .context("sidecar solution/read request")?;
-    rmp_serde::from_slice(&response).context("deserialize solution/read response")
+    projects: &[ProjectInfo],
+    fsharp_sidecar: Option<&SidecarManager>,
+) -> Vec<Vec<String>> {
+    let mut sources = Vec::with_capacity(projects.len());
+    for project in projects {
+        let path = Path::new(&project.path);
+        sources.push(
+            crate::project_sources::project_source_files(solution, path, fsharp_sidecar).await,
+        );
+    }
+    sources
+}
+
+/// Every F# file's symbols in one batched compiler request; none when the F#
+/// compiler is off or cannot answer, which the log records.
+fn fsharp_symbols(
+    solution: &str,
+    sources: &[Vec<String>],
+    vfs: &Vfs,
+    runtime: &Handle,
+    fsharp_sidecar: Option<&SidecarManager>,
+) -> FSharpSymbols {
+    let files: Vec<String> = sources
+        .iter()
+        .flatten()
+        .filter(|file| LangId::from_path(Path::new(file)) == Some(LangId::FSharp))
+        .cloned()
+        .collect();
+    let Some(sidecar) = fsharp_sidecar.filter(|_| !files.is_empty()) else {
+        return FSharpSymbols::new();
+    };
+    runtime
+        .block_on(crate::explorer_cache::fsharp_symbols(
+            solution,
+            &files,
+            sidecar,
+            Some(vfs),
+        ))
+        .unwrap_or_else(|error| {
+            warn!(%error, "F# explorer symbols unavailable");
+            FSharpSymbols::new()
+        })
+}
+
+/// Parse every project's files across the machine's cores, keeping project order.
+fn parse_projects(
+    projects: &[ProjectInfo],
+    sources: &[Vec<String>],
+    vfs: &Vfs,
+    fsharp: &FSharpSymbols,
+) -> Vec<ProjectNode> {
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let chunk = projects.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = projects
+            .chunks(chunk)
+            .zip(sources.chunks(chunk))
+            .map(|(projects, sources)| {
+                scope.spawn(move || {
+                    let parsers = TsParsers::new();
+                    projects
+                        .iter()
+                        .zip(sources)
+                        .map(|(project, files)| {
+                            build_project_node(project, files, &parsers, vfs, fsharp)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap_or_default())
+            .collect()
+    })
 }
 
 /// Convert sidecar project entries to workspace-symbol project info.
@@ -432,42 +486,26 @@ struct ProjectInfo {
     declaration_order: usize,
 }
 
-/// Build a `ProjectNode` by finding and parsing all source files.
-///
-/// `.cs` files are parsed syntactically with tree-sitter; `.fs` files have no
-/// host grammar, so their symbols are sourced from the FCS sidecar's
-/// documentSymbol — the same path the editor outline uses — so F# projects show
-/// their files and symbols exactly like C# projects (#119). `[SE-FSHARP-SYMBOLS]`
+/// A project's node: each source file's symbols, C# from tree-sitter and F#
+/// from the compiler's batched answer. `[SE-FSHARP-SYMBOLS]`
 fn build_project_node(
     project: &ProjectInfo,
+    files: &[String],
     parsers: &TsParsers,
     vfs: &Vfs,
-    runtime: &tokio::runtime::Runtime,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<ProjectNode> {
-    let proj_dir = Path::new(&project.path)
-        .parent()
-        .context("project has no parent")?;
-
-    let source_files = crate::project_sources::project_source_files(
-        Path::new(&project.path),
-        proj_dir,
-        runtime,
-        fsharp_sidecar,
-    );
-
-    let symbols: Vec<FileSymbol> = source_files
+    fsharp: &FSharpSymbols,
+) -> ProjectNode {
+    let symbols = files
         .iter()
-        .filter_map(|file| file_symbols(file, parsers, vfs, runtime, fsharp_sidecar).ok())
+        .filter_map(|file| file_symbols(file, parsers, vfs, fsharp).ok())
         .filter(|fs| !fs.symbols.is_empty())
         .collect();
-
-    Ok(ProjectNode {
+    ProjectNode {
         name: project.name.clone(),
         path: project.path.clone(),
         symbols,
         parent_folder: project.parent_folder.clone(),
-    })
+    }
 }
 
 #[cfg(test)]

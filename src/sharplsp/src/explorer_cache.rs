@@ -1,0 +1,240 @@
+//! What the Solution Explorer reads from the compilers — the solution model, an
+//! F# project's Compile items and each F# file's symbols — kept per input stamp,
+//! and read BEFORE `workspace/open` takes the compiler. The explorer's tree then
+//! never waits behind a load, and a refresh asks a compiler only for what
+//! changed. Holds the selected solution's entries only: choosing another
+//! solution drops the rest. Implements [PERF-PROGRESSIVE-LOAD].
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
+
+use anyhow::{Context, Result};
+use tracing::{debug, info};
+
+use crate::document_symbols::SidecarDocumentSymbol;
+use crate::sidecar::manager::SidecarManager;
+use crate::tree_sitter_parse::LangId;
+use crate::vfs::Vfs;
+use crate::workspace_symbols::SolutionFileModel;
+
+/// The F# compiler's batched symbol request: every file's tree in one exchange.
+const DOCUMENT_SYMBOLS: &str = "textDocument/documentSymbols";
+
+/// What a cached answer was computed from: a file's bytes on disk, or the live
+/// buffer of an open document. Either changing makes the answer stale.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stamp {
+    /// The file's modification time and length.
+    Disk(Option<SystemTime>, u64),
+    /// A hash of the open document's unsaved text.
+    Buffer(u64),
+}
+
+/// The stamp `path` has now, live buffer first; `None` for a file that is gone.
+fn stamp(path: &str, vfs: Option<&Vfs>) -> Option<Stamp> {
+    if let Some(text) = vfs.and_then(|vfs| vfs.get_content_for_path(path)) {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        return Some(Stamp::Buffer(hasher.finish()));
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    Some(Stamp::Disk(meta.modified().ok(), meta.len()))
+}
+
+/// One cached answer and the stamp of the input it came from.
+type Entry<T> = (Stamp, Arc<T>);
+
+/// Every cached answer, for one solution.
+#[derive(Default)]
+struct Store {
+    /// The solution these entries belong to.
+    solution: Option<String>,
+    /// The solution file's model.
+    model: Option<Entry<SolutionFileModel>>,
+    /// Each F# project's Compile items, by project path.
+    compile_items: HashMap<String, Entry<Vec<String>>>,
+    /// Each F# file's symbols, by file path.
+    symbols: HashMap<String, Entry<Vec<SidecarDocumentSymbol>>>,
+}
+
+/// The process-wide store; a solution switch empties it.
+static STORE: Mutex<Option<Store>> = Mutex::new(None);
+
+/// Run `f` on the store for `solution`, emptied first when it held another one.
+fn with_store<T>(solution: &str, f: impl FnOnce(&mut Store) -> T) -> T {
+    let mut guard = STORE.lock().unwrap_or_else(PoisonError::into_inner);
+    let store = guard.get_or_insert_with(Store::default);
+    if store.solution.as_deref() != Some(solution) {
+        *store = Store {
+            solution: Some(solution.to_owned()),
+            ..Store::default()
+        };
+    }
+    let answer = f(store);
+    drop(guard);
+    answer
+}
+
+/// The fresh entry for `key`, if one is cached.
+fn fresh<T>(entries: &HashMap<String, Entry<T>>, key: &str, now: Option<Stamp>) -> Option<Arc<T>> {
+    entries
+        .get(key)
+        .filter(|(stamp, _)| Some(*stamp) == now)
+        .map(|(_, value)| Arc::clone(value))
+}
+
+/// `solution`'s model, read by `sidecar` only when the file changed since.
+pub(crate) async fn solution_model(
+    solution: &str,
+    sidecar: &SidecarManager,
+) -> Result<Arc<SolutionFileModel>> {
+    let now = stamp(solution, None);
+    let cached = with_store(solution, |store| {
+        store
+            .model
+            .as_ref()
+            .filter(|(stamp, _)| Some(*stamp) == now)
+            .map(|(_, model)| Arc::clone(model))
+    });
+    if let Some(model) = cached {
+        return Ok(model);
+    }
+    let payload = rmp_serde::to_vec(solution).context("serialize solution/read request")?;
+    let response = sidecar
+        .request("solution/read", payload)
+        .await
+        .context("sidecar solution/read request")?;
+    let model: Arc<SolutionFileModel> =
+        Arc::new(rmp_serde::from_slice(&response).context("deserialize solution/read response")?);
+    if let Some(now) = now {
+        with_store(solution, |store| {
+            store.model = Some((now, Arc::clone(&model)))
+        });
+    }
+    Ok(model)
+}
+
+/// `project`'s evaluated Compile items, asked of the F# `sidecar` only when the
+/// project file changed since; empty for a project that compiles its folder.
+pub(crate) async fn compile_items(
+    solution: &str,
+    project: &str,
+    sidecar: &SidecarManager,
+) -> Result<Arc<Vec<String>>> {
+    let now = stamp(project, None);
+    if let Some(items) = with_store(solution, |store| fresh(&store.compile_items, project, now)) {
+        return Ok(items);
+    }
+    let items = Arc::new(crate::project_sources::request_compile_items(project, sidecar).await?);
+    if let Some(now) = now {
+        with_store(solution, |store| {
+            drop(
+                store
+                    .compile_items
+                    .insert(project.to_owned(), (now, Arc::clone(&items))),
+            );
+        });
+    }
+    Ok(items)
+}
+
+/// One file's symbols in the batched answer.
+#[derive(serde::Deserialize)]
+struct FileSymbols {
+    /// The file asked about.
+    file_path: String,
+    /// Its symbol tree.
+    symbols: Vec<SidecarDocumentSymbol>,
+}
+
+/// Every F# file's symbols: cached ones as they are, the rest asked of the F#
+/// `sidecar` in ONE batched request it parses in parallel.
+pub(crate) async fn fsharp_symbols(
+    solution: &str,
+    files: &[String],
+    sidecar: &SidecarManager,
+    vfs: Option<&Vfs>,
+) -> Result<HashMap<String, Arc<Vec<SidecarDocumentSymbol>>>> {
+    let stamps: Vec<(String, Option<Stamp>)> = files
+        .iter()
+        .map(|file| (file.clone(), stamp(file, vfs)))
+        .collect();
+    let (mut found, missing) = with_store(solution, |store| {
+        let mut found = HashMap::new();
+        let mut missing = Vec::new();
+        for (file, now) in &stamps {
+            match fresh(&store.symbols, file, *now) {
+                Some(symbols) => drop(found.insert(file.clone(), symbols)),
+                None => missing.push(file.clone()),
+            }
+        }
+        (found, missing)
+    });
+    if missing.is_empty() {
+        return Ok(found);
+    }
+    let payload = rmp_serde::to_vec(&(missing.as_slice(),))?;
+    let response = sidecar.request(DOCUMENT_SYMBOLS, payload).await?;
+    let answered: Vec<FileSymbols> = rmp_serde::from_slice(&response)?;
+    debug!(
+        asked = missing.len(),
+        cached = found.len(),
+        "F# explorer symbols"
+    );
+    let stamped: HashMap<&str, Option<Stamp>> = stamps
+        .iter()
+        .map(|(file, now)| (file.as_str(), *now))
+        .collect();
+    with_store(solution, |store| {
+        for file in answered {
+            let symbols = Arc::new(file.symbols);
+            if let Some(Some(now)) = stamped.get(file.file_path.as_str()) {
+                drop(
+                    store
+                        .symbols
+                        .insert(file.file_path.clone(), (*now, Arc::clone(&symbols))),
+                );
+            }
+            drop(found.insert(file.file_path, symbols));
+        }
+    });
+    Ok(found)
+}
+
+/// Read everything the explorer needs from `sidecar` for `target` before the
+/// compiler loads it, so the tree is ready while the load runs. Only a solution
+/// is read ahead; a failure is logged and leaves the explorer to ask later.
+pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) {
+    if !crate::workspace_targets::is_solution(Path::new(target)) {
+        return;
+    }
+    let started = std::time::Instant::now();
+    match prefetch_solution(sidecar, target, vfs).await {
+        Ok(files) => info!(
+            sidecar = %sidecar.name(),
+            files,
+            ms = started.elapsed().as_millis(),
+            "Solution Explorer read ahead of the load"
+        ),
+        Err(error) => debug!(sidecar = %sidecar.name(), %error, "Explorer read-ahead skipped"),
+    }
+}
+
+/// The model, then — for the F# compiler — each F# project's files and their
+/// symbols. Returns how many files' symbols are cached.
+async fn prefetch_solution(sidecar: &SidecarManager, solution: &str, vfs: &Vfs) -> Result<usize> {
+    let model = solution_model(solution, sidecar).await?;
+    if sidecar.language() != Some(LangId::FSharp) {
+        return Ok(0);
+    }
+    let mut files = Vec::new();
+    for project in model.fsharp_projects() {
+        files.extend(crate::project_sources::fsharp_sources(solution, project, sidecar).await);
+    }
+    Ok(fsharp_symbols(solution, &files, sidecar, Some(vfs))
+        .await?
+        .len())
+}

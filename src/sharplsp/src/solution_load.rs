@@ -72,9 +72,12 @@ pub(crate) async fn open_solution(
     sender: crossbeam_channel::Sender<Message>,
     vfs: Arc<Vfs>,
 ) {
+    // The explorer's tree is read before the compiler takes the load. [PERF-PROGRESSIVE-LOAD]
+    crate::explorer_cache::prefetch(&sidecar, target, &vfs).await;
     let opened = workspace_open::open_workspace(&sidecar, target).await;
     pull_diagnostics::state::load_finished().await;
     sidecar.mark_workspace_open_finished();
+    crate::load_progress::finished(&sidecar, target, opened.is_ok(), &sender);
     if let Err(err) = opened {
         error!("{} sidecar workspace/open failed: {err:#}", sidecar.name());
         return;

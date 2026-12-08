@@ -32,6 +32,8 @@ pub(crate) struct OpenFollowUp {
     report: Option<Sender<Message>>,
     /// Consulted by the diagnostics scan so it never clobbers live edits.
     vfs: Arc<Vfs>,
+    /// Where load progress goes. [PERF-PROGRESSIVE-LOAD]
+    client: Option<Sender<Message>>,
 }
 
 impl OpenFollowUp {
@@ -51,6 +53,7 @@ impl OpenFollowUp {
             diagnostics,
             report: report.cloned(),
             vfs: Arc::clone(vfs),
+            client: scan.cloned(),
         }
     }
 }
@@ -94,8 +97,13 @@ async fn open_and_follow_up(
     target: &str,
     follow_up: OpenFollowUp,
 ) -> bool {
+    // The explorer's tree is read before the compiler takes the load. [PERF-PROGRESSIVE-LOAD]
+    crate::explorer_cache::prefetch(sidecar, target, &follow_up.vfs).await;
     let opened = open_workspace(sidecar, target).await;
     sidecar.mark_workspace_open_finished();
+    if let Some(sender) = &follow_up.client {
+        crate::load_progress::finished(sidecar, target, opened.is_ok(), sender);
+    }
     if let Err(err) = opened {
         error!("Failed to open workspace in sidecar: {err:#}");
         if let Some(sender) = &follow_up.report {
@@ -142,9 +150,30 @@ pub(crate) struct OpenedWorkspace {
 
 /// Open the workspace in a sidecar, serialized against every other open of
 /// this sidecar so the last one always wins ([DIAG-LSP-REFRESH], #494).
+///
+/// A target this sidecar already holds, from an open that succeeded, is not
+/// loaded again: the editor's pick of the solution the host opened at startup
+/// costs nothing. [PERF-PROGRESSIVE-LOAD]
 pub(crate) async fn open_workspace(sidecar: &SidecarManager, root: &str) -> Result<()> {
     let mut opened = sidecar.lock_workspace().await;
+    if holds(&opened, root) {
+        info!(sidecar = %sidecar.name(), target = root, "Workspace already open");
+        return Ok(());
+    }
     open_workspace_locked(sidecar, &mut opened, root, true).await
+}
+
+/// Whether `opened` is `target`, loaded by an open that succeeded.
+fn holds(opened: &OpenedWorkspace, target: &str) -> bool {
+    let succeeded = opened
+        .started
+        .zip(opened.settled)
+        .is_some_and(|(started, settled)| settled >= started);
+    succeeded
+        && opened
+            .target
+            .as_deref()
+            .is_some_and(|held| native_paths_equal(held, target))
 }
 
 /// Open `target` while the caller holds the sidecar's workspace, recording it
@@ -250,6 +279,18 @@ pub(crate) fn client_picks_solution(options: Option<&Value>) -> bool {
         .unwrap_or(false)
 }
 
+/// The solution the editor already knows it will load — configured or
+/// remembered — from `initializationOptions.solutionPath`, while the file
+/// exists. The host opens it at startup instead of the folder, so no compiler
+/// loads the folder first and then the solution. [PERF-PROGRESSIVE-LOAD]
+pub(crate) fn client_solution(options: Option<&Value>) -> Option<PathBuf> {
+    options
+        .and_then(|options| options.get("solutionPath"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .filter(|path| path.is_file() && crate::workspace_targets::is_solution(path))
+}
+
 /// Show the user why the C# workspace did not open. For a root holding several
 /// solutions, the sidecar's error names each one and `csharp.solution_path`.
 fn show_open_failure(sender: &Sender<Message>, err: &anyhow::Error) {
@@ -288,16 +329,18 @@ pub(crate) struct SolutionChoice {
 }
 
 impl SolutionChoice {
-    /// The choice `config` makes for `root`, reporting to `client`.
+    /// The choice for `root`: the editor's `selected` solution, else what
+    /// `config` names, reporting to `client`.
     pub(crate) fn new(
         root: Option<&Path>,
+        selected: Option<PathBuf>,
         config: &SharpLspConfig,
         client: &Sender<Message>,
         shows_failures: bool,
     ) -> Self {
         Self {
             root: root.map(Path::to_path_buf),
-            target: root.map(|root| config.csharp.open_target(root)),
+            target: selected.or_else(|| root.map(|root| config.csharp.open_target(root))),
             client: client.clone(),
             shows_failures,
         }

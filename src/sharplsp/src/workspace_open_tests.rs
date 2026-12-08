@@ -86,14 +86,14 @@ mod contract {
         let (sender, _receiver) = crossbeam_channel::unbounded();
         let config = SharpLspConfig::default();
 
-        let shown = SolutionChoice::new(Some(dir.path()), &config, &sender, true);
+        let shown = SolutionChoice::new(Some(dir.path()), None, &config, &sender, true);
         assert_eq!(shown.target(), Some(&dir.path().to_path_buf()));
         assert!(shown.report().is_some());
 
-        let picked = SolutionChoice::new(Some(dir.path()), &config, &sender, false);
+        let picked = SolutionChoice::new(Some(dir.path()), None, &config, &sender, false);
         assert!(picked.report().is_none());
 
-        let single_file = SolutionChoice::new(None, &config, &sender, true);
+        let single_file = SolutionChoice::new(None, None, &config, &sender, true);
         assert!(single_file.target().is_none());
         Ok(())
     }
@@ -103,8 +103,13 @@ mod contract {
         let dir = workspace()?;
         let (sender, _receiver) = crossbeam_channel::unbounded();
         let mut configuration = Configuration::new(dir.path().to_path_buf());
-        let mut choice =
-            SolutionChoice::new(Some(dir.path()), &configuration.config()?, &sender, true);
+        let mut choice = SolutionChoice::new(
+            Some(dir.path()),
+            None,
+            &configuration.config()?,
+            &sender,
+            true,
+        );
         assert!(
             choice.moved(&configuration).is_none(),
             "nothing changed yet"
@@ -135,12 +140,12 @@ mod contract {
         configuration.update(&choose("app/App.sln"))?;
         let config = SharpLspConfig::default();
 
-        let mut single_file = SolutionChoice::new(None, &config, &sender, true);
+        let mut single_file = SolutionChoice::new(None, None, &config, &sender, true);
         assert!(single_file.moved(&configuration).is_none());
 
         let runtime = tokio::runtime::Runtime::new()?;
         let vfs = Arc::new(Vfs::new());
-        let mut no_csharp = SolutionChoice::new(Some(dir.path()), &config, &sender, true);
+        let mut no_csharp = SolutionChoice::new(Some(dir.path()), None, &config, &sender, true);
         no_csharp.settings_changed(&configuration, None, &vfs, &runtime);
         assert_eq!(
             no_csharp.target(),

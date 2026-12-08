@@ -25,6 +25,15 @@ pub fn start(
         drop(runtime.spawn(async move {
             while let Some(notification) = notifications.recv().await {
                 let method = notification.method.as_deref();
+                if method == Some(crate::load_progress::SIDECAR_METHOD) {
+                    let language = if fsharp { "fsharp" } else { "csharp" };
+                    if let Err(error) =
+                        crate::load_progress::forward(&notification.payload, language, &sender)
+                    {
+                        warn!(%error, "Load step not forwarded");
+                    }
+                    continue;
+                }
                 if let Err(error) = refresh(method, &sender) {
                     warn!(%error, "Sidecar diagnostic event failed");
                 }

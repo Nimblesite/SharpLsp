@@ -70,10 +70,18 @@ public static class WorkspaceRestore
             MaxDegreeOfParallelism = ConcurrentRestores,
             CancellationToken = ct,
         };
+        var restored = 0;
         await Parallel
             .ForEachAsync(Enumerable.Range(0, distinct.Length), bound, async (at, token) =>
-                results[at] = await EnsureProjectAsync(distinct[at], token).ConfigureAwait(false)
-            )
+            {
+                results[at] = await EnsureProjectAsync(distinct[at], token).ConfigureAwait(false);
+                Messages.LoadProgress.Report(
+                    "restoring",
+                    distinct[at],
+                    Interlocked.Increment(ref restored),
+                    distinct.Length
+                );
+            })
             .ConfigureAwait(false);
         return results.FirstOrDefault(result => result.IsError)
             ?? new RestoreResult.Ok<Outcome.Unit, string>(Outcome.Unit.Value);

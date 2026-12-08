@@ -92,13 +92,27 @@ public abstract partial class SidecarHost : IAsyncDisposable
     )
     {
         Register("workspace/open", async (payload, ct) =>
-            await CompleteWorkspaceAsync(
-                    await handler(payload, ct).ConfigureAwait(false),
-                    notificationsSupported(),
-                    ct
-                )
-                .ConfigureAwait(false)
-        );
+        {
+            var announces = notificationsSupported();
+            // Load steps go to a host accepting unsolicited IPC as they happen,
+            // and only during this open. [PERF-PROGRESSIVE-LOAD]
+            LoadProgress.Attach(
+                announces ? step => _ = NotifyAsync("workspace/progress", step, ct) : null
+            );
+            try
+            {
+                return await CompleteWorkspaceAsync(
+                        await handler(payload, ct).ConfigureAwait(false),
+                        announces,
+                        ct
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                LoadProgress.Attach(null);
+            }
+        });
     }
 
     // Implements [DIAG-IPC-INITIALIZED]; failed opens never announce completion.

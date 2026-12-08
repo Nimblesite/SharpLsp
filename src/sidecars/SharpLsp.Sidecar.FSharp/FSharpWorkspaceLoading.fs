@@ -50,7 +50,15 @@ let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string arra
             try
                 state.CompileSources.Clear()
                 let fallback path ct = buildProjectOptions state path ct
-                let! entries = fsprojFiles |> Array.map (fun path -> FSharpDesignTime.loadEntryWithRestore state.Checker fallback path autoRestore ct) |> Task.WhenAll
+                let loaded = ref 0
+                // Each project announces itself as it loads. [PERF-PROGRESSIVE-LOAD]
+                let loadOne path =
+                    task {
+                        let! entry = FSharpDesignTime.loadEntryWithRestore state.Checker fallback path autoRestore ct
+                        Messages.LoadProgress.Report("loaded", path, System.Threading.Interlocked.Increment(&loaded.contents), fsprojFiles.Length)
+                        return entry
+                    }
+                let! entries = fsprojFiles |> Array.map loadOne |> Task.WhenAll
                 state.Projects.Clear()
                 state.References.Clear()
                 // Cached entities pin the import tables of the build that made them. [SIDECAR-PROCESS-MEMORY]

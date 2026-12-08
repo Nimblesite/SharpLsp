@@ -3,10 +3,9 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use lsp_server::Request;
+use lsp_server::{Message, Request};
 use tracing::warn;
 
-use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::TsParsers;
 use crate::vfs::Vfs;
 use crate::{
@@ -32,14 +31,6 @@ pub(super) fn handle_custom_request(
     } = ctx;
     let engines = [csharp_sidecar, fsharp_sidecar];
     match req.method.as_str() {
-        "sharplsp/workspaceSymbols" => handle_workspace_symbols(
-            req,
-            parsers,
-            vfs,
-            runtime,
-            csharp_sidecar.or(fsharp_sidecar),
-            fsharp_sidecar,
-        ),
         "sharplsp/sortMembers" => handle_sort_members(req, parsers, vfs),
         "sharplsp/statementStop" => handle_statement_stop(req, parsers, vfs),
         "sharplsp/relatedFiles" => crate::related_files::handle(req),
@@ -86,25 +77,43 @@ pub(super) fn handle_custom_request(
 
 // ── Custom Request Handling ───────────────────────────────────────
 
-/// Handle the custom `sharplsp/workspaceSymbols` request.
-fn handle_workspace_symbols(
-    req: Request,
-    parsers: &TsParsers,
-    vfs: &Vfs,
-    runtime: &tokio::runtime::Runtime,
-    solution_sidecar: Option<&Arc<SidecarManager>>,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<serde_json::Value> {
-    let params: workspace_symbols::WorkspaceSymbolsParams = serde_json::from_value(req.params)?;
-    let response = workspace_symbols::handle(
-        &params,
-        parsers,
-        vfs,
-        runtime,
-        solution_sidecar,
-        fsharp_sidecar,
-    )?;
-    Ok(serde_json::to_value(response)?)
+/// Answer `sharplsp/workspaceSymbols` on its own thread: the explorer's walk
+/// parses every project and may wait on a compiler, and the request loop must
+/// keep answering the editor meanwhile. [PERF-PROGRESSIVE-LOAD]
+pub(crate) fn spawn_workspace_symbols(req: &Request, ctx: RequestContext<'_>) -> bool {
+    if req.method != "sharplsp/workspaceSymbols" {
+        return false;
+    }
+    let (req, vfs, sender) = (
+        req.clone(),
+        Arc::clone(ctx.vfs),
+        ctx.connection.sender.clone(),
+    );
+    let runtime = ctx.runtime.handle().clone();
+    let [csharp, fsharp] = [ctx.csharp, ctx.fsharp].map(|s| s.map(Arc::clone));
+    let spawned = std::thread::Builder::new()
+        .name("workspace-symbols".to_owned())
+        .spawn(move || {
+            let result = serde_json::from_value(req.params.clone())
+                .map_err(anyhow::Error::from)
+                .and_then(|params: workspace_symbols::WorkspaceSymbolsParams| {
+                    workspace_symbols::handle(
+                        &params,
+                        &vfs,
+                        &runtime,
+                        csharp.as_deref().or(fsharp.as_deref()),
+                        fsharp.as_deref(),
+                    )
+                })
+                .and_then(|response| Ok(serde_json::to_value(response)?));
+            let response = super::request_response(req.id, &req.method, result);
+            if sender.send(Message::Response(response)).is_err() {
+                tracing::warn!("sharplsp/workspaceSymbols answer not delivered");
+            }
+        });
+    spawned
+        .map_err(|error| tracing::error!(%error, "workspaceSymbols thread not started"))
+        .is_ok()
 }
 
 /// Handle the custom `sharplsp/sortMembers` request.
