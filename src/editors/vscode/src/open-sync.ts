@@ -6,7 +6,8 @@ import {
   type TextDocument,
 } from 'vscode';
 import { State, type MessageSignature, type Middleware } from 'vscode-languageclient/node';
-import { Signal } from './signals.js';
+import type { OpenDocumentSync } from './activation-state.js';
+import type { Signal } from './signals.js';
 import { delay, isRecord } from './utils.js';
 
 /**
@@ -15,12 +16,6 @@ import { delay, isRecord } from './utils.js';
  * but a document it never syncs, which then fails exactly as it would unheld.
  */
 const OPEN_WAIT_LIMIT_MS = 10_000;
-
-/** Which server is current, and which documents it has been sent. */
-interface SyncState {
-  readonly session: number;
-  readonly synced: ReadonlySet<string>;
-}
 
 /** The request hold, and the hook that resets it for each fresh server. */
 export interface OpenSync {
@@ -42,8 +37,10 @@ export interface OpenSync {
  * ahead of its document and fails, and VS Code caches that empty answer until
  * the document next changes.
  */
-export function createOpenSync(selector: DocumentSelector): OpenSync {
-  const state = new Signal<SyncState>({ session: 0, synced: new Set() });
+export function createOpenSync(
+  selector: DocumentSelector,
+  state: Signal<OpenDocumentSync>,
+): OpenSync {
   const record = (document: TextDocument, isSynced: boolean): void => {
     state.value = {
       session: state.value.session,
@@ -110,7 +107,7 @@ export function requestDocumentUri(param: unknown): string | undefined {
 }
 
 /** Resolves once `done()` holds - re-checked on every change of `state` - or at the limit. */
-async function settled(state: Signal<SyncState>, done: () => boolean): Promise<void> {
+async function settled(state: Signal<OpenDocumentSync>, done: () => boolean): Promise<void> {
   const subscriptions: (() => void)[] = [];
   await Promise.race([
     new Promise<void>((resolve) => {

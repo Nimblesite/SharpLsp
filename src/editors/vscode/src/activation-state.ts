@@ -30,6 +30,19 @@ export const testController = new Signal<SharpLspTestController | undefined>(und
 /** The live F# Interactive terminal used by all FSI commands. */
 export const fsiTerminal = new Signal<Terminal | undefined>(undefined);
 
+/** Which server is current and which documents it has been sent. */
+export interface OpenDocumentSync {
+  readonly session: number;
+  readonly synced: ReadonlySet<string>;
+}
+
+export function createDocumentSync(): Signal<OpenDocumentSync> {
+  return new Signal<OpenDocumentSync>({ session: 0, synced: new Set() });
+}
+
+/** The language client's current document synchronization state. */
+export const openDocumentSync = createDocumentSync();
+
 /** Active target framework selector UI. */
 export const targetFrameworks = new Signal<TargetFrameworkUi | undefined>(undefined);
 

@@ -28,6 +28,7 @@ import {
   type StaticFeature,
 } from 'vscode-languageclient/node';
 import { EXTENSION_ID, EXTENSION_NAME, SERVER_BINARY, SERVER_BINARY_WIN } from './constants.js';
+import { openDocumentSync } from './activation-state.js';
 import { getErrorMessage } from './utils.js';
 import * as config from './config.js';
 import * as log from './log.js';
@@ -143,7 +144,7 @@ export async function start(
   const serverOptions: ServerOptions = { run, debug: run };
   const templateExts = config.templateExtensions();
   const documentSelector = [...documentSelectorFor(templateExts)];
-  const openSync = createOpenSync(documentSelector);
+  const openSync = createOpenSync(documentSelector, openDocumentSync);
   // The middleware is built before the client it forwards for, and asks it for
   // projections only once requests flow through it. [RAZOR-FEATURES-HTML]
   const razorHtml = createRazorHtml(serverProjection(() => client));

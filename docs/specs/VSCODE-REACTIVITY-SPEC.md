@@ -57,6 +57,8 @@ The extension maintains these **global signals** (module-level exports). Every U
 | `explorerTree` | [explorer-state.ts](../../src/editors/vscode/src/explorer-state.ts) | Centralized Solution Explorer tree snapshot (`roots`, `projectNodes`) derived from state signals |
 | `explorerInvalidation` | [explorer-state.ts](../../src/editors/vscode/src/explorer-state.ts) | Full or granular single-node invalidations consumed by the stateless `SolutionExplorerProvider` adapter |
 | `activeEditorUri`, `explorerVisible`, `autoRevealEnabled`, `treeSelection` | [activation-state.ts](../../src/editors/vscode/src/activation-state.ts) | Centralized workbench view state driving auto-reveal and F# selection context via `effect()` |
+| `fsiTerminal` | [activation-state.ts](../../src/editors/vscode/src/activation-state.ts) | The live F# Interactive terminal. Start, send, and terminal-close events share this reference |
+| `openDocumentSync` | [activation-state.ts](../../src/editors/vscode/src/activation-state.ts) | The language server session and its synced document URIs. Requests wait for the active session's `didOpen` ([DIST-FAILURE-UX]) |
 | `projectDependencies` | [project-deps-store.ts](../../src/editors/vscode/src/project-deps-store.ts) | Authoritative `Map<projectPath, ProjectDependencies>` state for PackageReferences and ProjectReferences; not memoization |
 
 New source-of-truth state MUST live in one of these modules or a peer store and MUST NOT be shadowed in a UI field. Derived flags and version strings, including package installation state, MUST be computed from live signals during rendering rather than stored in selection snapshots.
@@ -64,6 +66,8 @@ New source-of-truth state MUST live in one of these modules or a peer store and 
 ## File-System Watchers Drive Derived State `[VSCODE-REACTIVITY-WATCHERS]`
 
 State derived from disk is refreshed by [`project-deps-store.ts`](../../src/editors/vscode/src/project-deps-store.ts) watchers whose events write to the corresponding signal. A 250 ms mtime guard MAY cover missed events for already tracked projects; it MUST NOT replace event-driven updates or require manual refresh.
+
+The store owns the watcher scope and project timestamps in Signals. Retracking a project MUST preserve the timestamp of its parsed snapshot so an edit missed by native watchers is still detected by the guard.
 
 ### Project-dependencies Watcher `[VSCODE-REACTIVITY-WATCHERS-PROJECTS]`
 
