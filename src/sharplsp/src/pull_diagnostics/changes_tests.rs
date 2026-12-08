@@ -53,6 +53,13 @@ mod contract {
         pull_session_over(runtime, [Some(&compiler.manager), None])
     }
 
+    /// A pull connection whose compiler initially holds no project documents.
+    fn empty_compiler(runtime: &tokio::runtime::Runtime) -> Result<Fake> {
+        let compiler = Fake::connect(runtime, answering(empty()));
+        pull_session(runtime, &compiler)?;
+        Ok(compiler)
+    }
+
     /// A pull-mode connection's diagnostics session over both compilers.
     pub(super) fn pull_session_over(
         runtime: &tokio::runtime::Runtime,
@@ -434,8 +441,7 @@ mod contract {
     #[test]
     fn a_pick_finishing_after_a_policy_change_keeps_the_live_policy() -> Result<()> {
         let runtime = tokio::runtime::Runtime::new()?;
-        let compiler = Fake::connect(&runtime, answering(empty()));
-        pull_session(&runtime, &compiler)?;
+        let compiler = empty_compiler(&runtime)?;
         for (index, live) in [false, true, false].into_iter().enumerate() {
             let target = format!("/w/Picked{index}.sln");
             let generation = state::select_workspace_with_generation(&target)?;
@@ -470,8 +476,7 @@ mod contract {
     #[test]
     fn a_superseded_pick_cannot_reopen_its_compiler() -> Result<()> {
         let runtime = tokio::runtime::Runtime::new()?;
-        let compiler = Fake::connect(&runtime, answering(empty()));
-        pull_session(&runtime, &compiler)?;
+        let compiler = empty_compiler(&runtime)?;
         let (sender, _receiver) = crossbeam_channel::unbounded();
         let vfs = Arc::new(Vfs::new());
         let mark = compiler.mark()?;
