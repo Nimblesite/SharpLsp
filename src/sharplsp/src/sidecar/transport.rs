@@ -3,6 +3,10 @@
 //! `[SIDECAR-IPC-FRAMING]`: 4-byte little-endian length + `MessagePack` payload.
 
 use anyhow::{Context, Result};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tracing::{trace, warn};
 
@@ -35,6 +39,17 @@ pub struct FramedTransport {
     reader_task: tokio::task::JoinHandle<()>,
     /// Write half of the IPC stream.
     writer: Box<dyn AsyncWrite + Send + Unpin>,
+    /// The selecting editor request behind the current explicit open.
+    progress_id: Arc<AtomicU64>,
+}
+
+/// Reset the transport label on every exchange outcome, including cancellation.
+pub(super) struct WorkspaceProgressLabel(Arc<AtomicU64>);
+
+impl Drop for WorkspaceProgressLabel {
+    fn drop(&mut self) {
+        self.0.store(0, Ordering::Release);
+    }
 }
 
 impl FramedTransport {
@@ -72,13 +87,15 @@ impl FramedTransport {
         R: AsyncRead + Send + Unpin + 'static,
         W: AsyncWrite + Send + Unpin + 'static,
     {
+        let progress_id = Arc::new(AtomicU64::new(0));
+        let decoder_id = Arc::clone(&progress_id);
         let inbound = lspkit::sidecar::inbound::spawn(
             reader,
             MAX_FRAME_LEN,
             move |frame| {
                 let envelope =
                     rmp_serde::from_slice::<Envelope>(&frame).map_err(|error| error.to_string())?;
-                observe_progress(&envelope, progress.as_ref());
+                observe_progress(&envelope, progress.as_ref(), &decoder_id);
                 Ok(envelope)
             },
             |envelope| envelope.id.is_none() && envelope.method.is_some(),
@@ -88,7 +105,15 @@ impl FramedTransport {
             notifications: Some(inbound.notifications),
             reader_task: inbound.task,
             writer: Box::new(writer),
+            progress_id,
         }
+    }
+
+    /// Label the actual workspace IPC exchange while the caller holds the transport lock.
+    pub(super) fn tag_workspace_open(&self) -> WorkspaceProgressLabel {
+        self.progress_id
+            .store(crate::load_progress::request_id(), Ordering::Release);
+        WorkspaceProgressLabel(Arc::clone(&self.progress_id))
     }
 
     /// Hand idle and in-flight notifications to the manager exactly once.
@@ -121,7 +146,7 @@ impl FramedTransport {
 }
 
 /// Queue a project step before the decoder can release the following open response.
-fn observe_progress(envelope: &Envelope, output: Option<&ProgressOutput>) {
+fn observe_progress(envelope: &Envelope, output: Option<&ProgressOutput>, progress_id: &AtomicU64) {
     let Some((language, sender)) = output else {
         return;
     };
@@ -132,6 +157,7 @@ fn observe_progress(envelope: &Envelope, output: Option<&ProgressOutput>) {
     }
     match crate::load_progress::project_step(&envelope.payload, language) {
         Ok(event) => {
+            let event = crate::load_progress::tagged(event, progress_id.load(Ordering::Acquire));
             if sender.send(CompilerEvent::LoadProgress(event)).is_err() {
                 warn!("Load progress queue closed");
             }

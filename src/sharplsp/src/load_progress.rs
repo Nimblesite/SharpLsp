@@ -24,6 +24,32 @@ pub(crate) const METHOD: &str = "sharplsp/loadProgress";
 /// The compiler's notification for one load step.
 pub(crate) const SIDECAR_METHOD: &str = "workspace/progress";
 
+tokio::task_local! {
+    /// Editor request identity for the explicit open running in this task.
+    static LOAD_ID: u64;
+}
+
+/// Correlate this open's progress without mutating other concurrent loads.
+pub(crate) fn in_request<T>(
+    load_id: u64,
+    open: impl std::future::Future<Output = T>,
+) -> impl std::future::Future<Output = T> {
+    LOAD_ID.scope(load_id, open)
+}
+
+/// Zero denotes startup or an automatic reload without an editor request.
+pub(crate) fn request_id() -> u64 {
+    LOAD_ID.try_with(|id| *id).unwrap_or_default()
+}
+
+/// Attach the selecting editor's request id before a progress event is queued.
+pub(crate) fn tagged(mut event: Notification, load_id: u64) -> Notification {
+    if let Some(params) = event.params.as_object_mut().filter(|_| load_id != 0) {
+        drop(params.insert("loadId".to_owned(), json!(load_id)));
+    }
+    event
+}
+
 /// The name a compiler's language goes by on the wire.
 pub(crate) fn language_name(sidecar: &SidecarManager) -> &'static str {
     match sidecar.language() {
@@ -71,7 +97,7 @@ pub(crate) fn finished(sidecar: &SidecarManager, solution: &str, opened: bool) {
         "language": language_name(sidecar),
         "phase": if opened { "ready" } else { "failed" },
     });
-    let event = Notification::new(METHOD.to_owned(), params);
+    let event = tagged(Notification::new(METHOD.to_owned(), params), request_id());
     if let Err(error) = sidecar.queue_load_progress(event) {
         warn!(%error, "Load completion not delivered");
     }

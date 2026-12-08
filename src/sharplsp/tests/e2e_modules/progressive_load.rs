@@ -304,6 +304,42 @@ fn assert_language_steps(
 }
 
 #[test]
+fn explicit_solution_load_tags_project_and_terminal_progress_with_its_request() {
+    require_dotnet();
+    let solution = Solution::create();
+    solution.release();
+    let mut client = LspClient::spawn_in(Stdio::null(), Some(&solution.root));
+    assert_rpc_ok(
+        &client.initialize_with_options(
+            json!(path_to_file_uri(&solution.root)),
+            json!({"solutionPicker": true}),
+        ),
+        "initialize",
+    );
+    let mut progress = Progress::default();
+    let (reply, _) = timed(
+        &mut client,
+        &mut progress,
+        "sharplsp/loadSolution",
+        json!({"solutionPath": solution.path(), "loadId": 42}),
+    );
+    assert_rpc_ok(&reply, "loadSolution");
+    until_ready(&mut client, &mut progress);
+    for language in ["csharp", "fsharp"] {
+        for phase in ["loaded", "ready"] {
+            let steps = progress.of(language, phase);
+            assert!(!steps.is_empty(), "{language} must report {phase}");
+            assert!(
+                steps.iter().all(|step| step["loadId"] == 42),
+                "{language} {phase} reports only the explicit open's load ID: {steps:?}"
+            );
+        }
+    }
+    client.shutdown_and_exit();
+    client.wait_with_timeout();
+}
+
+#[test]
 fn a_large_mixed_solution_loads_in_the_background_with_per_project_progress() {
     require_dotnet();
     let solution = Solution::create();

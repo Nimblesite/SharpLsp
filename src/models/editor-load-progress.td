@@ -26,4 +26,5 @@ type LoadProgressNotification {
   done: Int
   total: Int
   message: Option<String>
+  loadId: Option<Int>
 }

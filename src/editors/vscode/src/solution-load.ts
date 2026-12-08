@@ -133,7 +133,7 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
     // `finally`, never a trailing statement: a throw out of the explorer load
     // would otherwise leave the phase set forever ([SE-LOADING-FEEDBACK]).
     try {
-      await reloadSidecars(deps.client(), selected.path, stillSelected);
+      await reloadSidecars(deps.client(), selected.path, token);
       if (!stillSelected()) return;
       await deps.explorer()?.loadSolution(selected.path);
       if (!stillSelected()) return;
@@ -261,13 +261,15 @@ function parseExpectedLanguages(reply: unknown): readonly LoadProgressLanguage[]
 async function reloadSidecars(
   client: LanguageClient | undefined,
   path: string,
-  stillSelected: () => boolean,
+  loadId: number,
 ): Promise<void> {
   if (client === undefined) return;
+  const stillSelected = (): boolean => loadId === sharedState.selectionGeneration.peek();
   sharedState.markSidecarLoadPending();
   try {
     const reply: unknown = await client.sendRequest('sharplsp/loadSolution', {
       solutionPath: path,
+      loadId,
     });
     const expected = parseExpectedLanguages(reply);
     if (stillSelected() && expected !== undefined) {

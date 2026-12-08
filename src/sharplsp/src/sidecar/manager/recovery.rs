@@ -154,9 +154,15 @@ impl SidecarManager {
             self.disconnect(connection).await;
             return Err(error);
         }
+        let progress_label = connection
+            .as_ref()
+            .filter(|_| method == "workspace/open")
+            .map(FramedTransport::tag_workspace_open);
         let response = self
             .exchange_cancellable(connection, method, payload, budget, cancel)
-            .await?;
+            .await;
+        drop(progress_label);
+        let response = response?;
         self.finish_recovery(connection, method, recovered).await?;
         Ok(response)
     }

@@ -49,6 +49,11 @@ pub(crate) fn handle(
         .get("solutionPath")
         .and_then(|v| v.as_str())
         .context("sharplsp/loadSolution requires { solutionPath: string }")?;
+    // The editor's selection generation tags this open's progress. [PERF-PROGRESSIVE-LOAD]
+    let load_id = params
+        .get("loadId")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or_default();
 
     info!("Loading solution: {sln_path}");
     // Only the compilers whose language the solution holds start (#662); one
@@ -84,9 +89,10 @@ pub(crate) fn handle(
         let target = sln_path.to_owned();
         let sender = connection.sender.clone();
         let vfs = Arc::clone(vfs);
-        drop(runtime.spawn(async move {
+        let open = async move {
             open_solution(sidecar, &target, generation, Some(ticket), sender, vfs).await;
-        }));
+        };
+        drop(runtime.spawn(crate::load_progress::in_request(load_id, open)));
     }
     Ok(serde_json::json!({ "success": true, "languages": languages }))
 }

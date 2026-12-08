@@ -212,6 +212,10 @@ export function recordLoadProgress(event: LoadProgressNotification): void {
     log.traceInfo(`Ignoring stale loadProgress for ${event.solutionPath} (active=${active})`);
     return;
   }
+  if (event.loadId !== undefined && event.loadId !== selectionGeneration.peek()) {
+    log.traceInfo(`Ignoring loadProgress from superseded load ${String(event.loadId)}`);
+    return;
+  }
   const previous = loadProgress.value;
   const hadProjects = (previous?.projects.size ?? 0) > 0;
   const updated = applyLoadProgress(previous, event);
