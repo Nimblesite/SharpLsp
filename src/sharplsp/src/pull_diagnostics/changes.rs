@@ -274,6 +274,12 @@ pub fn closed(
     sidecars: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<()> {
     let path = paths::uri_to_path(uri.as_str())?;
+    let [csharp, fsharp] = sidecars;
+    if crate::diagnostic_publish::sidecar_for_uri(uri, csharp, fsharp)
+        .is_some_and(|compiler| compiler.defer_editor_update(&path))
+    {
+        return Ok(());
+    }
     runtime.block_on(update_source(uri, &path, sidecars))
 }
 

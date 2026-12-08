@@ -158,33 +158,36 @@ pub(crate) fn start_diagnostic_pumps(
 /// declare a false crash, and kill the sidecar before the solution is loaded.
 /// When no workspace root exists (single-file mode), workspace/open is
 /// deferred until the first `didOpen` notification.
-/// The C# sidecar opens the configured solution when `csharp.solution_path`
-/// names one; a root holding several solutions is otherwise ambiguous, loads
-/// nothing, and is shown as an error unless the client picks the solution
-/// itself. Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH].
+/// An editor that will pick a solution skips the recursive folder open when
+/// the root holds candidates. A project-only root still opens normally.
+/// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] [PERF-PROGRESSIVE-LOAD].
 pub(crate) fn open_workspaces(
     host: &HostHandles<'_>,
     workspace_root: Option<&Path>,
     options: Option<&serde_json::Value>,
     config: &config::SharpLspConfig,
 ) -> Result<workspace_open::SolutionChoice> {
+    let picker = workspace_open::client_picks_solution(options);
     let solution = workspace_open::SolutionChoice::new(
         workspace_root,
         workspace_open::client_solution(options),
         config,
         host.sender,
-        !workspace_open::client_picks_solution(options),
+        !picker,
     );
-    let [csharp_target, fsharp_target] = solution.eager_targets();
-    if let Some(target) = solution.diagnostics_target() {
+    let target = solution.diagnostics_target().map(PathBuf::as_path);
+    if let Some(target) = target {
         pull_diagnostics::state::select_workspace(&target.to_string_lossy())?;
     }
-    start_eager_opens(
-        host,
-        config,
-        [csharp_target, fsharp_target],
-        solution.report(),
-    );
+    let picker_waits = picker
+        && target == workspace_root
+        && workspace_root.is_some_and(crate::workspace_targets::holds_solution);
+    let targets = if picker_waits {
+        [None, None]
+    } else {
+        solution.eager_targets()
+    };
+    start_eager_opens(host, config, targets, solution.report());
     Ok(solution)
 }
 

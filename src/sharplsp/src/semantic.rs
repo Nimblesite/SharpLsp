@@ -256,6 +256,9 @@ pub fn notify_did_change(
     runtime: &tokio::runtime::Runtime,
     sidecar: Option<&Arc<SidecarManager>>,
 ) {
+    if sidecar.is_some_and(|compiler| compiler.defer_editor_update(file_path)) {
+        return;
+    }
     runtime.block_on(notify_did_change_async(file_path, new_text, sidecar));
 }
 
