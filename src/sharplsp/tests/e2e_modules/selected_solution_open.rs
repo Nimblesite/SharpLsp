@@ -15,7 +15,11 @@ const RESTORE_GATE: &str = r#"<Project>
   <UsingTask TaskName="WaitForEditor" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup><Release ParameterType="System.String" Required="true" /></ParameterGroup>
     <Task><Code Type="Fragment" Language="cs"><![CDATA[
-      System.Threading.SpinWait.SpinUntil(() => System.IO.File.Exists(Release), 12000);
+      var deadline = System.Diagnostics.Stopwatch.StartNew();
+      while (!System.IO.File.Exists(Release) && deadline.ElapsedMilliseconds < 60000)
+          System.Threading.Thread.Sleep(25);
+      if (!System.IO.File.Exists(Release))
+          Log.LogError("The test did not release SDK restore.");
     ]]></Code></Task>
   </UsingTask>
   <Target Name="GateRestore" BeforeTargets="Restore">
@@ -171,21 +175,23 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
         2,
         "module Inside\nlet value = \"live unsaved text\"\n",
     );
-    let tokens_id = next_id();
-    client.send(&json!({
-        "jsonrpc":"2.0",
-        "id":tokens_id,
-        "method":"textDocument/semanticTokens/full",
-        "params":{"textDocument":{"uri":uri}}
-    }));
-    let response = client.request(
+    let tokens_id = queue_request(
+        &mut client,
+        "textDocument/semanticTokens/full",
+        json!({"textDocument":{"uri":uri}}),
+    );
+    let selection_id = queue_request(
+        &mut client,
         "textDocument/selectionRange",
         json!({"textDocument":{"uri":uri},"positions":[{"line":1,"character":18}]}),
     );
-    let outline = client.request(
+    let outline_id = queue_request(
+        &mut client,
         "textDocument/documentSymbol",
         json!({"textDocument":{"uri":uri}}),
     );
+    let (response, outline, tokens) =
+        syntax_answers(&mut client, selection_id, outline_id, tokens_id);
     let ended = project.join("restore.ended").exists();
     std::fs::write(project.join("restore.release"), "").expect("release the gated restore");
     assert_rpc_ok(&response, "the syntax selection answers during restore");
@@ -206,7 +212,10 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
         "{outline}"
     );
 
-    assert_full_tokens(&mut client, tokens_id);
+    assert_full_tokens(
+        tokens.unwrap_or_else(|| next_response(&mut client)),
+        tokens_id,
+    );
     let hovered = poll_hover_until_ready(&mut client, &uri, 1, 5, COLD);
     let contents = hovered["contents"]["value"].as_str().unwrap_or_default();
     assert!(
@@ -218,13 +227,46 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
     client.wait_with_timeout();
 }
 
-fn assert_full_tokens(client: &mut LspClient, id: i32) {
-    let response = loop {
+fn queue_request(client: &mut LspClient, method: &str, params: Value) -> i32 {
+    let id = next_id();
+    client.send(&json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}));
+    id
+}
+
+fn next_response(client: &mut LspClient) -> Value {
+    loop {
         let message = client.recv();
-        if message["id"] == id {
-            break message;
+        if message.get("id").is_some() {
+            return message;
         }
-    };
+    }
+}
+
+fn syntax_answers(
+    client: &mut LspClient,
+    selection_id: i32,
+    outline_id: i32,
+    tokens_id: i32,
+) -> (Value, Value, Option<Value>) {
+    let (mut selection, mut outline, mut tokens) = (None, None, None);
+    while selection.is_none() || outline.is_none() {
+        let response = next_response(client);
+        match response["id"].as_i64() {
+            Some(id) if id == i64::from(selection_id) => selection = Some(response),
+            Some(id) if id == i64::from(outline_id) => outline = Some(response),
+            Some(id) if id == i64::from(tokens_id) => tokens = Some(response),
+            _ => panic!("unexpected response during restore: {response}"),
+        }
+    }
+    (
+        selection.expect("selection range"),
+        outline.expect("outline"),
+        tokens,
+    )
+}
+
+fn assert_full_tokens(response: Value, id: i32) {
+    assert_eq!(response["id"], id, "semantic-token response ID");
     assert_rpc_ok(&response, "pending semantic tokens finish after restore");
     assert!(
         response["result"]["data"]
