@@ -411,10 +411,12 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
     try {
       let replyLanguages: readonly string[] = ['csharp'];
       let pendingReply: ReturnType<typeof deferred<unknown>> | undefined;
+      const sentLoadIds: number[] = [];
       const fakeClient = {
         state: State.Running,
-        sendRequest: async (method: string) => {
+        sendRequest: async (method: string, params?: { readonly loadId?: number }) => {
           if (method === 'sharplsp/loadSolution') {
+            if (params?.loadId !== undefined) sentLoadIds.push(params.loadId);
             return pendingReply !== undefined
               ? await pendingReply.promise
               : { success: true, languages: replyLanguages };
@@ -462,6 +464,32 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       await loader.load({ path: slnC, name: 'NoSidecars.slnx' });
       assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
       assert.strictEqual(summary(), undefined, 'progress settles when server starts no sidecars');
+
+      // Interaction 4: dismissing pickAndLoad() mid-load bumps selectionGeneration without
+      // dropping active loadId events; a real switch to slnB still rejects stale loadIdA.
+      replyLanguages = ['csharp'];
+      const readyTagged = (sln: string, loadId: number): void => {
+        const ev = parseLoadProgressNotification({
+          solutionPath: sln,
+          language: 'csharp',
+          phase: 'ready',
+          loadId,
+        });
+        assert.ok(ev);
+        state.recordLoadProgress(ev);
+      };
+      await loader.load({ path: slnA, name: 'DisabledFs.slnx' });
+      const loadIdA = sentLoadIds[sentLoadIds.length - 1] ?? 0;
+      state.nextSelectionGeneration();
+      readyTagged(slnA, loadIdA);
+      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      assert.strictEqual(summary(), undefined, 'dismissed picker must not drop active loadId');
+      await loader.load({ path: slnB, name: 'EarlyReady.slnx' });
+      const loadIdB = sentLoadIds[sentLoadIds.length - 1] ?? 0;
+      readyTagged(slnB, loadIdA);
+      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], ['csharp']);
+      readyTagged(slnB, loadIdB);
+      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
     } finally {
       provider.dispose();
     }

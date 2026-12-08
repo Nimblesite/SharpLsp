@@ -264,19 +264,19 @@ async function reloadSidecars(
   loadId: number,
 ): Promise<void> {
   if (client === undefined) return;
-  const stillSelected = (): boolean => loadId === sharedState.selectionGeneration.peek();
-  sharedState.markSidecarLoadPending();
+  const stillActive = (): boolean => loadId === sharedState.activeLoadId.peek();
+  sharedState.markSidecarLoadPending(undefined, loadId);
   try {
     const reply: unknown = await client.sendRequest('sharplsp/loadSolution', {
       solutionPath: path,
       loadId,
     });
     const expected = parseExpectedLanguages(reply);
-    if (stillSelected() && expected !== undefined) {
+    if (stillActive() && expected !== undefined) {
       sharedState.reconcilePendingLoadLanguages(expected);
     }
   } catch (err: unknown) {
-    if (stillSelected()) sharedState.clearLoadProgress();
+    if (stillActive()) sharedState.clearLoadProgress();
     log.error(`sharplsp/loadSolution failed: ${getErrorMessage(err)}`);
   }
 }

@@ -123,4 +123,33 @@ theorem allExpectedSettledClearsPending (pending expected : SidecarLang → Bool
   | false => simp [reconcilePending, hExp]
   | true => simp [reconcilePending, hExpectedSettled l hExp]
 
+/-- Client selection/load identity tracking (`selectionGeneration` vs `activeLoadId`). -/
+structure LoadIdentityState where
+  selectionGen : Nat
+  activeLoadId : Nat
+
+/-- Starting a speculative picker (`pickAndLoad`) advances `selectionGen` only. -/
+def startSpeculativePicker (s : LoadIdentityState) : LoadIdentityState :=
+  { s with selectionGen := s.selectionGen + 1 }
+
+/-- Starting an actual solution load advances `selectionGen` AND binds `activeLoadId`. -/
+def startSolutionLoad (s : LoadIdentityState) : LoadIdentityState :=
+  let next := s.selectionGen + 1
+  { selectionGen := next, activeLoadId := next }
+
+/-- A tagged `sharplsp/loadProgress` notification is accepted iff its `loadId` matches `activeLoadId`. -/
+def acceptsTaggedEvent (s : LoadIdentityState) (eventLoadId : Nat) : Bool :=
+  decide (eventLoadId = s.activeLoadId)
+
+/-- Dismissing a speculative picker never drops events for the active solution load. -/
+theorem speculativePickerPreservesActiveLoadId (s : LoadIdentityState) :
+    acceptsTaggedEvent (startSpeculativePicker s) s.activeLoadId = true := by
+  simp [acceptsTaggedEvent, startSpeculativePicker]
+
+/-- Starting a new solution load strictly supersedes any prior active load id (`A → B → A`). -/
+theorem newLoadSupersedesPriorLoadId (s : LoadIdentityState) (hInv : s.activeLoadId ≤ s.selectionGen) :
+    acceptsTaggedEvent (startSolutionLoad s) s.activeLoadId = false := by
+  simp [acceptsTaggedEvent, startSolutionLoad]
+  omega
+
 end SharpLsp.LoadProgressOrdering

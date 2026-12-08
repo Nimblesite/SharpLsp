@@ -76,11 +76,7 @@ export type SymbolsState =
   | { readonly kind: 'loaded'; readonly response: WorkspaceSymbolsResponse }
   | { readonly kind: 'error'; readonly message: string };
 
-// ── Load-phase feedback ───────────────────────────────────────────
-// `LoadPhase` and `SolutionLoadProgress` live in `./load-progress.ts`
-// ([SE-LOADING-FEEDBACK], [PERF-PROGRESSIVE-LOAD]) and are re-exported above.
-
-// ── Centralized reactive state ──────────────────────────────────
+// `LoadPhase` and `SolutionLoadProgress` live in `./load-progress.ts` ([SE-LOADING-FEEDBACK]).
 
 const MAX_RETRIES = 3;
 const RETRY_DELAY_MS = 2_000;
@@ -128,6 +124,9 @@ export const loadPhase = new Signal<LoadPhase>({ kind: 'idle' });
 
 /** Monotonic generation guarding solution selection (`pickAndLoad` / `load`). */
 export const selectionGeneration = new Signal<number>(0);
+
+/** Active `sharplsp/loadSolution` request id; unaffected by cancelled picker scans. */
+export const activeLoadId = new Signal<number>(0);
 
 /** Monotonic generation guarding async `workspaceSymbols` fetches ([VSCODE-REACTIVITY-STATE]). */
 export const fetchGeneration = new Signal<number>(0);
@@ -212,7 +211,7 @@ export function recordLoadProgress(event: LoadProgressNotification): void {
     log.traceInfo(`Ignoring stale loadProgress for ${event.solutionPath} (active=${active})`);
     return;
   }
-  if (event.loadId !== undefined && event.loadId !== selectionGeneration.peek()) {
+  if (event.loadId !== undefined && event.loadId !== activeLoadId.peek()) {
     log.traceInfo(`Ignoring loadProgress from superseded load ${String(event.loadId)}`);
     return;
   }
@@ -238,7 +237,9 @@ export function recordLoadProgress(event: LoadProgressNotification): void {
 /** Mark languages pending when a live `sharplsp/loadSolution` starts, closing the hover gap. */
 export function markSidecarLoadPending(
   languages: readonly LoadProgressLanguage[] = ['csharp', 'fsharp'],
+  loadId?: number,
 ): void {
+  if (loadId !== undefined) activeLoadId.value = loadId;
   pendingLoadLanguages.value = new Set(languages);
 }
 
@@ -246,6 +247,7 @@ export function markSidecarLoadPending(
 export function clearLoadProgress(): void {
   clearProgressCoalesceTimer();
   pendingDirtyProjects.peek().clear();
+  activeLoadId.value = 0;
   pendingLoadLanguages.value = new Set();
   loadProgress.value = undefined;
   loadProgressView.value = { progress: undefined, dirtyProjects: undefined };
