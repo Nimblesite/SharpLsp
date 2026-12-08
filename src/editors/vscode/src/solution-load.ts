@@ -37,7 +37,7 @@ export interface SolutionLoader {
 
 const REFRESH_DEBOUNCE_MS = 1_000;
 const RELEVANT_LANGUAGES = new Set(['csharp', 'fsharp']);
-const SOLUTION_FILE_GLOB = '**/*.{sln,slnx}';
+const STRUCTURE_FILE_GLOB = '**/*.{sln,slnx,csproj,fsproj}';
 /** The workspace-storage key holding the solution last loaded in this workspace. */
 const REMEMBERED_SOLUTION = 'sharplsp.solution';
 
@@ -178,25 +178,26 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
       workspace.onDidChangeTextDocument((event) => {
         if (!RELEVANT_LANGUAGES.has(event.document.languageId)) return;
         if (event.contentChanges.length === 0) return;
-        scheduleRefresh(`Document changed: ${event.document.uri.fsPath}`);
+        log.traceInfo(`Scheduling document symbol refresh: ${event.document.uri.fsPath}`);
+        sharedState.scheduleDocumentRefresh(event.document.uri.fsPath, REFRESH_DEBOUNCE_MS);
       }),
     );
     const stopRefresh = sharedState.refreshRevision.subscribe(() => {
       log.traceInfo('Debounced tree refresh triggered');
-      void deps.explorer()?.refresh();
+      void sharedState.refreshPendingChanges();
     });
-    const solutionWatcher = workspace.createFileSystemWatcher(SOLUTION_FILE_GLOB);
-    const onSolutionFile = (uri: { readonly fsPath: string }): void => {
-      scheduleRefresh(`Solution file changed: ${uri.fsPath}`);
+    const structureWatcher = workspace.createFileSystemWatcher(STRUCTURE_FILE_GLOB);
+    const onStructureFile = (uri: { readonly fsPath: string }): void => {
+      scheduleRefresh(`Solution or project file changed: ${uri.fsPath}`);
     };
     context.subscriptions.push(
       new Disposable(stopRefresh),
-      solutionWatcher,
-      solutionWatcher.onDidChange(onSolutionFile),
-      solutionWatcher.onDidCreate(onSolutionFile),
-      solutionWatcher.onDidDelete(onSolutionFile),
+      structureWatcher,
+      structureWatcher.onDidChange(onStructureFile),
+      structureWatcher.onDidCreate(onStructureFile),
+      structureWatcher.onDidDelete(onStructureFile),
     );
-    log.traceInfo(`Solution file watcher active: ${SOLUTION_FILE_GLOB}`);
+    log.traceInfo(`Solution/project file watcher active: ${STRUCTURE_FILE_GLOB}`);
   };
 
   const open = async (target?: unknown): Promise<void> => {

@@ -95,10 +95,8 @@ export function parseLoadProgressNotification(raw: unknown): LoadProgressNotific
 export function isLanguageLoadActive(event: LoadProgressNotification): boolean {
   if (event.phase === 'ready') return false;
   if (event.phase === 'restoring' || event.phase === 'loading') return true;
-  const hasProject = event.project !== undefined && event.project.length > 0;
-  if (event.phase === 'failed') return hasProject && event.total > 0 && event.done < event.total;
-  // Per-project `loaded` stays active while awaiting more projects or host `ready` when total > 0.
-  return hasProject;
+  // Project-scoped `loaded` or `failed` never ends the language, even when done === total.
+  return event.project !== undefined && event.project.length > 0;
 }
 
 /** Apply one `sharplsp/loadProgress` event in O(1) without cloning project maps on large solutions. */
@@ -348,13 +346,20 @@ function toLanguageState(
 ): LanguageLoadState {
   const activeProject =
     event.project !== undefined && event.project.length > 0 ? event.project : undefined;
+  const phase =
+    active &&
+    event.phase === 'failed' &&
+    previous?.active === true &&
+    (previous.phase === 'restoring' || previous.phase === 'loading')
+      ? previous.phase
+      : event.phase;
   const total = event.total > 0 ? event.total : !active ? (previous?.total ?? 0) : 0;
-  const sameActivePhase = previous?.active === true && previous.phase === event.phase;
+  const sameActivePhase = previous?.active === true && previous.phase === phase;
   const rawDone = !active && event.done === 0 ? total : Math.max(0, event.done);
   const done = sameActivePhase ? Math.max(previous.done, rawDone) : rawDone;
   return {
     language: event.language,
-    phase: event.phase,
+    phase,
     done,
     total,
     active,

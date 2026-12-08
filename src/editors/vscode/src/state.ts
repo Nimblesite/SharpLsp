@@ -9,12 +9,41 @@ import {
   type SolutionLoadProgress,
 } from './load-progress.js';
 import { normalizePath, samePath } from './paths';
+import {
+  clearRefreshQueue,
+  fetchProjectSymbols,
+  owningLoadedProjects,
+  refreshLoadedProjectSymbols,
+  resetProjectSymbols,
+  seedProjectSymbols,
+  takePendingRefresh,
+  type WorkspaceSymbolsResponse,
+} from './project-symbols.js';
 import { Signal } from './signals.js';
 import { type SolutionSelection } from './solution.js';
 import * as log from './log.js';
 import { getErrorMessage } from './utils.js';
 
 export type { LoadPhase, LoadProgressNotification, SolutionLoadProgress };
+export type {
+  FileSymbol,
+  LspPosition,
+  LspRange,
+  ProjectNode,
+  ProjectSymbolsEntry,
+  ProjectSymbolsUpdate,
+  SolutionFolderNode,
+  SymbolNode,
+  WorkspaceSymbolsResponse,
+} from './project-symbols.js';
+export {
+  needsProjectSymbolsLoad,
+  projectSymbols,
+  projectSymbolsView,
+  refreshRevision,
+  scheduleDocumentRefresh,
+  scheduleWorkspaceRefresh,
+} from './project-symbols.js';
 
 // ── Server lifecycle state ──────────────────────────────────────
 
@@ -38,52 +67,6 @@ export const SORT_CYCLE: Record<SortOrder, SortOrder> = {
   [SortOrder.Alphabetical]: SortOrder.Accessibility,
   [SortOrder.Accessibility]: SortOrder.Natural,
 };
-
-// ── LSP response types ──────────────────────────────────────────
-
-export interface WorkspaceSymbolsResponse {
-  readonly projects: ProjectNode[];
-  readonly solutionFolders?: SolutionFolderNode[];
-}
-
-export interface SolutionFolderNode {
-  readonly name: string;
-  readonly guid: string;
-  readonly parentGuid: string | null;
-}
-
-export interface ProjectNode {
-  readonly name: string;
-  readonly path: string;
-  readonly parentFolder?: string | null;
-  readonly symbols: FileSymbol[];
-}
-
-export interface FileSymbol {
-  readonly file: string;
-  readonly symbols: SymbolNode[];
-}
-
-export interface SymbolNode {
-  readonly name: string;
-  readonly kind: string;
-  readonly detail: string | null;
-  readonly access: string | null;
-  readonly range: LspRange;
-  /** The declared name alone, where a reveal lands. [TEST-GOTO-SOURCE] */
-  readonly selectionRange: LspRange;
-  readonly children: SymbolNode[];
-}
-
-export interface LspRange {
-  readonly start: LspPosition;
-  readonly end: LspPosition;
-}
-
-export interface LspPosition {
-  readonly line: number;
-  readonly character: number;
-}
 
 // ── Symbols state (discriminated union) ─────────────────────────
 
@@ -142,21 +125,8 @@ export const loadPhase = new Signal<LoadPhase>({ kind: 'idle' });
 /** Monotonic generation guarding solution selection (`pickAndLoad` / `load`). */
 export const selectionGeneration = new Signal<number>(0);
 
-/** Monotonic revision triggered after debounced source or solution file changes. */
-export const refreshRevision = new Signal<number>(0);
-
-const refreshDebounceTimer = new Signal<ReturnType<typeof setTimeout> | undefined>(undefined);
 /** Monotonic generation guarding async `workspaceSymbols` fetches ([VSCODE-REACTIVITY-STATE]). */
 export const fetchGeneration = new Signal<number>(0);
-
-/** Schedule a debounced `refreshRevision` tick after source or solution file changes. */
-export function scheduleWorkspaceRefresh(delayMs: number): void {
-  clearRefreshDebounceTimer();
-  refreshDebounceTimer.value = setTimeout(() => {
-    refreshDebounceTimer.value = undefined;
-    refreshRevision.value = refreshRevision.peek() + 1;
-  }, delayMs);
-}
 
 /** Discovered solutions shown as tree rows when the picker is dismissed ([SE-SOLUTION]). */
 export const solutionChoices = new Signal<readonly SolutionSelection[]>([]);
@@ -241,7 +211,8 @@ export function recordLoadProgress(event: LoadProgressNotification): void {
   const previous = loadProgress.value;
   const hadProjects = (previous?.projects.size ?? 0) > 0;
   const updated = applyLoadProgress(previous, event);
-  if (event.phase === 'ready' || event.phase === 'failed') {
+  const hasProject = event.project !== undefined && event.project.length > 0;
+  if (event.phase === 'ready' || (event.phase === 'failed' && !hasProject)) {
     settlePendingLanguage(event.language);
   }
   if (updated === previous) {
@@ -278,6 +249,7 @@ export function prepareSolutionSwitch(solutionFilePath: string): void {
   const previous = solutionPath.peek();
   if (previous !== undefined && !samePath(previous, solutionFilePath)) {
     nextFetchGeneration();
+    resetProjectSymbols();
     symbolsState.value = { kind: 'empty' };
   }
   const currentProgress = loadProgress.peek();
@@ -311,11 +283,12 @@ export function clear(): void {
   log.traceInfo('Clearing solution state');
   nextSelectionGeneration();
   nextFetchGeneration();
+  resetProjectSymbols();
   solutionPath.value = undefined;
   solutionChoices.value = [];
   symbolsState.value = { kind: 'empty' };
   loadPhase.value = { kind: 'idle' };
-  clearRefreshDebounceTimer();
+  clearRefreshQueue();
   clearLoadProgress();
 }
 
@@ -332,6 +305,33 @@ export async function refresh(): Promise<void> {
 
   log.traceInfo(`Refreshing workspace symbols for ${solution}`);
   await fetchWithRetry(lsp, solution, generation);
+}
+
+/** Refresh only owning loaded project(s) for source edits, or lazy list on structural change. */
+export async function refreshPendingChanges(): Promise<void> {
+  const { structural, docs } = takePendingRefresh();
+  const symbols = symbolsState.peek();
+  if (structural || docs.length === 0 || symbols.kind !== 'loaded') {
+    await refresh();
+    return;
+  }
+  const owners = owningLoadedProjects(docs, symbols.response.projects);
+  await refreshLoadedProjectSymbols(
+    client.peek(),
+    solutionPath.peek(),
+    () => solutionPath.peek(),
+    owners,
+  );
+}
+
+/** Lazy-load one project's symbols via `sharplsp/projectSymbols` ([PERF-PROGRESSIVE-LOAD]). */
+export async function loadProjectSymbols(projectPath: string): Promise<void> {
+  await fetchProjectSymbols(
+    client.peek(),
+    solutionPath.peek(),
+    () => solutionPath.peek(),
+    projectPath,
+  );
 }
 
 // ── Internal ────────────────────────────────────────────────────
@@ -375,6 +375,7 @@ async function tryFetch(
   try {
     const response = await lsp.sendRequest<WorkspaceSymbolsResponse>('sharplsp/workspaceSymbols', {
       solution,
+      lazy: true,
     });
     if (!isCurrentFetch(generation, solution)) {
       log.traceInfo(`Discarding stale workspaceSymbols response for ${solution}`);
@@ -382,7 +383,9 @@ async function tryFetch(
     }
     logSymbolCounts(response);
     narrowPendingLanguages(response);
+    const toRefresh = seedProjectSymbols(response.projects);
     symbolsState.value = { kind: 'loaded', response };
+    await refreshLoadedProjectSymbols(lsp, solution, () => solutionPath.peek(), toRefresh);
     return true;
   } catch (err: unknown) {
     return isCurrentFetch(generation, solution) ? handleFetchError(err, attempt) : true;
@@ -476,13 +479,6 @@ function narrowPendingLanguages(response: WorkspaceSymbolsResponse): void {
   const present = languagesInProjects(response.projects);
   const next = new Set([...current].filter((lang) => present.has(lang)));
   if (next.size !== current.size) pendingLoadLanguages.value = next;
-}
-
-function clearRefreshDebounceTimer(): void {
-  const timer = refreshDebounceTimer.peek();
-  if (timer === undefined) return;
-  clearTimeout(timer);
-  refreshDebounceTimer.value = undefined;
 }
 
 async function delay(ms: number): Promise<void> {

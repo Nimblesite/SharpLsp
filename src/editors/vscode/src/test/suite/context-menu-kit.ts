@@ -15,6 +15,7 @@ import { type LanguageClient } from 'vscode-languageclient/node';
 import { sharpLspExtension } from './extension-manifest-kit';
 import {
   activeExplorerProvider,
+  expandProjects,
   type ExplorerProvider,
   writeOneProjectSolution,
 } from './explorer-kit';
@@ -110,7 +111,13 @@ export async function loadTreeUntil(
   await waitForDocumentSymbols(uri);
   await tree.refresh();
   await pollUntilResult(
-    async () => findNode(tree.getChildren(), ready),
+    async () => {
+      const roots = tree.getChildren();
+      const hit = findNode(roots, ready);
+      if (hit !== undefined) return hit;
+      expandProjects(tree, roots);
+      return findNode(tree.getChildren(), ready);
+    },
     (node) => node !== undefined,
     timeoutMs,
   );

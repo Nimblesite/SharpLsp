@@ -1035,6 +1035,17 @@ EndGlobal`,
   test('tree auto-refreshes when C# document content changes', async function () {
     this.timeout(LSP_RESPONSE_MS);
 
+    // Open a real project solution containing reactive-test.cs and expand it so
+    // single-project document-edit refreshes track its symbols directly.
+    const { provider, projDir, slnPath, doc } = await openSolutionFile(
+      tmpDir(),
+      'ReactiveDocRefresh',
+      'reactive-test.cs',
+      'class Before { void OldMethod() {} }',
+    );
+    await provider.loadSolution(slnPath);
+    assert.ok(await pollTreeFor(provider, 'OldMethod'), 'initial symbol appears in expanded tree');
+
     // Subscribe to tree data change events.
     let treeChangeCount = 0;
     const disposable = subscribeToTreeChanges(
@@ -1045,15 +1056,8 @@ EndGlobal`,
     );
 
     try {
-      // Open a C# file.
-      const { doc } = await openCSharpFile(
-        tmpDir(),
-        'reactive-test.cs',
-        'class Before { void OldMethod() {} }',
-      );
-
       // Wait for initial events to settle, then reset counter.
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
       treeChangeCount = 0;
 
       // Modify the document — rename a symbol.
@@ -1106,10 +1110,11 @@ EndGlobal`,
     // closed view stops paying for edits it can no longer show.
     const settled = treeChangeCount;
     const reopened = await vscode.workspace.openTextDocument(
-      vscode.Uri.file(path.join(tmpDir(), 'reactive-test.cs')),
+      vscode.Uri.file(path.join(projDir, 'reactive-test.cs')),
     );
     await replaceDocumentContent(reopened, 'class Before { void FourthMethod() {} }');
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    provider.clear();
     assert.strictEqual(treeChangeCount, settled, 'no event reaches a disposed listener');
   });
 

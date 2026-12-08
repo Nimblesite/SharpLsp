@@ -2,7 +2,7 @@
 
 ## Overview `[SE-OVERVIEW]`
 
-The Solution Explorer is a VS Code tree view that displays the full code hierarchy of a .NET solution: solutions, projects, namespaces, types, and members. It accepts legacy `.sln` and XML `.slnx` solution files. It is powered by a custom LSP request (`sharplsp/workspaceSymbols`) served off-loop by a single coalescing explorer worker thread (`workspace_symbols/worker.rs`), backed by the read-ahead explorer cache (`explorer_cache.rs`), the sidecar `solution/read` model, tree-sitter parsing in the Rust host for C#, and the FCS sidecar's batched `textDocument/documentSymbols` for F# ([SE-FSHARP-SYMBOLS], [PERF-PROGRESSIVE-LOAD]).
+The Solution Explorer is a VS Code tree view that displays the full code hierarchy of a .NET solution: solutions, projects, namespaces, types, and members. It accepts legacy `.sln` and XML `.slnx` solution files. It is powered by custom LSP requests (`sharplsp/workspaceSymbols` with `lazy: true` for the project list, and `sharplsp/projectSymbols` per expanded project) served off-loop by a single coalescing explorer worker thread (`workspace_symbols/worker.rs`), backed by the read-ahead explorer cache (`explorer_cache.rs`), the sidecar `solution/read` model, tree-sitter parsing in the Rust host for C#, and the FCS sidecar's batched `textDocument/documentSymbols` for F# ([SE-FSHARP-SYMBOLS], [PERF-PROGRESSIVE-LOAD]).
 
 ## Architecture `[SE-ARCHITECTURE]`
 
@@ -44,12 +44,21 @@ symbol search share this classification.
 
 Editor URIs and project models can name one file differently: for example, Windows can supply `C:\Users\RUNNER~1\...` while the sidecar supplies `C:\Users\runneradmin\...`. On open, the VFS stores the resolved editor path as document state, then native-path lookup compares both the original URI path and its canonical path. Comparison ignores Windows verbatim prefixes and casing. The VS Code explorer tests cover unsaved and burst edits; VFS regression tests cover reverse-alias lookup. Implementations: `src/sharplsp/src/vfs.rs`, `src/sharplsp/src/workspace_symbols.rs`, and `src/editors/vscode/src/test/suite/solution-explorer.test.ts`.
 
-### Request: `sharplsp/workspaceSymbols` `[SE-WORKSPACE-SYMBOLS-REQUEST]`
+### Request: `sharplsp/workspaceSymbols` and `sharplsp/projectSymbols` `[SE-WORKSPACE-SYMBOLS-REQUEST]`
 
-**Params:**
+**Params (`sharplsp/workspaceSymbols`):**
 ```json
-{ "solution": "/path/to/Solution.slnx" }
+{ "solution": "/path/to/Solution.slnx", "lazy": true }
 ```
+
+`lazy` is optional and defaults to `false` (returning every project's symbols inline for non-lazy callers). When `lazy: true` (used by the VS Code Solution Explorer so large solutions never serialize or retain an entire symbol tree in host or extension memory at once, [PERF-PROGRESSIVE-LOAD]), every project entry is returned with `symbols: []` — carrying only names, paths, `parentFolder`, and `solutionFolders`.
+
+**Params (`sharplsp/projectSymbols`):**
+```json
+{ "solution": "/path/to/Solution.slnx", "project": "/absolute/path/to/Project.csproj" }
+```
+
+Returns a single `ProjectNode` (`{ name, path, parentFolder, symbols }`) identical to the project's entry in the full response, answered by the coalescing explorer worker thread (`workspace_symbols/worker.rs`) from the read-ahead cache (`explorer_cache.rs`) and live VFS buffers ([SE-LIVE-BUFFER]). Requesting an unknown project path returns an LSP error.
 
 `solution` may also name a single `.csproj`/`.fsproj`, which stands for itself, or a folder,
 which stands for every C# and F# project under it (build output skipped, in path order). Both
@@ -185,12 +194,15 @@ Namespaces nest on `.` like folders, in C# and F# alike: `Serilog.Core` is a chi
 
 Solution loading MUST run in the background with a visible progress bar, and the Solution Explorer and editor UI MUST remain usable throughout ([PERF-PROGRESSIVE-LOAD]). The tree MUST NEVER sit blank, and once a solution's projects are known it MUST NEVER be replaced by a single solution-wide spinner row.
 
-1. **Reactive load state (`state.ts`):**
+1. **Reactive load state (`state.ts`, `project-symbols.ts`):**
    - `loadPhase` tracks the client-side pipeline phase: `discovering` while scanning for `.sln`/`.slnx` files, `loading` (with `solutionPath`) while fetching initial workspace structure, and `idle` otherwise.
    - `loadProgress` tracks live per-language and per-project background load state populated reactively from `sharplsp/loadProgress` notifications ([PERF-PROGRESSIVE-LOAD]), matched by normalized path ([SHARPLSP-ARCHITECTURE-PATHS]).
-2. **Non-blocking tree rendering (`tree.ts`, `tree-build.ts`):**
+   - `projectSymbols` tracks per-project lazy symbol load state (`Map<normalizedProjectPath, 'loading' | 'loaded' | 'error'>`). Switching solutions or clearing state clears `projectSymbols` and drops late `sharplsp/projectSymbols` replies.
+2. **Non-blocking lazy tree rendering (`tree.ts`, `tree-build.ts`, `explorer-state.ts`):**
    - Only while `loadPhase` is `discovering`, or while `loadPhase` is `loading` and NO projects are known yet for that solution (neither from `sharplsp/workspaceSymbols` nor from `sharplsp/loadProgress`), the tree shows a single spinner root (`loading~spin`, `contextValue: feedback`) reading `Searching for solutions…` or `Loading <solution file name>…`.
-   - The moment projects are known — whether from `sharplsp/workspaceSymbols` or from early `sharplsp/loadProgress` notifications — the tree displays the solution root and its project nodes immediately and NEVER collapses back to a solution-wide spinner during background sidecar loading or subsequent refreshes. Early placeholder project rows before `sharplsp/workspaceSymbols` open their project file on click (`vscode.open`), and once `sharplsp/workspaceSymbols` answers (off the host request loop), full expandable namespace and symbol trees appear while sibling projects finish loading.
+   - The moment projects are known — whether from `sharplsp/workspaceSymbols` (`lazy: true`) or from early `sharplsp/loadProgress` notifications — the tree displays the solution root and its project nodes immediately and NEVER collapses back to a solution-wide spinner during background sidecar loading or subsequent refreshes. Unloaded projects render collapsed (`Collapsed`) with an expand arrow even before their symbols are fetched.
+   - Expanding an unloaded project (`getChildren(projectNode)`) writes `'loading'` into `projectSymbols`, displays a `loading~spin` child row (`Loading symbols…`), requests `sharplsp/projectSymbols` for that single project, and on completion writes `'loaded'` and rebuilds ONLY that project node via granular `onDidChangeTreeData(projectNode)`.
+   - Active-editor sync ([SE-ACTIVE-EDITOR-SYNC]) fetches ONLY the active document's owning unloaded project before revealing the node; source document edits re-fetch ONLY the edited file's owning loaded project via `sharplsp/projectSymbols` without calling `sharplsp/workspaceSymbols`, while structural `.sln`/`.slnx`/`.csproj`/`.fsproj` changes or manual refreshes re-fetch the lazy project list and already-loaded projects without loading collapsed projects.
    - Each project node reflects its own live load phase from `loadProgress`:
      - `restoring`: `loading~spin` icon, description `restoring…`
      - `loading`: `loading~spin` icon, description `loading…`

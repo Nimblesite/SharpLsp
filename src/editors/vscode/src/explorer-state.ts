@@ -22,7 +22,14 @@ import {
   type SolutionLoadProgress,
 } from './load-progress.js';
 import * as log from './log.js';
-import { fileNameOf, normalizePath, samePath } from './paths';
+import {
+  directoryOf,
+  fileNameOf,
+  filePathFromUri,
+  isWithin,
+  normalizePath,
+  samePath,
+} from './paths';
 import * as projectDeps from './project-deps-store.js';
 import { effect, Signal } from './signals.js';
 import * as state from './state.js';
@@ -33,6 +40,7 @@ import {
   buildTree,
   makeErrorNode,
   makeFeedbackNode,
+  populateProjectChildren,
 } from './tree-build.js';
 import { type ExplorerNode, NodeType } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
@@ -71,9 +79,13 @@ export function mountExplorerDerivation(): () => void {
     const stopProgress = effect(() => {
       applyProgressUpdate(state.loadProgressView.value);
     });
+    const stopProjectSymbols = effect(() => {
+      applyProjectSymbolsUpdate(state.projectSymbolsView.value);
+    });
     derivationDisposer.value = () => {
       stopStructure();
       stopProgress();
+      stopProjectSymbols();
     };
   }
   let released = false;
@@ -120,10 +132,19 @@ export function wireActiveEditorReveal(
     const uri = activationState.activeEditorUri.value;
     const visible = activationState.explorerVisible.value;
     const enabled = activationState.autoRevealEnabled.value;
-    const { roots } = explorerTree.value;
+    // Subscribe to `explorerInvalidation` so reveal re-runs AFTER lazy children populate.
+    const snapshot = activeSnapshot(explorerTree.value, explorerInvalidation.value);
     if (uri === undefined || !visible || !enabled) return;
-    const node = findFirstNodeForUri(roots, uri);
-    if (node === undefined) return;
+    const node = findFirstNodeForUri(snapshot.roots, uri);
+    if (node === undefined) {
+      const owner = findOwningUnloadedProject(
+        snapshot.projectNodes,
+        uri,
+        state.projectSymbols.peek(),
+      );
+      if (owner !== undefined) void state.loadProjectSymbols(owner);
+      return;
+    }
     void treeView
       .reveal(node, { select: true, focus: false, expand: true })
       .then(undefined, (err: unknown) => {
@@ -175,6 +196,53 @@ function rebuildExplorerTree(): void {
   const roots = currentRoots();
   explorerTree.value = { roots, projectNodes: indexProjectNodes(roots) };
   explorerInvalidation.value = { kind: 'all' };
+}
+
+function activeSnapshot(
+  snapshot: ExplorerTreeSnapshot,
+  _invalidation: ExplorerInvalidation,
+): ExplorerTreeSnapshot {
+  return snapshot;
+}
+
+function applyProjectSymbolsUpdate(update: state.ProjectSymbolsUpdate): void {
+  if (update.projectKeys === undefined || state.symbolsState.peek().kind !== 'loaded') return;
+  const snapshot = explorerTree.peek();
+  const symbolsMap = state.projectSymbols.peek();
+  const order = state.sortOrder.peek();
+  const nest = state.nestNamespaces.peek();
+  const changed: ExplorerNode[] = [];
+  for (const key of update.projectKeys) {
+    const node = snapshot.projectNodes.get(key);
+    if (node?.projectFilePath === undefined) continue;
+    populateProjectChildren(node, node.projectFilePath, symbolsMap.get(key), order, nest);
+    changed.push(node);
+  }
+  if (changed.length > 0) {
+    explorerInvalidation.value = { kind: 'nodes', nodes: changed };
+  }
+}
+
+function findOwningUnloadedProject(
+  projectNodes: ReadonlyMap<string, ExplorerNode>,
+  uri: string,
+  symbolsMap: ReadonlyMap<string, state.ProjectSymbolsEntry>,
+): string | undefined {
+  const symbols = state.symbolsState.peek();
+  if (symbols.kind !== 'loaded') return undefined;
+  const targetPath = filePathFromUri(uri);
+  let bestPath: string | undefined;
+  let bestDirLen = -1;
+  for (const [key, node] of projectNodes) {
+    if (node.projectFilePath === undefined || symbolsMap.has(key)) continue;
+    if (!state.needsProjectSymbolsLoad(node.projectFilePath, symbols.response)) continue;
+    const projectDir = directoryOf(node.projectFilePath);
+    if (isWithin(targetPath, projectDir) && projectDir.length > bestDirLen) {
+      bestDirLen = projectDir.length;
+      bestPath = node.projectFilePath;
+    }
+  }
+  return bestPath;
 }
 
 function applyProgressUpdate(update: state.LoadProgressViewUpdate): void {
@@ -304,5 +372,5 @@ function renderLoadedTree(
   log.traceInfo(
     `Rebuilding tree: ${String(response.projects.length)} projects (${String(trackedCount)} tracked), sort=${order}, nest=${String(nest)}`,
   );
-  return buildTree(solution, response, order, nest, progress);
+  return buildTree(solution, response, order, nest, progress, state.projectSymbols.peek());
 }

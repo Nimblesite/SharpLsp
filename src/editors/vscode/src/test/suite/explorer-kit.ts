@@ -82,10 +82,30 @@ export function writeOneProjectSolution(
   return { slnPath, projDir, csprojPath };
 }
 
+/** Trigger lazy per-project symbol loading for every project node in `roots` ([PERF-PROGRESSIVE-LOAD]). */
+export function expandProjects(
+  provider: Pick<ExplorerProvider, 'getChildren'>,
+  roots: readonly ExplorerNode[] | undefined = provider.getChildren(),
+): void {
+  for (const node of roots ?? []) {
+    if ((node as { contextValue?: string }).contextValue === 'project') {
+      provider.getChildren(node);
+    }
+    if (node.children !== undefined && node.children.length > 0) {
+      expandProjects(provider, node.children);
+    }
+  }
+}
+
 /** Poll `provider`'s tree for up to 5 s until a node's label contains `target`. */
 export async function pollTreeFor(provider: ExplorerProvider, target: string): Promise<boolean> {
   return await pollUntilResult(
-    async () => treeContains(provider.getChildren(), target),
+    async () => {
+      const roots = provider.getChildren();
+      if (treeContains(roots, target)) return true;
+      expandProjects(provider, roots);
+      return treeContains(provider.getChildren(), target);
+    },
     (found) => found,
     5_000,
   );

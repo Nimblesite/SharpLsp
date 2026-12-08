@@ -15,6 +15,8 @@ import {
   loadingHoverMessage,
   type LoadProgressNotification,
   parseLoadProgressNotification,
+  projectLoadStateFor,
+  summarizeLoadProgress,
   wireLoadProgressBar,
 } from '../../load-progress.js';
 import { buildInitializationOptions, soleSolutionInDirectory } from '../../solution-load.js';
@@ -36,6 +38,7 @@ function progressEvent(
   project?: string,
   done = 0,
   total = 1,
+  message?: string,
 ): LoadProgressNotification {
   return {
     solutionPath,
@@ -44,6 +47,7 @@ function progressEvent(
     ...(project !== undefined ? { project } : {}),
     done,
     total,
+    ...(message !== undefined ? { message } : {}),
   };
 }
 
@@ -224,6 +228,57 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
       loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'fsharp'),
       undefined,
       'terminal ready immediately unlocks full semantic hover',
+    );
+    // Project-scoped `failed` restore progress (even when done === total) MUST NOT end the
+    // language, clear pending hover, close the progress bar, or jump past restore percent.
+    state.markSidecarLoadPending(['csharp']);
+    const failProj = path.join(tmpRoot, 'BadRestore', 'BadRestore.csproj');
+    state.recordLoadProgress(progressEvent(sln, 'csharp', 'restoring', failProj, 0, 1));
+    state.recordLoadProgress(
+      progressEvent(sln, 'csharp', 'failed', failProj, 1, 1, 'restore timed out'),
+    );
+    assert.strictEqual(
+      state.loadProgress.peek()?.languages.get('csharp')?.active,
+      true,
+      'project-scoped failed restore keeps language active even when done === total',
+    );
+    assert.strictEqual(
+      state.pendingLoadLanguages.peek().has('csharp'),
+      true,
+      'project-scoped failed restore keeps pendingLoadLanguages active',
+    );
+    assert.ok(
+      loadingHoverMessage(
+        state.loadPhase.peek(),
+        state.loadProgress.peek(),
+        'csharp',
+        state.pendingLoadLanguages.peek(),
+      )?.includes('Loading solution…'),
+      'project-scoped failed restore keeps loading hover active',
+    );
+    const restoreFailSummary = summarizeLoadProgress(
+      state.loadPhase.peek(),
+      state.loadProgress.peek(),
+      state.pendingLoadLanguages.peek(),
+      sln,
+    );
+    assert.ok(restoreFailSummary !== undefined, 'progress summary stays active after project fail');
+    assert.ok(
+      (restoreFailSummary.percent ?? 0) <= 40,
+      `restore-band project failure must stay <=40%, got ${String(restoreFailSummary.percent)}`,
+    );
+    assert.strictEqual(
+      projectLoadStateFor(state.loadProgress.peek(), failProj)?.phase,
+      'failed',
+      'failed project itself records failed phase',
+    );
+    state.recordLoadProgress(progressEvent(sln, 'csharp', 'ready', undefined, 1, 1));
+    assert.strictEqual(state.loadProgress.peek()?.languages.get('csharp')?.active, false);
+    assert.strictEqual(state.pendingLoadLanguages.peek().has('csharp'), false);
+    assert.strictEqual(
+      projectLoadStateFor(state.loadProgress.peek(), failProj)?.phase,
+      'failed',
+      'terminal ready preserves per-project failed state',
     );
     assert.strictEqual(parseLoadProgressNotification(null), undefined);
     assert.strictEqual(

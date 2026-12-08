@@ -101,6 +101,15 @@ export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode>,
 
   public getChildren(element?: ExplorerNode): ProviderResult<ExplorerNode[]> {
     if (element === undefined) return [...explorerTree.peek().roots];
+    const symbols = state.symbolsState.peek();
+    if (
+      element.nodeType === NodeType.Project &&
+      element.projectFilePath !== undefined &&
+      symbols.kind === 'loaded' &&
+      state.needsProjectSymbolsLoad(element.projectFilePath, symbols.response)
+    ) {
+      void state.loadProjectSymbols(element.projectFilePath);
+    }
     return element.children;
   }
 

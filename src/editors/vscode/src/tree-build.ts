@@ -11,8 +11,9 @@ import {
   type ProjectLoadState,
   type SolutionLoadProgress,
 } from './load-progress.js';
-import { fileNameOf } from './paths';
+import { fileNameOf, normalizePath } from './paths';
 import * as projectDeps from './project-deps-store.js';
+import { type ProjectSymbolsEntry } from './project-symbols.js';
 import { type SolutionSelection } from './solution.js';
 import {
   type FileSymbol,
@@ -33,16 +34,18 @@ export function buildTree(
   order: SortOrder,
   nest: boolean,
   progress?: SolutionLoadProgress,
+  projectSymbolsMap?: ReadonlyMap<string, ProjectSymbolsEntry>,
 ): ExplorerNode[] {
   // Batch-track all project files in one signal publish to avoid O(N^2) tree rebuilds.
   projectDeps.ensureAllTracked(response.projects.map((project) => project.path));
   const node = makeSolutionNode(solutionPath);
-  node.children = response.projects.map((project) => buildProjectNode(project, nest, progress));
+  node.children = response.projects.map((project) =>
+    buildProjectNode(project, order, nest, progress, projectSymbolsMap),
+  );
   for (const project of node.children) {
     // Wire the project → solution link so TreeView.reveal can walk a complete
     // parent chain from any file node up to the root (issue #118).
     project.parent = node;
-    sortProjectChildren(project, order);
   }
   return [node];
 }
@@ -94,25 +97,72 @@ function buildProgressiveProjectNode(
 
 function buildProjectNode(
   project: ProjectNode,
+  order: SortOrder,
   nest: boolean,
   progress: SolutionLoadProgress | undefined,
+  projectSymbolsMap: ReadonlyMap<string, ProjectSymbolsEntry> | undefined,
 ): ExplorerNode {
   const file = fileNameOf(project.path);
   const label = `${project.name} (${file})`;
-  const node = new ExplorerNode(label, NodeType.Project, TreeItemCollapsibleState.Expanded);
+  const node = new ExplorerNode(label, NodeType.Project, TreeItemCollapsibleState.Collapsed);
   node.sortName = project.name;
   node.contextValue = 'project';
   node.projectFilePath = project.path;
   applyProjectLoadState(node, projectLoadStateFor(progress, project.path));
-  const depFolder = buildDependencyFolder(project.path);
-  const symbols = groupByNamespace(project.symbols, nest);
-  node.children = depFolder !== undefined ? [depFolder, ...symbols] : symbols;
-  // Wire each direct child (namespace nodes, top-level symbols, Dependencies)
-  // back to the project so the reveal parent chain is unbroken (issue #118).
+  const entry = resolveProjectSymbolsEntry(project, projectSymbolsMap);
+  populateProjectChildren(node, project.path, entry, order, nest);
+  return node;
+}
+
+/**
+ * Rebuild only one project node's children for its current lazy symbol state
+ * (`undefined` = unloaded collapsed, `'loading'` = `loading~spin` child,
+ * `'loaded'` = sorted namespaces/symbols, `'error'` = error row).
+ */
+export function populateProjectChildren(
+  node: ExplorerNode,
+  projectPath: string,
+  entry: ProjectSymbolsEntry | undefined,
+  order: SortOrder,
+  nest: boolean,
+): void {
+  const depFolder = buildDependencyFolder(projectPath);
+  const prefix = depFolder !== undefined ? [depFolder] : [];
+  node.children = buildProjectChildList(prefix, entry, nest);
+  node.collapsibleState = projectCollapsibleState(entry, node.children.length);
+  if (entry?.kind === 'loaded') sortProjectChildren(node, order);
+  // Wire each direct child back to the project so the reveal parent chain is unbroken (issue #118).
   for (const child of node.children) {
     child.parent = node;
   }
-  return node;
+}
+
+function resolveProjectSymbolsEntry(
+  project: ProjectNode,
+  projectSymbolsMap: ReadonlyMap<string, ProjectSymbolsEntry> | undefined,
+): ProjectSymbolsEntry | undefined {
+  const fromMap = projectSymbolsMap?.get(normalizePath(project.path));
+  if (fromMap !== undefined) return fromMap;
+  return project.symbols.length > 0 ? { kind: 'loaded', symbols: project.symbols } : undefined;
+}
+
+function buildProjectChildList(
+  prefix: readonly ExplorerNode[],
+  entry: ProjectSymbolsEntry | undefined,
+  nest: boolean,
+): ExplorerNode[] {
+  if (entry === undefined) return [...prefix];
+  if (entry.kind === 'loading') return [...prefix, makeFeedbackNode('Loading symbols…')];
+  if (entry.kind === 'error') return [...prefix, makeErrorNode(entry.message)];
+  return [...prefix, ...groupByNamespace([...entry.symbols], nest)];
+}
+
+function projectCollapsibleState(
+  entry: ProjectSymbolsEntry | undefined,
+  childCount: number,
+): TreeItemCollapsibleState {
+  if (entry?.kind !== 'loaded') return TreeItemCollapsibleState.Collapsed;
+  return childCount > 0 ? TreeItemCollapsibleState.Collapsed : TreeItemCollapsibleState.None;
 }
 
 /**
