@@ -448,12 +448,17 @@ function settlePendingLanguage(language: LoadProgressLanguage): void {
   pendingLoadLanguages.value = next;
 }
 
-function narrowPendingLanguages(response: WorkspaceSymbolsResponse): void {
+/** Narrow pending languages monotonically to those in `expected` ([PERF-PROGRESSIVE-LOAD]). */
+export function reconcilePendingLoadLanguages(expected: Iterable<LoadProgressLanguage>): void {
   const current = pendingLoadLanguages.peek();
   if (current.size === 0) return;
-  const present = languagesInProjects(response.projects);
-  const next = new Set([...current].filter((lang) => present.has(lang)));
+  const allowed = expected instanceof Set ? expected : new Set(expected);
+  const next = new Set([...current].filter((lang) => allowed.has(lang)));
   if (next.size !== current.size) pendingLoadLanguages.value = next;
+}
+
+function narrowPendingLanguages(response: WorkspaceSymbolsResponse): void {
+  reconcilePendingLoadLanguages(languagesInProjects(response.projects));
 }
 
 function reconcilePendingOnFetchFailure(): void {

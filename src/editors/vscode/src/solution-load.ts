@@ -6,12 +6,13 @@
 import * as fs from 'node:fs';
 import { Disposable, type ExtensionContext, type Memento, Uri, window, workspace } from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
+import { type LoadProgressLanguage } from './load-progress.js';
 import * as log from './log.js';
 import { hasExtension, isAbsolutePath, joinPath } from './paths';
 import * as solution from './solution.js';
 import * as sharedState from './state.js';
 import { type SolutionExplorerProvider } from './tree.js';
-import { getErrorMessage } from './utils.js';
+import { getErrorMessage, isRecord } from './utils.js';
 
 /** The live client and explorer the loader drives; either may not exist yet. */
 export interface SolutionLoaderDeps {
@@ -250,6 +251,13 @@ async function discoverSolutions(): Promise<readonly solution.SolutionSelection[
  * it the sidecar uses the workspace root and may pick the wrong solution when
  * several exist — breaking hover, definition, etc.
  */
+function parseExpectedLanguages(reply: unknown): readonly LoadProgressLanguage[] | undefined {
+  if (!isRecord(reply) || !Array.isArray(reply.languages)) return undefined;
+  return reply.languages.filter(
+    (entry): entry is LoadProgressLanguage => entry === 'csharp' || entry === 'fsharp',
+  );
+}
+
 async function reloadSidecars(
   client: LanguageClient | undefined,
   path: string,
@@ -258,7 +266,13 @@ async function reloadSidecars(
   if (client === undefined) return;
   sharedState.markSidecarLoadPending();
   try {
-    await client.sendRequest('sharplsp/loadSolution', { solutionPath: path });
+    const reply: unknown = await client.sendRequest('sharplsp/loadSolution', {
+      solutionPath: path,
+    });
+    const expected = parseExpectedLanguages(reply);
+    if (stillSelected() && expected !== undefined) {
+      sharedState.reconcilePendingLoadLanguages(expected);
+    }
   } catch (err: unknown) {
     if (stillSelected()) sharedState.clearLoadProgress();
     log.error(`sharplsp/loadSolution failed: ${getErrorMessage(err)}`);

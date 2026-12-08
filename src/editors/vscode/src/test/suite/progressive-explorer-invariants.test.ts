@@ -19,6 +19,7 @@ import {
 } from '../../load-progress.js';
 import { normalizePath } from '../../paths.js';
 import * as state from '../../state.js';
+import { solutionLoader } from '../../solution-load.js';
 import { SolutionExplorerProvider } from '../../tree.js';
 import { type ExplorerNode } from '../../tree-nodes.js';
 import { removeDirRecursive } from './test-helpers';
@@ -388,6 +389,80 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       );
     } finally {
       for (const d of disposables) d.dispose();
+      provider.dispose();
+    }
+  });
+
+  test('reconciles pendingLoadLanguages with sharplsp/loadSolution languages when a sidecar is disabled', async function () {
+    this.timeout(COMMAND_MS);
+    const slnA = path.join(tmpRoot, 'DisabledFs.slnx');
+    const slnB = path.join(tmpRoot, 'EarlyReady.slnx');
+    const slnC = path.join(tmpRoot, 'NoSidecars.slnx');
+    const fsProj = makeProject(tmpRoot, 'FsOff', '.fsproj');
+    const csProj = makeProject(tmpRoot, 'CsOn', '.csproj');
+    const provider = new SolutionExplorerProvider();
+    const summary = (): ReturnType<typeof summarizeLoadProgress> =>
+      summarizeLoadProgress(
+        state.loadPhase.peek(),
+        state.loadProgress.peek(),
+        state.pendingLoadLanguages.peek(),
+      );
+
+    try {
+      let replyLanguages: readonly string[] = ['csharp'];
+      let pendingReply: ReturnType<typeof deferred<unknown>> | undefined;
+      const fakeClient = {
+        state: State.Running,
+        sendRequest: async (method: string) => {
+          if (method === 'sharplsp/loadSolution') {
+            return pendingReply !== undefined
+              ? await pendingReply.promise
+              : { success: true, languages: replyLanguages };
+          }
+          if (method === 'sharplsp/workspaceSymbols') {
+            return { projects: [fsProj.project, csProj.project], solutionFolders: [] };
+          }
+          return undefined;
+        },
+      } as unknown as LanguageClient;
+      state.client.value = fakeClient;
+      const loader = solutionLoader({ client: () => fakeClient, explorer: () => provider });
+
+      // Interaction 1: F# sidecar disabled in server; mixed solution has both .fsproj and .csproj.
+      await loader.load({ path: slnA, name: 'DisabledFs.slnx' });
+      state.recordLoadProgress(
+        progressEvent(slnA, 'csharp', 'restoring', csProj.project.path, 0, 1),
+      );
+      state.recordLoadProgress(progressEvent(slnA, 'csharp', 'ready', undefined, 1, 1));
+      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      assert.strictEqual(summary(), undefined, 'progress settles once started sidecars are ready');
+      assert.strictEqual(
+        loadingHoverMessage(
+          state.loadPhase.peek(),
+          state.loadProgress.peek(),
+          'fsharp',
+          state.pendingLoadLanguages.peek(),
+        ),
+        undefined,
+        'disabled language files must not be permanently stuck on Loading solution hover',
+      );
+
+      // Interaction 2: csharp emits ready BEFORE sharplsp/loadSolution replies (order-independence).
+      pendingReply = deferred<unknown>();
+      const loadB = loader.load({ path: slnB, name: 'EarlyReady.slnx' });
+      state.recordLoadProgress(progressEvent(slnB, 'csharp', 'ready', undefined, 1, 1));
+      pendingReply.resolve({ success: true, languages: ['csharp'] });
+      pendingReply = undefined;
+      await loadB;
+      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      assert.strictEqual(summary(), undefined, 'progress is idle when ready arrived before reply');
+
+      // Interaction 3: server starts zero sidecars -> settles immediately with zero notifications.
+      replyLanguages = [];
+      await loader.load({ path: slnC, name: 'NoSidecars.slnx' });
+      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      assert.strictEqual(summary(), undefined, 'progress settles when server starts no sidecars');
+    } finally {
       provider.dispose();
     }
   });
