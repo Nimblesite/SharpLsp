@@ -37,7 +37,27 @@ let private clearWorkspace (state: FSharpWorkspaceState) =
     state.Entities.Clear()
     state.Checker.InvalidateAll()
 
-/// Load EVERY project; the first one is the workspace's for project-wide queries.
+/// Bound concurrent SDK processes on large solutions. [PERF-PROGRESSIVE-LOAD]
+let private evaluateProjects (state: FSharpWorkspaceState) (files: string array) autoRestore ct =
+    task {
+        let concurrency = Math.Clamp(Environment.ProcessorCount, 2, 4)
+        use slots = new SemaphoreSlim(concurrency)
+        let fallback path ct = buildProjectOptions state path ct
+        let loaded = ref 0
+        let loadOne path =
+            task {
+                do! slots.WaitAsync(ct: CancellationToken)
+                try
+                    let! entry = FSharpDesignTime.loadEntryWithRestore state.Checker fallback path autoRestore ct
+                    Messages.LoadProgress.Report("loaded", path, Interlocked.Increment(&loaded.contents), files.Length)
+                    return entry
+                finally
+                    slots.Release() |> ignore
+            }
+        return! files |> Array.map loadOne |> Task.WhenAll
+    }
+
+/// Load every project, retaining declaration order for the primary project.
 let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string array) autoRestore ct =
     task {
         if fsprojFiles.Length = 0 then
@@ -49,16 +69,7 @@ let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string arra
         else
             try
                 state.CompileSources.Clear()
-                let fallback path ct = buildProjectOptions state path ct
-                let loaded = ref 0
-                // Each project announces itself as it loads. [PERF-PROGRESSIVE-LOAD]
-                let loadOne path =
-                    task {
-                        let! entry = FSharpDesignTime.loadEntryWithRestore state.Checker fallback path autoRestore ct
-                        Messages.LoadProgress.Report("loaded", path, System.Threading.Interlocked.Increment(&loaded.contents), fsprojFiles.Length)
-                        return entry
-                    }
-                let! entries = fsprojFiles |> Array.map loadOne |> Task.WhenAll
+                let! entries = evaluateProjects state fsprojFiles autoRestore ct
                 state.Projects.Clear()
                 state.References.Clear()
                 // Cached entities pin the import tables of the build that made them. [SIDECAR-PROCESS-MEMORY]
