@@ -28,4 +28,18 @@ theorem emptyOwnerReleasesExactlyUnsharedProjects {Path : Type}
     tracked ([] :: remaining) project ↔ tracked remaining project := by
   simpa using replaceOneOwner remaining [] project
 
+/-- Snapshot identity is modeled as a fresh number on every full tree build. -/
+def dependencyRefreshRuns (mounted loaded : Bool) (captured current : Nat) : Prop :=
+  mounted = true ∧ loaded = true ∧ captured = current
+
+theorem structuralRenderSupersedesDependencyRefresh (mounted loaded : Bool)
+    (captured current : Nat) (changed : captured < current) :
+    ¬ dependencyRefreshRuns mounted loaded captured current := by
+  intro refresh
+  exact (Nat.ne_of_lt changed) refresh.2.2
+
+theorem dependencyEditRebuildsAnUnchangedMountedTree (snapshot : Nat) :
+    dependencyRefreshRuns true true snapshot snapshot := by
+  exact ⟨rfl, rfl, rfl⟩
+
 end SharpLsp.ProjectWatchOwnership

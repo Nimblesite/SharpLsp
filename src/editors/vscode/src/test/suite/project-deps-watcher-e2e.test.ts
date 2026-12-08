@@ -62,6 +62,10 @@ suite('Project-deps node watcher survives project dir deletion', () => {
     const shared = project('Shared');
     const second = project('Second');
     const provider = new SolutionExplorerProvider();
+    let fullRebuilds = 0;
+    const renders = provider.onDidChangeTreeData((node) => {
+      if (node === undefined) fullRebuilds += 1;
+    });
     try {
       prepareSolutionSwitch(path.join(dir, 'Selected.slnx'));
       symbolsState.value = { kind: 'loaded', response: { projects: [first, shared] } };
@@ -69,11 +73,15 @@ suite('Project-deps node watcher survives project dir deletion', () => {
       assert.ok(snapshot !== undefined);
       assert.ok(projectDependencies.peek().has(first.path));
 
+      const beforeRefresh = fullRebuilds;
       symbolsState.value = { kind: 'loaded', response: { projects: [shared, second] } };
+      await Promise.resolve();
+      assert.equal(fullRebuilds - beforeRefresh, 1, 'a changed project list repaints once');
       assert.ok(!projectDependencies.peek().has(first.path), 'the removed project was released');
       assert.strictEqual(projectDependencies.peek().get(shared.path), snapshot);
       assert.ok(projectDependencies.peek().has(second.path));
 
+      const beforeDiskEdit = fullRebuilds;
       for (const item of [first, second]) {
         fs.writeFileSync(item.path, CSPROJ.replace('13.0.4', '13.0.5'));
       }
@@ -83,12 +91,14 @@ suite('Project-deps node watcher survives project dir deletion', () => {
           SETTLE_MS,
         ),
       );
+      assert.ok(fullRebuilds > beforeDiskEdit, 'a disk edit still updates the tree');
       assert.ok(!projectDependencies.peek().has(first.path), 'old file events stay ignored');
       clear();
       assert.ok(!projectDependencies.peek().has(shared.path));
       assert.ok(!projectDependencies.peek().has(second.path));
     } finally {
       clear();
+      renders.dispose();
       provider.dispose();
       removeDirRecursive(dir);
     }
