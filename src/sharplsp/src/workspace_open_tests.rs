@@ -99,6 +99,32 @@ mod contract {
     }
 
     #[test]
+    fn configured_solution_overrides_a_remembered_candidate() -> Result<()> {
+        let dir = workspace()?;
+        let configured = dir.path().join("app/App.sln");
+        let remembered = dir.path().join("Remembered.slnx");
+        std::fs::write(&remembered, "<Solution />")?;
+        let hint = client_solution(Some(&json!({"solutionPath":remembered})));
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let mut config = SharpLspConfig::default();
+        for (setting, expected) in [
+            ("app/App.sln", &configured),
+            ("missing.sln", &remembered),
+            ("", &remembered),
+        ] {
+            config.csharp.solution_path = setting.to_owned();
+            let choice =
+                SolutionChoice::new(Some(dir.path()), hint.clone(), &config, &sender, false);
+            assert_eq!(
+                choice.target(),
+                Some(expected),
+                "startup setting: {setting}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_settings_change_moves_the_target_once_per_change() -> Result<()> {
         let dir = workspace()?;
         let (sender, _receiver) = crossbeam_channel::unbounded();

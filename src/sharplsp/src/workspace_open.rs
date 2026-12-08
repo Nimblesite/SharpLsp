@@ -330,8 +330,8 @@ pub(crate) struct SolutionChoice {
 }
 
 impl SolutionChoice {
-    /// The choice for `root`: the editor's `selected` solution, else what
-    /// `config` names, reporting to `client`.
+    /// Prefer the configured target, then the editor's startup hint, then discovery.
+    /// [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]
     pub(crate) fn new(
         root: Option<&Path>,
         selected: Option<PathBuf>,
@@ -339,9 +339,15 @@ impl SolutionChoice {
         client: &Sender<Message>,
         shows_failures: bool,
     ) -> Self {
+        let configured = root.map(|root| config.csharp.open_target(root));
+        let target = if configured.as_deref() == root {
+            selected.or(configured)
+        } else {
+            configured
+        };
         Self {
             root: root.map(Path::to_path_buf),
-            target: selected.or_else(|| root.map(|root| config.csharp.open_target(root))),
+            target,
             client: client.clone(),
             shows_failures,
         }
