@@ -10,6 +10,8 @@ repository = { workspace = true }
 readme = { workspace = true }
 
 [dependencies]
+# Load bookkeeping proved with Kani. [PERF-PROGRESSIVE-LOAD]
+sharplsp-load-state = { path = "../load-state" }
 # Version dispatch — Shipwright binary version contract [DIST-VERSION-OUTPUT]
 shipwright = "0.11"
 shipwright-manifest = "0.11"
@@ -76,6 +78,10 @@ percent-encoding = "2"
 quick-xml = "0.41"
 # Read a folder feed package's manifest: a `.nupkg` is a zip archive. [PKG-VULN-FIX]
 zip = { version = "9.6", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+# Signal only the process group of the compiler child still owned by this host.
+rustix = { version = "1.1.6", features = ["process"] }
 
 [dev-dependencies]
 # The advisory fixture serves gzip, as nuget.org does (#578).

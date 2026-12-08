@@ -1,27 +1,18 @@
 import * as vscode from 'vscode';
 import { hotReloadOnSave } from './config.js';
+import { hotReloadRunning, hotReloadTerminal } from './hot-reload-state.js';
 import { info } from './log.js';
 import { RAZOR_LANGUAGES } from './razor-html.js';
-
-declare global {
-  var __sharplspHotReloadRunning: boolean | undefined;
-}
-
-let watchTerminal: vscode.Terminal | undefined;
-let statusBarItem: vscode.StatusBarItem | undefined;
-
-function setHotReloadRunning(running: boolean): void {
-  globalThis.__sharplspHotReloadRunning = running;
-}
+import { effect } from './signals.js';
 
 /** Whether a hot reload session is currently active. */
 export function isHotReloadRunning(): boolean {
-  return globalThis.__sharplspHotReloadRunning ?? false;
+  return hotReloadRunning.peek();
 }
 
 /** Toggle hot reload on/off. */
 function toggleHotReload(): void {
-  if (isHotReloadRunning()) {
+  if (hotReloadRunning.peek()) {
     stopHotReload();
   } else {
     startHotReload();
@@ -30,80 +21,50 @@ function toggleHotReload(): void {
 
 /** Start dotnet watch for hot reload. */
 function startHotReload(): void {
-  if (isHotReloadRunning()) {
+  if (hotReloadRunning.peek()) {
     void vscode.window.showWarningMessage('Hot Reload is already running.');
     return;
   }
 
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
-
-  watchTerminal = vscode.window.createTerminal({
-    name: 'SharpLsp Hot Reload',
-    cwd: folder,
-  });
-  watchTerminal.show();
-  watchTerminal.sendText('dotnet watch --non-interactive build');
-  setHotReloadRunning(true);
-
+  const terminal = vscode.window.createTerminal({ name: 'SharpLsp Hot Reload', cwd: folder });
+  terminal.show();
+  terminal.sendText('dotnet watch --non-interactive build');
+  hotReloadTerminal.value = terminal;
+  hotReloadRunning.value = true;
   info('Hot Reload started via dotnet watch');
-  updateStatusBar();
 }
 
 /** Stop dotnet watch. */
 function stopHotReload(): void {
-  if (watchTerminal === undefined) {
+  const terminal = hotReloadTerminal.peek();
+  if (terminal === undefined) {
     void vscode.window.showInformationMessage('Hot Reload is not running.');
     return;
   }
 
-  watchTerminal.dispose();
-  watchTerminal = undefined;
-  setHotReloadRunning(false);
-
+  hotReloadTerminal.value = undefined;
+  hotReloadRunning.value = false;
+  terminal.dispose();
   info('Hot Reload stopped');
-  updateStatusBar();
 }
 
-/** Update the status bar and context to reflect current hot reload state. */
-function updateStatusBar(): void {
-  void vscode.commands.executeCommand(
-    'setContext',
-    'sharplsp.hotReloadRunning',
-    isHotReloadRunning(),
-  );
-  if (statusBarItem === undefined) return;
-  if (isHotReloadRunning()) {
-    showRunningStatus();
-  } else {
-    showStoppedStatus();
-  }
-}
-
-/** Display the "running" state in the status bar. */
-function showRunningStatus(): void {
-  if (statusBarItem === undefined) return;
-  statusBarItem.text = '$(flame) Hot Reload';
-  statusBarItem.tooltip = 'Hot Reload is active -- click to stop';
-  statusBarItem.command = 'sharplsp.hotReload.stop';
-  statusBarItem.color = undefined;
-  statusBarItem.show();
-}
-
-/** Display the "stopped" state in the status bar. */
-function showStoppedStatus(): void {
-  if (statusBarItem === undefined) return;
-  statusBarItem.text = '$(circle-outline) Hot Reload';
-  statusBarItem.tooltip = 'Hot Reload is stopped -- click to start';
-  statusBarItem.command = 'sharplsp.hotReload.start';
-  statusBarItem.color = new vscode.ThemeColor('disabledForeground');
-  statusBarItem.show();
+/** Render the Hot Reload status bar item and context key from `hotReloadRunning`. */
+function renderStatusBar(item: vscode.StatusBarItem, running: boolean): void {
+  void vscode.commands.executeCommand('setContext', 'sharplsp.hotReloadRunning', running);
+  item.text = running ? '$(flame) Hot Reload' : '$(circle-outline) Hot Reload';
+  item.tooltip = running
+    ? 'Hot Reload is active -- click to stop'
+    : 'Hot Reload is stopped -- click to start';
+  item.command = running ? 'sharplsp.hotReload.stop' : 'sharplsp.hotReload.start';
+  item.color = running ? undefined : new vscode.ThemeColor('disabledForeground');
+  item.show();
 }
 
 /** Handle save events: notify the watch terminal when onSave is enabled. */
 function handleDocumentSave(doc: vscode.TextDocument): void {
-  if (watchTerminal === undefined) return;
-  if (!hotReloadOnSave()) return;
-  if (!isRelevantLanguage(doc.languageId)) return;
+  if (hotReloadTerminal.peek() === undefined) return;
+  if (!hotReloadOnSave() || !isRelevantLanguage(doc.languageId)) return;
   info(`Hot Reload triggered on save: ${doc.uri.fsPath}`);
 }
 
@@ -114,59 +75,34 @@ export function isRelevantLanguage(languageId: string): boolean {
 
 /** Stop hot reload when a debug session ends. */
 function handleDebugSessionEnd(): void {
-  if (watchTerminal === undefined) return;
+  if (hotReloadTerminal.peek() === undefined) return;
   info('Debug session ended -- stopping Hot Reload');
   stopHotReload();
 }
 
-/** Wire up terminal close events to clean up state. */
-function wireTerminalClose(context: vscode.ExtensionContext): void {
-  context.subscriptions.push(
-    vscode.window.onDidCloseTerminal((terminal) => {
-      if (terminal === watchTerminal) {
-        watchTerminal = undefined;
-        setHotReloadRunning(false);
+/** Register hot reload commands and reactive status bar / lifecycle hooks. */
+export function registerHotReloadCommands(context: vscode.ExtensionContext): void {
+  hotReloadTerminal.value = undefined;
+  hotReloadRunning.value = false;
+  const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+  const stopRender = effect(() => {
+    renderStatusBar(statusBarItem, hotReloadRunning.value);
+  });
 
-        updateStatusBar();
+  context.subscriptions.push(
+    new vscode.Disposable(stopRender),
+    statusBarItem,
+    vscode.commands.registerCommand('sharplsp.hotReload.start', startHotReload),
+    vscode.commands.registerCommand('sharplsp.hotReload.stop', stopHotReload),
+    vscode.commands.registerCommand('sharplsp.hotReload.toggle', toggleHotReload),
+    vscode.window.onDidCloseTerminal((closed) => {
+      if (closed === hotReloadTerminal.peek()) {
+        hotReloadTerminal.value = undefined;
+        hotReloadRunning.value = false;
       }
     }),
+    vscode.workspace.onDidSaveTextDocument(handleDocumentSave),
+    vscode.debug.onDidTerminateDebugSession(handleDebugSessionEnd),
   );
-}
-
-/** Wire up debug session lifecycle to auto-stop hot reload. */
-function wireDebugLifecycle(context: vscode.ExtensionContext): void {
-  context.subscriptions.push(
-    vscode.debug.onDidTerminateDebugSession(() => {
-      handleDebugSessionEnd();
-    }),
-  );
-}
-
-/** Wire up document save events for hot reload on save. */
-function wireOnSave(context: vscode.ExtensionContext): void {
-  context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(handleDocumentSave));
-}
-
-/** Register hot reload commands and lifecycle hooks. */
-export function registerHotReloadCommands(context: vscode.ExtensionContext): void {
-  setHotReloadRunning(false);
-  statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-  context.subscriptions.push(statusBarItem);
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('sharplsp.hotReload.start', startHotReload),
-  );
-  context.subscriptions.push(
-    vscode.commands.registerCommand('sharplsp.hotReload.stop', stopHotReload),
-  );
-  context.subscriptions.push(
-    vscode.commands.registerCommand('sharplsp.hotReload.toggle', toggleHotReload),
-  );
-
-  wireTerminalClose(context);
-  wireOnSave(context);
-  wireDebugLifecycle(context);
-
-  updateStatusBar();
   info('Hot Reload commands registered');
 }

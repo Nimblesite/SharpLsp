@@ -11,15 +11,22 @@
  */
 
 import * as vscode from 'vscode';
-import { State } from 'vscode-languageclient/node';
+import { State, type LanguageClient } from 'vscode-languageclient/node';
 import { info } from './log.js';
-import { directoryOf, samePath } from './paths.js';
+import {
+  directoryOf,
+  fileStemOf,
+  isWithin,
+  normalizePath,
+  sameFileName,
+  samePath,
+} from './paths.js';
 import { frameworkSources, withDeclaredFrameworks } from './test-declared-frameworks.js';
 import { listTests } from './test-discovery.js';
 import { BUILDABLE_FILE_GLOB } from './test-mtp-modules.js';
 import * as state from './state.js';
-import type { LspPosition, SymbolNode, WorkspaceSymbolsResponse } from './state.js';
-import type { TestListing, TestLocation } from './test-listing-model.js';
+import type { LspPosition, ProjectNode, SymbolNode, WorkspaceSymbolsResponse } from './state.js';
+import type { TestAssemblyListing, TestListing, TestLocation } from './test-listing-model.js';
 import { getErrorMessage } from './utils.js';
 
 /**
@@ -69,17 +76,24 @@ function watchBuildableFiles(): vscode.Disposable {
   return vscode.Disposable.from(watcher, watcher.onDidCreate(bump), watcher.onDidDelete(bump));
 }
 
+/** Max projects fetched in the display-name fallback when no assembly was attributed. */
+const MAX_FALLBACK_PROJECTS = 8;
+
+interface LoadedDeclarations {
+  readonly response: WorkspaceSymbolsResponse;
+  readonly projectPaths: readonly string[];
+}
+
 /**
  * Enumerate `target`, locating every test it declares and accounting for every
- * framework each test project builds. [NETFX-TEST-DISCOVERY]
+ * framework each test project builds. [NETFX-TEST-DISCOVERY] [TEST-GOTO-SOURCE]
  */
 export async function listLocatedTests(target: string, noBuild = false): Promise<TestListing> {
   const listing = await listTests(target, undefined, noBuild);
   if (listing.names.length === 0) return listing;
-  const response = await declarations(target);
-  const projects = response.projects.map((project) => project.path);
+  const { response, projectPaths } = await declarations(target, listing);
   const located = locate(listing, response);
-  return await withDeclaredFrameworks(located, projects, frameworkSources(target));
+  return await withDeclaredFrameworks(located, projectPaths, frameworkSources(target));
 }
 
 /**
@@ -92,18 +106,21 @@ export async function withSourceLocations(
   listing: TestListing,
 ): Promise<TestListing> {
   if (listing.names.length === 0) return listing;
-  return locate(listing, await declarations(target));
+  const { response } = await declarations(target, listing);
+  return locate(listing, response);
 }
 
-/** `listing` located against the declarations in `response`. */
+/** `listing` located against the declarations in `response` in one pass. */
 function locate(listing: TestListing, response: WorkspaceSymbolsResponse): TestListing {
-  const declared = indexDeclarations(response);
-  const locations = new Map(listing.locations);
+  const declared = new Map<string, TestLocation>();
   const projects = new Map(listing.projects);
   for (const project of response.projects) {
-    for (const name of indexDeclarations({ projects: [project] }).keys())
+    for (const [name, location] of indexDeclarations({ projects: [project] })) {
+      if (!declared.has(name)) declared.set(name, location);
       projects.set(name, project.path);
+    }
   }
+  const locations = new Map(listing.locations);
   for (const name of listing.names) {
     const found = declared.get(name) ?? declared.get(withoutArguments(name));
     if (found !== undefined && !locations.has(name)) locations.set(name, found);
@@ -128,19 +145,117 @@ export function indexDeclarations(
   return index;
 }
 
-/** The target's declarations, or none while the language server is unavailable. */
-async function declarations(target: string): Promise<WorkspaceSymbolsResponse> {
+/**
+ * Fetch the lightweight lazy project list and load `sharplsp/projectSymbols`
+ * ONLY for projects that own discovered tests ([TEST-GOTO-SOURCE], #563).
+ */
+async function declarations(target: string, listing: TestListing): Promise<LoadedDeclarations> {
   const lsp = state.client.value;
-  if (lsp?.state !== State.Running) return { projects: [] };
+  if (lsp?.state !== State.Running) return { response: { projects: [] }, projectPaths: [] };
   try {
-    const response = await lsp.sendRequest<WorkspaceSymbolsResponse>('sharplsp/workspaceSymbols', {
+    const lazy = await lsp.sendRequest<WorkspaceSymbolsResponse>('sharplsp/workspaceSymbols', {
       solution: target,
+      lazy: true,
     });
-    return response;
+    const projectPaths = lazy.projects.map((project) => project.path);
+    const selected = selectTestProjects(lazy.projects, listing);
+    const projects = await Promise.all(
+      selected.map(async (project) => await loadProjectNode(lsp, target, project)),
+    );
+    return { response: { projects }, projectPaths };
   } catch (error: unknown) {
     info(`Test discovery: no source locations for ${target}: ${getErrorMessage(error)}`);
-    return { projects: [] };
+    return { response: { projects: [] }, projectPaths: [] };
   }
+}
+
+/** Load one project's symbols unless the server already returned them inline. */
+async function loadProjectNode(
+  lsp: LanguageClient,
+  solution: string,
+  project: ProjectNode,
+): Promise<ProjectNode> {
+  if (project.symbols.length > 0) return project;
+  try {
+    return await lsp.sendRequest<ProjectNode>('sharplsp/projectSymbols', {
+      solution,
+      project: project.path,
+    });
+  } catch (error: unknown) {
+    info(`Test discovery: no project symbols for ${project.path}: ${getErrorMessage(error)}`);
+    return project;
+  }
+}
+
+/** Select only the projects that own assemblies or tests in `listing`. */
+function selectTestProjects(
+  projects: readonly ProjectNode[],
+  listing: TestListing,
+): readonly ProjectNode[] {
+  const chosen = new Map<string, ProjectNode>();
+  addKnownProjects(projects, listing, chosen);
+  for (const assembly of listing.byAssembly) {
+    const match = matchAssemblyProject(projects, assembly);
+    if (match !== undefined) chosen.set(normalizePath(match.path), match);
+  }
+  if (chosen.size > 0 || listing.byAssembly.length > 0) return [...chosen.values()];
+  return fallbackTestProjects(projects, listing);
+}
+
+function addKnownProjects(
+  projects: readonly ProjectNode[],
+  listing: TestListing,
+  chosen: Map<string, ProjectNode>,
+): void {
+  const known = new Set<string>([
+    ...(listing.projects?.values() ?? []),
+    ...listing.byAssembly.flatMap((a) => (a.projectFile === undefined ? [] : [a.projectFile])),
+  ]);
+  for (const project of projects) {
+    if ([...known].some((path) => samePath(path, project.path))) {
+      chosen.set(normalizePath(project.path), project);
+    }
+  }
+}
+
+function matchAssemblyProject(
+  projects: readonly ProjectNode[],
+  assembly: TestAssemblyListing,
+): ProjectNode | undefined {
+  if (assembly.projectFile !== undefined) {
+    return projects.find((project) => samePath(project.path, assembly.projectFile ?? ''));
+  }
+  const enclosing = projects
+    .filter((project) => isWithin(assembly.path, directoryOf(project.path)))
+    .sort((a, b) => compareEnclosing(a, b, assembly.name));
+  if (enclosing[0] !== undefined) return enclosing[0];
+  return projects.find(
+    (project) =>
+      sameFileName(fileStemOf(project.path), assembly.name) ||
+      sameFileName(project.name, assembly.name),
+  );
+}
+
+function compareEnclosing(a: ProjectNode, b: ProjectNode, assemblyName: string): number {
+  const depthDiff = directoryOf(b.path).length - directoryOf(a.path).length;
+  if (depthDiff !== 0) return depthDiff;
+  const aMatch = sameFileName(fileStemOf(a.path), assemblyName) ? 1 : 0;
+  const bMatch = sameFileName(fileStemOf(b.path), assemblyName) ? 1 : 0;
+  return bMatch - aMatch;
+}
+
+function fallbackTestProjects(
+  projects: readonly ProjectNode[],
+  listing: TestListing,
+): readonly ProjectNode[] {
+  if (projects.length <= 1) return projects;
+  const matched = projects.filter(
+    (project) =>
+      project.symbols.length > 0 ||
+      listing.names.some((name) => name.toLowerCase().startsWith(`${project.name.toLowerCase()}.`)),
+  );
+  if (matched.length > 0) return matched;
+  return projects.length <= MAX_FALLBACK_PROJECTS ? projects : [];
 }
 
 /**

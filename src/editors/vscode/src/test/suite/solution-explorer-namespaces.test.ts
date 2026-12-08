@@ -10,7 +10,7 @@ import * as assert from 'node:assert/strict';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { copiedText, loadTreeUntil, requireNode, type TreeNode } from './context-menu-kit';
-import { activeExplorerProvider, type ExplorerProvider } from './explorer-kit';
+import { activeExplorerProvider, expandProjects, type ExplorerProvider } from './explorer-kit';
 import { assertContributedSetting, assertReachableCommand } from './extension-manifest-kit';
 import { useLspTestSuite } from './lsp-suite-kit';
 import { contributes } from './run-debug-kit';
@@ -57,7 +57,10 @@ function namespaceRow(node: Row, label: string): Row {
 /** Poll until the C# and F# projects both show `label` as a top-level namespace. */
 async function settledWith(tree: Tree, csharp: string, fsharp: string): Promise<void> {
   await pollUntilResult(
-    async () => [project(tree, 'TestFixtures'), project(tree, 'FSharpFixtures')] as const,
+    async () => {
+      expandProjects(tree);
+      return [project(tree, 'TestFixtures'), project(tree, 'FSharpFixtures')] as const;
+    },
     ([cs, fs]) => namespaceLabels(cs).includes(csharp) && namespaceLabels(fs).includes(fsharp),
     SIDECAR_COLD_MS,
     250,

@@ -15,12 +15,12 @@ use lsp_types::{
 };
 
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{SidecarPositionReq, request_sidecar, with_sidecar};
+use crate::utils::{Caller, SidecarPositionReq, request_sidecar, with_sidecar};
 
 /// Handle `textDocument/signatureHelp` by delegating to the sidecar.
 pub fn handle(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     with_sidecar(req, sidecar, |sidecar, params: SignatureHelpParams| {
@@ -28,7 +28,7 @@ pub fn handle(
         let request = SidecarPositionReq::at(&at.text_document.uri, at.position)?;
         let method = "textDocument/signatureHelp";
         let help: Option<Option<SidecarSignatureHelp>> =
-            request_sidecar(runtime, sidecar, method, &request)?;
+            request_sidecar(caller, sidecar, method, &request)?;
         Ok(match help.flatten() {
             None => serde_json::Value::Null,
             Some(help) => serde_json::to_value(map_signature_help(&help))?,
@@ -133,7 +133,7 @@ mod tests {
             params: serde_json::Value::Null,
         };
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let value = handle(req, &runtime, None).unwrap();
+        let value = handle(req, runtime.handle().into(), None).unwrap();
         assert_eq!(value, serde_json::Value::Null);
     }
 }

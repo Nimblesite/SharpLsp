@@ -36,6 +36,19 @@ public sealed class WorkspaceManagerFSharpOwnershipTests : IDisposable
             "Directory.Build.targets",
             """
             <Project>
+              <UsingTask TaskName="RecordBuildHostId" TaskFactory="RoslynCodeTaskFactory"
+                         AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+                <ParameterGroup><HostId ParameterType="System.Int32" Output="true" /></ParameterGroup>
+                <Task><Code Type="Fragment" Language="cs"><![CDATA[
+                  using (var process = System.Diagnostics.Process.GetCurrentProcess()) HostId = process.Id;
+                ]]></Code></Task>
+              </UsingTask>
+              <Target Name="SharpLspRecordCSharpBuildHost" BeforeTargets="CoreCompile"
+                      Condition="'$(DesignTimeBuild)' == 'true' And '$(Language)' == 'C#'">
+                <RecordBuildHostId><Output TaskParameter="HostId" PropertyName="FixtureHostId" /></RecordBuildHostId>
+                <WriteLinesToFile File="$(MSBuildThisFileDirectory)csharp-design-time-builds.txt"
+                                  Lines="$(MSBuildProjectName)|$(FixtureHostId)" />
+              </Target>
               <Target Name="SharpLspRecordFSharpDesignTimeBuild" BeforeTargets="CoreCompile"
                       Condition="'$(DesignTimeBuild)' == 'true' And '$(Language)' == 'F#'">
                 <WriteLinesToFile File="$(MSBuildThisFileDirectory)fsharp-design-time-builds.txt"
@@ -120,6 +133,38 @@ public sealed class WorkspaceManagerFSharpOwnershipTests : IDisposable
         Assert.NotEmpty((+definition).Locations);
         var diagnostics = await manager.GetDiagnosticsAsync(_program);
         Assert.DoesNotContain(+diagnostics, diagnostic => diagnostic.Severity == "Error");
+    }
+
+    [Fact]
+    public async Task Mixed_sdk_projects_share_one_build_host_without_evaluating_FSharp()
+    {
+        var other = Write(
+            "Other/Other.csproj",
+            """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"""
+        );
+        var otherSource = Write("Other/Other.cs", "public class Other { public int Value => 1; }");
+        var (exitCode, output) = DotnetBuild.Run(other);
+        Assert.True(exitCode == 0, output);
+        var selected = Write(
+            "Batch.slnx",
+            """<Solution><Project Path="App/App.csproj"/><Project Path="Other/Other.csproj"/><Project Path="Lib/Lib.fsproj"/></Solution>"""
+        );
+        using var manager = await OpenAsync(selected);
+
+        AssertNoFSharpDesignTimeBuild("a batched mixed solution");
+        AssertOneCSharpBuildHost();
+        var appDiagnostics = await manager.GetDiagnosticsAsync(_program);
+        var otherDiagnostics = await manager.GetDiagnosticsAsync(otherSource);
+        Assert.DoesNotContain(+appDiagnostics, d => d.Severity == "Error");
+        Assert.DoesNotContain(+otherDiagnostics, d => d.Severity == "Error");
+    }
+
+    private void AssertOneCSharpBuildHost()
+    {
+        var marker = NativePaths.Join(_root, "csharp-design-time-builds.txt");
+        var builds = File.ReadLines(marker).Select(line => line.Split('|', 2)).ToList();
+        Assert.Equal(["App", "Other"], builds.Select(build => build[0]).Distinct().Order());
+        _ = Assert.Single(builds.Select(build => build[1]).Distinct());
     }
 
     [Fact]

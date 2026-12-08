@@ -353,7 +353,7 @@ public sealed class SidecarHostEndToEndTests
         throw new InvalidOperationException("Host never printed READY");
     }
 
-    private static Envelope Request(uint id, string method, byte[]? payload = null)
+    internal static Envelope Request(uint id, string method, byte[]? payload = null)
     {
         return new Envelope
         {
@@ -371,7 +371,7 @@ public sealed class SidecarHostEndToEndTests
         return MessagePackSerializer.Deserialize<Envelope>(responseBytes);
     }
 
-    private static async Task<Stream> ConnectWithRetryAsync(string socketPath)
+    internal static async Task<Stream> ConnectWithRetryAsync(string socketPath)
     {
         for (var attempt = 0; attempt < 100; attempt++)
         {

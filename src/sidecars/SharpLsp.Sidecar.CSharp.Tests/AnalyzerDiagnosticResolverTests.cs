@@ -213,6 +213,160 @@ public sealed class AnalyzerDiagnosticResolverTests : IDisposable
         Assert.Empty(duplicated);
     }
 
+    /// <summary>
+    /// Cancelling code-action analysis must cancel the underlying project analyzer
+    /// instead of stranding an uncancellable task, and must not poison the per-document
+    /// cache so a subsequent code-action request succeeds. [DIAG-ANALYSIS-CANCELLATION]
+    /// </summary>
+    [Fact]
+    public async Task Cancelling_code_actions_propagates_to_project_analyzers_without_poisoning_the_cache()
+    {
+        var (csproj, source, marker) = BuildCooperativeAnalyzerFixture();
+        try
+        {
+            using var manager = await OpenAsync(csproj);
+
+            await File.WriteAllTextAsync(marker + ".arm", "armed");
+            var (line, character) = Locate("            int value = 41;", "int");
+            using var cts = new CancellationTokenSource();
+            var cancelled = manager.GetCodeActionsAsync(
+                source,
+                line,
+                character,
+                line,
+                character,
+                cts.Token
+            );
+            Assert.True(
+                await WaitForFileAsync(marker + ".entered", TimeSpan.FromSeconds(15)),
+                "analyzer must enter on code actions"
+            );
+            await cts.CancelAsync();
+
+            var cancelledResult = await cancelled;
+            Assert.True(cancelledResult.IsError, "cancelled code action must report failure");
+            Assert.True(
+                await WaitForFileAsync(marker + ".cancelled", TimeSpan.FromSeconds(5)),
+                "project analyzer must observe cancellation from code actions"
+            );
+
+            var retried = Unwrap(
+                await manager.GetCodeActionsAsync(
+                    source,
+                    line,
+                    character,
+                    line,
+                    character,
+                    CancellationToken.None
+                )
+            );
+            Assert.Contains(retried, action =>
+                action.Title.Contains("var", StringComparison.OrdinalIgnoreCase)
+            );
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(marker + ".release", "release");
+        }
+    }
+
+    private (string Csproj, string Source, string Marker) BuildCooperativeAnalyzerFixture()
+    {
+        var fixtureDir = LocateCooperativeAnalyzerFixture();
+        var analyzerDir = NativePaths.Join(_root, "analyzer");
+        Directory.CreateDirectory(analyzerDir);
+        File.WriteAllText(NativePaths.Join(analyzerDir, "Directory.Build.props"), "<Project />\n");
+        File.Copy(
+            NativePaths.Join(fixtureDir, "CooperativeAnalyzer.cs"),
+            NativePaths.Join(analyzerDir, "CooperativeAnalyzer.cs")
+        );
+        var analyzerProject = NativePaths.Join(analyzerDir, "CooperativeAnalyzer.csproj");
+        File.Copy(NativePaths.Join(fixtureDir, "CooperativeAnalyzer.csproj"), analyzerProject);
+        var (exitCode, output) = DotnetBuild.Run(analyzerProject);
+        Assert.True(exitCode == 0, $"CooperativeAnalyzer build failed:\n{output}");
+
+        var analyzerDll = NativePaths.Join(
+            analyzerDir,
+            "bin",
+            "Debug",
+            "net10.0",
+            "CooperativeAnalyzer.dll"
+        );
+        var appDir = NativePaths.Join(_root, "app");
+        Directory.CreateDirectory(appDir);
+        var marker = NativePaths.Join(appDir, "cancel-probe");
+        var csproj = NativePaths.Join(appDir, "App.csproj");
+        var source = NativePaths.Join(appDir, "Styled.cs");
+        File.WriteAllText(
+            csproj,
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <OutputType>Library</OutputType>
+                <EnableNETAnalyzers>false</EnableNETAnalyzers>
+              </PropertyGroup>
+              <ItemGroup>
+                <Analyzer Include="{analyzerDll}" />
+              </ItemGroup>
+            </Project>
+            """
+        );
+        File.WriteAllText(
+            NativePaths.Join(appDir, ".editorconfig"),
+            $"""
+            root = true
+
+            [*.cs]
+            sharplsp_cancellation_marker = {marker}
+            csharp_style_var_for_built_in_types = true:warning
+            """
+        );
+        File.WriteAllText(source, Source);
+        return (csproj, source, marker);
+    }
+
+    private static string LocateCooperativeAnalyzerFixture()
+    {
+        var dir = NativePaths.NormalizeFullPath(AppContext.BaseDirectory);
+        while (!string.IsNullOrEmpty(dir))
+        {
+            var candidate = NativePaths.Join(
+                dir,
+                "src",
+                "editors",
+                "vscode",
+                "test-fixtures",
+                "diagnostic-cancellation"
+            );
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+            var parent = NativePaths.Resolve(dir, "..");
+            if (string.IsNullOrEmpty(parent) || NativePaths.AreEqual(parent, dir))
+            {
+                break;
+            }
+            dir = parent;
+        }
+        throw new DirectoryNotFoundException("diagnostic-cancellation fixture directory not found");
+    }
+
+    private static async Task<bool> WaitForFileAsync(string path, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (File.Exists(path))
+            {
+                return true;
+            }
+            await Task.Delay(20);
+        }
+        return File.Exists(path);
+    }
+
     private static (int Line, int Character) Locate(string anchor, string token)
     {
         var lines = Source.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
@@ -225,10 +379,15 @@ public sealed class AnalyzerDiagnosticResolverTests : IDisposable
         return (index, character);
     }
 
-    private async Task<WorkspaceManager> OpenAsync()
+    private Task<WorkspaceManager> OpenAsync()
+    {
+        return OpenAsync(_csprojPath);
+    }
+
+    private static async Task<WorkspaceManager> OpenAsync(string projectPath)
     {
         var manager = new WorkspaceManager();
-        var opened = await manager.OpenAsync(_csprojPath);
+        var opened = await manager.OpenAsync(projectPath);
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
         Assert.True(manager.IsLoaded, "workspace must be loaded for code actions");
         return manager;

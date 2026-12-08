@@ -13,7 +13,7 @@ use lsp_types::{
 use tracing::debug;
 
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{SidecarFileReq, SidecarRangeReq, request_sidecar, with_sidecar};
+use crate::utils::{Caller, SidecarFileReq, SidecarRangeReq, request_sidecar, with_sidecar};
 
 /// Cache of previous semantic token results per document URI.
 static TOKEN_CACHE: std::sync::LazyLock<Mutex<TokenCache>> =
@@ -70,11 +70,11 @@ impl TokenCache {
 /// Handle `textDocument/semanticTokens/full`.
 pub fn handle_full(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     with_sidecar(req, sidecar, |sidecar, params: SemanticTokensParams| {
-        let Some(data) = fetch_full_tokens(runtime, sidecar, &params.text_document.uri)? else {
+        let Some(data) = fetch_full_tokens(caller, sidecar, &params.text_document.uri)? else {
             return Ok(serde_json::Value::Null);
         };
         debug!(values = data.len(), "semantic tokens from sidecar");
@@ -88,7 +88,7 @@ pub fn handle_full(
 /// Handle `textDocument/semanticTokens/range`.
 pub fn handle_range(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     with_sidecar(
@@ -98,7 +98,7 @@ pub fn handle_range(
             let request = SidecarRangeReq::at(&params.text_document.uri, params.range)?;
             let method = "textDocument/semanticTokens/range";
             let Some(result) =
-                request_sidecar::<SidecarSemanticTokens, _>(runtime, sidecar, method, &request)?
+                request_sidecar::<SidecarSemanticTokens, _>(caller, sidecar, method, &request)?
             else {
                 return Ok(serde_json::Value::Null);
             };
@@ -112,14 +112,14 @@ pub fn handle_range(
 /// Handle `textDocument/semanticTokens/full/delta`.
 pub fn handle_delta(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     with_sidecar(
         req,
         sidecar,
         |sidecar, params: lsp_types::SemanticTokensDeltaParams| {
-            delta_against_cache(runtime, sidecar, &params)
+            delta_against_cache(caller, sidecar, &params)
         },
     )
 }
@@ -127,14 +127,14 @@ pub fn handle_delta(
 /// Fresh tokens for the document, as edits against the client's previous result
 /// when it is still cached, else in full.
 fn delta_against_cache(
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: &SidecarManager,
     params: &lsp_types::SemanticTokensDeltaParams,
 ) -> Result<serde_json::Value> {
     let uri_str = params.text_document.uri.as_str();
     let prev_id = &params.previous_result_id;
 
-    let Some(new_data) = fetch_full_tokens(runtime, sidecar, &params.text_document.uri)? else {
+    let Some(new_data) = fetch_full_tokens(caller, sidecar, &params.text_document.uri)? else {
         return Ok(serde_json::Value::Null);
     };
 
@@ -167,7 +167,7 @@ fn delta_against_cache(
 /// Returns `Ok(None)` when the sidecar is unavailable so callers can reply with
 /// `null`, mirroring the LSP "no result" response.
 fn fetch_full_tokens(
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: &SidecarManager,
     uri: &lsp_types::Uri,
 ) -> Result<Option<Vec<i32>>> {
@@ -175,8 +175,7 @@ fn fetch_full_tokens(
     let request = SidecarFileReq {
         file_path: crate::paths::uri_to_path(uri.as_str())?,
     };
-    let result: Option<SidecarSemanticTokens> =
-        request_sidecar(runtime, sidecar, method, &request)?;
+    let result: Option<SidecarSemanticTokens> = request_sidecar(caller, sidecar, method, &request)?;
     Ok(result.map(|tokens| tokens.data))
 }
 

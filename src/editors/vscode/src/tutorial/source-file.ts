@@ -1,8 +1,14 @@
 // Implements [TUTORIAL-OPEN-FILE]: the file the tutorial opens is one the server has loaded,
 // so hover, completion and navigation answer in it.
 import * as vscode from 'vscode';
-import { fileUri, hasExtension } from '../paths.js';
-import { symbolsState } from '../state.js';
+import { directoryOf, fileUri, hasExtension, normalizePath } from '../paths.js';
+import {
+  type FileSymbol,
+  loadProjectSymbols,
+  type ProjectNode,
+  projectSymbols,
+  symbolsState,
+} from '../state.js';
 import { type LanguageKind, projectExtension, sourceExtension } from './steps.js';
 
 const OPEN_FILE_EXCLUDE = '**/{bin,obj,node_modules,.git}/**';
@@ -12,17 +18,55 @@ export type SourceFile =
   | { readonly kind: 'found'; readonly uri: vscode.Uri }
   | { readonly kind: 'none'; readonly where: 'solution' | 'workspace' };
 
-/** The loaded solution's first `language` file that declares something. */
-function solutionFile(language: LanguageKind): SourceFile | undefined {
+function firstDeclaredFile(
+  files: readonly FileSymbol[],
+  extension: string,
+): FileSymbol | undefined {
+  return files.find((entry) => entry.symbols.length > 0 && hasExtension(entry.file, extension));
+}
+
+function cachedProjectFiles(project: ProjectNode): readonly FileSymbol[] {
+  if (project.symbols.length > 0) return project.symbols;
+  const entry = projectSymbols.peek().get(normalizePath(project.path));
+  return entry?.kind === 'loaded' ? entry.symbols : [];
+}
+
+async function firstSourceInDir(
+  directory: vscode.Uri,
+  extension: string,
+): Promise<vscode.Uri | undefined> {
+  const sources = new vscode.RelativePattern(directory, `**/*${extension}`);
+  const [uri] = await vscode.workspace.findFiles(sources, OPEN_FILE_EXCLUDE, 1);
+  return uri;
+}
+
+async function loadProjectSource(
+  project: ProjectNode,
+  extension: string,
+): Promise<vscode.Uri | undefined> {
+  await loadProjectSymbols(project.path);
+  const hit = firstDeclaredFile(cachedProjectFiles(project), extension);
+  if (hit !== undefined) return fileUri(hit.file);
+  return await firstSourceInDir(fileUri(directoryOf(project.path)), extension);
+}
+
+/** The loaded solution's first `language` file that declares something (supports lazy explorer symbols). */
+async function solutionFile(language: LanguageKind): Promise<SourceFile | undefined> {
   const symbols = symbolsState.value;
   if (symbols.kind !== 'loaded') return undefined;
   const extension = sourceExtension(language);
-  const file = symbols.response.projects
-    .flatMap((project) => project.symbols)
-    .find((entry) => entry.symbols.length > 0 && hasExtension(entry.file, extension));
-  return file === undefined
-    ? { kind: 'none', where: 'solution' }
-    : { kind: 'found', uri: fileUri(file.file) };
+  const matching = symbols.response.projects.filter((project) =>
+    hasExtension(project.path, projectExtension(language)),
+  );
+  for (const project of matching) {
+    const hit = firstDeclaredFile(cachedProjectFiles(project), extension);
+    if (hit !== undefined) return { kind: 'found', uri: fileUri(hit.file) };
+  }
+  for (const project of matching) {
+    const uri = await loadProjectSource(project, extension);
+    if (uri !== undefined) return { kind: 'found', uri };
+  }
+  return { kind: 'none', where: 'solution' };
 }
 
 /** The first `language` file under a `language` project's directory: one the server can load. */
@@ -30,9 +74,10 @@ async function workspaceFile(language: LanguageKind): Promise<SourceFile> {
   const glob = `**/*${projectExtension(language)}`;
   const projects = await vscode.workspace.findFiles(glob, OPEN_FILE_EXCLUDE);
   for (const project of projects.sort((a, b) => a.fsPath.localeCompare(b.fsPath))) {
-    const directory = vscode.Uri.joinPath(project, '..');
-    const sources = new vscode.RelativePattern(directory, `**/*${sourceExtension(language)}`);
-    const [uri] = await vscode.workspace.findFiles(sources, OPEN_FILE_EXCLUDE, 1);
+    const uri = await firstSourceInDir(
+      vscode.Uri.joinPath(project, '..'),
+      sourceExtension(language),
+    );
     if (uri !== undefined) return { kind: 'found', uri };
   }
   return { kind: 'none', where: 'workspace' };
@@ -40,5 +85,5 @@ async function workspaceFile(language: LanguageKind): Promise<SourceFile> {
 
 /** The `language` file `sharplsp.tutorial.openFile` opens. */
 export async function tutorialSourceFile(language: LanguageKind): Promise<SourceFile> {
-  return solutionFile(language) ?? (await workspaceFile(language));
+  return (await solutionFile(language)) ?? (await workspaceFile(language));
 }

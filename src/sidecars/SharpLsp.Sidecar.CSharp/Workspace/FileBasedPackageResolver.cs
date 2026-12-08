@@ -6,7 +6,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.MSBuild;
 using Outcome;
-using Serilog;
 using SharpLsp.Sidecar.Common;
 using FileBasedProjectResult = Outcome.Result<
     SharpLsp.Sidecar.CSharp.Workspace.ResolvedFileBasedProject,
@@ -70,7 +69,7 @@ internal static class FileBasedPackageResolver
         }
         finally
         {
-            CleanupResolutionDirectory(context.ResolutionDirectory);
+            BuildScratch.Remove(context.ResolutionDirectory);
         }
     }
 
@@ -91,22 +90,6 @@ internal static class FileBasedPackageResolver
             appDirectory,
             EvaluationProperties(appDirectory)
         );
-    }
-
-    private static void CleanupResolutionDirectory(string resolutionDirectory)
-    {
-        try
-        {
-            Directory.Delete(resolutionDirectory, recursive: true);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Log.Debug(
-                exception,
-                "Could not clean file-based restore generation {Directory}",
-                resolutionDirectory
-            );
-        }
     }
 
     private static Task<FileStream> AcquireRestoreLockAsync(string lockPath, CancellationToken ct)

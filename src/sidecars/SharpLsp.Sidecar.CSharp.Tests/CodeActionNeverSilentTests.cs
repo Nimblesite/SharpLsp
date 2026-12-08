@@ -1,4 +1,6 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 using static SharpLsp.Sidecar.CSharp.Tests.TextEditing;
@@ -38,10 +40,20 @@ public sealed class CodeActionNeverSilentTests : IDisposable
         }
         """;
 
+    private const string PeerSource = """
+        namespace App;
+
+        public class Peer
+        {
+            public int Value() => 1;
+        }
+        """;
+
     private readonly string _root = NativePaths.Temp($"sharplsp-never-silent-{Guid.NewGuid():N}");
 
     private readonly string _csprojPath;
     private readonly string _sourcePath;
+    private readonly string _peerPath;
 
     public CodeActionNeverSilentTests()
     {
@@ -57,8 +69,10 @@ public sealed class CodeActionNeverSilentTests : IDisposable
             """;
         _csprojPath = NativePaths.Join(_root, "App.csproj");
         _sourcePath = NativePaths.Join(_root, "Probe.cs");
+        _peerPath = NativePaths.Join(_root, "Peer.cs");
         File.WriteAllText(_csprojPath, csproj);
         File.WriteAllText(_sourcePath, Source);
+        File.WriteAllText(_peerPath, PeerSource);
     }
 
     public void Dispose()
@@ -143,6 +157,223 @@ public sealed class CodeActionNeverSilentTests : IDisposable
                 $"'{action.Title}' resolved to an EMPTY edit — it must carry changes or fail with a reason"
             );
         }
+    }
+
+    // ── Interaction 5: concurrent workspace growth never breaks pending resolves ──
+
+    [Fact]
+    public async Task Resolving_survives_concurrent_project_adoption_and_peer_edits_and_rejects_stale_target_edits()
+    {
+        var siblingDir = NativePaths.Temp($"sharplsp-never-silent-sibling-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(siblingDir);
+        try
+        {
+            var siblingProj = NativePaths.Join(siblingDir, "Sibling.csproj");
+            var siblingSource = NativePaths.Join(siblingDir, "Other.cs");
+            await File.WriteAllTextAsync(
+                siblingProj,
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <OutputType>Library</OutputType>
+                  </PropertyGroup>
+                </Project>
+                """
+            );
+            const string siblingText = "namespace Sibling; public class Other { }\n";
+            await File.WriteAllTextAsync(siblingSource, siblingText);
+            var (exitCode, buildOutput) = DotnetBuild.Run(siblingProj);
+            Assert.True(exitCode == 0, $"dotnet build {siblingProj} must succeed:\n{buildOutput}");
+
+            using var manager = await OpenLoadedAsync();
+
+            // Offer actions on Probe.cs BEFORE Sibling.csproj is adopted beside the workspace.
+            var offeredBeforeAdopt = await QuickFixesOnWidgetAsync(manager);
+            var generateBeforeAdopt = offeredBeforeAdopt.First(action =>
+                action.Title.Contains("Generate class", StringComparison.Ordinal)
+                && action.Title.Contains("new file", StringComparison.Ordinal)
+            );
+
+            // Adopt Sibling.csproj beside the live workspace (advancing _solution with a new project).
+            var adopt = await manager.UpdateDocumentTextAsync(siblingSource, siblingText);
+            Assert.False(adopt.IsError, adopt.Match(_ => "ok", error => error));
+            await WaitUntilDocumentLoadedAsync(manager, siblingSource);
+
+            // Resolving the earlier action must succeed instead of claiming it would remove 'Sibling'.
+            var resolvedAfterAdopt = await manager.ResolveCodeActionAsync(generateBeforeAdopt.Id);
+            Assert.False(
+                resolvedAfterAdopt.IsError,
+                $"Action offered before sibling adoption must still resolve: {ErrorOfTyped(resolvedAfterAdopt)}"
+            );
+            var created = Assert.Single((+resolvedAfterAdopt).DocumentChanges);
+            Assert.True(created.Create);
+            Assert.Equal(NativePaths.Join(_root, "Widget.cs"), created.FilePath);
+
+            // Editing an unrelated peer file in the same project must neither fail nor revert Peer.cs.
+            var offeredBeforePeerEdit = await QuickFixesOnWidgetAsync(manager);
+            var generateBeforePeerEdit = offeredBeforePeerEdit.First(action =>
+                action.Title.Contains("Generate class", StringComparison.Ordinal)
+                && action.Title.Contains("new file", StringComparison.Ordinal)
+            );
+            var peerEdit = await manager.UpdateDocumentTextAsync(
+                _peerPath,
+                PeerSource.Replace("=> 1;", "=> 42;", StringComparison.Ordinal)
+            );
+            Assert.False(peerEdit.IsError, peerEdit.Match(_ => "ok", error => error));
+
+            var resolvedAfterPeerEdit = await manager.ResolveCodeActionAsync(
+                generateBeforePeerEdit.Id
+            );
+            Assert.False(
+                resolvedAfterPeerEdit.IsError,
+                $"Unrelated peer edit must not break resolve: {ErrorOfTyped(resolvedAfterPeerEdit)}"
+            );
+            var peerEditChanges = (+resolvedAfterPeerEdit).DocumentChanges;
+            Assert.DoesNotContain(peerEditChanges, change =>
+                NativePaths.AreEqual(change.FilePath, _peerPath)
+            );
+
+            // Editing the target document itself invalidates the pending action cleanly.
+            var offeredBeforeTargetEdit = await QuickFixesOnWidgetAsync(manager);
+            var generateBeforeTargetEdit = offeredBeforeTargetEdit.First(action =>
+                action.Title.Contains("Generate class", StringComparison.Ordinal)
+                && action.Title.Contains("new file", StringComparison.Ordinal)
+            );
+            var targetEdit = await manager.UpdateDocumentTextAsync(
+                _sourcePath,
+                Source + "\n// edited after offer\n"
+            );
+            Assert.False(targetEdit.IsError, targetEdit.Match(_ => "ok", error => error));
+
+            var stale = await manager.ResolveCodeActionAsync(generateBeforeTargetEdit.Id);
+            Assert.True(
+                stale.IsError,
+                "Editing the target document must invalidate pending offers"
+            );
+            Assert.Equal(StaleReason, ErrorOfTyped(stale));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(siblingDir, true);
+            }
+            catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Multi_document_action_rejects_when_a_modified_peer_diverges_or_vanishes()
+    {
+        using var workspace = new AdhocWorkspace();
+        var project = workspace.AddProject("MultiDoc", LanguageNames.CSharp);
+        var originId = DocumentId.CreateNewId(project.Id);
+        var peerId = DocumentId.CreateNewId(project.Id);
+        var originSolution = workspace
+            .CurrentSolution.AddDocument(
+                DocumentInfo.Create(
+                    originId,
+                    "Origin.cs",
+                    loader: TextLoader.From(
+                        TextAndVersion.Create(
+                            SourceText.From("class Origin {}"),
+                            VersionStamp.Create()
+                        )
+                    ),
+                    filePath: NativePaths.Join(_root, "Origin.cs")
+                )
+            )
+            .AddDocument(
+                DocumentInfo.Create(
+                    peerId,
+                    "Peer.cs",
+                    loader: TextLoader.From(
+                        TextAndVersion.Create(
+                            SourceText.From("class Peer {}"),
+                            VersionStamp.Create()
+                        )
+                    ),
+                    filePath: NativePaths.Join(_root, "MultiPeer.cs")
+                )
+            );
+        var originDocument = originSolution.GetDocument(originId)!;
+        var resolver = new CodeActionResolver();
+        var editPeerAction = CodeAction.Create("Update peer", _ =>
+            Task.FromResult(
+                originSolution.WithDocumentText(peerId, SourceText.From("class Peer { int X; }"))
+            )
+        );
+
+        // Unrelated added project: peer is unchanged, so resolving succeeds against originSolution.
+        var withAddedProject = originSolution
+            .AddProject("Unrelated", "Unrelated", LanguageNames.CSharp)
+            .Solution;
+        var cachedOk = resolver.CacheAction(
+            editPeerAction,
+            "refactor.rewrite",
+            editPeerAction.Title,
+            null,
+            originDocument
+        );
+        var resolvedOk = await resolver.ResolveAsync(
+            cachedOk.Id,
+            withAddedProject,
+            CancellationToken.None
+        );
+        Assert.False(resolvedOk.IsError, ErrorOfTyped(resolvedOk));
+
+        // Peer edited in currentSolution: AnyChangedDocumentDivergedAsync refuses cleanly.
+        var withEditedPeer = originSolution.WithDocumentText(
+            peerId,
+            SourceText.From("class Peer { int Y; }")
+        );
+        var cachedDiverged = resolver.CacheAction(
+            editPeerAction,
+            "refactor.rewrite",
+            editPeerAction.Title,
+            null,
+            originDocument
+        );
+        var resolvedDiverged = await resolver.ResolveAsync(
+            cachedDiverged.Id,
+            withEditedPeer,
+            CancellationToken.None
+        );
+        Assert.True(resolvedDiverged.IsError, "Modified peer divergence must fail as stale");
+        Assert.Equal(StaleReason, ErrorOfTyped(resolvedDiverged));
+
+        // Peer removed in currentSolution: missing document fails cleanly as stale.
+        var withRemovedPeer = originSolution.RemoveDocument(peerId);
+        var cachedRemoved = resolver.CacheAction(
+            editPeerAction,
+            "refactor.rewrite",
+            editPeerAction.Title,
+            null,
+            originDocument
+        );
+        var resolvedRemoved = await resolver.ResolveAsync(
+            cachedRemoved.Id,
+            withRemovedPeer,
+            CancellationToken.None
+        );
+        Assert.True(resolvedRemoved.IsError, "Removed peer must fail as stale");
+        Assert.Equal(StaleReason, ErrorOfTyped(resolvedRemoved));
+    }
+
+    private static async Task WaitUntilDocumentLoadedAsync(WorkspaceManager manager, string path)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            var hover = await manager.GetHoverAsync(path, 0, 33, CancellationToken.None);
+            if (!hover.IsError && +hover is not null)
+            {
+                return;
+            }
+            await Task.Delay(50);
+        }
+        Assert.Fail($"Timed out waiting for adopted project document {path} to load");
     }
 
     /// <summary>

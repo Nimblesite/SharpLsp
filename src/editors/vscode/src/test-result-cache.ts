@@ -12,41 +12,58 @@
 
 import * as vscode from 'vscode';
 import type { CacheWriter, CachedTestResult } from './test-reporting.js';
+import { testResults } from './test-state.js';
 import { forEachLeafIn } from './test-tree.js';
 
-/** Cached outcomes keyed by test id, with a change signal for the lens. */
+/**
+ * Cached outcomes backed by the centralized `testResults` Signal ([VSCODE-REACTIVITY-STATE]).
+ * Writes stage per run and publish atomically on {@link fire} so listeners react once per run.
+ */
 export class TestResultCache {
-  private readonly results = new Map<string, CachedTestResult>();
+  private staged: Map<string, CachedTestResult> | undefined;
   private readonly changed = new vscode.EventEmitter<void>();
+  private readonly unsubscribe: () => void;
 
-  /** Fires after any test run completes and results are cached. */
+  /** Fires after any test run completes and results are published. */
   public readonly onChanged = this.changed.event;
+
+  constructor() {
+    this.unsubscribe = testResults.subscribe(() => {
+      this.changed.fire();
+    });
+  }
 
   /** Look up the last known result for a test id. */
   public get(testId: string): CachedTestResult | undefined {
-    return this.results.get(testId);
+    return this.staged?.get(testId) ?? testResults.peek().get(testId);
   }
 
   /** All cached results keyed by test id. */
   public get all(): ReadonlyMap<string, CachedTestResult> {
-    return this.results;
+    return testResults.value;
   }
 
-  /** Announce that results changed, so the lens repaints. */
+  /** Commit staged results to the centralized Signal so listeners repaint once. */
   public fire(): void {
-    this.changed.fire();
+    const next = new Map(testResults.peek());
+    if (this.staged !== undefined) {
+      for (const [id, result] of this.staged) next.set(id, result);
+      this.staged = undefined;
+    }
+    testResults.value = next;
   }
 
   /** The writer a real RUN reports through; a debug run passes none. */
   public writer(): CacheWriter {
     return (id, result) => {
-      this.results.set(id, result);
+      this.set(id, result);
     };
   }
 
-  /** Record one result without announcing it. */
+  /** Stage one result until {@link fire} commits the run's batch. */
   public set(testId: string, result: CachedTestResult): void {
-    this.results.set(testId, result);
+    this.staged ??= new Map();
+    this.staged.set(testId, result);
   }
 
   /**
@@ -56,16 +73,19 @@ export class TestResultCache {
   public pruneTo(items: readonly vscode.TestItem[]): void {
     const alive = new Set<string>();
     forEachLeafIn(items, (item) => alive.add(item.id));
+    const current = testResults.peek();
+    const next = new Map<string, CachedTestResult>();
     let dropped = 0;
-    for (const id of [...this.results.keys()]) {
-      if (alive.has(id)) continue;
-      this.results.delete(id);
-      dropped += 1;
+    for (const [id, result] of current) {
+      if (alive.has(id)) next.set(id, result);
+      else dropped += 1;
     }
-    if (dropped > 0) this.changed.fire();
+    if (dropped > 0) testResults.value = next;
   }
 
   public dispose(): void {
+    this.staged = undefined;
+    this.unsubscribe();
     this.changed.dispose();
   }
 }

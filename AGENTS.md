@@ -3,6 +3,8 @@
 
 SharpLsp: an open-source, editor-agnostic .NET LSP (C# + F#) in Rust — the complete .NET experience in every editor. Stack: C#, Rust, TypeScript
 
+If you ***can*** use formal verification, you ***must*** use formal verification. Formal verificationmaxxing all the way
+
 # 🎯 Aims
 
 1. **Fix the .NET developer experience.** Surpass Visual Studio, Rider and C# Dev Kit with no proprietary dependencies, licenses or lock-in

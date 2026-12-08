@@ -52,7 +52,7 @@ internal sealed partial class CodeActionResolver
                 .ConfigureAwait(false);
             var own = await OwnImportFixesAsync(document, subject, imports, ct)
                 .ConfigureAwait(false);
-            AddImportFixes(own, items);
+            AddImportFixes(document, own, items);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -83,15 +83,15 @@ internal sealed partial class CodeActionResolver
                 continue;
             }
 
-            var import = _pendingActions.TryGetValue(item.Id, out var action)
+            var import = _pendingActions.TryGetValue(item.Id, out var pending)
                 ? await ImportRetitling
-                    .RetitleAsync(document, subject, action, ct)
+                    .RetitleAsync(document, subject, pending.Action, ct)
                     .ConfigureAwait(false)
                 : null;
-            if (import is not null)
+            if (import is not null && _pendingActions.TryGetValue(item.Id, out var current))
             {
                 items[index] = item with { Title = import.Action.Title };
-                _pendingActions[item.Id] = import.Action;
+                _pendingActions[item.Id] = current with { Action = import.Action };
                 retitled.Add(import);
             }
         }
@@ -129,17 +129,21 @@ internal sealed partial class CodeActionResolver
             : [.. aliases, .. statics];
     }
 
-    private void AddImportFixes(ImmutableArray<ImportFix> fixes, List<CodeActionItem> items)
+    private void AddImportFixes(
+        Document document,
+        ImmutableArray<ImportFix> fixes,
+        List<CodeActionItem> items
+    )
     {
         foreach (var fix in fixes.Where(fix => !IsDuplicate(fix.Action.Title, QuickFix, items)))
         {
-            items.Add(CacheImport(fix));
+            items.Add(CacheImport(document, fix));
         }
     }
 
-    private CodeActionItem CacheImport(ImportFix fix)
+    private CodeActionItem CacheImport(Document document, ImportFix fix)
     {
-        var id = Remember(fix.Action);
+        var id = Remember(fix.Action, document.Project.Solution, document.Id);
         return new CodeActionItem(
             Id: id,
             Title: fix.Action.Title,

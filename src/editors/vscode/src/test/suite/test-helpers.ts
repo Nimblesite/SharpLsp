@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as vscode from 'vscode';
 import { detectRuntimePlatform, exeName } from '../../platform.js';
+import { isLoadingHover } from '../../load-progress.js';
 import { removeDirRecursive } from '../../utils';
 import { LSP_RESPONSE_MS, POLL_INTERVAL_MS, READINESS_MS, SIDECAR_COLD_MS } from './test-timeouts';
 
@@ -301,7 +302,11 @@ export async function waitForSelectionRanges(
   );
 }
 
-/** Wait for hover result at a position. Returns the Hover or undefined. */
+/**
+ * Wait for the compiler's hover at a position. The `Loading solution…` notice
+ * the extension shows while the document's language loads is not an answer, so
+ * polling continues past it. [PERF-PROGRESSIVE-LOAD]
+ */
 export async function waitForHoverResult(
   uri: vscode.Uri,
   position: vscode.Position,
@@ -310,9 +315,19 @@ export async function waitForHoverResult(
   return pollProvider<vscode.Hover>(
     'vscode.executeHoverProvider',
     [uri, position],
-    (hovers) => hovers.length > 0,
+    (hovers) => hovers.length > 0 && !isLoadingHover(hoverText(hovers)),
     timeoutMs,
   );
+}
+
+/** Flatten a Hover[] into a single searchable string. */
+export function hoverText(hovers: readonly vscode.Hover[]): string {
+  return hovers
+    .flatMap((hover) => hover.contents)
+    .map((content) =>
+      typeof content === 'string' ? content : (content as vscode.MarkdownString).value,
+    )
+    .join('\n');
 }
 
 /** Wait for diagnostics to appear on a document. */

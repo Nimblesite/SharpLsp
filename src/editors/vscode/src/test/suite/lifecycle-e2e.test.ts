@@ -147,10 +147,13 @@ suite('Lifecycle E2E', () => {
     const restarted = api.getLspClient();
     assert.ok(restarted, 'the extension exposes the restarted client');
     assert.ok(restarted.isRunning(), 'the restarted client is running');
-    assert.deepStrictEqual(
-      restarted.clientOptions.initializationOptions,
-      { solutionPicker: true },
-      'initialize declares the solution picker',
+    const rawOptions: unknown = restarted.clientOptions.initializationOptions;
+    const initOptions = (typeof rawOptions === 'function' ? rawOptions() : rawOptions) as
+      { solutionPicker?: unknown; solutionPath?: unknown } | undefined;
+    assert.equal(initOptions?.solutionPicker, true, 'initialize declares the solution picker');
+    assert.ok(
+      initOptions?.solutionPath === undefined || typeof initOptions.solutionPath === 'string',
+      'initialize solutionPath is absent or a string',
     );
     assertContainsNone(
       stubs.log.errorMessages.filter((message) => message.includes('C# workspace')),

@@ -10,9 +10,11 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
+import { samePath } from '../../paths.js';
 import { removeDirRecursive } from './test-helpers';
 import {
+  ensureAllTracked,
   ensureTracked,
   initProjectDepsStore,
   projectDependencies,
@@ -102,6 +104,48 @@ suite('Project-deps node watcher survives project dir deletion', () => {
       assert.strictEqual(projectDependencies.value.size, 1, 'holding only the survivor');
     } finally {
       removeDirRecursive(survivor);
+    }
+  });
+
+  test('tracking a known project does not hide an edit the watcher missed', async function () {
+    this.timeout(SETTLE_MS + 5_000);
+    resetForTests();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-watch-missed-'));
+    const projectPath = path.join(dir, 'Missed.csproj');
+    const workspace = vscode.workspace as {
+      getWorkspaceFolder: typeof vscode.workspace.getWorkspaceFolder;
+    };
+    const getWorkspaceFolder = workspace.getWorkspaceFolder;
+    try {
+      fs.writeFileSync(projectPath, CSPROJ);
+      const readVersion = (): string | undefined =>
+        projectDependencies.peek().get(projectPath)?.nugetPackages[0]?.version;
+      ensureTracked(projectPath);
+      assert.strictEqual(readVersion(), '13.0.4');
+
+      // No watcher is attached yet. A tree rebuild tracks the same project
+      // before the guard gets a chance to notice the changed file.
+      fs.writeFileSync(projectPath, CSPROJ.replace('13.0.4', '13.0.5'));
+      const modified = new Date(Date.now() - 5_000);
+      fs.utimesSync(projectPath, modified, modified);
+      ensureAllTracked([projectPath]);
+      assert.strictEqual(readVersion(), '13.0.4', 'tracking alone keeps the existing snapshot');
+
+      // Model a missed native event: the path is outside the workspace glob,
+      // and the runtime sees it as covered, so no individual watcher is attached.
+      const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+      assert.ok(workspaceFolder !== undefined);
+      workspace.getWorkspaceFolder = (uri) =>
+        samePath(uri.fsPath, projectPath) ? workspaceFolder : getWorkspaceFolder(uri);
+      const context = { subscriptions: [] } as unknown as vscode.ExtensionContext;
+      initProjectDepsStore(context);
+      const updated = await pollUntil(() => readVersion() === '13.0.5', SETTLE_MS);
+      assert.ok(updated, 'the mtime guard recovers the missed edit without a refresh command');
+      assert.strictEqual(projectDependencies.peek().size, 1);
+    } finally {
+      workspace.getWorkspaceFolder = getWorkspaceFolder;
+      resetForTests();
+      removeDirRecursive(dir);
     }
   });
 });

@@ -26,6 +26,11 @@ fn roslyn_change_cancels_actual_analyzer_work_before_another_pull() {
 }
 
 #[test]
+fn roslyn_change_cancels_actual_analyzer_work_inside_code_action() {
+    run_csharp(roslyn_code_action_change);
+}
+
+#[test]
 fn roslyn_close_cancels_actual_analyzer_work_and_restores_saved_errors() {
     run_csharp(roslyn_close);
 }
@@ -56,6 +61,19 @@ fn roslyn_change(
     let pending = session.begin_analyzer(compiler, Some(previous));
     session.notify_change(3, fixture::CURRENT_CS);
     session.analyzer_superseded(compiler, pending);
+    let edited = session.pull(Some("CS0029"), Some(previous));
+    (pending, edited)
+}
+
+fn roslyn_code_action_change(
+    session: &mut session::Session<'_>,
+    compiler: sysinfo::Pid,
+    previous: &str,
+) -> (i32, String) {
+    let pending = session.begin_analyzer_code_action(compiler);
+    session.assert_responsive();
+    session.notify_change(3, fixture::CURRENT_CS);
+    session.analyzer_content_modified(compiler, pending);
     let edited = session.pull(Some("CS0029"), Some(previous));
     (pending, edited)
 }

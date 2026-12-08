@@ -155,7 +155,11 @@ public static class DotnetRestore
                 "-verbosity:quiet",
                 "-nodeReuse:false",
             ]
-            : ["restore", "--disable-build-servers", project, "--verbosity", "quiet"];
+            // One MSBuild node per restore: each restore covers one project (its
+            // references are restored as their own entries), and the default
+            // `-maxcpucount` fans every concurrent restore out to a node per core —
+            // 9 GB of `dotnet` workers on an 80-project solution. [PERF-PROGRESSIVE-LOAD]
+            : ["restore", "--disable-build-servers", "-m:1", project, "--verbosity", "quiet"];
     }
 
     private static async Task<string> ReadToEndBoundedAsync(

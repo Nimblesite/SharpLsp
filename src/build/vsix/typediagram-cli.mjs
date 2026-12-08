@@ -1,5 +1,6 @@
 // Shared typediagram CLI runner for model generators ([TUTORIAL-MODEL], [FIXALL-MODEL]).
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -42,6 +43,16 @@ export function typediagramCommand(args) {
 /** Run `typediagram --to <lang> <source>` and return its emitted source text. */
 export function emitTypeDiagram(lang, source) {
     return captureStdout(...typediagramCommand(["--to", lang, source]));
+}
+
+/** Apply the extension's lint fixes, then format a generated TypeScript model. */
+export async function formatTypeScriptModel(extensionDir, target, generated) {
+    const require = createRequire(path.join(extensionDir, "package.json"));
+    const prettier = require("prettier");
+    const { ESLint } = require("eslint");
+    const options = (await prettier.resolveConfig(target)) ?? {};
+    const [linted] = await new ESLint({ cwd: extensionDir, fix: true }).lintText(generated, { filePath: target });
+    return prettier.format(linted.output ?? linted.source ?? generated, { ...options, filepath: target });
 }
 
 /** Read a file if present, or "" before its first generation. */

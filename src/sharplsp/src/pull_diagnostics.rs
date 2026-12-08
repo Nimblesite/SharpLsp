@@ -20,7 +20,7 @@ mod relevance;
 pub(crate) mod requests;
 pub(crate) mod state;
 
-pub(crate) use relevance::read_inputs;
+pub(crate) use relevance::{inputs_unchanged, read_inputs};
 
 /// Source metadata; enumeration never eagerly compiles the solution.
 #[derive(Deserialize)]
@@ -236,6 +236,21 @@ fn document_roots(documents: &[DiagnosticDocument]) -> Vec<std::path::PathBuf> {
 /// unopened compiler and spawned it in a workspace without its language
 /// ([SCRIPT-ROUTE-LAZY], #554, #662). Implements [SIDECAR-LANGUAGE-GATE].
 async fn engine_documents(sidecar: &SidecarManager) -> Result<Vec<DiagnosticDocument>> {
+    engine_documents_inner(sidecar, false).await
+}
+
+/// Enumerate diagnostic metadata while the caller already holds `lock_workspace()`.
+async fn engine_documents_holding_workspace(
+    sidecar: &SidecarManager,
+) -> Result<Vec<DiagnosticDocument>> {
+    engine_documents_inner(sidecar, true).await
+}
+
+/// Shared diagnostic metadata enumerator; callers holding `lock_workspace()` bypass the open gate.
+async fn engine_documents_inner(
+    sidecar: &SidecarManager,
+    holding_workspace: bool,
+) -> Result<Vec<DiagnosticDocument>> {
     let mut documents = Vec::new();
     if !sidecar.has_workspace() {
         return Ok(documents);
@@ -244,7 +259,12 @@ async fn engine_documents(sidecar: &SidecarManager) -> Result<Vec<DiagnosticDocu
         "workspace/diagnostics/documents",
         "workspace/diagnostics/projects",
     ] {
-        let payload = sidecar.request(method, rmp_serde::to_vec(&())?).await?;
+        let body = rmp_serde::to_vec(&())?;
+        let payload = if holding_workspace {
+            sidecar.request_holding_workspace(method, body).await?
+        } else {
+            sidecar.request(method, body).await?
+        };
         documents.extend(
             rmp_serde::from_slice::<Vec<DiagnosticDocument>>(&payload)
                 .context("decode diagnostic metadata")?,

@@ -31,7 +31,7 @@ use tracing::debug;
 
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{
-    SidecarRangeReq, map_text_edit, request_sidecar, request_sidecar_strict, with_sidecar,
+    Caller, SidecarRangeReq, map_text_edit, request_sidecar, request_sidecar_strict, with_sidecar,
 };
 
 /// The plain-words reason a C# resolve answers with when no C# sidecar runs.
@@ -46,15 +46,16 @@ const FSHARP_NOT_RUNNING: &str = "the F# language service is not running";
 const MISSING_ID: &str = "the quick fix carries no id this server can resolve; invoke it again";
 
 /// Handle `textDocument/codeAction` — returns available code fixes and refactorings.
+/// [DIAG-ANALYSIS-CANCELLATION] [PERF-PROGRESSIVE-LOAD]
 pub fn handle_code_action(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     with_sidecar(req, sidecar, |sidecar, params: CodeActionParams| {
         let request = SidecarRangeReq::at(&params.text_document.uri, params.range)?;
         let Some(items) = request_sidecar::<Vec<SidecarCodeActionItem>, _>(
-            runtime,
+            caller,
             sidecar,
             "textDocument/codeAction",
             &request,

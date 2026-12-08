@@ -22,27 +22,43 @@ use crate::source_walk::collect_files;
 /// The F# sidecar request answering a project's Compile items, full paths in order.
 const COMPILE_ITEMS: &str = "project/compileItems";
 
-/// The source files `project`'s node lists. An F# project the sidecar cannot
-/// evaluate falls back to its folder, and the reason is logged.
-pub(crate) fn project_source_files(
+/// The source files `project`'s node lists. An F# project lists its Compile
+/// items, read through the explorer cache ([PERF-PROGRESSIVE-LOAD]); any other,
+/// or an F# project the sidecar cannot evaluate, lists its folder, and the
+/// reason is logged.
+pub(crate) async fn project_source_files(
+    solution: &str,
     project: &Path,
-    project_dir: &Path,
-    runtime: &tokio::runtime::Runtime,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
+    fsharp_sidecar: Option<&SidecarManager>,
 ) -> Vec<String> {
-    let compiled = fsharp_sidecar
-        .filter(|_| crate::paths::has_extension(project, &["fsproj"]))
-        .map(|sidecar| compile_items(project, runtime, sidecar));
-    match compiled {
-        Some(Ok(items)) if !items.is_empty() => items
-            .into_iter()
+    match fsharp_sidecar.filter(|_| crate::paths::has_extension(project, &["fsproj"])) {
+        Some(sidecar) => fsharp_sources(solution, &project.to_string_lossy(), sidecar).await,
+        None => project.parent().map_or_else(Vec::new, find_source_files),
+    }
+}
+
+/// An F# project's Compile items in compile order, else the files under its folder.
+pub(crate) async fn fsharp_sources(
+    solution: &str,
+    project: &str,
+    sidecar: &SidecarManager,
+) -> Vec<String> {
+    let folder = || {
+        Path::new(project)
+            .parent()
+            .map_or_else(Vec::new, find_source_files)
+    };
+    match crate::explorer_cache::compile_items(solution, project, sidecar).await {
+        Ok(items) if !items.is_empty() => items
+            .iter()
             .filter(|item| is_fsharp_source(item))
+            .cloned()
             .collect(),
-        Some(Err(error)) => {
-            warn!(project = %project.display(), error = %error, "F# Compile items unavailable; listing the project folder");
-            find_source_files(project_dir)
+        Ok(_) => folder(),
+        Err(error) => {
+            warn!(project, error = %error, "F# Compile items unavailable; listing the project folder");
+            folder()
         }
-        Some(Ok(_)) | None => find_source_files(project_dir),
     }
 }
 
@@ -65,19 +81,18 @@ pub(crate) fn handle_compile_items(
 ) -> Result<Value> {
     let params: CompileItemsParams = serde_json::from_value(req.params)?;
     let sidecar = fsharp_sidecar.context("F# sidecar unavailable for project/compileItems")?;
-    let items = compile_items(Path::new(&params.project_path), runtime, sidecar)?;
+    let items = runtime.block_on(request_compile_items(&params.project_path, sidecar))?;
     debug!(project = %params.project_path, count = items.len(), "sharplsp/project/compileItems");
     Ok(json!({ "items": items }))
 }
 
 /// Ask the F# sidecar for `project`'s evaluated Compile items.
-fn compile_items(
-    project: &Path,
-    runtime: &tokio::runtime::Runtime,
-    sidecar: &Arc<SidecarManager>,
+pub(crate) async fn request_compile_items(
+    project: &str,
+    sidecar: &SidecarManager,
 ) -> Result<Vec<String>> {
-    let payload = rmp_serde::to_vec(&project.to_string_lossy())?;
-    let response = runtime.block_on(sidecar.request(COMPILE_ITEMS, payload))?;
+    let payload = rmp_serde::to_vec(project)?;
+    let response = sidecar.request(COMPILE_ITEMS, payload).await?;
     Ok(rmp_serde::from_slice(&response)?)
 }
 

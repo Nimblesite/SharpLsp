@@ -17,26 +17,24 @@ use crate::config::{AnalyzersConfig, SharpLspConfig};
 use crate::configuration::Configuration;
 use crate::diagnostics;
 use crate::paths::native_paths_equal;
-use crate::sidecar::manager::SidecarManager;
+use crate::pull_diagnostics::state;
+use crate::sidecar::manager::{SidecarManager, WorkspaceOpenTicket};
 use crate::vfs::Vfs;
 
-/// What follows a sidecar's `workspace/open`: its analyzers, the solution-wide
-/// diagnostics scan, and where a failure is shown.
+/// Follow-up work after `workspace/open`: analyzers, scan target, failure sink, VFS.
 pub(crate) struct OpenFollowUp {
     /// Pushed to the sidecar once the workspace opens.
     analyzers: AnalyzersConfig,
-    /// Where solution-wide diagnostics publish, and the projects they cover;
-    /// `None` when the scan is off.
+    /// Solution-wide diagnostics sink and project filter (`None` when off).
     diagnostics: Option<(Sender<Message>, Vec<String>)>,
-    /// Where an open failure is shown; `None` when no one should see it.
+    /// Open-failure report channel (`None` when suppressed).
     report: Option<Sender<Message>>,
     /// Consulted by the diagnostics scan so it never clobbers live edits.
     vfs: Arc<Vfs>,
 }
 
 impl OpenFollowUp {
-    /// The follow-up `config` asks for. `scan` is where solution-wide
-    /// diagnostics publish, when `config` enables them.
+    /// Build follow-up actions from `config`.
     pub(crate) fn new(
         config: &SharpLspConfig,
         vfs: &Arc<Vfs>,
@@ -55,10 +53,7 @@ impl OpenFollowUp {
     }
 }
 
-/// Open `target` in a sidecar, then monitor its health. Monitoring waits for
-/// `workspace/open`: a health check that races the load can time out on the
-/// transport lock and kill a healthy sidecar. A reopen after a failed first
-/// open starts it then; one already running is left as it is.
+/// Open `target` in a sidecar, then monitor its health after `workspace/open` finishes.
 pub(crate) fn start_sidecar(
     sidecar: Option<&Arc<SidecarManager>>,
     target: Option<&PathBuf>,
@@ -69,15 +64,29 @@ pub(crate) fn start_sidecar(
         sidecar.set_document_source(&follow_up.vfs);
     }
     if let (Some(sidecar), Some(target)) = (sidecar, target) {
-        let _already = sidecar.request_workspace_open();
-        let sidecar = Arc::clone(sidecar);
         let target = target.to_string_lossy().to_string();
+        let generation = selection_generation(&target);
+        let ticket = sidecar.begin_workspace_open(generation);
+        let sidecar = Arc::clone(sidecar);
+        crate::explorer_cache::announce(&target);
         drop(runtime.spawn(async move {
-            if open_and_follow_up(&sidecar, &target, follow_up).await {
+            if open_and_follow_up(&sidecar, &target, generation, ticket, follow_up).await {
                 watch(sidecar).await;
             }
         }));
     }
+}
+
+/// The selection generation an open of `target` must still match when it
+/// finishes: only an open of the selected workspace is superseded by a newer
+/// selection. A folder or single-file open is no selection; gating it would let
+/// any later pick abandon it before its compiler is marked open, leaving that
+/// compiler loading forever. [PERF-PROGRESSIVE-LOAD]
+fn selection_generation(target: &str) -> Option<u64> {
+    let selected = state::workspace().ok().flatten()?;
+    native_paths_equal(&selected, target)
+        .then(|| state::workspace_generation().ok())
+        .flatten()
 }
 
 /// After a successful open: warm the compiler and monitor its health. Each
@@ -92,9 +101,17 @@ pub(crate) async fn watch(sidecar: Arc<SidecarManager>) {
 async fn open_and_follow_up(
     sidecar: &Arc<SidecarManager>,
     target: &str,
+    generation: Option<u64>,
+    mut ticket: WorkspaceOpenTicket,
     follow_up: OpenFollowUp,
 ) -> bool {
-    let opened = open_workspace(sidecar, target).await;
+    // The explorer's tree is read before the compiler takes the load. [PERF-PROGRESSIVE-LOAD]
+    crate::explorer_cache::prefetch(sidecar, target, &follow_up.vfs).await;
+    let opened = open_workspace_if_current(sidecar, target, generation).await;
+    ticket.release();
+    if matches!(opened, Ok(false)) || !generation.is_none_or(state::is_current_workspace) {
+        return false;
+    }
     sidecar.mark_workspace_open_finished();
     if let Err(err) = opened {
         error!("Failed to open workspace in sidecar: {err:#}");
@@ -121,34 +138,82 @@ async fn open_and_follow_up(
     true
 }
 
-/// The workspace a sidecar last opened. Each sidecar keeps its own: the C#
-/// sidecar opens the configured solution while the F# sidecar opens the root,
-/// so a reload reopens what each one opened, never another's selection.
-/// [DIAG-LSP-REFRESH] [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]
+/// The workspace a sidecar last opened ([DIAG-LSP-REFRESH],
+/// [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]).
 #[derive(Default)]
 pub(crate) struct OpenedWorkspace {
     /// The solution, project, folder or file the last open sent.
     pub(crate) target: Option<String>,
-    /// When the last open began: every input written before it was read by
-    /// that open, so a watcher event for one reloads nothing. [DIAG-LSP-REFRESH]
+    /// When the last open began ([DIAG-LSP-REFRESH]).
     pub(crate) started: Option<SystemTime>,
-    /// The project and configuration files that open read, by content, so a
-    /// restored timestamp never hides an edit. [DIAG-LSP-REFRESH]
-    pub(crate) read: std::collections::HashMap<String, u64>,
-    /// When the last open completed: restore outputs written before it were
-    /// consumed by that open's own restore. [DIAG-RESTORE]
+    /// Project and config files read, by content hash ([DIAG-LSP-REFRESH]).
+    pub(crate) read: std::collections::HashMap<String, (PathBuf, u64)>,
+    /// When the last open completed ([DIAG-RESTORE]).
     pub(crate) settled: Option<SystemTime>,
+    /// Workspace-selection generation at which this open completed.
+    pub(crate) generation: Option<u64>,
+    /// Whether `auto_restore_on_open` was enabled when this workspace opened.
+    pub(crate) auto_restore: Option<bool>,
 }
 
 /// Open the workspace in a sidecar, serialized against every other open of
 /// this sidecar so the last one always wins ([DIAG-LSP-REFRESH], #494).
+#[cfg(test)]
 pub(crate) async fn open_workspace(sidecar: &SidecarManager, root: &str) -> Result<()> {
-    let mut opened = sidecar.lock_workspace().await;
-    open_workspace_locked(sidecar, &mut opened, root, true).await
+    open_workspace_if_current(sidecar, root, None)
+        .await
+        .map(|_| ())
 }
 
-/// Open `target` while the caller holds the sidecar's workspace, recording it
-/// as the workspace this sidecar opened and, once loaded, when.
+/// Check the generation while holding the workspace lock, since another open
+/// may have won it while this one was still reading ahead. [PERF-PROGRESSIVE-LOAD]
+pub(crate) async fn open_workspace_if_current(
+    sidecar: &SidecarManager,
+    root: &str,
+    generation: Option<u64>,
+) -> Result<bool> {
+    let mut opened = sidecar.lock_workspace().await;
+    if !generation.is_none_or(state::is_current_workspace) {
+        return Ok(false);
+    }
+    let result = if holds(&opened, root, generation) {
+        info!(sidecar = %sidecar.name(), target = root, "Workspace already open");
+        Ok(())
+    } else {
+        let res = open_workspace_locked(sidecar, &mut opened, root, true).await;
+        if res.is_ok() {
+            opened.generation = generation;
+        }
+        res
+    };
+    crate::load_progress::finished(sidecar, root, result.is_ok());
+    drop(opened);
+    result.map(|()| true)
+}
+
+/// Whether `opened` still holds `target` for `generation`, with unchanged restore policy and inputs.
+fn holds(opened: &OpenedWorkspace, target: &str, generation: Option<u64>) -> bool {
+    let succeeded = opened
+        .started
+        .zip(opened.settled)
+        .is_some_and(|(started, settled)| settled >= started);
+    let same_gen = match (opened.generation, generation) {
+        (Some(held), Some(requested)) => held == requested,
+        _ => true,
+    };
+    let same_restore =
+        opened.auto_restore == state::configuration().ok().map(|c| c.auto_restore_on_open);
+    succeeded
+        && same_gen
+        && same_restore
+        && crate::pull_diagnostics::inputs_unchanged(&opened.read)
+        && opened
+            .target
+            .as_deref()
+            .is_some_and(|held| native_paths_equal(held, target))
+}
+
+/// Open `target` while holding the workspace lock.
 pub(crate) async fn open_workspace_locked(
     sidecar: &SidecarManager,
     opened: &mut OpenedWorkspace,
@@ -158,15 +223,12 @@ pub(crate) async fn open_workspace_locked(
     opened.target = Some(target.to_owned());
     opened.started = Some(SystemTime::now());
     let config = crate::pull_diagnostics::state::configuration()?;
-    configure_diagnostics(
-        sidecar,
-        config.analyzers_enabled,
-        restore_stale_inputs && config.auto_restore_on_open,
-    )
-    .await?;
+    let auto_restore = restore_stale_inputs && config.auto_restore_on_open;
+    configure_diagnostics(sidecar, config.analyzers_enabled, auto_restore).await?;
     let payload = rmp_serde::to_vec(target).context("serialize workspace path")?;
     drop(sidecar.request("workspace/open", payload).await?);
     opened.settled = Some(SystemTime::now());
+    opened.auto_restore = Some(auto_restore);
     sidecar.workspace_opened();
     opened.read = crate::pull_diagnostics::read_inputs(sidecar, target).await;
     info!("Workspace opened in {} sidecar", sidecar.name());
@@ -250,6 +312,18 @@ pub(crate) fn client_picks_solution(options: Option<&Value>) -> bool {
         .unwrap_or(false)
 }
 
+/// The solution the editor already knows it will load — configured or
+/// remembered — from `initializationOptions.solutionPath`, while the file
+/// exists. The host opens it at startup instead of the folder, so no compiler
+/// loads the folder first and then the solution. [PERF-PROGRESSIVE-LOAD]
+pub(crate) fn client_solution(options: Option<&Value>) -> Option<PathBuf> {
+    options
+        .and_then(|options| options.get("solutionPath"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .filter(|path| path.is_file() && crate::workspace_targets::is_solution(path))
+}
+
 /// Show the user why the C# workspace did not open. For a root holding several
 /// solutions, the sidecar's error names each one and `csharp.solution_path`.
 fn show_open_failure(sender: &Sender<Message>, err: &anyhow::Error) {
@@ -288,16 +362,24 @@ pub(crate) struct SolutionChoice {
 }
 
 impl SolutionChoice {
-    /// The choice `config` makes for `root`, reporting to `client`.
+    /// Prefer the configured target, then the editor's startup hint, then discovery.
+    /// [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]
     pub(crate) fn new(
         root: Option<&Path>,
+        selected: Option<PathBuf>,
         config: &SharpLspConfig,
         client: &Sender<Message>,
         shows_failures: bool,
     ) -> Self {
+        let configured = root.map(|root| config.csharp.open_target(root));
+        let target = if configured.as_deref() == root {
+            selected.or(configured)
+        } else {
+            configured
+        };
         Self {
             root: root.map(Path::to_path_buf),
-            target: root.map(|root| config.csharp.open_target(root)),
+            target,
             client: client.clone(),
             shows_failures,
         }
@@ -332,28 +414,25 @@ impl SolutionChoice {
         }
     }
 
-    /// What the C# and then the F# compiler open before any document does. A
-    /// configured solution is opened by both, so F# loads that solution's
-    /// projects and never every project under the folder. Otherwise each gets
-    /// the root: discovery for C#, every project beneath it for F#.
-    /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] and
-    /// [PERF-PROGRESSIVE-LOAD].
-    ///
-    /// A compiler whose language has no code for the configured solution
-    /// ([`crate::workspace_targets::solution_languages`]) or under the root opens
-    /// nothing and so never spawns; its first document starts it lazily
-    /// ([SCRIPT-ROUTE-LAZY]). Implements [SIDECAR-LANGUAGE-GATE] (#662).
+    /// What the C# and F# compilers open eagerly; unused languages stay lazy
+    /// ([SCRIPT-ROUTE-LAZY]). Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH],
+    /// [PERF-PROGRESSIVE-LOAD], and [SIDECAR-LANGUAGE-GATE] (#662).
     pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
         let [csharp, fsharp] = self.workspace_targets();
-        let (roslyn, fcs) = match self.configured() {
-            Some(solution) => {
-                crate::workspace_targets::solution_languages(solution, self.root.as_deref())
-            }
-            None => self.root.as_ref().map_or((false, false), |root| {
-                crate::workspace_targets::languages_of(root)
-            }),
-        };
+        let (roslyn, fcs) = self.languages();
         [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
+    }
+
+    /// Which languages the active target needs: (C#, F#). [SIDECAR-LANGUAGE-GATE]
+    fn languages(&self) -> (bool, bool) {
+        self.configured().map_or_else(
+            || {
+                self.root
+                    .as_deref()
+                    .map_or((false, false), crate::workspace_targets::languages_of)
+            },
+            |sln| crate::workspace_targets::solution_languages(sln, self.root.as_deref()),
+        )
     }
 
     /// Where open failures are shown, when they are.
@@ -361,28 +440,34 @@ impl SolutionChoice {
         self.shows_failures.then_some(&self.client)
     }
 
-    /// Reopen the C# sidecar when a settings change moved its target, so
-    /// choosing a solution in the editor takes effect without a restart.
+    /// Reopen wanted compilers when settings moved the target so choosing a
+    /// solution takes effect live without stranding an in-flight F# open.
     pub(crate) fn settings_changed(
         &mut self,
         configuration: &Configuration,
-        sidecar: Option<&Arc<SidecarManager>>,
+        compilers: [Option<&Arc<SidecarManager>>; 2],
         vfs: &Arc<Vfs>,
         runtime: &tokio::runtime::Runtime,
     ) {
-        let Some(sidecar) = sidecar else { return };
+        if compilers.iter().all(Option::is_none) {
+            return;
+        }
         let Some((target, config)) = self.moved(configuration) else {
             return;
         };
-        // The same transition `sharplsp/loadSolution` makes: watchers, relative
-        // project filters and pulls follow the chosen solution. [DIAG-LSP-REFRESH]
-        if let Err(error) =
-            crate::pull_diagnostics::state::select_workspace(&target.to_string_lossy())
-        {
+        if let Err(error) = state::select_workspace(&target.to_string_lossy()) {
             warn!(%error, "Chosen solution not recorded for diagnostics");
         }
-        let follow_up = OpenFollowUp::new(&config, vfs, Some(&self.client), self.report());
-        start_sidecar(Some(sidecar), Some(&target), follow_up, runtime);
+        let (roslyn, fcs) = self.languages();
+        for (sidecar, lang, report) in [
+            (compilers[0], roslyn, self.report()),
+            (compilers[1], fcs, None),
+        ] {
+            if let Some(sidecar) = crate::solution_load::wanted(sidecar, lang) {
+                let follow_up = OpenFollowUp::new(&config, vfs, Some(&self.client), report);
+                start_sidecar(Some(sidecar), Some(&target), follow_up, runtime);
+            }
+        }
     }
 
     /// The target `configuration` names now, with that configuration, when it

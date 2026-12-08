@@ -1,17 +1,14 @@
 //! Custom `sharplsp/*`, `NuGet`, project-edit and command requests.
 
-use std::sync::Arc;
-
 use anyhow::Result;
 use lsp_server::Request;
 use tracing::warn;
 
-use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::TsParsers;
 use crate::vfs::Vfs;
 use crate::{
     hot_reload, import_command, nuget, project_edit, project_sources, razor, sort_members,
-    statement_stop, workspace_symbols,
+    statement_stop,
 };
 
 use super::RequestContext;
@@ -32,14 +29,6 @@ pub(super) fn handle_custom_request(
     } = ctx;
     let engines = [csharp_sidecar, fsharp_sidecar];
     match req.method.as_str() {
-        "sharplsp/workspaceSymbols" => handle_workspace_symbols(
-            req,
-            parsers,
-            vfs,
-            runtime,
-            csharp_sidecar.or(fsharp_sidecar),
-            fsharp_sidecar,
-        ),
         "sharplsp/sortMembers" => handle_sort_members(req, parsers, vfs),
         "sharplsp/statementStop" => handle_statement_stop(req, parsers, vfs),
         "sharplsp/relatedFiles" => crate::related_files::handle(req),
@@ -85,27 +74,6 @@ pub(super) fn handle_custom_request(
 }
 
 // ── Custom Request Handling ───────────────────────────────────────
-
-/// Handle the custom `sharplsp/workspaceSymbols` request.
-fn handle_workspace_symbols(
-    req: Request,
-    parsers: &TsParsers,
-    vfs: &Vfs,
-    runtime: &tokio::runtime::Runtime,
-    solution_sidecar: Option<&Arc<SidecarManager>>,
-    fsharp_sidecar: Option<&Arc<SidecarManager>>,
-) -> Result<serde_json::Value> {
-    let params: workspace_symbols::WorkspaceSymbolsParams = serde_json::from_value(req.params)?;
-    let response = workspace_symbols::handle(
-        &params,
-        parsers,
-        vfs,
-        runtime,
-        solution_sidecar,
-        fsharp_sidecar,
-    )?;
-    Ok(serde_json::to_value(response)?)
-}
 
 /// Handle the custom `sharplsp/sortMembers` request.
 fn handle_sort_members(req: Request, parsers: &TsParsers, vfs: &Vfs) -> Result<serde_json::Value> {

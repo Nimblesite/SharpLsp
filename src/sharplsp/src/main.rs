@@ -19,6 +19,7 @@ mod diagnostics;
 mod dispatch;
 mod document_kind;
 mod document_symbols;
+mod explorer_cache;
 mod folding;
 mod handlers;
 mod hierarchy;
@@ -26,6 +27,7 @@ mod hot_reload;
 mod import_command;
 mod inbound;
 mod inlay_hints;
+mod load_progress;
 mod member_navigation;
 mod notifications;
 mod nuget;
@@ -66,7 +68,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use lsp_server::{Connection, Message, Response};
+use lsp_server::{Connection, Message, Request, Response};
 use lsp_types::notification::{DidOpenTextDocument, Notification as _};
 use tracing::{error, info};
 use tracing_subscriber::layer::SubscriberExt;
@@ -272,6 +274,17 @@ fn host_services(
     }
 }
 
+/// Refuse a request that arrived after `shutdown`.
+fn refuse_after_shutdown(req: Request, connection: &Connection) -> Result<()> {
+    let resp = Response::new_err(
+        req.id,
+        error_code_i32(lsp_server::ErrorCode::InvalidRequest),
+        "server is shutting down".to_string(),
+    );
+    connection.sender.send(Message::Response(resp))?;
+    Ok(())
+}
+
 /// Process LSP messages until the connection closes or exit is received.
 fn main_loop(
     connection: &Connection,
@@ -283,6 +296,12 @@ fn main_loop(
 ) -> Result<()> {
     let parsers = TsParsers::new();
     let mut trees = Trees::new();
+    let explorer = workspace_symbols::Worker::start(
+        vfs,
+        runtime.handle(),
+        [csharp_sidecar, fsharp_sidecar],
+        &connection.sender,
+    );
     let mut shutdown_requested = false;
     let diagnostic_requests =
         diagnostic_requests(runtime, [fsharp_sidecar, csharp_sidecar], vfs, connection);
@@ -298,12 +317,7 @@ fn main_loop(
         match msg {
             Message::Request(req) => {
                 if shutdown_requested {
-                    let resp = Response::new_err(
-                        req.id,
-                        error_code_i32(lsp_server::ErrorCode::InvalidRequest),
-                        "server is shutting down".to_string(),
-                    );
-                    connection.sender.send(Message::Response(resp))?;
+                    refuse_after_shutdown(req, connection)?;
                     continue;
                 }
 
@@ -331,6 +345,7 @@ fn main_loop(
                         runtime,
                         csharp: csharp_sidecar,
                         fsharp: fsharp_sidecar,
+                        explorer: &explorer,
                     },
                 )?;
             }

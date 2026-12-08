@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 
 namespace SharpLsp.Sidecar.CSharp.Workspace;
@@ -10,12 +11,24 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 
 internal sealed partial class CodeActionResolver
 {
+    /// <summary>
+    /// An offered action paired with the <see cref="Solution"/> and document it was
+    /// computed from, so resolving diffs against the snapshot the action mutated
+    /// even when unrelated projects load beside the workspace. [REFACTOR-NEVER-SILENT]
+    /// </summary>
+    private sealed record PendingAction(
+        CodeAction Action,
+        Solution? OriginSolution,
+        DocumentId? OriginDocumentId
+    );
+
     private void CacheAndAdd(
         CodeAction action,
         string kind,
         List<CodeActionItem> items,
         string? parentTitle,
-        FixAllCapability? fixAll = null
+        FixAllCapability? fixAll = null,
+        Document? origin = null
     )
     {
         var title = Qualified(parentTitle, action.Title);
@@ -25,21 +38,22 @@ internal sealed partial class CodeActionResolver
         // the rest wait for one. [REFACTOR-NO-DIALOG] (GitHub #201)
         if (
             action is CodeActionWithOptions
-            || CacheNestedActions(action, kind, items, title)
+            || CacheNestedActions(action, kind, items, title, origin)
             || IsDuplicate(title, kind, items)
         )
         {
             return;
         }
 
-        items.Add(CacheAction(action, kind, title, fixAll));
+        items.Add(CacheAction(action, kind, title, fixAll, origin));
     }
 
     private bool CacheNestedActions(
         CodeAction action,
         string kind,
         List<CodeActionItem> items,
-        string title
+        string title,
+        Document? origin
     )
     {
         if (action.NestedActions.IsEmpty)
@@ -49,7 +63,7 @@ internal sealed partial class CodeActionResolver
 
         foreach (var nested in action.NestedActions)
         {
-            CacheAndAdd(nested, kind, items, title);
+            CacheAndAdd(nested, kind, items, title, null, origin);
         }
 
         return true;
@@ -94,10 +108,11 @@ internal sealed partial class CodeActionResolver
         CodeAction action,
         string kind,
         string title,
-        FixAllCapability? fixAll = null
+        FixAllCapability? fixAll = null,
+        Document? origin = null
     )
     {
-        var id = Remember(action);
+        var id = Remember(action, origin?.Project.Solution, origin?.Id);
         if (fixAll is not null)
         {
             // The fix-all behind the key, so a later resolve runs its own provider.

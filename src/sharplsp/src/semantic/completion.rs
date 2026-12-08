@@ -3,25 +3,23 @@
 
 use std::sync::Arc;
 
+use crate::paths::uri_to_path;
+use crate::postfix_completion::get_postfix_completions;
+use crate::sidecar::manager::SidecarManager;
+use crate::tree_sitter_parse::LangId;
+use crate::utils::{Caller, SidecarTextEdit, map_text_edit, map_text_edits, request_sidecar};
+use crate::vfs::Vfs;
 use anyhow::Result;
 use lsp_server::Request;
 use lsp_types::{
     CompletionItem, CompletionItemKind, CompletionParams, CompletionResponse, CompletionTextEdit,
     Documentation, MarkupContent, MarkupKind, Uri,
 };
-use tracing::warn;
-
-use crate::paths::uri_to_path;
-use crate::postfix_completion::get_postfix_completions;
-use crate::sidecar::manager::SidecarManager;
-use crate::tree_sitter_parse::LangId;
-use crate::utils::{SidecarTextEdit, map_text_edit, map_text_edits, request_sidecar};
-use crate::vfs::Vfs;
 
 /// Handle `textDocument/completion` via the .NET sidecar + postfix templates.
 pub fn handle_completion(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
     vfs: &Vfs,
 ) -> Result<serde_json::Value> {
@@ -35,7 +33,7 @@ pub fn handle_completion(
             line: position.line,
             character: position.character,
         };
-        items.extend(sidecar_items(runtime, sidecar, uri, &request)?);
+        items.extend(sidecar_items(caller, sidecar, uri, &request)?);
     }
     if items.is_empty() {
         return Ok(serde_json::Value::Null);
@@ -55,21 +53,15 @@ fn postfix_items(vfs: &Vfs, uri: &Uri, line: u32, character: u32) -> Vec<Complet
 /// The sidecar's completions for `request`; an unavailable sidecar contributes
 /// nothing so the postfix templates still answer.
 fn sidecar_items(
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: &Arc<SidecarManager>,
     uri: &Uri,
     request: &SidecarCompletionReq,
 ) -> Result<Vec<CompletionItem>> {
-    let payload = rmp_serde::to_vec(request)?;
-    let response = match runtime.block_on(sidecar.request("textDocument/completion", payload)) {
-        Ok(bytes) => bytes,
-        Err(err) => {
-            warn!("Sidecar completion unavailable: {err:#}");
-            return Ok(Vec::new());
-        }
-    };
-    let items: Vec<SidecarCompletionItem> = rmp_serde::from_slice(&response)?;
+    let items: Option<Vec<SidecarCompletionItem>> =
+        request_sidecar(caller, sidecar, "textDocument/completion", request)?;
     Ok(items
+        .unwrap_or_default()
         .into_iter()
         .map(|item| lsp_item(item, uri, &request.file_path))
         .collect())

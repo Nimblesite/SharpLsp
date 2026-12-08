@@ -46,7 +46,12 @@ export function symbolNodeIn(
   basename: string,
 ): Promise<LiveNode | undefined> {
   return pollUntilResult(
-    async () => findNode(explorer().getChildren(), (n) => n.symbolUri?.includes(basename) === true),
+    async () => {
+      const roots = explorer().getChildren();
+      const proj = findNode(roots, (n) => n.projectFilePath === projectFilePath);
+      if (proj !== undefined) explorer().getChildren(proj);
+      return findNode(explorer().getChildren(), (n) => n.symbolUri?.includes(basename) === true);
+    },
     (node) => node !== undefined && owningProjectOf(node) === projectFilePath,
     LSP_RESPONSE_MS,
     500,

@@ -113,6 +113,8 @@ fn document_diagnostics(client: &mut LspClient, uri: &str, label: &str) -> Vec<V
             arrived.iter().all(
                 |message| message["method"] == "workspace/diagnostic/refresh"
                     || message["method"] == "workspace/projectInitializationComplete"
+                    // Load steps are notifications, never requests. [PERF-PROGRESSIVE-LOAD]
+                    || (message["method"] == "sharplsp/loadProgress" && message.get("id").is_none())
             ),
             "unexpected server request: {arrived:?}"
         );

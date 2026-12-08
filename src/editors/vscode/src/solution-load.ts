@@ -4,10 +4,10 @@
  * file changes. Implements [SE-SOLUTION] and [SE-LOADING-FEEDBACK].
  */
 import * as fs from 'node:fs';
-import { type ExtensionContext, type Memento, Uri, window, workspace } from 'vscode';
+import { Disposable, type ExtensionContext, type Memento, Uri, window, workspace } from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
-import { VIEW_SOLUTION_EXPLORER } from './constants.js';
 import * as log from './log.js';
+import { hasExtension, isAbsolutePath, joinPath } from './paths';
 import * as solution from './solution.js';
 import * as sharedState from './state.js';
 import { type SolutionExplorerProvider } from './tree.js';
@@ -18,7 +18,7 @@ export interface SolutionLoaderDeps {
   readonly client: () => LanguageClient | undefined;
   readonly explorer: () => SolutionExplorerProvider | undefined;
   /** Per-workspace storage that outlives a window reload; absent until activation. */
-  readonly memory?: Memento;
+  readonly memory?: Memento | undefined;
 }
 
 /** Solution selection and loading bound to one extension activation. */
@@ -37,15 +37,67 @@ export interface SolutionLoader {
 
 const REFRESH_DEBOUNCE_MS = 1_000;
 const RELEVANT_LANGUAGES = new Set(['csharp', 'fsharp']);
-const SOLUTION_FILE_GLOB = '**/*.{sln,slnx}';
+const STRUCTURE_FILE_GLOB = '**/*.{sln,slnx,csproj,fsproj}';
 /** The workspace-storage key holding the solution last loaded in this workspace. */
 const REMEMBERED_SOLUTION = 'sharplsp.solution';
 
-/** The remembered solution while its file still exists; a deleted one is forgotten. */
-function remembered(memory: Memento | undefined): solution.SolutionSelection | undefined {
+/** The remembered solution path while its file still exists; a deleted one is forgotten. */
+export function rememberedSolutionPath(memory: Memento | undefined): string | undefined {
   const stored = memory?.get<string>(REMEMBERED_SOLUTION);
   if (stored === undefined || !fs.existsSync(stored)) return undefined;
-  return solution.toSolutionSelections([stored])[0];
+  return stored;
+}
+
+/** Build `initializationOptions` so the host opens the known solution directly at startup ([PERF-PROGRESSIVE-LOAD]). */
+export function buildInitializationOptions(
+  templateExts: readonly string[],
+  solutionPath: string | undefined,
+): Record<string, unknown> {
+  return {
+    solutionPicker: true,
+    ...(solutionPath !== undefined ? { solutionPath } : {}),
+    ...(templateExts.length > 0
+      ? { sharplsp: { templates: { extensions: [...templateExts] } } }
+      : {}),
+  };
+}
+
+/** Configured editor `csharp.solution_path`, else remembered workspace solution, else sole root solution. */
+export function resolveInitialSolutionPath(memory: Memento | undefined): string | undefined {
+  const configuredPath = workspace.getConfiguration('sharplsp').get<string>('csharp.solution_path');
+  if (configuredPath !== undefined && configuredPath.trim().length > 0) {
+    const root = workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const candidate = isAbsolutePath(configuredPath)
+      ? configuredPath
+      : root !== undefined
+        ? joinPath(root, configuredPath)
+        : undefined;
+    if (candidate !== undefined && fs.existsSync(candidate)) return candidate;
+  }
+  const rememberedPath = rememberedSolutionPath(memory);
+  if (rememberedPath !== undefined) return rememberedPath;
+  const root = workspace.workspaceFolders?.[0]?.uri.fsPath;
+  return root !== undefined ? soleSolutionInDirectory(root) : undefined;
+}
+
+/** Sole `.sln`/`.slnx` directly in `dir`, so a single-solution workspace opens before `didOpen`. */
+export function soleSolutionInDirectory(dir: string): string | undefined {
+  try {
+    const matches = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && hasExtension(entry.name, '.sln', '.slnx'));
+    return matches.length === 1 && matches[0] !== undefined
+      ? joinPath(dir, matches[0].name)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The remembered solution selection while its file still exists. */
+function remembered(memory: Memento | undefined): solution.SolutionSelection | undefined {
+  const stored = rememberedSolutionPath(memory);
+  return stored === undefined ? undefined : solution.toSolutionSelections([stored])[0];
 }
 
 /** The configured solution; a server that cannot answer leaves the choice open. */
@@ -60,35 +112,30 @@ async function configured(
   }
 }
 
-/** Build the loader; selection generations make a superseded pick a no-op. */
+/** Build the loader; centralized selection generations make a superseded pick a no-op. */
 export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
-  let generation = 0;
-  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-
   const isCurrent = (started: number, initialSolution: string | undefined): boolean =>
-    started === generation && sharedState.solutionPath.value === initialSolution;
+    started === sharedState.selectionGeneration.peek() &&
+    sharedState.solutionPath.value === initialSolution;
 
   const scheduleRefresh = (reason: string): void => {
     log.traceInfo(reason);
-    if (debounceTimer !== undefined) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      log.traceInfo('Debounced tree refresh triggered');
-      void deps.explorer()?.refresh();
-    }, REFRESH_DEBOUNCE_MS);
+    sharedState.scheduleWorkspaceRefresh(REFRESH_DEBOUNCE_MS);
   };
 
   const load = async (selected: solution.SolutionSelection): Promise<void> => {
-    generation += 1;
+    const token = sharedState.nextSelectionGeneration();
+    const stillSelected = (): boolean => token === sharedState.selectionGeneration.peek();
     log.info(`Loading solution: ${selected.path}`);
-    // Cover the whole load — the LSP reload below runs BEFORE
-    // state.loadSolution begins its own phase, and the tree must not sit on a
-    // stale/blank view meanwhile ([SE-LOADING-FEEDBACK]).
+    sharedState.prepareSolutionSwitch(selected.path);
     const phase = sharedState.beginLoading(selected.path);
     // `finally`, never a trailing statement: a throw out of the explorer load
-    // would otherwise leave the phase set forever and the tree spinning.
+    // would otherwise leave the phase set forever ([SE-LOADING-FEEDBACK]).
     try {
-      await reloadSidecars(deps.client(), selected.path);
+      await reloadSidecars(deps.client(), selected.path, stillSelected);
+      if (!stillSelected()) return;
       await deps.explorer()?.loadSolution(selected.path);
+      if (!stillSelected()) return;
       await deps.memory?.update(REMEMBERED_SOLUTION, selected.path);
     } finally {
       sharedState.endLoadPhase(phase);
@@ -109,29 +156,21 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
   };
 
   const pickAndLoad = async (): Promise<void> => {
-    const started = ++generation;
+    const started = sharedState.nextSelectionGeneration();
     const initialSolution = sharedState.solutionPath.value;
-    // [SE-LOADING-FEEDBACK]: `window.withProgress` puts a native progress bar in
-    // the Solution Explorer view title while the workspace scan (up to 5s) and
-    // the load run; the `loadPhase` signal drives the in-tree spinner node.
-    await window.withProgress(
-      { location: { viewId: VIEW_SOLUTION_EXPLORER } },
-      async (progress) => {
-        progress.report({ message: 'Searching for solutions…' });
-        const solutions = await discoverSolutions();
-        if (!isCurrent(started, initialSolution) || solutions.length === 0) return;
-        const picked =
-          solutions.length === 1 ? solutions[0] : await solution.promptUserSelection(solutions);
-        if (!isCurrent(started, initialSolution)) return;
-        if (picked !== undefined) {
-          progress.report({ message: `Loading ${picked.name}…` });
-          await load(picked);
-          return;
-        }
-        // User dismissed the QuickPick — show solutions as buttons in the tree.
-        deps.explorer()?.showSolutionPicker(solutions);
-      },
-    );
+    // [SE-LOADING-FEEDBACK]: `wireLoadProgressBar` drives VS Code's native
+    // view-title progress bar reactively from `loadPhase` and `loadProgress`.
+    const solutions = await discoverSolutions();
+    if (!isCurrent(started, initialSolution) || solutions.length === 0) return;
+    const picked =
+      solutions.length === 1 ? solutions[0] : await solution.promptUserSelection(solutions);
+    if (!isCurrent(started, initialSolution)) return;
+    if (picked !== undefined) {
+      await load(picked);
+      return;
+    }
+    // User dismissed the QuickPick — show solutions as buttons in the tree.
+    deps.explorer()?.showSolutionPicker(solutions);
   };
 
   const wireRefresh = (context: ExtensionContext): void => {
@@ -139,20 +178,26 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
       workspace.onDidChangeTextDocument((event) => {
         if (!RELEVANT_LANGUAGES.has(event.document.languageId)) return;
         if (event.contentChanges.length === 0) return;
-        scheduleRefresh(`Document changed: ${event.document.uri.fsPath}`);
+        log.traceInfo(`Scheduling document symbol refresh: ${event.document.uri.fsPath}`);
+        sharedState.scheduleDocumentRefresh(event.document.uri.fsPath, REFRESH_DEBOUNCE_MS);
       }),
     );
-    const solutionWatcher = workspace.createFileSystemWatcher(SOLUTION_FILE_GLOB);
-    const onSolutionFile = (uri: { readonly fsPath: string }): void => {
-      scheduleRefresh(`Solution file changed: ${uri.fsPath}`);
+    const stopRefresh = sharedState.refreshRevision.subscribe(() => {
+      log.traceInfo('Debounced tree refresh triggered');
+      void sharedState.refreshPendingChanges();
+    });
+    const structureWatcher = workspace.createFileSystemWatcher(STRUCTURE_FILE_GLOB);
+    const onStructureFile = (uri: { readonly fsPath: string }): void => {
+      scheduleRefresh(`Solution or project file changed: ${uri.fsPath}`);
     };
     context.subscriptions.push(
-      solutionWatcher,
-      solutionWatcher.onDidChange(onSolutionFile),
-      solutionWatcher.onDidCreate(onSolutionFile),
-      solutionWatcher.onDidDelete(onSolutionFile),
+      new Disposable(stopRefresh),
+      structureWatcher,
+      structureWatcher.onDidChange(onStructureFile),
+      structureWatcher.onDidCreate(onStructureFile),
+      structureWatcher.onDidDelete(onStructureFile),
     );
-    log.traceInfo(`Solution file watcher active: ${SOLUTION_FILE_GLOB}`);
+    log.traceInfo(`Solution/project file watcher active: ${STRUCTURE_FILE_GLOB}`);
   };
 
   const open = async (target?: unknown): Promise<void> => {
@@ -205,11 +250,17 @@ async function discoverSolutions(): Promise<readonly solution.SolutionSelection[
  * it the sidecar uses the workspace root and may pick the wrong solution when
  * several exist — breaking hover, definition, etc.
  */
-async function reloadSidecars(client: LanguageClient | undefined, path: string): Promise<void> {
+async function reloadSidecars(
+  client: LanguageClient | undefined,
+  path: string,
+  stillSelected: () => boolean,
+): Promise<void> {
   if (client === undefined) return;
+  sharedState.markSidecarLoadPending();
   try {
     await client.sendRequest('sharplsp/loadSolution', { solutionPath: path });
   } catch (err: unknown) {
+    if (stillSelected()) sharedState.clearLoadProgress();
     log.error(`sharplsp/loadSolution failed: ${getErrorMessage(err)}`);
   }
 }

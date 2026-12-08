@@ -15,6 +15,7 @@ import {
   assertContainsAll,
   assertContainsNone,
 } from './test-helpers';
+import { expandProjects } from './explorer-kit';
 import { requireExtensionExports } from './extension-manifest-kit';
 import { COMMAND_MS, FIXTURE_BUILD_MS, LSP_RESPONSE_MS, LSP_SWEEP_MS } from './test-timeouts';
 import { hoverText } from './fsharp-helpers';
@@ -532,11 +533,15 @@ suite('Hover / Quick Info', () => {
     await openFixture('Calculator.cs');
     await api.explorerProvider.loadSolution(slnPath);
 
-    // Wait for tree to populate.
+    // Wait for tree to populate and expand its lazy project nodes.
     const roots = await pollUntilResult(
-      async () => api.explorerProvider.getChildren(),
-      (nodes) => nodes !== undefined && nodes.length > 0,
-      10_000,
+      async () => {
+        const current = api.explorerProvider.getChildren();
+        expandProjects(api.explorerProvider, current);
+        return api.explorerProvider.getChildren();
+      },
+      (nodes) => nodes !== undefined && collectSymbolNodes(nodes).length > 0,
+      15_000,
     );
     assert.ok(Array.isArray(roots), 'Tree must have roots');
 

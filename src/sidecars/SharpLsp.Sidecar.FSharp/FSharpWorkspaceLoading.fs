@@ -25,8 +25,10 @@ let private activateWorkspace
     let files = String.Join(", ", options.SourceFiles |> Array.map NativePaths.NameOf)
     Log.Debug("F# {Kind} loaded from {Path} with files: [{Files}]", kind, path, files)
 
-/// Replace the loaded project graph when a valid workspace has no F# projects.
+/// Drop the previous graph and its compiler caches before installing a replacement.
+/// [SIDECAR-PROCESS-MEMORY] [PERF-PROGRESSIVE-LOAD]
 let private clearWorkspace (state: FSharpWorkspaceState) =
+    let hadGraph = state.ProjectOptions.IsSome || not state.Projects.IsEmpty
     state.LastLoadWasEmpty <- true
     state.ProjectOptions <- None
     state.IsLoaded <- false
@@ -35,9 +37,30 @@ let private clearWorkspace (state: FSharpWorkspaceState) =
     state.CSharpBuilds.Clear()
     state.CompileSources.Clear()
     state.Entities.Clear()
-    state.Checker.InvalidateAll()
+    if hadGraph then
+        state.Checker.InvalidateAll()
 
-/// Load EVERY project; the first one is the workspace's for project-wide queries.
+/// Bound concurrent SDK processes on large solutions. [PERF-PROGRESSIVE-LOAD]
+let private evaluateProjects (state: FSharpWorkspaceState) (files: string array) autoRestore ct =
+    task {
+        let concurrency = Math.Clamp(Environment.ProcessorCount, 2, 4)
+        use slots = new SemaphoreSlim(concurrency)
+        let fallback path ct = buildProjectOptions state path ct
+        let loaded = ref 0
+        let loadOne path =
+            task {
+                do! slots.WaitAsync(ct: CancellationToken)
+                try
+                    let! entry = FSharpDesignTime.loadEntryWithRestore state.Checker fallback path autoRestore ct
+                    Messages.LoadProgress.Report("loaded", path, Interlocked.Increment(&loaded.contents), files.Length)
+                    return entry
+                finally
+                    slots.Release() |> ignore
+            }
+        return! files |> Array.map loadOne |> Task.WhenAll
+    }
+
+/// Load every project, retaining declaration order for the primary project.
 let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string array) autoRestore ct =
     task {
         if fsprojFiles.Length = 0 then
@@ -48,13 +71,9 @@ let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string arra
             return Ok()
         else
             try
-                state.CompileSources.Clear()
-                let fallback path ct = buildProjectOptions state path ct
-                let! entries = fsprojFiles |> Array.map (fun path -> FSharpDesignTime.loadEntryWithRestore state.Checker fallback path autoRestore ct) |> Task.WhenAll
-                state.Projects.Clear()
-                state.References.Clear()
-                // Cached entities pin the import tables of the build that made them. [SIDECAR-PROCESS-MEMORY]
-                state.Entities.Clear()
+                let! entries = evaluateProjects state fsprojFiles autoRestore ct
+                clearWorkspace state
+                state.LastLoadWasEmpty <- false
 
                 for entry in entries do
                     let key = NativePaths.NormalizeFullPath entry.Path

@@ -184,7 +184,7 @@ The host resolves the setting and sends the **solution file** rather than the ro
 
 When the C# `workspace/open` fails, the host shows a `window/showMessage` error (type 1) carrying the sidecar's reason. For a root that discovery refuses to guess for, that reason names every competing solution and `csharp.solution_path`. A client that settles the choice itself declares `initializationOptions.solutionPicker: true`, as VS Code does, and is shown no such error: its picker is the selection flow.
 
-**What opens before any document.** A configured `csharp.solution_path` is opened by both compilers, so the F# compiler loads that solution's projects and never every project under the folder; a project outside it is not restored or loaded on the user's behalf ([PERF-PROGRESSIVE-LOAD]). Without one, each compiler is opened the root: discovery for C#, every project beneath it for F#. A `sharplsp/loadSolution` that is a compiler's first successful open starts that compiler's health monitor and warm-up, as an eager open does.
+**What opens before any document.** A configured `csharp.solution_path` is opened by both compilers, so the F# compiler loads that solution's projects and never every project under the folder; a project outside it is not restored or loaded on the user's behalf ([PERF-PROGRESSIVE-LOAD]). When `csharp.solution_path` is unset, a client may supply `initializationOptions.solutionPath` (for example, the solution the workspace last opened): when it names an existing file, both compilers open that exact solution on startup without scanning or restoring the folder root. A client declaring `initializationOptions.solutionPicker: true` with neither a configured nor a remembered solution settles the choice via its picker and `sharplsp/loadSolution`, so startup does not run a recursive F# folder-glob restore of unrelated projects outside the chosen solution. Without `solutionPicker` or an explicit solution, each compiler opens the root: discovery for C#, every project beneath it for F#. A `sharplsp/loadSolution` that is a compiler's first successful open starts that compiler's health monitor and warm-up, as an eager open does.
 
 A reopen after a failed first open starts the sidecar's health monitor, which runs at most once per sidecar.
 
@@ -217,7 +217,7 @@ or not; opening a file outside every loaded project additionally adopts its owne
 
 Roslyn's `MSBuildProjectLoader` starts and tears down a BuildHost process for every `LoadProjectInfoAsync` call, so loading a solution project by project pays that start once per project (NLog, 15 projects: 21.5s one by one, 8s in one batch). A solution from which **no F# project is reachable** — listed, or referenced by a C# project however deep — is therefore loaded in one `LoadSolutionInfoAsync` batch through one BuildHost.
 
-When an F# project is reachable, the C# sidecar loads each C# project in turn through a `ProjectMap` holding an empty placeholder per F# project, the only public load that accepts one, so Roslyn never design-time-builds the F# project ([SHARPLSP-ARCHITECTURE-PROJECTS-OWNERSHIP], #309).
+When an F# project is reachable, the C# sidecar uses a `ProjectMap` with an empty placeholder per F# project so Roslyn never design-time-builds F# projects ([SHARPLSP-ARCHITECTURE-PROJECTS-OWNERSHIP], #309). For mixed solutions whose C# and VB roots share an SDK pin, a temporary SDK project sends those roots through one Roslyn BuildHost. If batching cannot load every root, or the roots use separate SDK pins, Roslyn loads each root in turn through the same placeholder map. The temporary project uses a private extension so it never triggers a workspace reload.
 
 #### [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-REFERENCES] F# Projects That Reference F# Projects
 
@@ -864,6 +864,63 @@ source text (GitHub #389).
 | Memory (large solution, ~2M LOC) | <3GB Rust + <5GB sidecar | Resident set size under steady state |
 | Incremental re-parse on keystroke | <1ms | tree-sitter incremental parse time |
 | Sidecar crash recovery | <3 seconds | Time from crash detection to restored functionality |
+
+### [PERF-PROGRESSIVE-LOAD] Progressive Background Solution Loading
+
+Opening a solution MUST happen in the background and MUST NEVER freeze the editor UI or block unrelated requests while projects restore and evaluate (GitHub #563).
+
+- **Non-blocking host request loop and explorer worker:** `sharplsp/workspaceSymbols`, `solution/read`, `project/compileItems`, compiler editor queries (`completion`, `inlayHint`, `semanticTokens`, `signatureHelp`), and sidecar `workspace/open` MUST NOT block the host's main LSP dispatch loop. `sharplsp/workspaceSymbols` is answered by ONE dedicated worker thread (`src/sharplsp/src/workspace_symbols/worker.rs`); requests queued behind a slow answer are coalesced so one walk per solution answers every waiting request. Syntax features (`textDocument/didChange`, folding, selection ranges, C# and F# syntax outlines) stay responsive immediately while compilers load.
+- **Explorer read-ahead cache:** Before each compiler's `workspace/open`, the host reads the solution model (`solution/read`), each F# project's Compile items (`project/compileItems`), and all F# files' symbols (`textDocument/documentSymbols`, one batched request parsed in parallel) into the explorer cache (`src/sharplsp/src/explorer_cache.rs`). Entries are keyed by `paths::comparison_key` and stamped by file mtime and length (open buffers by content hash; projects by the project file plus every `Directory.Build.props`, `Directory.Build.targets`, and `Directory.Packages.props` above it). Choosing another solution empties the cache.
+- **Load gate:** A compiler request that needs the semantic workspace MUST NOT overtake a scheduled `workspace/open` of the current selection; an open superseded by a newer selection never gates anything. The read-ahead is speculative background work: every request that would wait on the load preempts it first (cancelled with `$/cancelRequest`), so a held file read in the read-ahead never stalls a solution switch. The explorer then reads lazily. Load-free requests (`solution/read`, `project/compileItems`, `textDocument/documentSymbols`, configuration, `ping`) and host polling never preempt it.
+- **Lazy Explorer listing:** A `sharplsp/workspaceSymbols` request with `lazy: true` MUST return project and folder nodes as soon as the solution model is available, including a request that arrived before the model was cached. F# Compile-item and symbol read-ahead can continue after the listing returns.
+- **No wasted folder-root open:** When `csharp.solution_path` is configured or the client supplies `initializationOptions.solutionPath` (remembered workspace solution or sole root solution), both sidecars open that exact solution once on startup without globbing or restoring unrelated projects under the workspace root ([SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]). A subsequent `sharplsp/loadSolution` for the same solution does not re-run a redundant open.
+- **Bounded concurrent restore and evaluation:** Independent projects restore concurrently (bounded 2–4 at once) and skip restore when their input digest matches ([DIAG-RESTORE]). F# design-time project evaluation is bounded (`SemaphoreSlim`, 2–4 concurrent evaluations) so large 100+ project solutions stay within strict RSS bounds.
+- **Responsive hover while loading:** While a solution is loading, VS Code's hover middleware promptly returns a Markdown hover reading `Loading solution…` (with live phase/counts when available) for documents whose language sidecar has not yet emitted terminal `ready`/`failed`, instead of waiting behind `workspace/open`; once that language signals `ready`, normal semantic hover runs ([HOVER-ERRORS]).
+- **Structured progress notifications (`sharplsp/loadProgress`):** Sidecars stream per-project load steps to the host, and the host forwards them to clients via the `sharplsp/loadProgress` LSP notification:
+
+```json
+{
+  "solutionPath": "/absolute/path/to/Solution.sln",
+  "language": "csharp",
+  "phase": "restoring",
+  "project": "/absolute/path/to/Project.csproj",
+  "done": 1,
+  "total": 10
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `solutionPath` | `string` | Target of the `workspace/open` that produced the step (stamped by the sidecar from the open payload, index 4 in the positional MessagePack array defined by [the typeDiagram model](../../src/models/load-progress.td)). May be a project, folder, or file for lazy/single-file opens. Clients MUST ignore steps whose `solutionPath` does not match their current solution, using each tier's centralized path module ([SHARPLSP-ARCHITECTURE-PATHS]). |
+| `language` | `"csharp" \| "fsharp"` | Compiler sidecar reporting progress; mixed solutions aggregate `done` and `total` across active languages |
+| `phase` | `"restoring" \| "loaded" \| "ready" \| "failed"` (`"loading"` reserved) | Per-project events are `"restoring"` (completed restore attempts), `"failed"` (unavailable after restore; [DIAG-RESTORE]) or `"loaded"` (loaded projects, counting a multi-targeting project once). A project-scoped `"failed"` leaves the language active. A language-level `"ready"` or `"failed"` ends the load. |
+| `project` | `string?` | Absolute project path for per-project events. Omitted on terminal language events. |
+| `done` | `number?` | Completed project count for a per-project event. Omitted on terminal language events. |
+| `total` | `number?` | Total project count for the current step. Restore totals include references. Omitted on terminal language events. |
+| `message` | `string?` | Reserved, not sent by host/sidecars today (clients may display it if present on future `"failed"` events) |
+
+Sidecars flush project notifications before answering `workspace/open`. The host enqueues each step as it decodes the IPC frame. It enqueues the terminal event on the same per-language queue after the open and buffer replay. This preserves step order without making the IPC reader wait for the editor. [The Lean model](../../src/proofs/LoadProgressOrdering.lean) proves delivery order under arbitrary enqueue and delivery schedules. Every started language load MUST conclude with a language-level `"ready"` or `"failed"` notification so progress bars and project spinners settle. Clients ignore notifications and Explorer replies belonging to a superseded solution. See [SE-LOADING-FEEDBACK] for the editor behavior.
+
+**Tests:** `src/sharplsp/tests/e2e_modules/progressive_load.rs`, `src/sharplsp/src/load_progress_tests.rs`, `src/sidecars/SharpLsp.Sidecar.Common.Tests/LoadProgressEndToEndTests.cs`, and `src/editors/vscode/src/test/suite/progressive-solution-load.test.ts`.
+
+#### Formal verification `[PERF-PROGRESSIVE-LOAD-PROOFS]`
+
+`make _proofs` (CI / Analyse, job "Formal verification") checks every guarantee below; a change that breaks one fails CI.
+
+| Guarantee | Proof |
+|---|---|
+| The read-ahead pending count equals announces minus settles for every interleaving, never underflows, keeps one entry per solution and none at zero | Kani, `src/load-state/src/pending_proofs.rs` |
+| Every queued explorer request is answered exactly once, by its own ask's walk, in arrival order | Kani, `src/load-state/src/coalesce_proofs.rs` |
+| A cached explorer answer is served only while its input exists with the stamp it was computed from | Kani, `src/load-state/src/fresh.rs` |
+| Project steps reach the editor before their language's terminal event | Lean model, `src/proofs/LoadProgressOrdering.lean` |
+| A superseded selection never writes the explorer, the remembered solution or the progress | Lean model, `src/proofs/SolutionSelection.lean` |
+| A lazy listing can proceed once the model is published, with any number of outstanding read-aheads | Lean model, `src/proofs/ExplorerReadAhead.lean` |
+| A failed restore blocks exactly the projects that reference it, transitively, and no others | Lean model, `src/proofs/RestoreFailureClosure.lean` |
+| At most one live compiler workspace; reloads clear stale actions and entities; the memory budget stays within bounds or exits | Lean model, `src/proofs/MemoryBounds.lean` ([SIDECAR-PROCESS-MEMORY]) |
+| Failed `noBuild` test discovery skips unchanged outputs, applies bounded exponential backoff (5 s–60 s) on repeated churn, recovers on build/manual refresh, and lazy source-location resolution selects only test projects | Lean model, `src/proofs/TestDiscoveryBackoff.lean` ([TEST-REACTIVITY-BUILD], [TEST-GOTO-SOURCE]) |
+| Progressive explorer batches preserve existing node identities, lazy cache updates isolate target keys, edits during loading supersede stale replies, icon-only progress never wakes reveal, terminal fetch failure settles idle pending languages, and refresh prunes removed progress projects | Lean model, `src/proofs/ProgressiveExplorer.lean` ([SE-LOADING-FEEDBACK], [SE-ACTIVE-EDITOR-SYNC], [VSCODE-REACTIVITY-STATE]) |
+
+Kani verifies the production functions themselves, in the dependency-free crate `sharplsp-load-state` (the host runs the same code), written against its `Table` trait so the proofs need no heap model. The Lean files prove models of the host, sidecar and editor state machines; the e2e tests tie each model to the code.
 
 ## [SHARPLSP-PLAN] Implementation Plan
 

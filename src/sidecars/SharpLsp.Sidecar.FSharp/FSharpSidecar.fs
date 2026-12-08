@@ -332,6 +332,11 @@ type FSharpSidecar() as this =
         // Document symbols [SE-FSHARP-SYMBOLS]
         base.Register("textDocument/documentSymbol", Helpers.handle (fun (request: FileRequest) ->
             FSharpSymbols.documentSymbols workspace request.FilePath) (Helpers.listOf Helpers.toDocumentSymbol))
+        base.Register("textDocument/documentSymbols", Helpers.handleWithCancellation (fun (request: FilesRequest) ct ->
+            FSharpSymbols.documentSymbolsOf workspace request.FilePaths ct) (fun files ct ->
+            Helpers.serializeOk
+                (files |> Array.map (fun (path, symbols) ->
+                    { FilePath = path; Symbols = symbols |> List.map Helpers.toDocumentSymbol |> Array.ofList })) ct))
 
         // Signature help [SHARPLSP-FEATURES-INTELLIGENCE]
         base.Register("textDocument/signatureHelp", Helpers.atPosition (FSharpSignature.signatureHelp workspace) (Helpers.optionOf Helpers.toSignatureHelp))

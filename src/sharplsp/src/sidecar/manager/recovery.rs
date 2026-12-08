@@ -39,6 +39,8 @@ pub(super) struct SessionInputs {
     inputs: Mutex<Inputs>,
     /// The existing VFS owns all editor text and document lifetimes.
     documents: OnceLock<Weak<Vfs>>,
+    /// Only the paths to reconcile, coalesced while a solution holds the compiler.
+    pending_editor_paths: Mutex<HashSet<String>>,
 }
 
 impl SessionInputs {
@@ -71,12 +73,64 @@ impl SessionInputs {
             .map(|inputs| inputs.clone())
             .map_err(|error| anyhow::anyhow!("compiler inputs poisoned: {error}"))
     }
+
+    /// Drain the coalesced paths without retaining the mutex during compiler I/O.
+    fn take_editor_paths(&self) -> Result<HashSet<String>> {
+        self.pending_editor_paths
+            .lock()
+            .map(|mut paths| std::mem::take(&mut *paths))
+            .map_err(|error| anyhow::anyhow!("pending editor paths poisoned: {error}"))
+    }
+}
+
+/// These calls can use a compiler before it has a current semantic workspace.
+pub(super) fn workspace_independent(method: &str) -> bool {
+    matches!(
+        method,
+        "solution/read"
+            | "project/compileItems"
+            | "textDocument/documentSymbols"
+            | "ping"
+            | "analyzers/configure"
+            | "diagnostics/configure"
+    )
 }
 
 impl SidecarManager {
     /// Retain weak access to the single authoritative editor document store.
     pub(crate) fn set_document_source(&self, vfs: &Arc<Vfs>) {
         let _source = self.session.documents.get_or_init(|| Arc::downgrade(vfs));
+    }
+
+    /// Let the host parse and accept edits while the compiler opens a workspace.
+    /// The next compiler request reconciles the path from the VFS. [PERF-PROGRESSIVE-LOAD]
+    pub(crate) fn defer_editor_update(&self, path: &str) -> bool {
+        if !self.loading_workspace() {
+            return false;
+        }
+        self.session
+            .pending_editor_paths
+            .lock()
+            .is_ok_and(|mut paths| {
+                let _ = paths.insert(path.to_owned());
+                true
+            })
+    }
+
+    /// Whether `path` has a deferred editor update not yet flushed to this compiler.
+    pub(crate) fn has_deferred_editor_update(&self, path: &str) -> bool {
+        self.session.pending_editor_paths.lock().is_ok_and(|paths| {
+            paths
+                .iter()
+                .any(|held| paths::native_paths_equal(held, path))
+        })
+    }
+
+    /// Whether compiler-dependent requests would wait for a workspace open.
+    pub(crate) fn loading_workspace(&self) -> bool {
+        self.workspace.try_lock().is_err()
+            || self.open_pending()
+            || (self.workspace_open_requested() && !self.workspace_open_finished())
     }
 
     /// Restore a respawned compiler before answering the queued caller.
@@ -93,6 +147,13 @@ impl SidecarManager {
         if recovered {
             self.restore_session(connection, method).await?;
         }
+        if method != "workspace/open"
+            && !workspace_independent(method)
+            && let Err(error) = self.reconcile_editor_updates(connection).await
+        {
+            self.disconnect(connection).await;
+            return Err(error);
+        }
         let response = self
             .exchange_cancellable(connection, method, payload, budget, cancel)
             .await?;
@@ -100,16 +161,53 @@ impl SidecarManager {
         Ok(response)
     }
 
+    /// Read the latest editor state under the transport lock before semantic work.
+    /// A close uses disk text and drops the compiler's overlay even during startup.
+    async fn reconcile_editor_updates(
+        &self,
+        connection: &mut Option<FramedTransport>,
+    ) -> Result<()> {
+        let Some(documents) = self.session.documents.get().and_then(Weak::upgrade) else {
+            return Ok(());
+        };
+        for file_path in self.session.take_editor_paths()? {
+            self.reconcile_editor_path(connection, &documents, file_path)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Apply the latest buffer, or drop the overlay if the document was closed.
+    async fn reconcile_editor_path(
+        &self,
+        connection: &mut Option<FramedTransport>,
+        documents: &Vfs,
+        file_path: String,
+    ) -> Result<()> {
+        let (method, text) = match documents.get_content_for_path_canonical(&file_path) {
+            Some(text) => ("textDocument/didChange", Ok(text)),
+            None => ("textDocument/didClose", std::fs::read_to_string(&file_path)),
+        };
+        if let Ok(new_text) = text {
+            self.replay_overlay(
+                connection,
+                method,
+                &SidecarDidChangeReq {
+                    file_path,
+                    new_text,
+                },
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     /// Workspace-independent protocol operations retain the next semantic caller's replay obligation.
     fn recovery_required(&self, fresh: bool, method: &str) -> bool {
         if fresh && self.ever_connected.swap(true, Ordering::AcqRel) {
             self.session.pending.store(true, Ordering::Release);
         }
-        self.session.pending.load(Ordering::Acquire)
-            && !matches!(
-                method,
-                "solution/read" | "ping" | "analyzers/configure" | "diagnostics/configure"
-            )
+        self.session.pending.load(Ordering::Acquire) && !workspace_independent(method)
     }
 
     /// Explicit workspace replacement replays overlays before its transport becomes semantically ready.
@@ -156,24 +254,49 @@ impl SidecarManager {
         pending: &str,
     ) -> Result<()> {
         let inputs = self.session.snapshot()?;
-        let workspace = inputs.workspace.filter(|payload| self.still_opens(payload));
         for (method, payload) in [
             ("analyzers/configure", inputs.analyzers),
             ("diagnostics/configure", inputs.diagnostics),
-            ("workspace/open", workspace),
         ] {
-            if let Some(payload) =
-                payload.filter(|_| method != "workspace/open" || pending != method)
-            {
+            if let Some(payload) = payload {
                 let _response = self
                     .exchange(connection, method, payload, request_budget(method))
                     .await?;
             }
         }
-        if pending != "workspace/open" {
-            self.replay_overlays(connection, false).await?;
+        if pending == "workspace/open" {
+            return Ok(());
         }
-        Ok(())
+        match inputs.workspace.filter(|payload| self.still_opens(payload)) {
+            Some(payload) => self.replay_workspace(connection, payload).await,
+            None => self.replay_overlays(connection, false).await,
+        }
+    }
+
+    /// Reopen the remembered workspace and replay buffers, always closing load progress.
+    /// [PERF-PROGRESSIVE-LOAD] [DIAG-TRUTH-RECOVERY]
+    async fn replay_workspace(
+        &self,
+        connection: &mut Option<FramedTransport>,
+        payload: Vec<u8>,
+    ) -> Result<()> {
+        let target = rmp_serde::from_slice::<String>(&payload).ok();
+        let reopened = match self
+            .exchange(
+                connection,
+                "workspace/open",
+                payload,
+                request_budget("workspace/open"),
+            )
+            .await
+        {
+            Ok(_) => self.replay_overlays(connection, false).await,
+            Err(error) => Err(error),
+        };
+        if let Some(target) = target.as_deref() {
+            crate::load_progress::finished(self, target, reopened.is_ok());
+        }
+        reopened
     }
 
     /// Whether the remembered workspace `payload` can still open. One deleted
@@ -206,8 +329,16 @@ impl SidecarManager {
         };
         let overlays = self.replayed_overlays(&documents, scope.as_ref());
         debug!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
-        for overlay in overlays {
-            self.replay_overlay(connection, &overlay).await?;
+        for overlay in &overlays {
+            self.replay_overlay(connection, "textDocument/didChange", overlay)
+                .await?;
+        }
+        if let Ok(mut pending) = self.session.pending_editor_paths.lock() {
+            pending.retain(|path| {
+                !overlays
+                    .iter()
+                    .any(|replayed| paths::native_paths_equal(path, &replayed.file_path))
+            });
         }
         Ok(())
     }
@@ -239,9 +370,9 @@ impl SidecarManager {
     async fn replay_overlay(
         &self,
         connection: &mut Option<FramedTransport>,
+        method: &str,
         overlay: &SidecarDidChangeReq,
     ) -> Result<()> {
-        let method = "textDocument/didChange";
         let payload = rmp_serde::to_vec(overlay)?;
         match self
             .exchange(connection, method, payload, request_budget(method))

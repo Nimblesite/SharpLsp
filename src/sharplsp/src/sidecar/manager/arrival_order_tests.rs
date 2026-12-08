@@ -88,11 +88,16 @@ async fn round(manager: &Arc<SidecarManager>, sidecar: &mut FramedTransport) -> 
     order
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_queued_request_is_never_overtaken_by_a_later_one() {
+/// Create a connected `SidecarManager` and mock transport end for arrival-order tests.
+async fn connected_pair() -> (Arc<SidecarManager>, FramedTransport) {
     let (host_side, sidecar_side) = tokio::io::duplex(64 * 1024);
     let manager = Arc::new(SidecarManager::connected_to_stream_for_tests(host_side).await);
-    let mut sidecar = FramedTransport::from_stream(sidecar_side);
+    (manager, FramedTransport::from_stream(sidecar_side))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_request_is_never_overtaken_by_a_later_one() {
+    let (manager, mut sidecar) = connected_pair().await;
 
     for attempt in 0..ROUNDS {
         let order = round(&manager, &mut sidecar).await;
@@ -100,6 +105,47 @@ async fn a_queued_request_is_never_overtaken_by_a_later_one() {
             order,
             ["solution/read", "workspace/diagnostics/all"],
             "round {attempt}: the request queued first must be written first"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn semantic_requests_wait_behind_scheduled_workspace_open_during_read_ahead() {
+    let (manager, mut sidecar) = connected_pair().await;
+
+    // Run TWO rounds (initial open + subsequent solution switch) to verify both are gated.
+    for round_idx in 0..2 {
+        let mut ticket = manager.begin_workspace_open(None);
+        let opener = Arc::clone(&manager);
+        let startup = tokio::spawn(async move {
+            drop(opener.request("solution/read", Vec::new()).await);
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            drop(opener.request("workspace/open", Vec::new()).await);
+            ticket.release();
+        });
+
+        let caller = Arc::clone(&manager);
+        let semantic = tokio::spawn(async move {
+            caller
+                .request("textDocument/prepareRename", Vec::new())
+                .await
+        });
+
+        let order = vec![
+            next_method(&mut sidecar).await,
+            next_method(&mut sidecar).await,
+            next_method(&mut sidecar).await,
+        ];
+        startup.await.unwrap();
+        drop(semantic.await.unwrap().unwrap());
+        assert_eq!(
+            order,
+            [
+                "solution/read",
+                "workspace/open",
+                "textDocument/prepareRename"
+            ],
+            "round {round_idx}: semantic requests must never overtake a scheduled workspace/open"
         );
     }
 }

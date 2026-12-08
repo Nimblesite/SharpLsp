@@ -179,3 +179,103 @@ fn a_respawn_replays_the_remembered_workspace_only_while_it_exists() -> Result<(
     assert_eq!(returned, [target], "and is restored again once it is back");
     Ok(())
 }
+
+/// Drain every `sharplsp/loadProgress` `(solutionPath, language, phase)` queued on `rx`.
+fn drain_progress(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::sidecar::manager::CompilerEvent>,
+) -> Vec<(String, String, String)> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|event| match event {
+            crate::sidecar::manager::CompilerEvent::LoadProgress(notice) => Some((
+                notice.params["solutionPath"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                notice.params["language"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                notice.params["phase"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            )),
+            crate::sidecar::manager::CompilerEvent::Sidecar(_) => None,
+        })
+        .collect()
+}
+
+/// A crash-recovered `workspace/open` streams `workspace/progress` steps on the wire
+/// and MUST emit a terminal `ready` (or `failed`) `sharplsp/loadProgress` so the
+/// editor's progress bar and hover notice never wedge forever. [PERF-PROGRESSIVE-LOAD]
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn a_respawn_closes_load_progress_on_workspace_replay_success_and_failure() -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let root = tempfile::tempdir()?;
+    let solution = root.path().join("Recovered.slnx");
+    std::fs::write(&solution, "<Solution />")?;
+    let target = solution.to_string_lossy().into_owned();
+
+    // 1. Successful crash-recovery replay emits terminal `ready`.
+    let fake = Fake::connect(&runtime, answering(empty()));
+    let mut notifications = fake
+        .manager
+        .take_notification_receiver()
+        .context("notification receiver")?;
+    let _opened = runtime.block_on(
+        fake.manager
+            .request("workspace/open", rmp_serde::to_vec(&target)?),
+    )?;
+    assert_eq!(
+        drain_progress(&mut notifications),
+        Vec::<(String, String, String)>::new()
+    );
+
+    let restored = respawn(&runtime, &fake)?;
+    assert_eq!(restored, std::slice::from_ref(&target));
+    assert_eq!(
+        drain_progress(&mut notifications),
+        vec![(target.clone(), "csharp".to_owned(), "ready".to_owned())],
+        "successful crash replay must close loadProgress with ready"
+    );
+
+    // 2. Deleted workspace skips replay and emits no stray loadProgress.
+    std::fs::remove_file(&solution)?;
+    assert_eq!(respawn(&runtime, &fake)?, Vec::<String>::new());
+    assert_eq!(
+        drain_progress(&mut notifications),
+        Vec::<(String, String, String)>::new(),
+        "skipped replay must emit no loadProgress"
+    );
+
+    // 3. Failed crash-recovery replay emits terminal `failed`.
+    std::fs::write(&solution, "<Solution />")?;
+    let fail_open = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = Arc::clone(&fail_open);
+    let faults: Faults = Arc::new(move |method, _| {
+        (method == "workspace/open" && flag.load(Ordering::Acquire))
+            .then(|| Fault::Refuse("restore failed".to_owned()))
+    });
+    let failing = Fake::connect_faulting(&runtime, LangId::FSharp, answering(empty()), faults);
+    let mut failing_rx = failing
+        .manager
+        .take_notification_receiver()
+        .context("failing notification receiver")?;
+    let _opened = runtime.block_on(
+        failing
+            .manager
+            .request("workspace/open", rmp_serde::to_vec(&target)?),
+    )?;
+    fail_open.store(true, Ordering::Release);
+    assert!(respawn(&runtime, &failing).is_err());
+    assert_eq!(
+        drain_progress(&mut failing_rx),
+        vec![(target, "fsharp".to_owned(), "failed".to_owned())],
+        "failed crash replay must close loadProgress with failed"
+    );
+    Ok(())
+}

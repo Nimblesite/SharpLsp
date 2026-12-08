@@ -94,9 +94,20 @@ fn is_project_file(path: &Path) -> bool {
 /// Whether a C# or F# project or a solution lies under `root`, build output
 /// skipped. Implements [SHARPLSP-WORKSPACE-FOOTPRINT].
 pub(crate) fn holds_dotnet(root: &Path) -> bool {
+    holds_file(root, |path| is_project_file(path) || is_solution(path))
+}
+
+/// Whether a solution picker has a candidate instead of a project-only root.
+/// [PERF-PROGRESSIVE-LOAD]
+pub(crate) fn holds_solution(root: &Path) -> bool {
+    holds_file(root, is_solution)
+}
+
+/// Stop the source walk at the first matching file.
+fn holds_file(root: &Path, matches: impl Fn(&Path) -> bool) -> bool {
     let mut found = false;
     visit_files(root, &mut |path| {
-        found = is_project_file(path) || is_solution(path);
+        found = matches(path);
         if found {
             ControlFlow::Break(())
         } else {

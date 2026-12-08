@@ -89,6 +89,12 @@ public sealed class ParentProcessWatchdog : IDisposable
         _stop.Dispose();
     }
 
+    /// <summary>Stop the dedicated compiler group if the launching host disappeared.</summary>
+    internal void TerminateAbandonedProcessGroup()
+    {
+        UnixProcessGroup.TerminateIfAbandoned(_parentPid);
+    }
+
     /// The watch owns the parent handle and releases it only once it has ended:
     /// disposing it from <see cref="Dispose" /> raced the Unix liveness poll,
     /// which then faulted reading <c>HasExited</c> on a disposed process.

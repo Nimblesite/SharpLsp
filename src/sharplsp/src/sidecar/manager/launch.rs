@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context, Result};
 use tracing::{debug, info, warn};
 
-use crate::sidecar::transport::FramedTransport;
+use crate::sidecar::transport::{FramedTransport, ProgressOutput};
 
 /// Resolve sidecar launch command and arguments.
 ///
@@ -219,21 +219,27 @@ pub(super) fn ipc_path(name: &str, workspace_root: &Path) -> String {
 
 /// Connect to the sidecar IPC endpoint and return a `FramedTransport`.
 #[cfg(unix)]
-pub(super) async fn connect_transport(path: &str) -> Result<FramedTransport> {
+pub(super) async fn connect_transport(
+    path: &str,
+    progress: ProgressOutput,
+) -> Result<FramedTransport> {
     let stream = tokio::net::UnixStream::connect(path)
         .await
         .with_context(|| format!("connect to sidecar socket: {path}"))?;
-    Ok(FramedTransport::new(stream))
+    Ok(FramedTransport::new(stream, Some(progress)))
 }
 
 /// Connect to the sidecar IPC endpoint and return a `FramedTransport`.
 #[cfg(windows)]
-pub(super) async fn connect_transport(path: &str) -> Result<FramedTransport> {
+pub(super) async fn connect_transport(
+    path: &str,
+    progress: ProgressOutput,
+) -> Result<FramedTransport> {
     use tokio::net::windows::named_pipe::ClientOptions;
     let pipe = ClientOptions::new()
         .open(path)
         .with_context(|| format!("connect to sidecar named pipe: {path}"))?;
-    Ok(FramedTransport::new(pipe))
+    Ok(FramedTransport::new(pipe, Some(progress)))
 }
 
 /// Simple FNV-style hash for generating short socket names.

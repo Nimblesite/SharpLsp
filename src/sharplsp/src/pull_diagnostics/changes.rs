@@ -248,19 +248,36 @@ async fn reopen(sidecar: &SidecarManager, vfs: &Vfs, restore: bool) -> Result<()
         return Ok(());
     };
     let owned = graph(sidecar).await?;
-    crate::workspace_open::open_workspace_locked(sidecar, &mut opened, &target, restore).await?;
-    for overlay in sidecar.overlay_snapshot(vfs, Some(&owned)) {
-        let payload = rmp_serde::to_vec(&overlay)?;
-        let _response = sidecar.request("textDocument/didChange", payload).await?;
-    }
-    // Held through the overlay replay, so no switch interleaves. [DIAG-LSP-REFRESH]
+    let reopened = reopen_with_overlays(sidecar, &mut opened, &target, &owned, vfs, restore).await;
+    // A watcher open also streams restoring/loaded project steps. Close them
+    // after replay, while the workspace cannot be superseded. [PERF-PROGRESSIVE-LOAD]
+    crate::load_progress::finished(sidecar, &target, reopened.is_ok());
     drop(opened);
+    reopened
+}
+
+/// Load and replay while the caller owns the workspace.
+async fn reopen_with_overlays(
+    sidecar: &SidecarManager,
+    opened: &mut crate::workspace_open::OpenedWorkspace,
+    target: &str,
+    owned: &HashSet<String>,
+    vfs: &Vfs,
+    restore: bool,
+) -> Result<()> {
+    crate::workspace_open::open_workspace_locked(sidecar, opened, target, restore).await?;
+    for overlay in sidecar.overlay_snapshot(vfs, Some(owned)) {
+        let payload = rmp_serde::to_vec(&overlay)?;
+        let _response = sidecar
+            .request_holding_workspace("textDocument/didChange", payload)
+            .await?;
+    }
     Ok(())
 }
 
 /// The comparison keys of every input the compiler's loaded graph holds.
 async fn graph(sidecar: &SidecarManager) -> Result<HashSet<String>> {
-    Ok(super::engine_documents(sidecar)
+    Ok(super::engine_documents_holding_workspace(sidecar)
         .await?
         .iter()
         .map(|document| paths::comparison_key(&document.file_path))
@@ -274,6 +291,12 @@ pub fn closed(
     sidecars: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<()> {
     let path = paths::uri_to_path(uri.as_str())?;
+    let [csharp, fsharp] = sidecars;
+    if crate::diagnostic_publish::sidecar_for_uri(uri, csharp, fsharp)
+        .is_some_and(|compiler| compiler.defer_editor_update(&path))
+    {
+        return Ok(());
+    }
     runtime.block_on(update_source(uri, &path, sidecars))
 }
 

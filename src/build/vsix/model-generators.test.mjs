@@ -8,6 +8,7 @@ for (const generator of [
     "sync-profiler-contributions.mjs",
     "tutorial-model.mjs",
     "code-action-rules-model.mjs",
+    "load-progress-model.mjs",
 ]) {
     test(`${generator} checks the committed model on this platform`, () => {
         const run = spawnSync(

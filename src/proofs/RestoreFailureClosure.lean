@@ -1,0 +1,46 @@
+/-!
+Model of the reverse-reference worklist in WorkspaceRestore.MarkBlocked.
+Implements [DIAG-RESTORE] and [PERF-PROGRESSIVE-LOAD].
+-/
+
+namespace SharpLsp.RestoreFailureClosure
+
+set_option warningAsError true
+
+/-- `imports source dependent` is an edge in the reverse-reference graph. -/
+inductive Blocked {Project : Type} (imports : Project → Project → Prop)
+    (failed : Project → Prop) : Project → Prop where
+  | restoreFailure {project} : failed project → Blocked imports failed project
+  | dependencyFailure {source dependent} : Blocked imports failed source →
+      imports source dependent → Blocked imports failed dependent
+
+/-- One worklist item adds its dependents to the set of excluded projects. -/
+def addDependents {Project : Type} (imports : Project → Project → Prop)
+    (known : Project → Prop) (source : Project) : Project → Prop :=
+  fun project => known project ∨ imports source project
+
+theorem initialFailuresAreSound {Project : Type} (imports : Project → Project → Prop)
+    (failed : Project → Prop) : ∀ project, failed project → Blocked imports failed project :=
+  fun _ failure => .restoreFailure failure
+
+/-- Visiting a queued failure cannot exclude a project outside the failed dependency cone. -/
+theorem visitingPreservesSoundness {Project : Type} (imports : Project → Project → Prop)
+    (failed known : Project → Prop) (source : Project)
+    (ancestor : known source) (sound : ∀ project, known project → Blocked imports failed project) :
+    ∀ project, addDependents imports known source project → Blocked imports failed project := by
+  intro project added
+  cases added with
+  | inl previous => exact sound project previous
+  | inr edge => exact .dependencyFailure (sound source ancestor) edge
+
+/-- Once every queued failure is visited, all transitive dependents are excluded. -/
+theorem closedWorklistIsComplete {Project : Type} (imports : Project → Project → Prop)
+    (failed known : Project → Prop) (seeded : ∀ project, failed project → known project)
+    (closed : ∀ source dependent, known source → imports source dependent → known dependent) :
+    ∀ project, Blocked imports failed project → known project := by
+  intro project blocked
+  induction blocked with
+  | restoreFailure failure => exact seeded _ failure
+  | dependencyFailure _ edge parent => exact closed _ _ parent edge
+
+end SharpLsp.RestoreFailureClosure

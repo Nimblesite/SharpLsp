@@ -6,8 +6,14 @@
 import { Position, Range, ThemeColor, ThemeIcon, TreeItemCollapsibleState, Uri } from 'vscode';
 import { CMD_OPEN_SOLUTION } from './constants.js';
 import type * as deps from './dependencies.js';
-import { fileNameOf } from './paths';
+import {
+  projectLoadStateFor,
+  type ProjectLoadState,
+  type SolutionLoadProgress,
+} from './load-progress.js';
+import { fileNameOf, normalizePath } from './paths';
 import * as projectDeps from './project-deps-store.js';
+import { type ProjectSymbolsEntry } from './project-symbols.js';
 import { type SolutionSelection } from './solution.js';
 import {
   type FileSymbol,
@@ -27,40 +33,173 @@ export function buildTree(
   response: WorkspaceSymbolsResponse,
   order: SortOrder,
   nest: boolean,
+  progress?: SolutionLoadProgress,
+  projectSymbolsMap?: ReadonlyMap<string, ProjectSymbolsEntry>,
 ): ExplorerNode[] {
+  // Batch-track all project files in one signal publish to avoid O(N^2) tree rebuilds.
+  projectDeps.ensureAllTracked(response.projects.map((project) => project.path));
+  const node = makeSolutionNode(solutionPath);
+  node.children = response.projects.map((project) =>
+    buildProjectNode(project, order, nest, progress, projectSymbolsMap),
+  );
+  for (const project of node.children) {
+    // Wire the project → solution link so TreeView.reveal can walk a complete
+    // parent chain from any file node up to the root (issue #118).
+    project.parent = node;
+  }
+  return [node];
+}
+
+/**
+ * Progressive tree shown when `sharplsp/loadProgress` names projects before
+ * `sharplsp/workspaceSymbols` returns, so the explorer shows each project with
+ * its own spinner instead of a single solution-wide spinner ([SE-LOADING-FEEDBACK]).
+ */
+export function buildProgressiveTree(
+  solutionPath: string,
+  progress: SolutionLoadProgress,
+): ExplorerNode[] {
+  const node = makeSolutionNode(solutionPath);
+  node.children = [...progress.projects.values()].map((project) =>
+    buildProgressiveProjectNode(project, node),
+  );
+  return [node];
+}
+
+function makeSolutionNode(solutionPath: string): ExplorerNode {
   const name = fileNameOf(solutionPath);
   const node = new ExplorerNode(name, NodeType.Solution, TreeItemCollapsibleState.Expanded);
   node.iconPath = new ThemeIcon('package', new ThemeColor('terminal.ansiGreen'));
   node.sortName = name;
   node.contextValue = 'solution';
   node.projectFilePath = solutionPath;
-  node.children = response.projects.map((project) => buildProjectNode(project, nest));
-  for (const project of node.children) {
-    // Wire the project → solution link so TreeView.reveal can walk a complete
-    // parent chain from any file node up to the root (issue #118).
-    project.parent = node;
-    sortProjectChildren(project, order);
-  }
-  return [node];
+  return node;
 }
 
-function buildProjectNode(project: ProjectNode, nest: boolean): ExplorerNode {
-  const file = fileNameOf(project.path);
-  const label = `${project.name} (${file})`;
-  const node = new ExplorerNode(label, NodeType.Project, TreeItemCollapsibleState.Expanded);
-  node.iconPath = new ThemeIcon('project', new ThemeColor('terminal.ansiCyan'));
+export function buildProgressiveProjectNode(
+  project: ProjectLoadState,
+  parent: ExplorerNode,
+): ExplorerNode {
+  const label = `${project.name} (${fileNameOf(project.path)})`;
+  const node = new ExplorerNode(label, NodeType.Project, TreeItemCollapsibleState.None);
   node.sortName = project.name;
   node.contextValue = 'project';
   node.projectFilePath = project.path;
-  const depFolder = buildDependencyFolder(project.path);
-  const symbols = groupByNamespace(project.symbols, nest);
-  node.children = depFolder !== undefined ? [depFolder, ...symbols] : symbols;
-  // Wire each direct child (namespace nodes, top-level symbols, Dependencies)
-  // back to the project so the reveal parent chain is unbroken (issue #118).
+  node.parent = parent;
+  node.command = {
+    title: 'Open Project File',
+    command: 'vscode.open',
+    arguments: [Uri.file(project.path)],
+  };
+  applyProjectLoadState(node, project);
+  return node;
+}
+
+function buildProjectNode(
+  project: ProjectNode,
+  order: SortOrder,
+  nest: boolean,
+  progress: SolutionLoadProgress | undefined,
+  projectSymbolsMap: ReadonlyMap<string, ProjectSymbolsEntry> | undefined,
+): ExplorerNode {
+  const file = fileNameOf(project.path);
+  const label = `${project.name} (${file})`;
+  const node = new ExplorerNode(label, NodeType.Project, TreeItemCollapsibleState.Collapsed);
+  node.sortName = project.name;
+  node.contextValue = 'project';
+  node.projectFilePath = project.path;
+  applyProjectLoadState(node, projectLoadStateFor(progress, project.path));
+  const entry = resolveProjectSymbolsEntry(project, projectSymbolsMap);
+  populateProjectChildren(node, project.path, entry, order, nest);
+  return node;
+}
+
+/**
+ * Rebuild only one project node's children for its current lazy symbol state
+ * (`undefined` = unloaded collapsed, `'loading'` = `loading~spin` child,
+ * `'loaded'` = sorted namespaces/symbols, `'error'` = error row).
+ */
+export function populateProjectChildren(
+  node: ExplorerNode,
+  projectPath: string,
+  entry: ProjectSymbolsEntry | undefined,
+  order: SortOrder,
+  nest: boolean,
+): void {
+  const depFolder = buildDependencyFolder(projectPath);
+  const prefix = depFolder !== undefined ? [depFolder] : [];
+  node.children = buildProjectChildList(prefix, entry, nest);
+  node.collapsibleState = projectCollapsibleState(entry, node.children.length);
+  if (entry?.kind === 'loaded') sortProjectChildren(node, order);
+  // Wire each direct child back to the project so the reveal parent chain is unbroken (issue #118).
   for (const child of node.children) {
     child.parent = node;
   }
-  return node;
+}
+
+function resolveProjectSymbolsEntry(
+  project: ProjectNode,
+  projectSymbolsMap: ReadonlyMap<string, ProjectSymbolsEntry> | undefined,
+): ProjectSymbolsEntry | undefined {
+  const fromMap = projectSymbolsMap?.get(normalizePath(project.path));
+  if (fromMap !== undefined) return fromMap;
+  return project.symbols.length > 0 ? { kind: 'loaded', symbols: project.symbols } : undefined;
+}
+
+function buildProjectChildList(
+  prefix: readonly ExplorerNode[],
+  entry: ProjectSymbolsEntry | undefined,
+  nest: boolean,
+): ExplorerNode[] {
+  if (entry === undefined) return [...prefix];
+  if (entry.kind === 'loading') return [...prefix, makeFeedbackNode('Loading symbols…')];
+  if (entry.kind === 'error') return [...prefix, makeErrorNode(entry.message)];
+  return [...prefix, ...groupByNamespace([...entry.symbols], nest)];
+}
+
+function projectCollapsibleState(
+  entry: ProjectSymbolsEntry | undefined,
+  childCount: number,
+): TreeItemCollapsibleState {
+  if (entry?.kind !== 'loaded') return TreeItemCollapsibleState.Collapsed;
+  return childCount > 0 ? TreeItemCollapsibleState.Collapsed : TreeItemCollapsibleState.None;
+}
+
+/**
+ * Apply live `loadState` icon and description onto a project row. Returns true
+ * when the visible icon or description actually changed so callers only fire
+ * granular `onDidChangeTreeData(projectNode)` updates ([SE-LOADING-FEEDBACK]).
+ */
+export function applyProjectLoadState(
+  node: ExplorerNode,
+  loadState: ProjectLoadState | undefined,
+): boolean {
+  const prevIcon = node.iconPath instanceof ThemeIcon ? node.iconPath.id : '';
+  const prevDesc = typeof node.description === 'string' ? node.description : '';
+  const { icon, desc } = projectLoadVisual(loadState);
+  if (prevIcon === icon.id && prevDesc === desc) return false;
+  node.iconPath = icon;
+  node.description = desc;
+  return true;
+}
+
+function projectLoadVisual(loadState: ProjectLoadState | undefined): {
+  icon: ThemeIcon;
+  desc: string;
+} {
+  if (loadState === undefined || loadState.phase === 'loaded' || loadState.phase === 'ready') {
+    return { icon: new ThemeIcon('project', new ThemeColor('terminal.ansiCyan')), desc: '' };
+  }
+  if (loadState.phase === 'failed') {
+    return {
+      icon: new ThemeIcon('warning', new ThemeColor('list.warningForeground')),
+      desc: 'load failed',
+    };
+  }
+  return {
+    icon: new ThemeIcon('loading~spin'),
+    desc: loadState.phase === 'restoring' ? 'restoring…' : 'loading…',
+  };
 }
 
 function buildDependencyFolder(projectPath: string): ExplorerNode | undefined {

@@ -159,3 +159,20 @@ let documentSymbols (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: str
             Log.Debug(ex, "[F# DocumentSymbols] failed")
             return []
     }
+
+/// Every file's document symbols in one request, parsed in parallel (bounded by
+/// the processor count). The Solution Explorer asks for a whole solution's F#
+/// files at once, before the compiler loads, so its tree never waits on one
+/// round trip per file behind `workspace/open`. [PERF-PROGRESSIVE-LOAD]
+let documentSymbolsOf (state: FSharpWorkspace.FSharpWorkspaceState) (filePaths: string array) (ct: System.Threading.CancellationToken) =
+    task {
+        let results = Array.zeroCreate<SymbolItem list> filePaths.Length
+        let options = System.Threading.Tasks.ParallelOptions(MaxDegreeOfParallelism = System.Environment.ProcessorCount, CancellationToken = ct)
+        do! System.Threading.Tasks.Parallel.ForEachAsync(
+                seq { 0 .. filePaths.Length - 1 },
+                options,
+                fun index _ -> System.Threading.Tasks.ValueTask(task {
+                    let! symbols = documentSymbols state filePaths[index]
+                    results[index] <- symbols }))
+        return Array.zip filePaths results
+    }

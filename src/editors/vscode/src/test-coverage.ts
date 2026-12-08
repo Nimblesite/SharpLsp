@@ -10,6 +10,7 @@ import * as fs from 'node:fs';
 import { isAbsolutePath, joinPath } from './paths';
 import * as vscode from 'vscode';
 import { info } from './log.js';
+import { coverageDetailsFor, setCoverageDetails } from './test-state.js';
 import { getErrorMessage } from './utils.js';
 import { TypedXmlParser } from './xml-parse.js';
 
@@ -189,18 +190,15 @@ function fileCoverageForClass(
 
   const uri = vscode.Uri.file(resolveDocumentPath(filename, sources));
   const fc = new vscode.FileCoverage(uri, new vscode.TestCoverageCount(covered, lineList.length));
-  coverageDetails.set(uri.toString(), details);
+  setCoverageDetails(uri.toString(), details);
   return fc;
 }
-
-/** Coverage details keyed by file URI string, for loadDetailedCoverage. */
-const coverageDetails = new Map<string, vscode.StatementCoverage[]>();
 
 /** Per-file statement coverage detail for VS Code's loadDetailedCoverage callback. */
 export function loadDetailedCoverage(
   fileCoverage: vscode.FileCoverage,
 ): vscode.FileCoverageDetail[] {
-  return coverageDetails.get(fileCoverage.uri.toString()) ?? [];
+  return coverageDetailsFor(fileCoverage.uri.toString());
 }
 
 /**
@@ -224,7 +222,7 @@ export function mergeCoberturaReports(reports: readonly string[]): vscode.FileCo
     for (const file of parseCoberturaXml(report)) {
       const key = file.uri.toString();
       const lines = hitsByFile.get(key) ?? new Map<number, number>();
-      for (const detail of coverageDetails.get(key) ?? []) {
+      for (const detail of coverageDetailsFor(key)) {
         const at = detail.location;
         const line = at instanceof vscode.Range ? at.start.line : at.line;
         lines.set(line, Math.max(lines.get(line) ?? 0, Number(detail.executed)));
@@ -244,6 +242,6 @@ function mergedFileCoverage(
     .sort(([a], [b]) => a - b)
     .map(([line, hits]) => new vscode.StatementCoverage(hits, new vscode.Position(line, 0)));
   const covered = details.filter((detail) => Number(detail.executed) > 0).length;
-  coverageDetails.set(uri.toString(), details);
+  setCoverageDetails(uri.toString(), details);
   return new vscode.FileCoverage(uri, new vscode.TestCoverageCount(covered, details.length));
 }

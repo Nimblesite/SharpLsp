@@ -45,8 +45,41 @@ pub(crate) fn extract_symbol_name<'a>(node: Node<'a>, source: &[u8]) -> Option<(
         let name = name_node.utf8_text(source).ok()?.to_string();
         return Some((name, name_node));
     }
+    if let Some(name) = fsharp_declaration_name(node) {
+        return Some((name.utf8_text(source).ok()?.to_owned(), name));
+    }
     // field_declaration / event_field_declaration: walk into variable_declarator
     find_variable_declarator_name(node, source)
+}
+
+/// Names the F# grammar places in a declaration's left-hand side or type name.
+fn fsharp_declaration_name(node: Node<'_>) -> Option<Node<'_>> {
+    let mut cursor = node.walk();
+    let mut children = node.named_children(&mut cursor);
+    match node.kind() {
+        "module_defn" => children.find(|child| child.kind() == "identifier"),
+        "function_or_value_defn" => children
+            .find(|child| {
+                matches!(
+                    child.kind(),
+                    "function_declaration_left" | "value_declaration_left"
+                )
+            })
+            .and_then(first_identifier),
+        _ => children
+            .find(|child| child.kind() == "type_name")
+            .and_then(|name| name.child_by_field_name("type_name")),
+    }
+}
+
+/// The first identifier of an F# binding pattern, confined to its declaration.
+fn first_identifier(node: Node<'_>) -> Option<Node<'_>> {
+    if node.kind() == "identifier" {
+        return Some(node);
+    }
+    let mut cursor = node.walk();
+    let mut children = node.named_children(&mut cursor);
+    children.find_map(first_identifier)
 }
 
 /// Walk `variable_declaration > variable_declarator` to find the field name.
@@ -70,16 +103,21 @@ fn find_variable_declarator_name<'a>(node: Node<'a>, source: &[u8]) -> Option<(S
 /// Convert a tree-sitter node to an LSP `DocumentSymbol` if it represents a declaration.
 fn node_to_symbol(node: Node<'_>, source: &[u8]) -> Option<DocumentSymbol> {
     let kind = match node.kind() {
-        "class_declaration" | "record_declaration" => SymbolKind::CLASS,
-        "struct_declaration" => SymbolKind::STRUCT,
-        "interface_declaration" => SymbolKind::INTERFACE,
-        "enum_declaration" => SymbolKind::ENUM,
+        "class_declaration" | "record_declaration" | "anon_type_defn" => SymbolKind::CLASS,
+        "struct_declaration" | "record_type_defn" => SymbolKind::STRUCT,
+        "interface_declaration" | "interface_type_defn" => SymbolKind::INTERFACE,
+        "enum_declaration" | "enum_type_defn" | "union_type_defn" => SymbolKind::ENUM,
         "method_declaration" => SymbolKind::METHOD,
         "constructor_declaration" => SymbolKind::CONSTRUCTOR,
         "property_declaration" => SymbolKind::PROPERTY,
         "field_declaration" => SymbolKind::FIELD,
-        "namespace_declaration" | "file_scoped_namespace_declaration" => SymbolKind::NAMESPACE,
-        "delegate_declaration" => SymbolKind::FUNCTION,
+        "namespace_declaration" | "file_scoped_namespace_declaration" | "namespace" => {
+            SymbolKind::NAMESPACE
+        }
+        "named_module" | "module_defn" => SymbolKind::MODULE,
+        "delegate_declaration" | "delegate_type_defn" | "function_or_value_defn" => {
+            SymbolKind::FUNCTION
+        }
         "event_declaration" | "event_field_declaration" => SymbolKind::EVENT,
         "enum_member_declaration" => SymbolKind::ENUM_MEMBER,
         _ => return None,

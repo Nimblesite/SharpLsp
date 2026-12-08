@@ -55,7 +55,7 @@ import { detectRuntimePlatform } from '../../platform.js';
 import { CONFIG_SECTION } from '../../constants.js';
 import { ACTIVATION_MS, COMMAND_MS, LSP_RESPONSE_MS } from './test-timeouts';
 import { assertDottedName, assertRuns } from './context-menu-kit';
-import { type ExplorerProvider } from './explorer-kit';
+import { expandProjects, type ExplorerProvider } from './explorer-kit';
 import { sharpLspExtension } from './extension-manifest-kit';
 import {
   nodeLabel,
@@ -122,7 +122,13 @@ async function loadUntil(
   await provider.loadSolution(slnPath);
   await provider.refresh();
   await pollUntilResult(
-    async () => findByLabel(provider.getChildren(), label),
+    async () => {
+      const roots = provider.getChildren();
+      const found = findByLabel(roots, label);
+      if (found !== undefined) return found;
+      expandProjects(provider, roots);
+      return findByLabel(provider.getChildren(), label);
+    },
     (node) => node !== undefined,
     timeoutMs,
     1_000,

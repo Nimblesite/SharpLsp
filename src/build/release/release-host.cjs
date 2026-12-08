@@ -130,6 +130,7 @@ async function withReleaseHost(
         expectedCompilerError,
         workspaceFolder,
         capabilities = {},
+        initializationOptions,
     },
     run,
 ) {
@@ -191,6 +192,7 @@ async function withReleaseHost(
             processId: process.pid,
             rootUri: pathToFileURL(workspace).href,
             capabilities,
+            initializationOptions,
         });
         await connection.sendNotification("initialized", {});
         await run({ request, open, change, uri, pid: child.pid });

@@ -196,7 +196,7 @@ The Rust host SHOULD reuse the salsa result when all query inputs match. It MUST
 | Condition | Response |
 |---|---|
 | Position is whitespace or comment | Return `null` (no hover) |
-| Sidecar not ready / loading | Return `null` with `window/showMessage` notification |
+| Sidecar not ready / loading | Promptly return a Markdown hover reading `Loading solution…` while the document's language sidecar is still loading until terminal `ready`/`failed` ([PERF-PROGRESSIVE-LOAD]), returning normal semantic hover once ready |
 | Symbol resolution fails | Return `null` |
 | XML documentation unavailable | Return signature without documentation section |
 | Sidecar crashes during hover | Return `null`, trigger [SHARPLSP-ARCHITECTURE-SIDECARS](SHARPLSP-SPEC.md) recovery |

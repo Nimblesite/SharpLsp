@@ -10,13 +10,10 @@ use lsp_types::{
     Uri,
     request::{
         CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, CallHierarchyPrepare,
-        CodeActionRequest, CodeActionResolveRequest, Completion, DocumentDiagnosticRequest,
-        DocumentSymbolRequest, FoldingRangeRequest, HoverRequest, InlayHintRequest,
-        LinkedEditingRange, PrepareRenameRequest, Request as _, ResolveCompletionItem,
-        SelectionRangeRequest, SemanticTokensFullDeltaRequest, SemanticTokensFullRequest,
-        SemanticTokensRangeRequest, SignatureHelpRequest, TypeHierarchyPrepare,
-        TypeHierarchySubtypes, TypeHierarchySupertypes, WorkspaceDiagnosticRequest,
-        WorkspaceSymbolRequest,
+        CodeActionResolveRequest, DocumentDiagnosticRequest, DocumentSymbolRequest,
+        FoldingRangeRequest, HoverRequest, LinkedEditingRange, PrepareRenameRequest, Request as _,
+        ResolveCompletionItem, SelectionRangeRequest, TypeHierarchyPrepare, TypeHierarchySubtypes,
+        TypeHierarchySupertypes, WorkspaceDiagnosticRequest, WorkspaceSymbolRequest,
     },
 };
 use tracing::{debug, error};
@@ -28,9 +25,8 @@ use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::vfs::Vfs;
 use crate::{
-    call_hierarchy, code_actions, document_symbols, handlers, hierarchy, inlay_hints, nuget, razor,
-    semantic, semantic_tokens, signature_help, solution_load, target_framework, type_hierarchy,
-    workspace_symbol_query,
+    call_hierarchy, code_actions, document_symbols, handlers, hierarchy, nuget, razor, semantic,
+    solution_load, target_framework, type_hierarchy, workspace_symbol_query,
 };
 
 mod custom;
@@ -54,6 +50,8 @@ pub(crate) struct RequestContext<'a> {
     pub(crate) csharp: Option<&'a Arc<SidecarManager>>,
     /// The F# sidecar, when F# is enabled.
     pub(crate) fsharp: Option<&'a Arc<SidecarManager>>,
+    /// The Solution Explorer's worker. [PERF-PROGRESSIVE-LOAD]
+    pub(crate) explorer: &'a crate::workspace_symbols::Worker,
 }
 
 /// A route's answer, or the request handed back for the next route.
@@ -70,10 +68,6 @@ pub(crate) fn answer(req: Request, ctx: RequestContext<'_>) -> Result<()> {
 /// Dispatch an incoming LSP request to the appropriate handler.
 fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
     let (runtime, sender) = (ctx.runtime, &ctx.connection.sender);
-    // `MSBuild` code actions answer from their own task. [PKG-VULN-FIX]
-    if nuget::vulnerability::spawn_msbuild_actions(&req, runtime, sender) {
-        return Ok(());
-    }
     // Fix all waits on the user, so it answers from its own task. [FIXALL-LSP]
     let sidecars = [ctx.csharp, ctx.fsharp];
     if code_actions::command::dispatch(&req, runtime, sidecars, ctx.vfs, sender) {
@@ -84,6 +78,9 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
         return Ok(());
     }
     if nuget::vulnerability::command::dispatch(&req, runtime, sidecars, sender) {
+        return Ok(());
+    }
+    if ctx.explorer.take(&req) {
         return Ok(());
     }
     let (id, method) = (req.id.clone(), req.method.clone());
@@ -118,8 +115,8 @@ fn route(req: Request, ctx: RequestContext<'_>) -> Result<serde_json::Value> {
 }
 
 /// Syntax-only (tree-sitter, Rust) for C#; documentSymbol for F# is
-/// deliberately served by the sidecar's FCS items (richer symbol data than a
-/// syntax tree can give). The other syntax features — foldingRange,
+/// served by the sidecar's richer FCS items once its workspace is ready.
+/// During loading, Rust supplies the outline. The other syntax features — foldingRange,
 /// selectionRange, linkedEditingRange — run on the F# tree-sitter grammar for
 /// both languages. Razor has no grammar, so the C# sidecar answers every one
 /// of its syntax requests, selection ranges chained out to the whole document.
@@ -140,6 +137,9 @@ fn syntax_route(
     let razor = request_lang(&req) == Some(LangId::Razor);
     Ok(match req.method.as_str() {
         DocumentSymbolRequest::METHOD => match request_lang(&req) {
+            Some(LangId::FSharp) if sidecar.is_some_and(|engine| engine.loading_workspace()) => {
+                handlers::handle_document_symbols(req, vfs, parsers, trees)
+            }
             Some(LangId::FSharp | LangId::Razor) => {
                 document_symbols::handle_via_sidecar(req, runtime, sidecar)
             }
@@ -163,8 +163,8 @@ fn syntax_route(
     })
 }
 
-/// Completion, tokens, hints, signatures, rename and code actions: the
-/// document's own compiler answers. No formatting route: `CSharpier` and
+/// Item resolves, rename preparation and code actions use the document's own
+/// compiler. No formatting route: `CSharpier` and
 /// Fantomas own it (`docs/designs/FORMATTING.md`).
 fn semantic_route(
     req: Request,
@@ -173,31 +173,13 @@ fn semantic_route(
 ) -> Routed {
     let RequestContext { vfs, runtime, .. } = ctx;
     Ok(match req.method.as_str() {
-        Completion::METHOD => {
-            if serde_json::from_value(req.params.clone())
-                .is_ok_and(|params| razor::is_markup_trigger_outside_razor(&params))
-            {
-                Ok(serde_json::Value::Null)
-            } else {
-                semantic::completion::handle_completion(req, runtime, sidecar, vfs)
-            }
-        }
         ResolveCompletionItem::METHOD => {
             semantic::completion::handle_completion_resolve(req, runtime, sidecar)
         }
-        SemanticTokensFullRequest::METHOD => semantic_tokens::handle_full(req, runtime, sidecar),
-        SemanticTokensRangeRequest::METHOD => semantic_tokens::handle_range(req, runtime, sidecar),
-        SemanticTokensFullDeltaRequest::METHOD => {
-            semantic_tokens::handle_delta(req, runtime, sidecar)
-        }
-        InlayHintRequest::METHOD => inlay_hints::handle_inlay_hint(req, runtime, sidecar, vfs),
-        // [SHARPLSP-FEATURES-INTELLIGENCE]
-        SignatureHelpRequest::METHOD => signature_help::handle(req, runtime, sidecar),
         // [RENAME-PREPARE], [RENAME-APPLY], [RENAME-CROSSLANGUAGE]
         PrepareRenameRequest::METHOD => {
             semantic::rename::handle_prepare_rename(req, runtime, sidecar)
         }
-        CodeActionRequest::METHOD => code_actions::handle_code_action(req, runtime, sidecar),
         CodeActionResolveRequest::METHOD => {
             code_actions::handle_code_action_resolve(req, runtime, sidecar, vfs)
         }

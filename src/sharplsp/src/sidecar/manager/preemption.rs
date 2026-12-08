@@ -11,6 +11,10 @@
 //! every request preempts it except the host's own polling and the walk itself.
 //! A held file read in a warm-up must never stall a solution switch or a
 //! diagnostic pull (#513).
+//!
+//! The explorer read-ahead before a load is speculative too: every request
+//! that waits on the load preempts it, so a held file read in the read-ahead
+//! never stalls a solution switch. [PERF-PROGRESSIVE-LOAD]
 //! Implements [SHARPLSP-FEATURES-CODE-LENS] and [SHARPLSP-FEATURES-WARM-UP].
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -18,13 +22,18 @@ use std::sync::{Mutex, PoisonError};
 use lspkit_server::CancellationToken;
 use tracing::debug;
 
+use super::recovery::workspace_independent;
 use super::warm_up::WARM_UP;
+
+/// The explorer read-ahead's registration: its requests carry other methods.
+pub(crate) const READ_AHEAD: &str = "explorer/readAhead";
 
 /// Requests nobody waits on, which interactive `textDocument/*` requests
 /// preempt (#504, #513, #681).
 const BACKGROUND: &[&str] = &[
     "textDocument/codeLens",
     WARM_UP,
+    READ_AHEAD,
     "workspace/diagnostics",
     "workspace/diagnostics/project",
 ];
@@ -57,9 +66,12 @@ const PREEMPTS_DIAGNOSTICS: &[&str] = &[
 const POLLING: &[&str] = &["workspace/diagnostics/documents"];
 
 /// Whether `method` preempts the background request `background`.
-fn preempts(method: &str, background: &str) -> bool {
+pub(super) fn preempts(method: &str, background: &str) -> bool {
+    let speculative = [WARM_UP, READ_AHEAD].contains(&method) || POLLING.contains(&method);
     if background == WARM_UP {
-        method != WARM_UP && !POLLING.contains(&method)
+        !speculative
+    } else if background == READ_AHEAD {
+        !speculative && !workspace_independent(method)
     } else if DIAGNOSTICS.contains(&background) {
         PREEMPTS_DIAGNOSTICS.contains(&method)
     } else {
@@ -148,5 +160,28 @@ impl Drop for Background<'_> {
         let id = self.id;
         self.owner
             .with_running(|running| running.retain(|(each, _, _)| *each != id));
+    }
+}
+
+tokio::task_local! {
+    /// The running explorer read-ahead's token: every request it makes yields
+    /// with it, whatever method each carries.
+    static READ_AHEAD_TOKEN: CancellationToken;
+}
+
+/// The read-ahead token of the task asking, if it is a read-ahead.
+pub(super) fn read_ahead_token() -> Option<CancellationToken> {
+    READ_AHEAD_TOKEN.try_with(CancellationToken::clone).ok()
+}
+
+impl super::SidecarManager {
+    /// Run `work` as the explorer read-ahead: background work that every
+    /// request waiting on the load preempts. [PERF-PROGRESSIVE-LOAD]
+    pub(crate) async fn read_ahead<T>(&self, work: impl Future<Output = T>) -> T {
+        let registration = self.preemption.begin(READ_AHEAD, None);
+        let token = registration
+            .as_ref()
+            .map_or_else(CancellationToken::new, |work| work.token.clone());
+        READ_AHEAD_TOKEN.scope(token, work).await
     }
 }

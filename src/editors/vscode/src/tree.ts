@@ -1,65 +1,66 @@
-/** Implements [SE-TREE], [SE-TREE-NAMESPACE-NEST], [SE-SORT], [SE-HOVER], and [SE-CONTEXT-MENUS]. */
-import { fileNameOf } from './paths';
-import {
-  buildTree,
-  buildSolutionChoiceNode,
-  makeErrorNode,
-  makeFeedbackNode,
-} from './tree-build.js';
-import { type ExplorerNode, NodeType } from './tree-nodes.js';
+/**
+ * Thin VS Code `TreeDataProvider` adapter over centralized explorer Signals
+ * ([SE-TREE], [SE-TREE-NAMESPACE-NEST], [SE-SORT], [SE-HOVER],
+ * [SE-LOADING-FEEDBACK], [SE-CONTEXT-MENUS], [VSCODE-REACTIVITY-STATE]).
+ */
 import {
   type CancellationToken,
   commands,
+  type Disposable,
   type Event,
   EventEmitter,
   type Hover,
   MarkdownString,
   Position,
   type ProviderResult,
-  type TreeItem,
   type TreeDataProvider,
+  type TreeItem,
   Uri,
 } from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
+import {
+  explorerInvalidation,
+  explorerTree,
+  findFirstNodeForUri,
+  mountExplorerDerivation,
+} from './explorer-state.js';
 import * as log from './log.js';
-import * as projectDeps from './project-deps-store.js';
-import { buildNonSymbolTooltip } from './tree-tooltip.js';
+import { effect } from './signals.js';
 import { type SolutionSelection } from './solution.js';
 import * as state from './state.js';
+import { type ExplorerNode, NodeType } from './tree-nodes.js';
+import { buildNonSymbolTooltip } from './tree-tooltip.js';
 
-// ── Tree data provider ───────────────────────────────────────────
-
-export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode> {
+export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode>, Disposable {
   private readonly onDidChangeEmitter = new EventEmitter<ExplorerNode | undefined>();
   public readonly onDidChangeTreeData: Event<ExplorerNode | undefined> =
     this.onDidChangeEmitter.event;
 
-  private roots: ExplorerNode[] = [];
+  private readonly stopDerivation: () => void;
+  private readonly stopUpdates: () => void;
+  private stopSortContext: (() => void) | undefined;
+  private disposed = false;
 
   constructor() {
-    state.symbolsState.subscribe(() => {
-      this.rebuildTree();
+    this.stopDerivation = mountExplorerDerivation();
+    this.stopUpdates = explorerInvalidation.subscribe((invalidation) => {
+      if (this.disposed) return;
+      if (invalidation.kind === 'all') {
+        this.onDidChangeEmitter.fire(undefined);
+        return;
+      }
+      for (const node of invalidation.nodes) {
+        this.onDidChangeEmitter.fire(node);
+      }
     });
-    state.sortOrder.subscribe(() => {
-      this.rebuildTree();
-    });
-    state.nestNamespaces.subscribe(() => {
-      this.rebuildTree();
-    });
-    state.loadPhase.subscribe(() => {
-      this.rebuildTree();
-    });
-    projectDeps.projectDependencies.subscribe(() => {
-      this.rebuildTree();
-    });
-    log.traceInfo('SolutionExplorerProvider: reactive subscriptions active');
+    log.traceInfo('SolutionExplorerProvider: reactive adapter active');
   }
 
-  /** Set initial context key for sort order toolbar icon. */
+  /** Keep the sort order toolbar context key reactively synced to `state.sortOrder`. */
   public initSortContext(): void {
-    void commands.executeCommand('setContext', 'sharplsp.sortOrder', state.sortOrder.value);
-    state.sortOrder.subscribe((order) => {
-      void commands.executeCommand('setContext', 'sharplsp.sortOrder', order);
+    this.stopSortContext?.();
+    this.stopSortContext = effect(() => {
+      void commands.executeCommand('setContext', 'sharplsp.sortOrder', state.sortOrder.value);
     });
   }
 
@@ -89,10 +90,9 @@ export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode> 
     await state.refresh();
   }
 
-  /** Show discovered solutions as clickable items before one is loaded. */
+  /** Show discovered solutions as clickable items via centralized signal state. */
   public showSolutionPicker(solutions: readonly SolutionSelection[]): void {
-    this.roots = solutions.map((sol) => buildSolutionChoiceNode(sol));
-    this.onDidChangeEmitter.fire(undefined);
+    state.solutionChoices.value = solutions;
   }
 
   public getTreeItem(element: ExplorerNode): TreeItem {
@@ -100,7 +100,16 @@ export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode> 
   }
 
   public getChildren(element?: ExplorerNode): ProviderResult<ExplorerNode[]> {
-    if (element === undefined) return this.roots;
+    if (element === undefined) return [...explorerTree.peek().roots];
+    const symbols = state.symbolsState.peek();
+    if (
+      element.nodeType === NodeType.Project &&
+      element.projectFilePath !== undefined &&
+      symbols.kind === 'loaded' &&
+      state.needsProjectSymbolsLoad(element.projectFilePath, symbols.response)
+    ) {
+      void state.loadProjectSymbols(element.projectFilePath);
+    }
     return element.children;
   }
 
@@ -119,7 +128,7 @@ export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode> 
    * `undefined` when the file contributes no symbols. [SE-ACTIVE-EDITOR-SYNC]
    */
   public findNodeForUri(uri: string): ExplorerNode | undefined {
-    return findFirstNodeForUri(this.roots, uri);
+    return findFirstNodeForUri(explorerTree.peek().roots, uri);
   }
 
   /** Resolve tooltip via LSP hover for symbols, instant for non-symbols. */
@@ -133,54 +142,15 @@ export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode> 
     return item;
   }
 
-  private rebuildTree(): void {
-    this.roots = currentRoots();
-    this.onDidChangeEmitter.fire(undefined);
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.stopUpdates();
+    this.stopDerivation();
+    this.stopSortContext?.();
+    this.stopSortContext = undefined;
+    this.onDidChangeEmitter.dispose();
   }
-}
-
-/**
- * The tree the shared state currently calls for. [SE-LOADING-FEEDBACK]: while
- * solutions are being discovered or one is loading, a spinner node replaces
- * whatever the tree held — an empty tree reads as "broken", a stale tree reads
- * as "done".
- */
-function currentRoots(): ExplorerNode[] {
-  const phase = state.loadPhase.value;
-  if (phase.kind !== 'idle') {
-    const message =
-      phase.kind === 'discovering'
-        ? 'Searching for solutions…'
-        : `Loading ${fileNameOf(phase.solutionPath)}…`;
-    log.traceInfo(`Tree feedback: ${message}`);
-    return [makeFeedbackNode(message)];
-  }
-  const symbols = state.symbolsState.value;
-  const solution = state.solutionPath.value;
-  if (symbols.kind === 'error') {
-    log.traceInfo(`Tree error: ${symbols.message}`);
-    return [makeErrorNode(symbols.message)];
-  }
-  if (symbols.kind === 'empty' || solution === undefined) return [];
-  const order = state.sortOrder.value;
-  const nest = state.nestNamespaces.value;
-  log.traceInfo(
-    `Rebuilding tree: ${String(symbols.response.projects.length)} projects, sort=${order}, nest=${String(nest)}`,
-  );
-  return buildTree(solution, symbols.response, order, nest);
-}
-
-/** Depth-first search for the first node whose `symbolUri` matches `uri`. */
-function findFirstNodeForUri(
-  nodes: readonly ExplorerNode[],
-  uri: string,
-): ExplorerNode | undefined {
-  for (const node of nodes) {
-    if (node.symbolUri === uri) return node;
-    const found = findFirstNodeForUri(node.children, uri);
-    if (found !== undefined) return found;
-  }
-  return undefined;
 }
 
 const SYMBOL_NODE_TYPES = new Set<string>([NodeType.Symbol, NodeType.Namespace]);
@@ -188,17 +158,13 @@ const SYMBOL_NODE_TYPES = new Set<string>([NodeType.Symbol, NodeType.Namespace])
 /** Resolve a tree node's tooltip via the same LSP hover used in the editor. */
 async function resolveSymbolTooltip(node: ExplorerNode): Promise<MarkdownString | undefined> {
   if (!SYMBOL_NODE_TYPES.has(node.nodeType)) return undefined;
-  if (node.symbolUri === undefined || node.symbolPosition === undefined) {
-    return undefined;
-  }
+  if (node.symbolUri === undefined || node.symbolPosition === undefined) return undefined;
 
   try {
     const uri = Uri.parse(node.symbolUri);
     const pos = new Position(node.symbolPosition.line, node.symbolPosition.character);
     const hovers = await commands.executeCommand<Hover[]>('vscode.executeHoverProvider', uri, pos);
-    if (hovers.length === 0) return undefined;
-
-    return hoverToMarkdown(hovers);
+    return hovers.length === 0 ? undefined : hoverToMarkdown(hovers);
   } catch (err) {
     log.traceInfo(`Tree hover failed: ${String(err)}`);
     return undefined;
@@ -217,6 +183,5 @@ function hoverToMarkdown(hovers: Hover[]): MarkdownString | undefined {
       }
     }
   }
-  if (parts.length === 0) return undefined;
-  return new MarkdownString(parts.join('\n\n---\n\n'));
+  return parts.length > 0 ? new MarkdownString(parts.join('\n\n')) : undefined;
 }

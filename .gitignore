@@ -145,3 +145,6 @@ deslop-*.log
 # Profiler output; `profiler.output_directory` in src/sharplsp/src/config.rs.
 .sharplsp/profiles/
 
+
+# Lean build output
+src/proofs/.lake/

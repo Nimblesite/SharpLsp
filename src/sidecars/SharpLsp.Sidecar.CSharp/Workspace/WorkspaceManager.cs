@@ -37,6 +37,7 @@ internal sealed partial class WorkspaceManager : IDisposable
     private MSBuildWorkspace? _workspace;
     private WorkspaceEventRegistration? _workspaceFailedRegistration;
     private Solution? _solution;
+    private IReadOnlyDictionary<string, string>? _restoreFailures;
 
     /// <summary>No project is loaded: each loose document that arrives loads as its own app.</summary>
     private bool _isProjectless;
@@ -375,7 +376,19 @@ internal sealed partial class WorkspaceManager : IDisposable
 
         await ResetProjectlessStateAsync(ct).ConfigureAwait(false);
 
-        if (AutoRestoreOnOpen)
+        IReadOnlyDictionary<string, string>? failures = null;
+        if (AutoRestoreOnOpen && SolutionFileReader.IsSolutionFile(target))
+        {
+            var restored = await WorkspaceRestore
+                .RestoreSolutionAsync(target, standalone, ct)
+                .ConfigureAwait(false);
+            if (restored.IsError)
+            {
+                return VoidResult.Failure(!restored ?? "Could not restore the solution.");
+            }
+            failures = +restored;
+        }
+        else if (AutoRestoreOnOpen)
         {
             var restored = await RestoreOwnedAsync(target, standalone, ct).ConfigureAwait(false);
             if (restored.IsError)
@@ -402,7 +415,7 @@ internal sealed partial class WorkspaceManager : IDisposable
         try
         {
             loaded = await RoslynProjectLoading
-                .LoadDiscoveredAsync(nextWorkspace, target, standalone, ct)
+                .LoadDiscoveredAsync(nextWorkspace, target, standalone, failures, ct)
                 .ConfigureAwait(false);
         }
         catch
@@ -423,6 +436,7 @@ internal sealed partial class WorkspaceManager : IDisposable
             previousFailedRegistration = _workspaceFailedRegistration;
             _workspace = nextWorkspace;
             _workspaceFailedRegistration = nextFailedRegistration;
+            _restoreFailures = failures;
             _solution = AddCrossLanguageMetadataReferences(loaded);
             _codeActionResolver.ClearPendingActions();
             _razorActions = [];
@@ -457,7 +471,7 @@ internal sealed partial class WorkspaceManager : IDisposable
         CancellationToken ct
     )
     {
-        return SolutionFileReader.IsSolutionFile(target) || standalone.Length is 0
+        return standalone.Length is 0
             ? await WorkspaceRestore.EnsureTargetAsync(target, ct).ConfigureAwait(false)
             : await WorkspaceRestore.EnsureProjectsAsync(standalone, ct).ConfigureAwait(false);
     }

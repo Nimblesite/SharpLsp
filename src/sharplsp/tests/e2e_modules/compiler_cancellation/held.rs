@@ -17,6 +17,12 @@ use unix as native;
 use windows as native;
 
 /// Own the native resource and release it automatically if a broken server waits for it.
+/// How long a read stays held when a failing test never releases it. Every
+/// passing test releases explicitly, so this only bounds a hang; it must outlast
+/// the slowest legitimate sequence on a loaded machine, or the guard itself
+/// releases the read mid-test and reads as old I/O being awaited.
+const HANG_GUARD: Duration = Duration::from_secs(60);
+
 pub struct Barrier {
     release: Option<mpsc::Sender<()>>,
     ready: mpsc::Receiver<()>,
@@ -60,9 +66,7 @@ impl Barrier {
             seen.store(true, Ordering::SeqCst);
             held.store(true, Ordering::SeqCst);
             signal.send(()).map_err(io::Error::other)?;
-            receive
-                .recv_timeout(Duration::from_secs(20))
-                .unwrap_or_default();
+            receive.recv_timeout(HANG_GUARD).unwrap_or_default();
             held.store(false, Ordering::SeqCst);
             reader.release()
         })

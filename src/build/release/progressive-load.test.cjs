@@ -14,6 +14,7 @@ async function runScenario(context, unrelated) {
         files: fixtureFiles(unrelated),
         entry: "Selected/Selected.fsproj",
         prepare: (root) => prepareFixture(root, evidence),
+        initializationOptions: { solutionPicker: true },
     };
     try {
         await withReleaseHost(options, (client) =>

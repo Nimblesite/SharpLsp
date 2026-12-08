@@ -16,7 +16,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { findEntryProject, findProjectFile } from '../../debug.js';
-import { configureDotnet, currentDotnetExecutable } from '../../dotnet-process.js';
+import { dotnetPath } from '../../state.js';
 import { runExecutable, runTask } from '../../launch-run.js';
 import type { FileBasedTarget, ScriptTarget } from '../../launch-resolver.js';
 import { binaryNameOf, exeName, exeSuffixFor } from '../../platform.js';
@@ -415,10 +415,10 @@ suite('Run and debug: script targets [DEBUG-FEATURES-LAUNCH-SCRIPT]', () => {
   test('a script run task names the dotnet CLI whatever SDK path was resolved', () => {
     const fsx: ScriptTarget = { kind: 'script', runner: 'fsi', file: fsxFile, cwd: scriptDir };
     const app: FileBasedTarget = { kind: 'fileBasedApp', file: fileBasedApp, cwd: appDir };
-    const previous = currentDotnetExecutable();
+    const previous = dotnetPath.peek();
     try {
       for (const sdk of RESOLVED_SDKS) {
-        configureDotnet(sdk);
+        dotnetPath.value = sdk;
         for (const target of [fsx, app]) {
           const why = `${target.kind} under '${sdk}'`;
           assert.strictEqual(runExecutable(target), sdk, `${why}: runs the resolved SDK`);
@@ -428,7 +428,7 @@ suite('Run and debug: script targets [DEBUG-FEATURES-LAUNCH-SCRIPT]', () => {
         }
       }
     } finally {
-      configureDotnet(previous);
+      dotnetPath.value = previous;
     }
     // Not vacuous: the CLI must be named by its OWN name, never by a path that
     // merely ends in it, and never by the third-party .csx runner.

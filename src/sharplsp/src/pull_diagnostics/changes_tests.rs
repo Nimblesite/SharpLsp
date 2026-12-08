@@ -8,6 +8,9 @@ use serde_json::json;
 #[path = "changes_rescan_tests.rs"]
 mod rescan;
 
+#[path = "changes_gate_tests.rs"]
+mod gate;
+
 #[expect(
     clippy::panic_in_result_fn,
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
@@ -51,6 +54,13 @@ mod contract {
     /// A pull-mode connection's diagnostics session over `compiler`.
     fn pull_session(runtime: &tokio::runtime::Runtime, compiler: &Fake) -> Result<()> {
         pull_session_over(runtime, [Some(&compiler.manager), None])
+    }
+
+    /// A pull connection whose compiler initially holds no project documents.
+    fn empty_compiler(runtime: &tokio::runtime::Runtime) -> Result<Fake> {
+        let compiler = Fake::connect(runtime, answering(empty()));
+        pull_session(runtime, &compiler)?;
+        Ok(compiler)
     }
 
     /// A pull-mode connection's diagnostics session over both compilers.
@@ -187,9 +197,28 @@ mod contract {
         }
         compiler.manager.set_document_source(&vfs);
         let workspace = dir.path().join("W.sln").to_string_lossy().into_owned();
+        let (sender, notifications) = crossbeam_channel::unbounded();
+        crate::pull_diagnostics::events::start(
+            [None, Some(&compiler.manager)],
+            &runtime,
+            &sender,
+            &vfs,
+        );
         select_and_open(&runtime, &compiler, &workspace)?;
+        let _initial_ready = notifications.recv_timeout(Duration::from_secs(5))?;
         let mark = compiler.mark()?;
-        apply(&runtime, &compiler, &vfs, &rescan())?;
+        let sidecars = [Some(&compiler.manager), None];
+        runtime.block_on(apply_batch(&rescan(), sidecars, &vfs, &sender))?;
+        let Message::Notification(progress) = notifications.recv_timeout(Duration::from_secs(5))?
+        else {
+            anyhow::bail!("a watcher reopen must emit a progress notification")
+        };
+        assert_eq!(progress.method, crate::load_progress::METHOD);
+        assert_eq!(
+            progress.params,
+            json!({"language": "csharp", "phase": "ready", "solutionPath": workspace}),
+            "a watcher reopen settles the editor's progress"
+        );
 
         let replayed = compiler.replayed(mark)?;
         assert_eq!(
@@ -227,8 +256,13 @@ mod contract {
         let mut configuration = Configuration::new(dir.path().to_path_buf());
         configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"app/A.sln"}}}))?;
         let (client, _receiver) = crossbeam_channel::unbounded();
-        let mut choice =
-            SolutionChoice::new(Some(dir.path()), &configuration.config()?, &client, true);
+        let mut choice = SolutionChoice::new(
+            Some(dir.path()),
+            None,
+            &configuration.config()?,
+            &client,
+            true,
+        );
         let first = choice
             .target()
             .context("solution A")?
@@ -238,7 +272,12 @@ mod contract {
 
         configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"app/B.sln"}}}))?;
         let vfs = Arc::new(Vfs::new());
-        choice.settings_changed(&configuration, Some(&compiler.manager), &vfs, &runtime);
+        choice.settings_changed(
+            &configuration,
+            [Some(&compiler.manager), None],
+            &vfs,
+            &runtime,
+        );
         let second = choice
             .target()
             .context("solution B")?
@@ -429,9 +468,10 @@ mod contract {
     #[test]
     fn a_pick_finishing_after_a_policy_change_keeps_the_live_policy() -> Result<()> {
         let runtime = tokio::runtime::Runtime::new()?;
-        let compiler = Fake::connect(&runtime, answering(empty()));
-        pull_session(&runtime, &compiler)?;
-        for live in [false, true, false] {
+        let compiler = empty_compiler(&runtime)?;
+        for (index, live) in [false, true, false].into_iter().enumerate() {
+            let target = format!("/w/Picked{index}.sln");
+            let generation = state::select_workspace_with_generation(&target)?;
             let captured = state::configuration()?;
             let changed = DiagnosticsConfig {
                 auto_restore_on_open: live,
@@ -444,12 +484,9 @@ mod contract {
             let picked = Arc::clone(&compiler.manager);
             let vfs = Arc::new(Vfs::new());
             runtime.block_on(crate::solution_load::open_solution(
-                picked,
-                "/w/Picked.sln",
-                sender,
-                vfs,
+                picked, &target, generation, None, sender, vfs,
             ));
-            assert_eq!(compiler.opened(mark)?, ["/w/Picked.sln"], "the pick opens");
+            assert_eq!(compiler.opened(mark)?, [target], "the pick opens");
             let configured = compiler.since(mark, "diagnostics/configure")?;
             let (analyzers, _, restores, _, _) =
                 rmp_serde::from_slice::<(bool, bool, bool, u64, Vec<String>)>(
@@ -458,6 +495,120 @@ mod contract {
             assert_eq!(restores, live, "the compiler keeps the live restore policy");
             assert_eq!(analyzers, live, "and the live analyzer policy");
         }
+        Ok(())
+    }
+
+    /// A slow read-ahead can finish after the next pick already opened its compiler.
+    /// Releasing it cannot install the old workspace. [PERF-PROGRESSIVE-LOAD]
+    #[test]
+    fn a_superseded_pick_cannot_reopen_its_compiler() -> Result<()> {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let compiler = empty_compiler(&runtime)?;
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let vfs = Arc::new(Vfs::new());
+        let mark = compiler.mark()?;
+        let older = state::select_workspace_with_generation("/w/Older.sln")?;
+        let latest = state::select_workspace_with_generation("/w/Latest.sln")?;
+        let open = |target, generation| {
+            runtime.block_on(crate::solution_load::open_solution(
+                Arc::clone(&compiler.manager),
+                target,
+                generation,
+                None,
+                sender.clone(),
+                Arc::clone(&vfs),
+            ));
+        };
+        open("/w/Latest.sln", latest);
+        open("/w/Older.sln", older);
+        assert_eq!(compiler.opened(mark)?, ["/w/Latest.sln"]);
+        assert_eq!(state::workspace()?.as_deref(), Some("/w/Latest.sln"));
+        Ok(())
+    }
+
+    /// Re-picking an unchanged solution in the same generation is a no-op,
+    /// while a restore-policy toggle or an `A -> B -> A` return visit reopens.
+    #[test]
+    fn held_solution_skips_same_generation_but_reopens_on_policy_or_round_trip() -> Result<()> {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let compiler = empty_compiler(&runtime)?;
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let vfs = Arc::new(Vfs::new());
+        let target = "/w/Held.sln";
+        let g1 = state::select_workspace_with_generation(target)?;
+        let open = |generation| {
+            runtime.block_on(crate::solution_load::open_solution(
+                Arc::clone(&compiler.manager),
+                target,
+                generation,
+                None,
+                sender.clone(),
+                Arc::clone(&vfs),
+            ));
+        };
+        let mark = compiler.mark()?;
+        open(g1);
+        assert_eq!(compiler.opened(mark)?.len(), 1, "initial open runs once");
+        let after_first = compiler.mark()?;
+        open(g1);
+        assert!(
+            compiler.opened(after_first)?.is_empty(),
+            "same generation and restore policy skips redundant reload"
+        );
+        let current = state::configuration()?;
+        state::configure(&DiagnosticsConfig {
+            auto_restore_on_open: !current.auto_restore_on_open,
+            ..current
+        })?;
+        open(g1);
+        assert_eq!(
+            compiler.opened(after_first)?.len(),
+            1,
+            "restore policy toggle must reopen even in the same generation"
+        );
+        let after_policy = compiler.mark()?;
+        let _other = state::select_workspace_with_generation("/w/Other.sln")?;
+        let g3 = state::select_workspace_with_generation(target)?;
+        open(g3);
+        assert_eq!(
+            compiler.opened(after_policy)?.len(),
+            1,
+            "returning to a solution after switching away advances generation and reopens"
+        );
+        Ok(())
+    }
+
+    /// The editor's pick of the solution the host already selected at startup
+    /// keeps the selection's generation, so the opens it spawned stay current and
+    /// nothing is invalidated; a different pick, then a return, each move it on.
+    /// [PERF-PROGRESSIVE-LOAD]
+    #[test]
+    fn picking_the_selected_solution_again_keeps_its_generation() -> Result<()> {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let _compiler = empty_compiler(&runtime)?;
+        let first = state::select_workspace_with_generation("/w/Same.sln")?;
+        let again = state::select_workspace_with_generation("/w/Same.sln")?;
+        assert_eq!(
+            again, first,
+            "re-picking the selected solution keeps its generation"
+        );
+        assert!(
+            state::is_current_workspace(first),
+            "its startup opens stay current"
+        );
+        let other = state::select_workspace_with_generation("/w/Other.sln")?;
+        assert_ne!(other, first, "another solution moves the generation on");
+        assert!(
+            !state::is_current_workspace(first),
+            "and supersedes the old opens"
+        );
+        let back = state::select_workspace_with_generation("/w/Same.sln")?;
+        assert_ne!(
+            back, first,
+            "returning is a new selection, never the old one"
+        );
+        assert_ne!(back, other);
+        assert_eq!(state::workspace()?.as_deref(), Some("/w/Same.sln"));
         Ok(())
     }
 

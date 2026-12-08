@@ -1,5 +1,10 @@
+using System.Text.Json;
 using Serilog;
 using SharpLsp.Sidecar.Common.Solutions;
+using RestoreFailures = Outcome.Result<
+    System.Collections.Generic.IReadOnlyDictionary<string, string>,
+    string
+>;
 using RestoreResult = Outcome.Result<Outcome.Unit, string>;
 
 namespace SharpLsp.Sidecar.Common;
@@ -10,21 +15,55 @@ public static class WorkspaceRestore
     /// <summary>Restore the C# projects in an explicitly selected SDK project or solution.</summary>
     public static async Task<RestoreResult> EnsureTargetAsync(string target, CancellationToken ct)
     {
-        if (!SolutionFileReader.IsSolutionFile(target))
-        {
-            return await EnsureProjectsAsync([target], ct).ConfigureAwait(false);
-        }
-        var read = await SolutionFileReader.ReadAsync(target, ct).ConfigureAwait(false);
-        return read.IsError
-            ? RestoreResult.Failure(!read ?? "Could not read the selected solution.")
-            : await EnsureProjectsAsync(CSharpProjects(+read), ct).ConfigureAwait(false);
+        return SolutionFileReader.IsSolutionFile(target)
+            ? RequireAll(await RestoreSolutionAsync(target, [], ct).ConfigureAwait(false))
+            : await EnsureProjectsAsync([target], ct).ConfigureAwait(false);
     }
 
-    private static IEnumerable<string> CSharpProjects(SolutionFileModel solution)
+    /// <summary>Restore a Roslyn solution and identify only the projects blocked by failed restores.</summary>
+    public static async Task<RestoreFailures> RestoreSolutionAsync(
+        string target,
+        IReadOnlyList<string> discovered,
+        CancellationToken ct
+    )
     {
-        return solution
-            .Projects.Where(project => NativePaths.HasExtension(project.Path, ".csproj"))
-            .Select(project => project.Path);
+        var read = await SolutionFileReader.ReadAsync(target, ct).ConfigureAwait(false);
+        if (read.IsError)
+        {
+            return RestoreFailures.Failure(!read ?? "Could not read the selected solution.");
+        }
+        var roots = (+read)
+            .Projects.Select(project => project.Path)
+            .Where(path =>
+                NativePaths.HasExtension(path, ".csproj")
+                || NativePaths.HasExtension(path, ".vbproj")
+            )
+            .ToArray();
+        var outcomes = await RestoreOutcomesAsync(roots, ct).ConfigureAwait(false);
+        return outcomes.Match(
+            failures => WithDiscoveredFailures(roots, discovered, failures),
+            RestoreFailures.Failure
+        );
+    }
+
+    private static RestoreFailures WithDiscoveredFailures(
+        string[] roots,
+        IReadOnlyList<string> discovered,
+        IReadOnlyDictionary<string, string> failures
+    )
+    {
+        if (roots.Length > 0 && roots.All(failures.ContainsKey))
+        {
+            return RestoreFailures.Failure(failures.Values.First());
+        }
+        if (discovered.Count is 0 || failures.Count is 0)
+        {
+            return new RestoreFailures.Ok<IReadOnlyDictionary<string, string>, string>(failures);
+        }
+        var (_, dependents) = WithReferences(discovered, ResolvedReferences);
+        var blocked = new Dictionary<string, string>(failures, NativePaths.Comparer);
+        MarkBlocked(blocked, dependents);
+        return new RestoreFailures.Ok<IReadOnlyDictionary<string, string>, string>(blocked);
     }
 
     /// <summary>Only explicitly opened workspaces opt into this gate; owning-file loads keep their contract.</summary>
@@ -33,9 +72,30 @@ public static class WorkspaceRestore
         CancellationToken ct
     )
     {
+        return RequireAll(await RestoreOutcomesAsync(projects, ct).ConfigureAwait(false));
+    }
+
+    private static RestoreResult RequireAll(RestoreFailures result)
+    {
+        return result.Match(
+            failures =>
+                failures.Values.FirstOrDefault() is { } first
+                    ? RestoreResult.Failure(first)
+                    : new RestoreResult.Ok<Outcome.Unit, string>(Outcome.Unit.Value),
+            RestoreResult.Failure
+        );
+    }
+
+    private static async Task<RestoreFailures> RestoreOutcomesAsync(
+        IEnumerable<string> projects,
+        CancellationToken ct
+    )
+    {
         try
         {
-            return await RestoreProjectsAsync(projects, ct).ConfigureAwait(false);
+            return new RestoreFailures.Ok<IReadOnlyDictionary<string, string>, string>(
+                await RestoreProjectsAsync(projects, ct).ConfigureAwait(false)
+            );
         }
         catch (OperationCanceledException)
         {
@@ -43,7 +103,7 @@ public static class WorkspaceRestore
         }
         catch (Exception)
         {
-            return RestoreResult.Failure(
+            return RestoreFailures.Failure(
                 "Could not inspect workspace restore inputs; run dotnet restore manually."
             );
         }
@@ -58,32 +118,58 @@ public static class WorkspaceRestore
     /// joins the set and each restore stays within its own project, so no two restores
     /// ever write the same <c>project.assets.json</c>. [PERF-PROGRESSIVE-LOAD]
     /// </summary>
-    private static async Task<RestoreResult> RestoreProjectsAsync(
+    private static async Task<IReadOnlyDictionary<string, string>> RestoreProjectsAsync(
         IEnumerable<string> projects,
         CancellationToken ct
     )
     {
-        var distinct = WithReferences(projects);
-        var results = new RestoreResult[distinct.Length];
+        var (distinct, _) = WithReferences(projects, ProjectReferences.ReadReferencedProjects);
+        var errors = new string?[distinct.Length];
         var bound = new ParallelOptions
         {
             MaxDegreeOfParallelism = ConcurrentRestores,
             CancellationToken = ct,
         };
+        var restored = 0;
         await Parallel
             .ForEachAsync(Enumerable.Range(0, distinct.Length), bound, async (at, token) =>
-                results[at] = await EnsureProjectAsync(distinct[at], token).ConfigureAwait(false)
-            )
+            {
+                var result = await EnsureProjectAsync(distinct[at], token).ConfigureAwait(false);
+                errors[at] = result.IsError ? !result : null;
+                Messages.LoadProgress.Report(
+                    "restoring",
+                    distinct[at],
+                    Interlocked.Increment(ref restored),
+                    distinct.Length
+                );
+            })
             .ConfigureAwait(false);
-        return results.FirstOrDefault(result => result.IsError)
-            ?? new RestoreResult.Ok<Outcome.Unit, string>(Outcome.Unit.Value);
+        var failures = distinct
+            .Zip(errors)
+            .Where(pair => pair.Second is not null)
+            .ToDictionary(pair => pair.First, pair => pair.Second!, NativePaths.Comparer);
+        if (failures.Count is 0)
+        {
+            return failures;
+        }
+        var (_, dependents) = WithReferences(distinct, ResolvedReferences);
+        MarkBlocked(failures, dependents);
+        foreach (var failure in failures.Keys)
+        {
+            Messages.LoadProgress.Report("failed", failure, distinct.Length, distinct.Length);
+        }
+        return failures;
     }
 
-    /// <summary>The projects, then every project they reference transitively, once each.</summary>
-    private static string[] WithReferences(IEnumerable<string> projects)
+    /// <summary>Every project once in restore order, and the reverse edges for failed references.</summary>
+    private static (string[] Order, Dictionary<string, List<string>> Dependents) WithReferences(
+        IEnumerable<string> projects,
+        Func<string, IReadOnlyList<string>> references
+    )
     {
         var seen = new HashSet<string>(NativePaths.Comparer);
         var order = new List<string>();
+        var dependents = new Dictionary<string, List<string>>(NativePaths.Comparer);
         var pending = new Queue<string>(projects);
         while (pending.TryDequeue(out var project))
         {
@@ -92,14 +178,80 @@ public static class WorkspaceRestore
                 continue;
             }
             order.Add(project);
-            foreach (
-                var reference in ProjectReferences.ReadReferencedProjects(project).Where(Restorable)
-            )
+            foreach (var reference in references(project).Where(Restorable))
             {
+                if (!dependents.TryGetValue(reference, out var parents))
+                {
+                    dependents.Add(reference, parents = []);
+                }
+                parents.Add(project);
                 pending.Enqueue(reference);
             }
         }
-        return [.. order];
+        return ([.. order], dependents);
+    }
+
+    private static void MarkBlocked(
+        Dictionary<string, string> failures,
+        Dictionary<string, List<string>> dependents
+    )
+    {
+        var pending = new Queue<string>(failures.Keys);
+        while (pending.TryDequeue(out var failed))
+        {
+            foreach (var blocked in dependents.GetValueOrDefault(failed) ?? [])
+            {
+                if (
+                    failures.TryAdd(
+                        blocked,
+                        $"Could not restore {blocked} because its reference {failed} failed."
+                    )
+                )
+                {
+                    pending.Enqueue(blocked);
+                    Log.Warning(
+                        "Skipping {Project}: restore of dependency {Dependency} failed",
+                        blocked,
+                        failed
+                    );
+                }
+            }
+        }
+    }
+
+    /// <summary>Use SDK-evaluated edges when available, including imports and conditions.</summary>
+    private static IReadOnlyList<string> ResolvedReferences(string project)
+    {
+        try
+        {
+            using var assets = PackageAssets.ReadDocument(project);
+            return
+            [
+                .. assets
+                    .RootElement.GetProperty("project")
+                    .GetProperty("restore")
+                    .GetProperty("frameworks")
+                    .EnumerateObject()
+                    .SelectMany(framework =>
+                        framework.Value.GetProperty("projectReferences").EnumerateObject()
+                    )
+                    .Select(reference =>
+                        NativePaths.Resolve(NativePaths.DirectoryOf(project), reference.Name)
+                    )
+                    .Distinct(NativePaths.Comparer),
+            ];
+        }
+        catch (Exception error)
+            when (error
+                    is IOException
+                        or UnauthorizedAccessException
+                        or JsonException
+                        or KeyNotFoundException
+                        or InvalidOperationException
+            )
+        {
+            return ProjectReferences.ReadReferencedProjects(project);
+        }
     }
 
     /// <summary>A referenced SDK project that exists; anything else stays its referrer's concern.</summary>

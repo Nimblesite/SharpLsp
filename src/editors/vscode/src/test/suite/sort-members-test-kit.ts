@@ -9,6 +9,7 @@ import {
   revertDocument,
   workspaceFixturePath,
 } from './refactor-test-helpers';
+import { expandProjects } from './explorer-kit';
 import { EXTENSION_ID, closeAllEditors, pollUntilResult, assertContainsNone } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import {
@@ -164,7 +165,13 @@ function assertConfigured(policy: SortPolicy): void {
 async function refreshNode(name: string): Promise<TreeNode> {
   await provider.refresh();
   const node = await pollUntilResult(
-    async () => findNode(provider.getChildren(), (node) => node.sortName === name),
+    async () => {
+      const roots = provider.getChildren();
+      const found = findNode(roots, (node) => node.sortName === name);
+      if (found !== undefined) return found;
+      expandProjects(provider, roots);
+      return findNode(provider.getChildren(), (node) => node.sortName === name);
+    },
     (candidate) => candidate !== undefined,
     LSP_RESPONSE_MS,
     1_000,

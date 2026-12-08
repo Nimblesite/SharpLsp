@@ -12,7 +12,7 @@ use tokio::sync::Mutex;
 use tracing::{Instrument as _, debug, error, info, warn};
 
 use super::protocol::Envelope;
-use super::transport::FramedTransport;
+use super::transport::{FramedTransport, ProgressOutput};
 
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
@@ -20,6 +20,8 @@ mod launch;
 use launch::{LOG_LEVEL_VAR, connect_transport, ipc_path, sidecar_launch, sidecar_log_level};
 #[cfg(test)]
 use launch::{fxhash, installed_sidecar_exe, sidecar_launch_on};
+mod open_gate;
+pub(crate) use open_gate::WorkspaceOpenTicket;
 mod preemption;
 mod recovery;
 mod shutdown;
@@ -28,6 +30,8 @@ mod warm_up;
 #[cfg(test)]
 mod arrival_order_tests;
 
+#[cfg(test)]
+mod preemption_rules_tests;
 #[cfg(test)]
 mod preemption_tests;
 
@@ -87,6 +91,10 @@ pub struct SidecarManager {
     monitored: AtomicBool,
     /// Set once the first `workspace/open` has answered, whatever it answered.
     workspace_open_finished: AtomicBool,
+    /// Selection generations of scheduled opens whose `workspace/open` has not completed.
+    pending_workspace_opens: open_gate::PendingOpens,
+    /// Wakes semantic requests waiting for scheduled workspace opens to complete.
+    workspace_open_notify: tokio::sync::Notify,
     /// Whether any `workspace/open` was asked of this sidecar, even one still
     /// queued: until then its first document opens its own workspace.
     /// [SCRIPT-ROUTE-LAZY]
@@ -114,9 +122,22 @@ pub struct SidecarManager {
     /// [`SidecarManager::take_event_receiver`].
     events_rx: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<String>>>,
     /// Typed IPC notifications, independent of request/response traffic.
-    notifications_tx: tokio::sync::mpsc::UnboundedSender<Envelope>,
+    notifications_tx: tokio::sync::mpsc::UnboundedSender<CompilerEvent>,
     /// Single consumer for compiler-workspace invalidations.
-    notifications_rx: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<Envelope>>>,
+    notifications_rx: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<CompilerEvent>>>,
+}
+
+/// Messages handled by the compiler's one event pump, in queue order.
+pub(crate) enum CompilerEvent {
+    /// An ordinary IPC notification.
+    Sidecar(Envelope),
+    /// An already-decoded project step or the host's terminal progress event.
+    LoadProgress(lsp_server::Notification),
+}
+
+/// Each single-consumer queue hands its receiver out once.
+fn take_receiver<T>(receiver: &std::sync::Mutex<Option<T>>) -> Option<T> {
+    receiver.lock().ok().and_then(|mut slot| slot.take())
 }
 
 impl SidecarManager {
@@ -143,6 +164,8 @@ impl SidecarManager {
             shutting_down: AtomicBool::new(false),
             monitored: AtomicBool::new(false),
             workspace_open_finished: AtomicBool::new(false),
+            pending_workspace_opens: open_gate::PendingOpens::default(),
+            workspace_open_notify: tokio::sync::Notify::new(),
             workspace_open_requested: AtomicBool::new(false),
             ever_connected: AtomicBool::new(false),
             connections: AtomicU64::new(0),
@@ -165,17 +188,29 @@ impl SidecarManager {
     /// Hand out the single receiver for this sidecar's out-of-band stdout
     /// events (`SHARPLSP-EVENT` lines). Returns `None` after the first call.
     pub fn take_event_receiver(&self) -> Option<tokio::sync::mpsc::UnboundedReceiver<String>> {
-        self.events_rx.lock().ok().and_then(|mut slot| slot.take())
+        take_receiver(&self.events_rx)
     }
 
     /// Receive sidecar-originated notifications even with no request in flight.
     pub fn take_notification_receiver(
         &self,
-    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<Envelope>> {
-        self.notifications_rx
-            .lock()
-            .ok()
-            .and_then(|mut receiver| receiver.take())
+    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<CompilerEvent>> {
+        take_receiver(&self.notifications_rx)
+    }
+
+    /// Order the end of an open after its IPC progress. This queue never blocks the compiler.
+    pub(crate) fn queue_load_progress(&self, event: lsp_server::Notification) -> Result<()> {
+        self.notifications_tx
+            .send(CompilerEvent::LoadProgress(event))?;
+        Ok(())
+    }
+
+    /// The IPC decoder and the terminal callback send through the same FIFO.
+    pub(crate) fn progress_output(&self) -> ProgressOutput {
+        (
+            crate::load_progress::language_name(self),
+            self.notifications_tx.clone(),
+        )
     }
 
     /// Whether the first `workspace/open` has answered, so a sidecar that is still
@@ -202,6 +237,20 @@ impl SidecarManager {
         self.workspace_open_requested.load(Ordering::Acquire)
     }
 
+    /// Synchronously reserve a pending `workspace/open` slot before spawning read-ahead.
+    /// Dropping or releasing the returned ticket wakes waiting semantic callers.
+    pub(crate) fn begin_workspace_open(
+        self: &Arc<Self>,
+        generation: Option<u64>,
+    ) -> WorkspaceOpenTicket {
+        let _ = self.request_workspace_open();
+        self.announce_open(generation);
+        WorkspaceOpenTicket {
+            sidecar: Some(Arc::clone(self)),
+            generation,
+        }
+    }
+
     /// Record that the first `workspace/open` has answered.
     pub fn mark_workspace_open_finished(&self) {
         self.workspace_open_finished.store(true, Ordering::Release);
@@ -214,6 +263,11 @@ impl SidecarManager {
         self.workspace
             .try_lock()
             .map_or(true, |opened| opened.target.is_some())
+    }
+
+    /// The language this compiler serves; `None` for a test double.
+    pub fn language(&self) -> Option<crate::tree_sitter_parse::LangId> {
+        self.language
     }
 
     /// Whether graceful shutdown has begun for this manager.
@@ -290,7 +344,12 @@ impl SidecarManager {
                     let sender = self.notifications_tx.clone();
                     drop(tokio::spawn(async move {
                         while let Some(notification) = notifications.recv().await {
-                            if sender.send(notification).is_err() {
+                            if notification.method.as_deref()
+                                == Some(crate::load_progress::SIDECAR_METHOD)
+                            {
+                                continue; // The IPC decoder already queued this step.
+                            }
+                            if sender.send(CompilerEvent::Sidecar(notification)).is_err() {
                                 return;
                             }
                         }
@@ -361,6 +420,17 @@ impl SidecarManager {
             .await
     }
 
+    /// Send a request to the sidecar without waiting on `pending_workspace_opens`
+    /// (for requests made while already holding `lock_workspace()`).
+    pub(crate) async fn request_holding_workspace(
+        &self,
+        method: &str,
+        payload: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        self.request_budgeted(method, payload, request_budget(method), None, false)
+            .await
+    }
+
     /// [`SidecarManager::request`] with an explicit response budget — health
     /// pings use a much shorter one than semantic requests.
     async fn request_with_budget(
@@ -369,7 +439,8 @@ impl SidecarManager {
         payload: Vec<u8>,
         budget: Duration,
     ) -> Result<Vec<u8>> {
-        self.request_budgeted(method, payload, budget, None).await
+        self.request_budgeted(method, payload, budget, None, true)
+            .await
     }
 
     /// Propagate the real diagnostic request lifetime through serialized compiler IPC.
@@ -379,7 +450,7 @@ impl SidecarManager {
         payload: Vec<u8>,
         cancel: Option<&lspkit_server::CancellationToken>,
     ) -> Result<Vec<u8>> {
-        self.request_budgeted(method, payload, request_budget(method), cancel)
+        self.request_budgeted(method, payload, request_budget(method), cancel, true)
             .await
     }
 
@@ -392,15 +463,25 @@ impl SidecarManager {
         payload: Vec<u8>,
         budget: Duration,
         cancel: Option<&lspkit_server::CancellationToken>,
+        wait_open: bool,
     ) -> Result<Vec<u8>> {
         if self.is_shutting_down() {
             bail!("{} sidecar is shutting down", self.name);
         }
-        // An interactive request cancels the code lenses ahead of it before it
-        // waits its turn; a lens waits as a preemptible one. [SHARPLSP-FEATURES-CODE-LENS]
+        // An interactive request cancels the background work ahead of it before
+        // it waits its turn — read-ahead included, so it never waits behind a
+        // held read-ahead for the load. [SHARPLSP-FEATURES-CODE-LENS] [PERF-PROGRESSIVE-LOAD]
         self.preemption.preempt_for(method);
+        if wait_open {
+            self.wait_for_pending_open(method, cancel).await?;
+        }
         let background = self.preemption.begin(method, cancel);
-        let cancel = background.as_ref().map(|work| &work.token).or(cancel);
+        let read_ahead = preemption::read_ahead_token();
+        let cancel = background
+            .as_ref()
+            .map(|work| &work.token)
+            .or(cancel)
+            .or(read_ahead.as_ref());
         let mut transport_guard =
             lspkit::sidecar::cancellation::until_cancelled(self.transport.lock(), cancel).await?;
         self.session.remember(method, &payload)?;
@@ -463,6 +544,8 @@ impl SidecarManager {
             .kill_on_drop(true)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::inherit());
+        #[cfg(unix)]
+        let _ = command.process_group(0);
         crate::utils::hide_console_window_tokio(&mut command);
         let mut child = command.spawn().with_context(|| {
             format!(
@@ -472,10 +555,21 @@ impl SidecarManager {
         })?;
         info!(sidecar = %self.name, pid = child.id().unwrap_or(0), "Sidecar process spawned");
 
-        let socket_path = self.wait_for_ready(&mut child).await?;
+        match self.connect_launched_child(&mut child).await {
+            Ok(transport) => Ok((child, transport)),
+            Err(error) => {
+                if let Err(cleanup) = shutdown::terminate_child(&mut child).await {
+                    warn!(sidecar = %self.name, %cleanup, "Could not reap a failed sidecar launch");
+                }
+                Err(error)
+            }
+        }
+    }
 
-        let transport = connect_transport(&socket_path).await?;
-        Ok((child, transport))
+    /// Connect after the child published its endpoint, or let the caller terminate it.
+    async fn connect_launched_child(&self, child: &mut Child) -> Result<FramedTransport> {
+        let socket_path = self.wait_for_ready(child).await?;
+        connect_transport(&socket_path, self.progress_output()).await
     }
 
     /// TODO `[SIDECAR-STARTUP-HANDSHAKE]`: parse and validate versioned READY JSON.

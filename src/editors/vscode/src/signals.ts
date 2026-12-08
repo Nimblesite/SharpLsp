@@ -37,6 +37,11 @@ export class Signal<T> implements Trackable {
     }
   }
 
+  /** Read the current value without subscribing the active `effect()`. */
+  public peek(): T {
+    return this.current;
+  }
+
   /** Subscribe to value changes. Returns a dispose function. */
   public subscribe(listener: Listener<T>): () => void {
     this.listeners.add(listener);

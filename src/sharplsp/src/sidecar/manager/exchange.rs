@@ -98,7 +98,7 @@ impl SidecarManager {
     pub(super) async fn disconnect(&self, connection: &mut Option<FramedTransport>) {
         *connection = None;
         if let Some(mut child) = self.child.lock().await.take()
-            && let Err(error) = child.kill().await
+            && let Err(error) = super::shutdown::terminate_child(&mut child).await
         {
             warn!(sidecar = %self.name, %error, "Could not terminate disconnected compiler");
         }

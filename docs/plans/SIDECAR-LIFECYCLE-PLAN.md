@@ -542,18 +542,25 @@ item and its required evidence are complete.
       managed handles and assign the sidecar before engine descendants can start.
 - [x] Retain the Job Object handle for the full sidecar lifetime and make setup failure visible before
       READY.
-- [ ] Launch Unix sidecars as leaders of dedicated process groups without placing the Rust host in the
+- [x] Launch Unix sidecars as leaders of dedicated process groups without placing the Rust host in the
       group.
-- [ ] On planned Unix hard termination, signal only the current generation's group and escalate within
-      a bound.
+- [x] On planned Unix hard termination, signal only the current generation's group and escalate within
+      a bound. The [ownership proof](../../src/proofs/ProcessGroupOwnership.lean) checks that the
+      group matches the supervisor's current child.
+- [x] On macOS and Linux, after an acknowledged shutdown, observe the sidecar's exit without reaping
+      it and stop any remaining members of its verified group before releasing the leader's PID.
 - [x] On hard parent death, dispose the listener and exit without an IPC shutdown request; on
       Windows the Job Object terminates descendants.
-- [ ] On hard parent death on Unix, terminate the sidecar's process group (needs the group above).
+- [x] On hard parent death on Unix, terminate the sidecar's process group after checking that it owns
+      the group and its host disappeared.
 - [ ] Never enumerate/kill processes by executable name and never target VS Code or an unverified PID.
 - [ ] Add a Windows test: fixture spawns child, host dies before IPC connect, sidecar and child vanish,
       and the pipe can be rebound.
 - [ ] Add a Windows test: wedged sidecar is hard-terminated and its child/BuildHost does not survive.
-- [ ] Add Linux/macOS equivalents asserting no process-group member or owned socket survives.
+- [x] Test that a held SDK restore and its detached worker exit after Unix host death or a compiler
+      shutdown timeout. Also test that a detached worker exits after an acknowledged shutdown
+      (`sidecar_shutdown.rs`).
+- [ ] Verify owned Unix socket cleanup after hard supervisor termination.
 - [ ] Assert every child is awaited/reaped and every containment/listener handle is disposed on all
       success and failure paths.
 

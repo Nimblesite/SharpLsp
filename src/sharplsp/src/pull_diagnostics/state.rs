@@ -32,6 +32,8 @@ struct Session {
     engines: Vec<Arc<SidecarManager>>,
     /// Last explicitly requested compiler workspace, independent of editor root.
     workspace: Option<String>,
+    /// Token for async loads started by the current workspace selection.
+    workspace_generation: u64,
     /// Salsa owns diagnostic result reuse.
     store: PullStore,
     /// Modern clients receive pulls exclusively.
@@ -61,6 +63,7 @@ pub fn initialize(
         inbound: None,
         engines: sidecars.into_iter().flatten().map(Arc::clone).collect(),
         workspace: None,
+        workspace_generation: 0,
         store: PullStore::new_cancellable(analyzer),
         pull: supports_pull(capabilities),
         refresh: supports_refresh(capabilities),
@@ -107,15 +110,46 @@ pub fn configuration() -> Result<DiagnosticsConfig> {
 
 /// Record the workspace request before asynchronous opening, so old completions cannot replace it.
 pub fn select_workspace(target: &str) -> Result<()> {
-    with_session(|session| {
-        session.workspace = Some(target.to_owned());
-        crate::semantic_memo::memo().invalidate();
-        session.store.invalidate();
+    select_workspace_with_generation(target).map(|_| ())
+}
+
+/// Record the selection and return the generation its async opens must check.
+///
+/// Selecting the workspace already selected — the editor's pick of the solution
+/// the host opened at startup — keeps its generation, its diagnostics and the
+/// semantic memo: nothing it computed is stale. [PERF-PROGRESSIVE-LOAD]
+pub(crate) fn select_workspace_with_generation(target: &str) -> Result<u64> {
+    let (generation, wake) = with_session(|session| {
+        if session
+            .workspace
+            .as_deref()
+            .is_some_and(|held| crate::paths::native_paths_equal(held, target))
+        {
+            return Ok((session.workspace_generation, Vec::new()));
+        }
         if let Some(inbound) = &session.inbound {
             session.inputs.replace(target, &session.runtime, inbound)?;
         }
-        Ok(())
-    })
+        session.workspace = Some(target.to_owned());
+        session.workspace_generation = session.workspace_generation.wrapping_add(1);
+        crate::semantic_memo::memo().invalidate();
+        session.store.invalidate();
+        Ok((session.workspace_generation, session.engines.clone()))
+    })?;
+    for engine in &wake {
+        engine.wake_open_waiters();
+    }
+    Ok(generation)
+}
+
+/// The current selection token. A startup load captures it before it is spawned.
+pub(crate) fn workspace_generation() -> Result<u64> {
+    with_session(|session| Ok(session.workspace_generation))
+}
+
+/// Whether an async open still belongs to the current selection.
+pub(crate) fn is_current_workspace(generation: u64) -> bool {
+    workspace_generation().is_ok_and(|current| current == generation)
 }
 
 /// Connect native filesystem inputs once the foreground dispatch queue exists.
@@ -174,6 +208,18 @@ pub fn engine_changed() {
 /// describes the inputs being replaced and is never settled. [DIAG-TRUTH-GUARANTEES]
 pub fn load_started() {
     let _ = LOADS.fetch_add(1, Ordering::AcqRel);
+}
+
+/// Roll back `count` announced loads if selection failed before spawning them.
+pub(crate) fn load_aborted(count: usize) {
+    if LOADS
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            n.checked_sub(count)
+        })
+        .is_err()
+    {
+        tracing::debug!(count, "Load aborted with fewer loads counted");
+    }
 }
 
 /// A compiler finished loading a selected solution, successfully or not. The
@@ -396,92 +442,5 @@ mod release_tests;
 mod written_tests;
 
 #[cfg(test)]
-mod load_completion_tests {
-    use super::*;
-    use anyhow::{anyhow, ensure};
-    use std::time::{Duration, Instant};
-
-    /// [DIAG-ARCHITECTURE-SALSA] A stopped connection can establish a fresh session.
-    #[test]
-    fn diagnostics_session_reinitializes_after_shutdown() -> Result<()> {
-        shutdown()?;
-        let runtime = tokio::runtime::Runtime::new()?;
-        let (sender, _receiver) = crossbeam_channel::unbounded();
-        let capabilities = ClientCapabilities::default();
-        let config = DiagnosticsConfig::default();
-        initialize(
-            &capabilities,
-            &config,
-            &runtime,
-            [None, None],
-            sender.clone(),
-        )?;
-        shutdown()?;
-        initialize(&capabilities, &config, &runtime, [None, None], sender)?;
-        ensure!(
-            store().is_ok(),
-            "replacement connection owns a usable store"
-        );
-        shutdown()
-    }
-
-    /// [DIAG-ARCHITECTURE-SALSA] Shutdown cannot leak the old connection's mode or loads.
-    #[test]
-    fn diagnostics_shutdown_clears_connection_state() -> Result<()> {
-        shutdown()?;
-        let runtime = tokio::runtime::Runtime::new()?;
-        let (sender, _receiver) = crossbeam_channel::unbounded();
-        let capabilities: ClientCapabilities =
-            serde_json::from_value(serde_json::json!({"textDocument":{"diagnostic":{}}}))?;
-        let config = DiagnosticsConfig::default();
-        initialize(&capabilities, &config, &runtime, [None, None], sender)?;
-        load_started();
-        ensure!(
-            is_pull(),
-            "the first connection negotiated pull diagnostics"
-        );
-        shutdown()?;
-        ensure!(
-            !loading(),
-            "stopped compiler loads cannot outlive the connection"
-        );
-        ensure!(!is_pull(), "the old connection's pull mode is discarded");
-        ensure!(configuration().is_ok(), "stopped state uses default policy");
-        Ok(())
-    }
-
-    /// [DIAG-TRUTH-GUARANTEES] #561: a held session cannot stall Tokio's timer worker.
-    #[test]
-    fn load_completion_does_not_block_a_tokio_worker() -> Result<()> {
-        let session = SESSION.get_or_init(|| Mutex::new(None));
-        let (locked, ready) = std::sync::mpsc::channel();
-        let holder = std::thread::spawn(move || -> Result<()> {
-            let _guard = session
-                .lock()
-                .map_err(|poisoned| anyhow!("test session mutex poisoned: {poisoned}"))?;
-            locked.send(())?;
-            std::thread::sleep(Duration::from_millis(200));
-            Ok(())
-        });
-        ready.recv()?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()?;
-        let elapsed = runtime.block_on(async {
-            load_started();
-            let started = Instant::now();
-            let completion = tokio::spawn(async { load_finished().await });
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            let elapsed = started.elapsed();
-            completion.await.map(|()| elapsed)
-        })?;
-        holder
-            .join()
-            .map_err(|panic| anyhow!("test holder panicked: {panic:?}"))??;
-        ensure!(
-            elapsed < Duration::from_millis(100),
-            "Tokio timer stalled for {elapsed:?}"
-        );
-        Ok(())
-    }
-}
+#[path = "load_completion_tests.rs"]
+mod load_completion_tests;

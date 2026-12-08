@@ -15,7 +15,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { joinPath } from './paths';
 import * as vscode from 'vscode';
-import { DOTNET_TIMEOUT_MS, cancellationSignal, runDotnet } from './dotnet-process.js';
+import {
+  DOTNET_TIMEOUT_MS,
+  cancellationSignal,
+  currentDotnetExecutable,
+  formatCommand,
+  runDotnet,
+} from './dotnet-process.js';
 import { info } from './log.js';
 import { err, ok, type Result } from './result';
 import { batchAssemblies, listTests } from './test-discovery.js';
@@ -64,8 +70,14 @@ function failedBefore(failure: string): TestRunOutcome {
   };
 }
 
+/** Emit a structured `frameworkRun` event with TFM and command metadata (#705). */
+function logFrameworkEvent(fields: Readonly<Record<string, unknown>>): void {
+  info(JSON.stringify({ event: 'frameworkRun', ...fields }));
+}
+
 /** One `dotnet vstest` over `assemblies` into `dir`. */
 async function invokeVsTest(
+  frameworks: readonly string[],
   assemblies: readonly string[],
   ids: readonly string[],
   cwd: string,
@@ -77,17 +89,26 @@ async function invokeVsTest(
   const started = Date.now();
   const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
   const args = vstestArgs(assemblies, ids, dir);
-  info(JSON.stringify({ event: 'frameworkRun', phase: 'vstest', state: 'started' }));
+  const meta = {
+    phase: 'vstest',
+    frameworks,
+    assemblies,
+    filtered: ids.length > 0,
+    command: formatCommand(currentDotnetExecutable(), args),
+    timeoutMs,
+  };
+  logFrameworkEvent({ ...meta, state: 'started' });
   const run = await runDotnet(args, cwd, timeoutMs, options.signal, options.hooks);
-  info(
-    JSON.stringify({
-      event: 'frameworkRun',
-      phase: 'vstest',
-      state: 'finished',
-      failed: run.failed,
-    }),
-  );
-  return outcomeOf(run, dir, before, Date.now() - started);
+  const durationMs = Date.now() - started;
+  logFrameworkEvent({
+    ...meta,
+    state: 'finished',
+    durationMs,
+    failed: run.failed,
+    killed: run.killed,
+    exitCode: run.exitCode,
+  });
+  return outcomeOf(run, dir, before, durationMs);
 }
 
 /**
@@ -95,19 +116,21 @@ async function invokeVsTest(
  * same recovery `dotnet test` gets, on the same terms ([TEST-FILTER-ESCAPE]).
  */
 async function runBatch(
+  frameworks: readonly string[],
   assemblies: readonly string[],
   ids: readonly string[],
   cwd: string,
   dir: string,
   options: TestRunOptions,
 ): Promise<TestRunOutcome> {
-  const filtered = await invokeVsTest(assemblies, ids, cwd, dir, options);
+  const filtered = await invokeVsTest(frameworks, assemblies, ids, cwd, dir, options);
   if (!earnsUnfilteredRetry(filtered, ids, options)) return filtered;
-  return mergeRuns(filtered, await invokeVsTest(assemblies, [], cwd, dir, options));
+  return mergeRuns(filtered, await invokeVsTest(frameworks, assemblies, [], cwd, dir, options));
 }
 
 /** Every assembly batch × filter batch, merged with every failure kept. */
 async function runBatches(
+  frameworks: readonly string[],
   assemblies: readonly string[],
   ids: readonly string[],
   cwd: string,
@@ -118,7 +141,7 @@ async function runBatches(
   for (const group of batchAssemblies(assemblies)) {
     for (const batch of ids.length === 0 ? [[]] : filterBatches(ids)) {
       if (options.signal?.aborted === true) break;
-      const one = await runBatch(group, batch, cwd, dir, options);
+      const one = await runBatch(frameworks, group, batch, cwd, dir, options);
       merged = merged === undefined ? one : mergeKeepingFailures(merged, one);
     }
   }
@@ -135,33 +158,52 @@ async function builtAssemblies(
   const assemblies: string[] = [];
   for (const project of targets) {
     if (options.signal?.aborted === true) return err('Run cancelled before building');
-    info(JSON.stringify({ event: 'frameworkRun', phase: 'build', state: 'started' }));
-    const built = await buildTarget(project, dirOf(project), timeoutMs, options.signal);
-    info(
-      JSON.stringify({
-        event: 'frameworkRun',
-        phase: 'build',
-        state: 'finished',
-        failed: built.length > 0,
-      }),
+    const built = await runFrameworkPhase('build', frameworks, project, timeoutMs, async () => {
+      const warnings = await buildTarget(project, dirOf(project), timeoutMs, options.signal);
+      return warnings.length === 0 ? ok(undefined) : err(warnings.join('\n'));
+    });
+    if (!built.ok) return built;
+    const listed = await runFrameworkPhase<string[]>(
+      'discovery',
+      frameworks,
+      project,
+      timeoutMs,
+      async () => {
+        const listing = await listTests(project, timeoutMs, true);
+        return listing.ok
+          ? ok(assembliesOf(new FrameworkIndex(listing.byAssembly), frameworks))
+          : err(listing.warnings.join('\n'));
+      },
     );
-    if (built.length > 0) return err(built.join('\n'));
-    info(JSON.stringify({ event: 'frameworkRun', phase: 'discovery', state: 'started' }));
-    const listing = await listTests(project, timeoutMs, true);
-    info(
-      JSON.stringify({
-        event: 'frameworkRun',
-        phase: 'discovery',
-        state: 'finished',
-        failed: !listing.ok,
-      }),
-    );
-    if (!listing.ok) return err(listing.warnings.join('\n'));
-    assemblies.push(...assembliesOf(new FrameworkIndex(listing.byAssembly), frameworks));
+    if (!listed.ok) return listed;
+    assemblies.push(...listed.value);
   }
   return assemblies.length === 0
     ? err('No built test assembly for this framework')
     : ok(assemblies);
+}
+
+/** Log start/finish with TFM, target, timeout, and duration around one build/discovery phase. */
+async function runFrameworkPhase<T>(
+  phase: 'build' | 'discovery',
+  frameworks: readonly string[],
+  target: string,
+  timeoutMs: number,
+  work: () => Promise<Result<T>>,
+): Promise<Result<T>> {
+  logFrameworkEvent({ phase, state: 'started', frameworks, target, timeoutMs });
+  const started = Date.now();
+  const result = await work();
+  logFrameworkEvent({
+    phase,
+    state: 'finished',
+    frameworks,
+    target,
+    timeoutMs,
+    durationMs: Date.now() - started,
+    failed: !result.ok,
+  });
+  return result;
 }
 
 /** Build failure prevents stale execution; framework runs use current outputs. */
@@ -178,7 +220,7 @@ export async function runAssemblies(
   const owned = options.resultsDirectory === undefined;
   const dir = options.resultsDirectory ?? fs.mkdtempSync(joinPath(os.tmpdir(), 'sharplsp-tfm-'));
   try {
-    return await runBatches(built.value, ids, cwd, dir, options);
+    return await runBatches(frameworks, built.value, ids, cwd, dir, options);
   } finally {
     if (owned) removeDirRecursive(dir);
   }

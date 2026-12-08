@@ -27,31 +27,58 @@ internal sealed partial class CodeActionResolver
     /// </summary>
     public async Task<ResolveResult> ResolveAsync(
         int actionId,
-        Solution originalSolution,
+        Solution currentSolution,
         CancellationToken ct
     )
     {
-        if (!_pendingActions.TryRemove(actionId, out var codeAction))
+        if (!_pendingActions.TryRemove(actionId, out var pending))
         {
             return ActionFailure($"action {actionId}", StaleActionReason);
         }
 
-        var operations = await codeAction.GetOperationsAsync(ct).ConfigureAwait(false);
+        var originSolution = pending.OriginSolution ?? currentSolution;
+        if (
+            pending.OriginDocumentId is { } originDocId
+            && await HasDocumentDivergedAsync(originSolution, currentSolution, originDocId, ct)
+                .ConfigureAwait(false)
+        )
+        {
+            return ActionFailure(pending.Action.Title, StaleActionReason);
+        }
+
+        var operations = await pending.Action.GetOperationsAsync(ct).ConfigureAwait(false);
         var applyOp = operations.OfType<ApplyChangesOperation>().FirstOrDefault();
         return applyOp is null
-            ? EmptyEditFailure(codeAction.Title)
-            : await ResolveChangesAsync(codeAction.Title, originalSolution, applyOp, ct)
+            ? EmptyEditFailure(pending.Action.Title)
+            : await ResolveChangesAsync(
+                    pending.Action.Title,
+                    originSolution,
+                    currentSolution,
+                    applyOp,
+                    ct
+                )
                 .ConfigureAwait(false);
     }
 
-    private static async Task<ResolveResult> ResolveChangesAsync(
+    private static Task<ResolveResult> ResolveChangesAsync(
         string title,
         Solution originalSolution,
         ApplyChangesOperation applyOp,
         CancellationToken ct
     )
     {
-        if (UnexpressedByEdit(originalSolution, applyOp.ChangedSolution) is { } what)
+        return ResolveChangesAsync(title, originalSolution, originalSolution, applyOp, ct);
+    }
+
+    private static async Task<ResolveResult> ResolveChangesAsync(
+        string title,
+        Solution originSolution,
+        Solution currentSolution,
+        ApplyChangesOperation applyOp,
+        CancellationToken ct
+    )
+    {
+        if (UnexpressedByEdit(originSolution, applyOp.ChangedSolution) is { } what)
         {
             return ActionFailure(
                 title,
@@ -59,11 +86,77 @@ internal sealed partial class CodeActionResolver
             );
         }
 
-        var edit = await BuildWorkspaceEditAsync(originalSolution, applyOp.ChangedSolution, ct)
+        if (
+            await AnyChangedDocumentDivergedAsync(
+                    originSolution,
+                    applyOp.ChangedSolution,
+                    currentSolution,
+                    ct
+                )
+                .ConfigureAwait(false)
+        )
+        {
+            return ActionFailure(title, StaleActionReason);
+        }
+
+        var edit = await BuildWorkspaceEditAsync(originSolution, applyOp.ChangedSolution, ct)
             .ConfigureAwait(false);
         return edit.DocumentChanges.Count == 0
             ? EmptyEditFailure(title)
             : new ResolveResult.Ok<WorkspaceEditResult, string>(edit);
+    }
+
+    private static async Task<bool> AnyChangedDocumentDivergedAsync(
+        Solution originSolution,
+        Solution newSolution,
+        Solution currentSolution,
+        CancellationToken ct
+    )
+    {
+        if (ReferenceEquals(originSolution, currentSolution))
+        {
+            return false;
+        }
+
+        var changes = newSolution.GetChanges(originSolution);
+        foreach (
+            var docId in changes.GetProjectChanges().SelectMany(pc => pc.GetChangedDocuments())
+        )
+        {
+            if (
+                await HasDocumentDivergedAsync(originSolution, currentSolution, docId, ct)
+                    .ConfigureAwait(false)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<bool> HasDocumentDivergedAsync(
+        Solution originSolution,
+        Solution currentSolution,
+        DocumentId docId,
+        CancellationToken ct
+    )
+    {
+        if (ReferenceEquals(originSolution, currentSolution))
+        {
+            return false;
+        }
+
+        var originDoc = originSolution.GetDocument(docId);
+        var currentDoc = currentSolution.GetDocument(docId);
+        if (originDoc is null || currentDoc is null)
+        {
+            return true;
+        }
+
+        var originVersion = await originDoc.GetTextVersionAsync(ct).ConfigureAwait(false);
+        var currentVersion = await currentDoc.GetTextVersionAsync(ct).ConfigureAwait(false);
+        return originVersion != currentVersion;
     }
 
     private static ResolveResult EmptyEditFailure(string title)

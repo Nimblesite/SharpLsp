@@ -61,10 +61,10 @@ pub(super) fn await_failed_restore(
     mut notifications: Vec<Value>,
 ) -> Vec<Value> {
     let deadline = Instant::now() + Duration::from_secs(15);
-    while !notifications
-        .iter()
-        .any(|message| message["params"]["phase"] == "failed")
-    {
+    while !notifications.iter().any(|message| {
+        message["method"] == "sharplsp/nuget/restoreProgress"
+            && message["params"]["phase"] == "failed"
+    }) {
         assert!(
             Instant::now() < deadline,
             "restore must terminate: {notifications:?}"

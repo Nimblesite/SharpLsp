@@ -12,7 +12,11 @@ use std::process::Stdio;
 /// the sidecar loads and stalls the host, and a build node the sidecar started
 /// can hold a pipe open long after the host has gone.
 fn start_logging_to(log: &tempfile::NamedTempFile) -> LspClient {
-    LspClient::spawn(Stdio::from(log.reopen().unwrap()))
+    LspClient::spawn_in_with_env(
+        Stdio::from(log.reopen().unwrap()),
+        None,
+        &[("RUST_LOG", std::ffi::OsStr::new("info"))],
+    )
 }
 
 /// Shut the host down the way an editor does, then read what it logged.
@@ -59,18 +63,17 @@ fn spawned_pid(log: &str, sidecar: &str) -> u32 {
 
 /// Whether `pid` names a live process, asked of the OS by that exact PID.
 pub(super) fn is_running(pid: u32) -> bool {
-    let probe = if cfg!(windows) {
-        std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
-            .output()
-            .map(|out| String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\"")))
-    } else {
-        std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .output()
-            .map(|out| out.status.success())
-    };
-    probe.unwrap()
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
+    let pid = Pid::from_u32(pid);
+    let mut system = System::new().expect("read the process table");
+    let _ = system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    system
+        .process(pid)
+        .is_some_and(|process| process.status() != ProcessStatus::Zombie)
 }
 
 /// Whether `pid` is gone within `bound`.
@@ -122,7 +125,7 @@ fn parent_links() -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// Descendant containment is Windows-only so far (`[SIDECAR-PROCESS-TREE]`).
+/// Unix descendant containment is exercised separately with a held restore.
 #[cfg(not(windows))]
 fn descendants(_root: u32) -> Vec<u32> {
     Vec::new()
@@ -130,8 +133,8 @@ fn descendants(_root: u32) -> Vec<u32> {
 
 /// Kill the host the way a crash or Task Manager does — no shutdown, no
 /// drops — and require that `sidecar` dies with it and, on Windows, every
-/// process it started too; Unix descendants wait on the host-side process
-/// group. `[SIDECAR-PROCESS-PARENT]`, `[SIDECAR-PROCESS-TREE]` (GitHub #163)
+/// process it started too. The held-restore suite below checks Unix group
+/// containment. `[SIDECAR-PROCESS-PARENT]`, `[SIDECAR-PROCESS-TREE]` (GitHub #163)
 fn assert_dies_with_host(mut client: LspClient, log: &tempfile::NamedTempFile, sidecar: &str) {
     let pid = spawned_pid(&std::fs::read_to_string(log.path()).unwrap(), sidecar);
     assert!(
@@ -141,14 +144,19 @@ fn assert_dies_with_host(mut client: LspClient, log: &tempfile::NamedTempFile, s
     assert_ne!(pid, client.child.id(), "the sidecar is not the host");
     let tree = descendants(pid);
 
-    client.child.kill().unwrap();
-    drop(client.child.wait());
+    hard_kill(&mut client);
 
     assert!(
         exits_within(pid, Duration::from_secs(10)),
         "{sidecar} (pid {pid}) must exit once its host is hard-killed (GitHub #163)"
     );
     assert_no_survivors(&tree, sidecar);
+}
+
+/// Skip the editor's shutdown handshake and reap the exact host child.
+fn hard_kill(client: &mut LspClient) {
+    client.child.kill().unwrap();
+    drop(client.child.wait());
 }
 
 /// Every process in `tree` exits within the bound.
@@ -196,6 +204,158 @@ fn test_csharp_sidecar_dies_with_a_hard_killed_host() {
     );
 
     assert_dies_with_host(client, &log, "C# (Roslyn)");
+}
+
+/// A real restore reports its own PID, then stays in `MSBuild` until released.
+#[cfg(unix)]
+const HELD_RESTORE: &str = r#"<Project>
+  <UsingTask TaskName="HoldRestore" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup><Root ParameterType="System.String" Required="true" /></ParameterGroup>
+    <Task><Code Type="Fragment" Language="cs"><![CDATA[
+      var release = System.IO.Path.Combine(Root, "restore.release");
+      var launcher = new System.Diagnostics.ProcessStartInfo("/bin/sh", "restore-worker.sh") { UseShellExecute = false, WorkingDirectory = Root };
+      using (var starter = System.Diagnostics.Process.Start(launcher)) starter.WaitForExit();
+      using (var self = System.Diagnostics.Process.GetCurrentProcess())
+          System.IO.File.WriteAllText(System.IO.Path.Combine(Root, "restore.pid"), self.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+      System.Threading.SpinWait.SpinUntil(() => System.IO.File.Exists(release), 45000);
+    ]]></Code></Task>
+  </UsingTask>
+  <Target Name="TestRestoreContainment" BeforeTargets="Restore">
+    <HoldRestore Root="$(MSBuildThisFileDirectory)" />
+  </Target>
+</Project>"#;
+
+/// Exit the starter so the worker keeps its inherited group without its `MSBuild` ancestry.
+#[cfg(unix)]
+const RESTORE_WORKER: &str = r#"/bin/sh -c '
+  printf "%s\n" "$$" > "$1/restore.worker"
+  count=0
+  while [ ! -f "$1/worker.release" ] && [ "$count" -lt 450 ]; do
+    sleep 0.1
+    count=$((count + 1))
+  done
+' restore-worker "$PWD" </dev/null >/dev/null 2>&1 &
+"#;
+
+/// The PID written from inside the fixture's own `MSBuild` restore or its worker.
+#[cfg(unix)]
+fn held_restore_pid(root: &Path, marker_name: &str) -> u32 {
+    let marker = root.join(marker_name);
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        if let Ok(contents) = std::fs::read_to_string(&marker)
+            && let Ok(pid) = contents.trim().parse()
+        {
+            return pid;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the SDK fixture publishes {marker_name}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// The process group of this test-owned compiler or SDK process.
+#[cfg(unix)]
+fn process_group(pid: u32) -> u32 {
+    let pid = rustix::process::Pid::from_raw(i32::try_from(pid).expect("Unix PID"))
+        .expect("positive PID");
+    let group = rustix::process::getpgid(Some(pid)).expect("read the owning process group");
+    u32::try_from(group.as_raw_pid()).expect("positive group ID")
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum RestoreExit {
+    HostCrash,
+    ShutdownTimeout,
+    AcknowledgedShutdown,
+}
+
+/// [SIDECAR-PROCESS-TREE] Neither a restore nor its detached worker survives shutdown.
+#[cfg(unix)]
+fn assert_gated_restore_dies(exit: RestoreExit) {
+    require_dotnet();
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let (fixture, root_uri, file_uri, source) = create_test_workspace();
+    std::fs::write(fixture.path().join("Directory.Build.targets"), HELD_RESTORE).unwrap();
+    std::fs::write(fixture.path().join("restore-worker.sh"), RESTORE_WORKER).unwrap();
+    let mut client = start_logging_to(&log);
+    assert_rpc_ok(&client.initialize_with_root(json!(root_uri)), "initialize");
+    let restore = held_restore_pid(fixture.path(), "restore.pid");
+    let worker = held_restore_pid(fixture.path(), "restore.worker");
+    let compiler = spawned_pid(&std::fs::read_to_string(log.path()).unwrap(), "C# (Roslyn)");
+    let groups = [compiler, restore, worker].map(process_group);
+    assert!(
+        is_running(restore) && is_running(worker),
+        "the restore and its detached worker are both waiting"
+    );
+    assert_ne!(
+        compiler,
+        client.child.id(),
+        "the compiler is a distinct process"
+    );
+
+    let restore_release = fixture.path().join("restore.release");
+    match exit {
+        RestoreExit::HostCrash => hard_kill(&mut client),
+        RestoreExit::ShutdownTimeout => client.shutdown_and_exit(),
+        RestoreExit::AcknowledgedShutdown => {
+            std::fs::write(&restore_release, "").unwrap();
+            client.open_document(&file_uri, &source);
+            let ready =
+                poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+            assert!(!ready.is_null(), "the compiler answers after the restore");
+            assert!(is_running(worker), "its detached SDK worker is still alive");
+            client.shutdown_and_exit();
+            client.wait_with_timeout();
+            assert_graceful(&std::fs::read_to_string(log.path()).unwrap(), "C# (Roslyn)");
+        }
+    }
+    let survivors: Vec<_> = [restore, worker]
+        .into_iter()
+        .filter(|pid| !exits_within(*pid, Duration::from_secs(6)))
+        .collect();
+    // Let a regressed, test-owned restore finish naturally before deleting its fixture.
+    std::fs::write(restore_release, "").unwrap();
+    std::fs::write(fixture.path().join("worker.release"), "").unwrap();
+    for survivor in &survivors {
+        assert!(
+            exits_within(*survivor, Duration::from_secs(12)),
+            "the test released its own processes"
+        );
+    }
+    assert!(
+        survivors.is_empty(),
+        "restore processes must leave with the compiler without release: {survivors:?}"
+    );
+    assert!(
+        exits_within(compiler, Duration::from_secs(5)),
+        "the compiler also exited"
+    );
+    assert_eq!(
+        groups, [compiler; 3],
+        "compiler, restore and detached worker share a group owned by the compiler"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_restore_dies_with_a_hard_killed_host() {
+    assert_gated_restore_dies(RestoreExit::HostCrash);
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_restore_dies_when_the_host_times_out_shutting_down_its_compiler() {
+    assert_gated_restore_dies(RestoreExit::ShutdownTimeout);
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_restore_worker_dies_after_acknowledged_shutdown() {
+    assert_gated_restore_dies(RestoreExit::AcknowledgedShutdown);
 }
 
 #[test]

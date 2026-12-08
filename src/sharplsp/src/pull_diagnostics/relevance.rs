@@ -108,8 +108,8 @@ struct LoadedGraph {
     target: Option<String>,
     /// When its last open began.
     started: Option<SystemTime>,
-    /// The project and configuration files that open read, by content.
-    read: HashMap<String, u64>,
+    /// The project and configuration files that open read, with path and content hash.
+    read: HashMap<String, (std::path::PathBuf, u64)>,
     /// When its last open completed.
     settled: Option<SystemTime>,
     /// The project-file kinds its language loads.
@@ -170,7 +170,7 @@ impl LoadedGraph {
     fn unread(&self, path: &str) -> bool {
         self.read
             .get(&paths::comparison_key(path))
-            .is_none_or(|read| {
+            .is_none_or(|(_, read)| {
                 fingerprint(path) != Some(*read) || written_after(path, self.started)
             })
     }
@@ -277,11 +277,20 @@ fn fingerprint(path: impl AsRef<Path>) -> Option<u64> {
     Some(hasher.finish())
 }
 
+/// Whether every recorded input file still exists with its exact opened content hash.
+pub(crate) fn inputs_unchanged(read: &HashMap<String, (std::path::PathBuf, u64)>) -> bool {
+    read.values()
+        .all(|(path, hash)| fingerprint(path) == Some(*hash))
+}
+
 /// What an open just read, by content: every project file of the graph it
 /// loaded, the solution or project it opened, and the configuration around
 /// each project. Recorded once the open completes. [DIAG-LSP-REFRESH] (#660)
-pub(crate) async fn read_inputs(sidecar: &SidecarManager, target: &str) -> HashMap<String, u64> {
-    let documents = match super::engine_documents(sidecar).await {
+pub(crate) async fn read_inputs(
+    sidecar: &SidecarManager,
+    target: &str,
+) -> HashMap<String, (std::path::PathBuf, u64)> {
+    let documents = match super::engine_documents_holding_workspace(sidecar).await {
         Ok(documents) => documents,
         Err(error) => {
             tracing::warn!(%error, "Opened inputs not fingerprinted; every watched input reloads");
@@ -298,10 +307,8 @@ pub(crate) async fn read_inputs(sidecar: &SidecarManager, target: &str) -> HashM
         .chain([std::path::PathBuf::from(target)])
         .chain(ambient)
         .filter_map(|path| {
-            Some((
-                paths::comparison_key(&path.to_string_lossy()),
-                fingerprint(&path)?,
-            ))
+            let hash = fingerprint(&path)?;
+            Some((paths::comparison_key(&path.to_string_lossy()), (path, hash)))
         })
         .collect()
 }

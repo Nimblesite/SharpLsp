@@ -25,8 +25,10 @@ import { stripAnsi, createAnsiStrippingChannel } from '../../output-filter.js';
 import { createBuildTask, dotnetArgs, targetFromNode } from '../../build.js';
 import { CMD_BUILD, CMD_REBUILD, CMD_CLEAN } from '../../constants.js';
 import { extractSignature, isFSharpSourceDocument, fsiTerminalOptions } from '../../fsi.js';
-import { isRelevantLanguage, isHotReloadRunning } from '../../hot-reload.js';
+import type { SharpLspExtensionApi } from '../../extension.js';
+import { isRelevantLanguage } from '../../hot-reload.js';
 import {
+  EXTENSION_ID,
   openFSharpFile,
   openCSharpFile,
   closeAllEditors,
@@ -48,6 +50,11 @@ import {
   writeOpenEditSave,
 } from './fsi-build-kit.js';
 import { COMMAND_MS, DOTNET_CLI_MS, FAST_MS, QUIET_MS } from './test-timeouts';
+
+function isHotReloadRunning(): boolean {
+  const ext = vscode.extensions.getExtension<SharpLspExtensionApi>(EXTENSION_ID);
+  return ext?.exports?.hotReloadRunning?.peek() === true;
+}
 
 // ── Suite ─────────────────────────────────────────────────────────
 

@@ -92,13 +92,55 @@ public abstract partial class SidecarHost : IAsyncDisposable
     )
     {
         Register("workspace/open", async (payload, ct) =>
-            await CompleteWorkspaceAsync(
-                    await handler(payload, ct).ConfigureAwait(false),
-                    notificationsSupported(),
-                    ct
-                )
-                .ConfigureAwait(false)
-        );
+        {
+            var announces = notificationsSupported();
+            // Load steps go to a host accepting unsolicited IPC as they happen,
+            // and only during this open. Every step is flushed before the open
+            // answers, so none arrives after the load is done. [PERF-PROGRESSIVE-LOAD]
+            var sent = new System.Collections.Concurrent.ConcurrentQueue<Task>();
+            var target = OpenTarget(payload);
+            LoadProgress.Attach(announces ? ProgressSink(target, sent, ct) : null);
+            ByteResult opened;
+            try
+            {
+                opened = await handler(payload, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                LoadProgress.Attach(null);
+                await Task.WhenAll(sent).ConfigureAwait(false);
+            }
+            return await CompleteWorkspaceAsync(opened, announces, ct).ConfigureAwait(false);
+        });
+    }
+
+    /// Send each step of the open of <paramref name="target" />, remembering the send.
+    private Action<string, string, int, int> ProgressSink(
+        string target,
+        System.Collections.Concurrent.ConcurrentQueue<Task> sent,
+        CancellationToken ct
+    )
+    {
+        return (phase, project, done, total) =>
+        {
+            var step = new LoadProgressEvent(phase, project, done, total, target);
+            // Tuples encode as positional arrays in the typeDiagram model's field order.
+            var payload = (step.phase, step.project, step.done, step.total, step.target);
+            sent.Enqueue(NotifyAsync("workspace/progress", payload, ct));
+        };
+    }
+
+    /// The path a <c>workspace/open</c> payload names; empty when it names none.
+    private static string OpenTarget(byte[] payload)
+    {
+        try
+        {
+            return MessagePackSerializer.Deserialize<string>(payload) ?? "";
+        }
+        catch (MessagePackSerializationException)
+        {
+            return "";
+        }
     }
 
     // Implements [DIAG-IPC-INITIALIZED]; failed opens never announce completion.
@@ -201,6 +243,7 @@ public abstract partial class SidecarHost : IAsyncDisposable
         await DisposeCoreAsync().ConfigureAwait(false);
         _shutdownCts.Dispose();
         SidecarLog.Shutdown();
+        _watchdog?.TerminateAbandonedProcessGroup();
         _ = _stopped.TrySetResult();
         GC.SuppressFinalize(this);
     }
@@ -308,7 +351,12 @@ public abstract partial class SidecarHost : IAsyncDisposable
         }
 
         Log.Fatal("Sidecar still running {Grace} after host exit; forcing exit", ParentExitGrace);
+        if (_listener is not null)
+        {
+            await _listener.DisposeAsync().ConfigureAwait(false);
+        }
         SidecarLog.Shutdown();
+        _watchdog?.TerminateAbandonedProcessGroup();
         Environment.Exit(1);
     }
 
