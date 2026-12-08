@@ -5,12 +5,8 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import * as log from './log.js';
 import { extensionOf, fileNameOf, samePath } from './paths.js';
 import { fetchInstalled, fetchUpdatePreview, installPackage } from './nuget-browser/lsp.js';
-import {
-  updateKey,
-  type LoadingKey,
-  type NuGetTarget,
-  type NuGetUpdatePreview,
-} from './nuget-browser/types.js';
+import { updateKey, type NuGetTarget, type NuGetUpdatePreview } from './nuget-browser/types.js';
+import { addNuGetLoading, removeNuGetLoading } from './nuget-browser/store.js';
 
 /** Preview and confirm an exact explicit-picker version, including opt-in boundaries. */
 export async function runExplicitVersionUpdate(
@@ -24,25 +20,21 @@ export async function runExplicitVersionUpdate(
   return await confirmAndApply(lsp, preview.value);
 }
 
-/** Run a browser update with its reactive spinner, then let the panel reload. */
+/** Run a browser update driven through centralized NuGet loading Signals. */
 export async function runBrowserUpdate(
   lsp: LanguageClient,
   target: NuGetTarget,
   packageId: string,
   selectedVersion: string | undefined,
-  loading: Set<LoadingKey>,
-  render: () => void,
 ): Promise<boolean> {
   const key = updateKey(packageId);
-  loading.add(key);
-  render();
+  addNuGetLoading(key);
   try {
     return selectedVersion === undefined
       ? await runBoundedUpdate(lsp, target, packageId)
       : await runExplicitVersionUpdate(lsp, target, packageId, selectedVersion);
   } finally {
-    loading.delete(key);
-    render();
+    removeNuGetLoading(key);
   }
 }
 

@@ -37,6 +37,7 @@ import { SolutionExplorerProvider } from './tree.js';
 import { type ExplorerNode } from './tree-nodes.js';
 import { registerScaffoldingCommands } from './scaffolding.js';
 import { registerFsiCommands } from './fsi.js';
+import { hotReloadRunning } from './hot-reload-state.js';
 import { registerHotReloadCommands } from './hot-reload.js';
 import { registerDebugAdapter } from './debug.js';
 import { registerTestExplorer, SharpLspTestController } from './testing.js';
@@ -71,6 +72,8 @@ export interface SharpLspExtensionApi {
   readonly statusBar?: SharpLspStatusBar;
   /** The live centralized load-progress Signal ([PERF-PROGRESSIVE-LOAD]). */
   readonly loadProgress?: Signal<sharedState.SolutionLoadProgress | undefined>;
+  /** The live centralized hot-reload running Signal ([VSCODE-REACTIVITY-STATE]). */
+  readonly hotReloadRunning?: Signal<boolean>;
 }
 
 /** Accessors backed by centralized Signals ([VSCODE-REACTIVITY-STATE]). */
@@ -152,6 +155,7 @@ async function activateInner(context: ExtensionContext): Promise<SharpLspExtensi
     tutorial: features.tutorial,
     statusBar: bar,
     loadProgress: sharedState.loadProgress,
+    hotReloadRunning,
   };
 }
 
@@ -334,6 +338,7 @@ function degradedApi(context: ExtensionContext): SharpLspExtensionApi {
     ...(tour === undefined ? {} : { tutorial: tour }),
     ...(bar === undefined ? {} : { statusBar: bar }),
     loadProgress: sharedState.loadProgress,
+    hotReloadRunning,
   };
 }
 

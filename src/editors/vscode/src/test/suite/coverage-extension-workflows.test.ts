@@ -25,9 +25,14 @@ import {
 import { type NuGetSearchResult, type NuGetTarget } from '../../nuget-browser/types.js';
 import { Signal, effect } from '../../signals.js';
 import { findSolutions, toSolutionSelections } from '../../solution.js';
-import { isHotReloadRunning } from '../../hot-reload.js';
-import { removeDirRecursive, assertContainsAll } from './test-helpers.js';
+import type { SharpLspExtensionApi } from '../../extension.js';
+import { EXTENSION_ID, removeDirRecursive, assertContainsAll } from './test-helpers.js';
 import { COMMAND_MS } from './test-timeouts';
+
+function isHotReloadRunning(): boolean {
+  const ext = vscode.extensions.getExtension<SharpLspExtensionApi>(EXTENSION_ID);
+  return ext?.exports?.hotReloadRunning?.peek() === true;
+}
 
 suite('Extension Workflow Coverage', () => {
   let tmpDir: string;

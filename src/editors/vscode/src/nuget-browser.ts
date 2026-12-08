@@ -1,10 +1,11 @@
-// Implements the editor boundary in [NUGET-WEBVIEW-EXTENSION].
-import { resolvePath } from './paths';
-import { nugetIncludePrerelease } from './config.js';
+// Implements the editor boundary in [NUGET-WEBVIEW-EXTENSION] and
+// [VSCODE-REACTIVITY-SURFACES-NUGET]. All state lives in centralized Signals
+// (`nuget-browser/store.ts`), and ONE `effect()` paints the webview HTML.
 import * as vscode from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
+import { nugetIncludePrerelease } from './config.js';
 import * as log from './log.js';
-import { buildHtml, type RenderState, type ToastState } from './nuget-browser/html.js';
+import { buildHtml } from './nuget-browser/html.js';
 import {
   fetchInstalled,
   fetchVersions,
@@ -24,12 +25,10 @@ import {
   revertOptimisticInstall,
   revertOptimisticUninstall,
 } from './nuget-browser/mutate.js';
-import { loadTargetsWithDefaults, persistTargetSelection } from './nuget-browser/target-store.js';
 import { showMutationResult } from './nuget-browser/mutation-result.js';
 import { restoreEffect } from './nuget-browser/restore-progress.js';
-import * as projectDeps from './project-deps-store.js';
-import { runBrowserUpdate } from './nuget-update.js';
-import * as solutionState from './state.js';
+import * as store from './nuget-browser/store.js';
+import { loadTargetsWithDefaults, persistTargetSelection } from './nuget-browser/target-store.js';
 import {
   type InitialLoadOutcome,
   installKey,
@@ -40,46 +39,26 @@ import {
   uninstallKey,
   type WebviewMessage,
 } from './nuget-browser/types.js';
+import { runBrowserUpdate } from './nuget-update.js';
+import { resolvePath } from './paths';
+import * as projectDeps from './project-deps-store.js';
+import { effect } from './signals.js';
+import * as solutionState from './state.js';
 
-const PROJECT_SYNC_MS = 250;
-
-// Re-export types so existing call sites and tests keep working.
 export type {
   InitialLoadOutcome,
   NuGetSearchResult,
   WebviewMessage,
 } from './nuget-browser/types.js';
 
-// ── Panel ───────────────────────────────────────────────────────
-
 export class NuGetBrowserPanel {
-  private static instance: NuGetBrowserPanel | undefined;
   private readonly panel: vscode.WebviewPanel;
   private readonly context: vscode.ExtensionContext;
   private readonly initialProjectPath: string;
-  private readonly projectName: string;
   private readonly getClient: () => LanguageClient | undefined;
-  private restoreProgressDisposable: vscode.Disposable | undefined;
-  private readonly projectDepsSubscription: () => void;
-  private readonly solutionSubscription: () => void;
-  private projectRefreshTimer: NodeJS.Timeout | undefined;
-  private disposed = false;
-
-  // ── Reactive state ──
-  private targets: NuGetTarget[] = [];
-  private targetsLoading = false;
-  private selectedTargetId: string | undefined;
-  private currentTab: 'browse' | 'installed' = 'browse';
-  private currentSearchQuery = '';
-  private searchResults: NuGetSearchResult[] = [];
-  private readonly installedPackages = new Map<string, string>();
-  private installedMetadata = new Map<string, NuGetSearchResult>();
-  private selectedPackage: NuGetSearchResult | undefined;
-  private readonly loading = new Set<LoadingKey>();
-  private toast: ToastState | undefined;
-
-  /** Settles with what the constructor's async initial load did. */
+  private readonly disposables: vscode.Disposable[] = [];
   private readonly initialLoadDone: Promise<InitialLoadOutcome>;
+  private disposed = false;
 
   private constructor(
     context: vscode.ExtensionContext,
@@ -89,54 +68,61 @@ export class NuGetBrowserPanel {
   ) {
     this.context = context;
     this.initialProjectPath = projectPath;
-    this.projectName = projectName;
     this.getClient = getClient;
+
+    store.resetNuGetBrowserState(projectName);
+    projectDeps.initProjectDepsStore(context);
 
     log.info(`NuGetBrowserPanel: creating panel for ${projectName}`);
     this.panel = vscode.window.createWebviewPanel(
       'nugetBrowser',
       `NuGet: ${projectName}`,
       vscode.ViewColumn.One,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [],
-      },
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
     );
 
-    this.context.subscriptions.push(
-      this.panel.onDidDispose(() => {
-        log.info('NuGetBrowserPanel: panel disposed');
-        this.disposed = true;
-        this.restoreProgressDisposable?.dispose();
-        this.projectDepsSubscription();
-        this.solutionSubscription();
-        this.stopProjectRefreshTimer();
-        NuGetBrowserPanel.instance = undefined;
-      }),
-    );
-
-    // React to external csproj edits so Install/Remove reflects the file on disk.
-    this.projectDepsSubscription = projectDeps.projectDependencies.subscribe(() => {
+    const stopRender = effect(() => {
+      if (this.disposed) return;
+      const renderState = store.readNuGetRenderState();
+      log.info(
+        `NuGetBrowserPanel: rendering tab=${renderState.currentTab} packages=${String(renderState.searchResults.length)} installed=${String(renderState.installedPackages.size)} loading=${String(renderState.loading.size)}`,
+      );
+      this.panel.webview.html = buildHtml(renderState);
+    });
+    const stopDeps = projectDeps.projectDependencies.subscribe(() => {
       log.info('NuGetBrowserPanel: projectDependencies changed, refreshing installed');
       if (!this.syncInstalledPackagesFromTrackedProject()) {
         void this.loadInstalledPackages();
       }
     });
-    // The target dropdown lists the loaded solution's projects: reload it when that changes.
-    this.solutionSubscription = solutionState.symbolsState.subscribe(() => {
+    const stopSolution = solutionState.symbolsState.subscribe(() => {
       log.info('NuGetBrowserPanel: solution changed, reloading targets');
       void this.loadTargets();
     });
-    this.startProjectRefreshTimer();
 
-    this.context.subscriptions.push(
+    this.disposables.push(
+      new vscode.Disposable(stopRender),
+      new vscode.Disposable(stopDeps),
+      new vscode.Disposable(stopSolution),
       this.panel.webview.onDidReceiveMessage((message: WebviewMessage) => {
         void this.handleMessage(message);
       }),
     );
-
     this.subscribeToRestoreProgress();
+
+    this.context.subscriptions.push(
+      this.panel.onDidDispose(() => {
+        log.info('NuGetBrowserPanel: panel disposed');
+        this.disposed = true;
+        store.clearNuGetToastTimer();
+        for (const disposable of this.disposables) disposable.dispose();
+        this.disposables.length = 0;
+        if (store.nugetPanelInstance.peek() === this) {
+          store.nugetPanelInstance.value = undefined;
+        }
+      }),
+    );
+
     this.initialLoadDone = this.initialLoad();
   }
 
@@ -146,210 +132,164 @@ export class NuGetBrowserPanel {
     projectName: string,
     getClient: () => LanguageClient | undefined,
   ): NuGetBrowserPanel {
-    if (NuGetBrowserPanel.instance !== undefined) {
+    const existing = store.nugetPanelInstance.peek();
+    if (existing !== undefined) {
       log.info('NuGetBrowserPanel: reusing existing panel, revealing');
-      NuGetBrowserPanel.instance.panel.reveal(vscode.ViewColumn.One);
-      return NuGetBrowserPanel.instance;
+      existing.panel.reveal(vscode.ViewColumn.One);
+      return existing;
     }
     log.info(`NuGetBrowserPanel: creating new instance for ${projectName}`);
-    NuGetBrowserPanel.instance = new NuGetBrowserPanel(
-      context,
-      projectPath,
-      projectName,
-      getClient,
-    );
-    return NuGetBrowserPanel.instance;
+    const created = new NuGetBrowserPanel(context, projectPath, projectName, getClient);
+    store.nugetPanelInstance.value = created;
+    return created;
   }
 
   public dispose(): void {
-    NuGetBrowserPanel.instance = undefined;
+    if (store.nugetPanelInstance.peek() === this) {
+      store.nugetPanelInstance.value = undefined;
+    }
     this.panel.dispose();
   }
 
-  // ── Initial load ────────────────────────────────────────────
-
-  /**
-   * With no target selected nothing is listed or searched, so the load reports
-   * `unresolved` rather than completing on an empty tab (#293). The failure that
-   * left it unresolved is already on the panel's toast.
-   */
-  private async initialLoad(): Promise<InitialLoadOutcome> {
-    await this.loadTargets();
-    // Register the active project(s) with the deps store so the watcher
-    // picks up external csproj edits for them.
-    projectDeps.ensureTracked(this.initialProjectPath);
-    for (const target of this.targets) {
-      projectDeps.ensureTracked(target.path);
-    }
-    if (this.selectedTargetId === undefined) {
-      log.warn('NuGetBrowserPanel: initial load unresolved, no target project selected');
-      return 'unresolved';
-    }
-    await this.loadInstalledPackages();
-    await this.performSearch('');
-    this.updateContent();
-    log.info('NuGetBrowserPanel: initial load complete');
-    return 'loaded';
-  }
-  // ── Test accessors ──────────────────────────────────────────
+  // ── Test accessors (pure reads over centralized Signals) ────
   public async waitForInitialLoad(): Promise<InitialLoadOutcome> {
     return await this.initialLoadDone;
   }
   public getSearchResultsCount(): number {
-    return this.searchResults.length;
+    return store.nugetSearchResults.peek().length;
   }
-  /** The ids on the browse list, in the order they are rendered. */
   public getSearchResultIds(): string[] {
-    return this.searchResults.map((pkg) => pkg.id);
+    return store.nugetSearchResults.peek().map((pkg) => pkg.id);
   }
   public getInstalledPackageIds(): string[] {
-    return Array.from(this.installedPackages.keys());
+    return Array.from(store.nugetInstalledPackages.peek().keys());
   }
   public getSelectedPackageId(): string | undefined {
-    return this.selectedPackage?.id;
+    return store.nugetSelectedPackage.peek()?.id;
   }
   public getCurrentTab(): 'browse' | 'installed' {
-    return this.currentTab;
+    return store.nugetCurrentTab.peek();
   }
   public getRenderedHtml(): string {
     return this.panel.webview.html;
   }
   public getSelectedTargetId(): string | undefined {
-    return this.selectedTargetId;
+    return store.nugetSelectedTargetId.peek();
   }
   public getTargetIds(): string[] {
-    return this.targets.map((t) => t.id);
+    return store.nugetTargets.peek().map((t) => t.id);
   }
   public getActiveLoadingKeys(): string[] {
-    return Array.from(this.loading);
+    return Array.from(store.nugetLoading.peek());
   }
   public async simulateWebviewMessage(m: WebviewMessage): Promise<void> {
     await this.handleMessage(m);
   }
-  // ── Restore progress subscription ───────────────────────────
+
+  // ── Initial load ────────────────────────────────────────────
+
+  private async initialLoad(): Promise<InitialLoadOutcome> {
+    await this.loadTargets();
+    projectDeps.ensureAllTracked([
+      this.initialProjectPath,
+      ...store.nugetTargets.peek().map((t) => t.path),
+    ]);
+    if (store.nugetSelectedTargetId.peek() === undefined) {
+      log.warn('NuGetBrowserPanel: initial load unresolved, no target project selected');
+      return 'unresolved';
+    }
+    await this.loadInstalledPackages();
+    await this.performSearch('');
+    log.info('NuGetBrowserPanel: initial load complete');
+    return 'loaded';
+  }
 
   private subscribeToRestoreProgress(): void {
     const lsp = this.getClient();
     if (lsp === undefined) return;
     try {
-      this.restoreProgressDisposable = lsp.onNotification(
-        'sharplsp/nuget/restoreProgress',
-        (params: RestoreProgressParams) => {
-          this.handleRestoreProgress(params);
-        },
+      this.disposables.push(
+        lsp.onNotification('sharplsp/nuget/restoreProgress', (params: RestoreProgressParams) => {
+          const outcome = restoreEffect(params);
+          if (outcome.spinning) store.addNuGetLoading(outcome.key);
+          else store.removeNuGetLoading(outcome.key);
+          store.setNuGetToast(outcome.toast, outcome.clearMs);
+        }),
       );
     } catch (err: unknown) {
       log.error(`NuGetBrowserPanel: failed to subscribe to restoreProgress: ${String(err)}`);
     }
   }
 
-  private handleRestoreProgress(params: RestoreProgressParams): void {
-    const effect = restoreEffect(params);
-    if (effect.spinning) this.loading.add(effect.key);
-    else this.loading.delete(effect.key);
-    this.setToast(effect.toast, effect.clearMs);
-    this.updateContent();
-  }
-
-  private scheduleToastClear(ms: number): void {
-    setTimeout(() => {
-      this.toast = undefined;
-      this.updateContent();
-    }, ms);
-  }
-
   // ── Message handling ────────────────────────────────────────
 
   private async handleMessage(message: WebviewMessage): Promise<void> {
     log.info(`NuGetBrowserPanel: received message command=${message.command}`);
+    const data = message.data;
     switch (message.command) {
       case 'search':
-        await this.performSearch(this.str(message.data?.query));
+        await this.performSearch(str(data?.query));
         break;
       case 'selectPackage':
-        await this.handleSelectPackage(this.str(message.data?.packageId));
+        await this.handleSelectPackage(str(data?.packageId));
         break;
       case 'install':
-        await this.handleInstall(
-          this.str(message.data?.packageId),
-          this.str(message.data?.version),
-        );
+        await this.handleInstall(str(data?.packageId), str(data?.version));
         break;
       case 'update':
-        await this.handleUpdate(this.str(message.data?.packageId));
+        await this.handleUpdate(str(data?.packageId));
         break;
       case 'uninstall':
-        await this.handleUninstall(this.str(message.data?.packageId));
+        await this.handleUninstall(str(data?.packageId));
         break;
       case 'changeVersion':
-        await this.handleChangeVersion(
-          this.str(message.data?.packageId),
-          this.str(message.data?.version),
-        );
+        await this.handleUpdate(str(data?.packageId), str(data?.version));
         break;
       case 'switchTab':
-        await this.handleSwitchTab(this.str(message.data?.tab, 'browse'));
+        await this.handleSwitchTab(str(data?.tab, 'browse'));
         break;
       case 'changeTarget':
-        await this.handleChangeTarget(this.str(message.data?.targetId));
+        await this.handleChangeTarget(str(data?.targetId));
         break;
       case 'refresh':
-        await this.refresh();
+        await this.loadInstalledPackages();
+        await this.performSearch(store.nugetSearchQuery.peek());
         break;
       case 'openExternal': {
-        const url = this.str(message.data?.url);
+        const url = str(data?.url);
         if (url.length > 0) void vscode.env.openExternal(vscode.Uri.parse(url));
         break;
       }
     }
   }
 
-  private str(value: unknown, defaultValue = ''): string {
-    if (typeof value === 'string') return value;
-    return defaultValue;
-  }
-
   // ── Targets ─────────────────────────────────────────────────
 
   private async loadTargets(): Promise<void> {
-    this.targetsLoading = true;
-    this.updateContent();
+    store.nugetTargetsLoading.value = true;
     const lsp = this.getClient();
     if (lsp === undefined) {
-      this.targetsLoading = false;
-      this.toast = { kind: 'error', text: 'LSP client not available' };
-      this.updateContent();
+      store.nugetTargetsLoading.value = false;
+      store.setNuGetToast({ kind: 'error', text: 'LSP client not available' });
       return;
     }
     const result = await loadTargetsWithDefaults(lsp, this.context, this.initialProjectPath);
-    this.targetsLoading = false;
-    this.targets = result.targets;
-    this.selectedTargetId = result.selectedTargetId;
+    store.nugetTargetsLoading.value = false;
+    store.nugetTargets.value = result.targets;
+    store.nugetSelectedTargetId.value = result.selectedTargetId;
     if (result.error !== undefined) {
-      this.toast = {
-        kind: 'error',
-        text: `Failed to load targets: ${result.error}`,
-      };
+      store.setNuGetToast({ kind: 'error', text: `Failed to load targets: ${result.error}` });
     }
-    this.updateContent();
-  }
-
-  private currentTarget(): NuGetTarget | undefined {
-    return this.targets.find((t) => t.id === this.selectedTargetId);
   }
 
   private async handleChangeTarget(targetId: string): Promise<void> {
-    if (targetId === '' || targetId === this.selectedTargetId) return;
+    if (targetId === '' || targetId === store.nugetSelectedTargetId.peek()) return;
     log.info(`NuGetBrowserPanel: switching target to ${targetId}`);
-    this.selectedTargetId = targetId;
+    store.nugetSelectedTargetId.value = targetId;
     await persistTargetSelection(this.context, targetId);
-    this.installedPackages.clear();
-    this.installedMetadata = new Map();
-    this.searchResults = [];
-    this.selectedPackage = undefined;
-    this.updateContent();
+    store.clearNuGetTargetState();
     await this.loadInstalledPackages();
-    await this.performSearch(this.currentSearchQuery);
+    await this.performSearch(store.nugetSearchQuery.peek());
   }
 
   // ── LSP-backed actions ──────────────────────────────────────
@@ -362,277 +302,185 @@ export class NuGetBrowserPanel {
       async (lsp, target) => await fetchInstalled(lsp, target),
     );
     if (result === undefined) return;
-    this.installedPackages.clear();
-    for (const pkg of result.packages) {
-      this.installedPackages.set(pkg.id, pkg.resolvedVersion);
-    }
-    log.info(
-      `NuGetBrowserPanel: loaded ${this.installedPackages.size.toString()} installed packages`,
-    );
-    this.updateContent();
-    // Fetch icons/descriptions in the background — render immediately, refine later.
+    const next = new Map<string, string>();
+    for (const pkg of result.packages) next.set(pkg.id, pkg.resolvedVersion);
+    store.nugetInstalledPackages.value = next;
+    log.info(`NuGetBrowserPanel: loaded ${String(next.size)} installed packages`);
     void this.enrichInstalled();
   }
 
-  /**
-   * Run one server fetch for the current target under the `key` spinner; a
-   * failure becomes an error toast and `undefined`, so callers only handle success.
-   */
   private async loadFromServer<T>(
     key: LoadingKey,
     errorPrefix: string,
     fetch: (lsp: LanguageClient, target: NuGetTarget) => Promise<LspResult<T>>,
   ): Promise<T | undefined> {
-    const target = this.currentTarget();
+    const target = store.currentNuGetTarget();
     const lsp = this.getClient();
     if (target === undefined || lsp === undefined) return undefined;
-    this.loading.add(key);
-    this.updateContent();
+    store.addNuGetLoading(key);
     const result = await fetch(lsp, target);
-    this.loading.delete(key);
+    store.removeNuGetLoading(key);
     if (result.ok) return result.value;
-    this.toast = { kind: 'error', text: `${errorPrefix}: ${result.error}` };
-    this.updateContent();
+    store.setNuGetToast({ kind: 'error', text: `${errorPrefix}: ${result.error}` });
     return undefined;
   }
 
   private syncInstalledPackagesFromTrackedProject(): boolean {
-    const target = this.currentTarget();
+    const target = store.currentNuGetTarget();
     if (target?.kind !== 'project') return false;
     const parsed =
       projectDeps.refreshTracked(target.path) ??
-      projectDeps.projectDependencies.value.get(resolvePath(target.path));
+      projectDeps.projectDependencies.peek().get(resolvePath(target.path));
     if (parsed === undefined) return false;
-    const wasLoading = this.loading.delete('installed');
-    const changed = this.replaceInstalledPackages(parsed.nugetPackages);
-    if (!changed && !wasLoading) return true;
-    this.updateContent();
-    if (changed) void this.enrichInstalled();
-    return true;
-  }
-
-  private replaceInstalledPackages(
-    packages: readonly { readonly name: string; readonly version: string }[],
-  ): boolean {
-    if (
-      this.installedPackages.size === packages.length &&
-      packages.every((pkg) => this.installedPackages.get(pkg.name) === pkg.version)
-    ) {
-      return false;
-    }
-    this.installedPackages.clear();
-    for (const pkg of packages) {
-      this.installedPackages.set(pkg.name, pkg.version);
+    store.removeNuGetLoading('installed');
+    if (store.replaceNuGetInstalledPackages(parsed.nugetPackages)) {
+      void this.enrichInstalled();
     }
     return true;
-  }
-
-  private startProjectRefreshTimer(): void {
-    if (this.projectRefreshTimer !== undefined) return;
-    this.projectRefreshTimer = setInterval(() => {
-      this.syncInstalledPackagesFromTrackedProject();
-    }, PROJECT_SYNC_MS);
-  }
-
-  private stopProjectRefreshTimer(): void {
-    if (this.projectRefreshTimer === undefined) return;
-    clearInterval(this.projectRefreshTimer);
-    this.projectRefreshTimer = undefined;
   }
 
   private async enrichInstalled(): Promise<void> {
     if (this.isDisposed()) return;
-    const target = this.currentTarget();
+    const target = store.currentNuGetTarget();
     const lsp = this.getClient();
     if (target === undefined || lsp === undefined) return;
-    const ids = Array.from(this.installedPackages.keys());
+    const ids = Array.from(store.nugetInstalledPackages.peek().keys());
     if (ids.length === 0) {
-      this.installedMetadata = new Map();
-      this.updateContent();
+      store.setNuGetInstalledMetadata(new Map());
       return;
     }
     const metadata = await fetchInstalledMetadata(lsp, target, ids);
     if (this.isDisposed()) return;
-    this.installedMetadata = metadata;
+    store.setNuGetInstalledMetadata(metadata);
     log.info(
-      `NuGetBrowserPanel: enriched ${this.installedMetadata.size.toString()}/${ids.length.toString()} installed packages`,
+      `NuGetBrowserPanel: enriched ${String(metadata.size)}/${String(ids.length)} installed packages`,
     );
-    this.updateContent();
+  }
+
+  private isDisposed(): boolean {
+    return this.disposed;
   }
 
   private async performSearch(query: string): Promise<void> {
-    this.currentSearchQuery = query;
+    store.nugetSearchQuery.value = query;
     const result = await this.loadFromServer(
       'search',
       'Search failed',
       async (lsp, target) => await searchPackages(lsp, target, query),
     );
     if (result === undefined) return;
-    this.searchResults = result.packages;
-    log.info(`NuGetBrowserPanel: search returned ${this.searchResults.length.toString()} results`);
-    this.updateContent();
+    store.nugetSearchResults.value = result.packages;
+    log.info(`NuGetBrowserPanel: search returned ${String(result.packages.length)} results`);
   }
 
   private async handleSelectPackage(packageId: string): Promise<void> {
-    const pkg = findOrSynthesizePackage(this.searchResults, this.installedPackages, packageId);
+    const pkg = findOrSynthesizePackage(
+      store.nugetSearchResults.peek(),
+      store.nugetInstalledPackages.peek(),
+      packageId,
+    );
     if (pkg === undefined) return;
-    this.selectedPackage = pkg;
-    this.updateContent();
-    const target = this.currentTarget();
+    store.nugetSelectedPackage.value = pkg;
+    const target = store.currentNuGetTarget();
     const lsp = this.getClient();
     if (target !== undefined && lsp !== undefined && pkg.description.length === 0) {
       await enrichPackageMetadata(lsp, target, pkg);
+      if (store.nugetSelectedPackage.peek() === pkg) store.nugetSelectedPackage.notify();
     }
     await this.loadPackageVersions(pkg);
-    this.updateContent();
   }
 
   private async loadPackageVersions(pkg: NuGetSearchResult): Promise<void> {
     const lsp = this.getClient();
     if (lsp === undefined) return;
-    this.loading.add('versions');
-    this.updateContent();
+    store.addNuGetLoading('versions');
     const result = await fetchVersions(lsp, pkg.id);
-    // The user can select a different package while these versions load. This
-    // response then belongs to a package nobody is looking at: writing it would
-    // put one package's versions on another's panel, and clearing the shared
-    // `versions` loading flag would cancel the NEWER request's spinner. The
-    // newer selection owns the panel, so drop this result untouched.
-    if (this.selectedPackage !== pkg) return;
-    this.loading.delete('versions');
+    // Drop stale version replies if the user selected another package mid-flight.
+    if (store.nugetSelectedPackage.peek() !== pkg) return;
+    store.removeNuGetLoading('versions');
     if (!result.ok) {
       log.error(`NuGetBrowserPanel: failed to load versions for ${pkg.id}: ${result.error}`);
-      this.updateContent();
       return;
     }
     pkg._versions = result.value.versions.filter(
       (version) => nugetIncludePrerelease() || !version.includes('-'),
     );
-    this.updateContent();
+    store.nugetSelectedPackage.notify();
   }
 
   private async handleInstall(packageId: string, version: string): Promise<void> {
-    const target = this.currentTarget();
+    const target = store.currentNuGetTarget();
     const lsp = this.getClient();
     if (target === undefined || lsp === undefined) return;
 
+    const installed = new Map(store.nugetInstalledPackages.peek());
     const snapshot = applyOptimisticInstall(
-      this.installedPackages,
-      this.searchResults,
+      installed,
+      store.nugetSearchResults.peek(),
       packageId,
       version,
     );
+    store.nugetInstalledPackages.value = installed;
     const installLoadKey = installKey(packageId);
-    this.loading.add(installLoadKey);
-    this.toast = {
-      kind: 'info',
-      text: buildInstallToast(target, packageId, version),
-    };
-    this.updateContent();
+    store.addNuGetLoading(installLoadKey);
+    store.setNuGetToast({ kind: 'info', text: buildInstallToast(target, packageId, version) });
 
     const result = await installPackage(lsp, target, packageId, version);
-    this.loading.delete(installLoadKey);
+    store.removeNuGetLoading(installLoadKey);
 
-    if (
-      showMutationResult(result, 'install', packageId, (toast, ms) => {
-        this.setToast(toast, ms);
-      })
-    ) {
+    if (showMutationResult(result, 'install', packageId, store.setNuGetToast)) {
       await this.loadInstalledPackages();
     } else {
-      revertOptimisticInstall(this.installedPackages, packageId, snapshot);
-      this.updateContent();
+      const reverted = new Map(store.nugetInstalledPackages.peek());
+      revertOptimisticInstall(reverted, packageId, snapshot);
+      store.nugetInstalledPackages.value = reverted;
     }
   }
 
   private async handleUninstall(packageId: string): Promise<void> {
-    const target = this.currentTarget();
+    const target = store.currentNuGetTarget();
     const lsp = this.getClient();
     if (target === undefined || lsp === undefined) return;
 
+    const installed = new Map(store.nugetInstalledPackages.peek());
     const snapshot = applyOptimisticUninstall(
-      this.installedPackages,
-      this.searchResults,
+      installed,
+      store.nugetSearchResults.peek(),
       packageId,
     );
+    store.nugetInstalledPackages.value = installed;
     const uninstallLoadKey = uninstallKey(packageId);
-    this.loading.add(uninstallLoadKey);
-    this.toast = {
-      kind: 'info',
-      text: buildUninstallToast(target, packageId),
-    };
-    this.updateContent();
+    store.addNuGetLoading(uninstallLoadKey);
+    store.setNuGetToast({ kind: 'info', text: buildUninstallToast(target, packageId) });
 
     const result = await uninstallPackage(lsp, target, packageId);
-    this.loading.delete(uninstallLoadKey);
+    store.removeNuGetLoading(uninstallLoadKey);
 
-    if (
-      showMutationResult(result, 'uninstall', packageId, (toast, ms) => {
-        this.setToast(toast, ms);
-      })
-    ) {
+    if (showMutationResult(result, 'uninstall', packageId, store.setNuGetToast)) {
       await this.loadInstalledPackages();
     } else {
-      revertOptimisticUninstall(this.installedPackages, packageId, snapshot);
-      this.updateContent();
+      const reverted = new Map(store.nugetInstalledPackages.peek());
+      revertOptimisticUninstall(reverted, packageId, snapshot);
+      store.nugetInstalledPackages.value = reverted;
     }
   }
 
-  private async handleChangeVersion(packageId: string, version: string): Promise<void> {
-    await this.handleUpdate(packageId, version);
-  }
-
   private async handleUpdate(packageId: string, version?: string): Promise<void> {
-    const target = this.currentTarget();
+    const target = store.currentNuGetTarget();
     const lsp = this.getClient();
     if (target === undefined || lsp === undefined) return;
-    const updated = await runBrowserUpdate(lsp, target, packageId, version, this.loading, () => {
-      this.updateContent();
-    });
-    if (updated) await this.loadInstalledPackages();
+    if (await runBrowserUpdate(lsp, target, packageId, version)) {
+      await this.loadInstalledPackages();
+    }
   }
 
   private async handleSwitchTab(tabValue: string): Promise<void> {
-    this.currentTab = tabValue === 'installed' ? 'installed' : 'browse';
-    if (this.currentTab === 'installed') await this.loadInstalledPackages();
-    this.updateContent();
+    const nextTab = tabValue === 'installed' ? 'installed' : 'browse';
+    store.nugetCurrentTab.value = nextTab;
+    if (nextTab === 'installed') await this.loadInstalledPackages();
   }
+}
 
-  private async refresh(): Promise<void> {
-    await this.loadInstalledPackages();
-    await this.performSearch(this.currentSearchQuery);
-  }
-
-  private setToast(toast: ToastState | undefined, clearMs?: number): void {
-    this.toast = toast;
-    if (clearMs !== undefined) this.scheduleToastClear(clearMs);
-  }
-
-  // ── Rendering ───────────────────────────────────────────────
-
-  private updateContent(): void {
-    if (this.isDisposed()) return;
-    log.info(
-      `NuGetBrowserPanel: rendering tab=${this.currentTab} packages=${this.searchResults.length.toString()} installed=${this.installedPackages.size.toString()} loading=${this.loading.size.toString()}`,
-    );
-    const state: RenderState = {
-      projectName: this.projectName,
-      currentTab: this.currentTab,
-      currentSearchQuery: this.currentSearchQuery,
-      targets: this.targets,
-      selectedTargetId: this.selectedTargetId,
-      targetsLoading: this.targetsLoading,
-      searchResults: this.searchResults,
-      installedPackages: this.installedPackages,
-      installedMetadata: this.installedMetadata,
-      selectedPackage: this.selectedPackage,
-      loading: this.loading,
-      toast: this.toast,
-    };
-    this.panel.webview.html = buildHtml(state);
-  }
-
-  private isDisposed(): boolean {
-    return this.disposed;
-  }
+function str(value: unknown, defaultValue = ''): string {
+  return typeof value === 'string' ? value : defaultValue;
 }
