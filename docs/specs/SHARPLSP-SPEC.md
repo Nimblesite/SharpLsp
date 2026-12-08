@@ -901,6 +901,22 @@ Sidecars flush project notifications before answering `workspace/open`. The host
 
 **Tests:** `src/sharplsp/tests/e2e_modules/progressive_load.rs`, `src/sharplsp/src/load_progress_tests.rs`, `src/sidecars/SharpLsp.Sidecar.Common.Tests/LoadProgressEndToEndTests.cs`, and `src/editors/vscode/src/test/suite/progressive-solution-load.test.ts`.
 
+#### Formal verification `[PERF-PROGRESSIVE-LOAD-PROOFS]`
+
+`make proofs` (CI / Analyse, job "Formal verification") checks every guarantee below; a change that breaks one fails CI.
+
+| Guarantee | Proof |
+|---|---|
+| The read-ahead pending count equals announces minus settles for every interleaving, never underflows, keeps one entry per solution and none at zero | Kani, `src/load-state/src/pending_proofs.rs` |
+| Every queued explorer request is answered exactly once, by its own ask's walk, in arrival order | Kani, `src/load-state/src/coalesce_proofs.rs` |
+| A cached explorer answer is served only while its input exists with the stamp it was computed from | Kani, `src/load-state/src/fresh.rs` |
+| Project steps reach the editor before their language's terminal event | Lean model, `src/proofs/LoadProgressOrdering.lean` |
+| A superseded selection never writes the explorer, the remembered solution or the progress | Lean model, `src/proofs/SolutionSelection.lean` |
+| A failed restore blocks exactly the projects that reference it, transitively, and no others | Lean model, `src/proofs/RestoreFailureClosure.lean` |
+| At most one live compiler workspace; reloads clear stale actions and entities; the memory budget stays within bounds or exits | Lean model, `src/proofs/MemoryBounds.lean` ([SIDECAR-PROCESS-MEMORY]) |
+
+Kani verifies the production functions themselves, in the dependency-free crate `sharplsp-load-state` (the host runs the same code), written against its `Table` trait so the proofs need no heap model. The Lean files prove models of the host, sidecar and editor state machines; the e2e tests tie each model to the code.
+
 ## [SHARPLSP-PLAN] Implementation Plan
 
 ### [SHARPLSP-PLAN-PROTOCOL] Protocol Skeleton and Syntax Features
