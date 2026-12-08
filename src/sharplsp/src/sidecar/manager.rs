@@ -498,6 +498,8 @@ impl SidecarManager {
             .kill_on_drop(true)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::inherit());
+        #[cfg(unix)]
+        let _ = command.process_group(0);
         crate::utils::hide_console_window_tokio(&mut command);
         let mut child = command.spawn().with_context(|| {
             format!(
@@ -507,10 +509,21 @@ impl SidecarManager {
         })?;
         info!(sidecar = %self.name, pid = child.id().unwrap_or(0), "Sidecar process spawned");
 
-        let socket_path = self.wait_for_ready(&mut child).await?;
+        match self.connect_launched_child(&mut child).await {
+            Ok(transport) => Ok((child, transport)),
+            Err(error) => {
+                if let Err(cleanup) = shutdown::terminate_child(&mut child).await {
+                    warn!(sidecar = %self.name, %cleanup, "Could not reap a failed sidecar launch");
+                }
+                Err(error)
+            }
+        }
+    }
 
-        let transport = connect_transport(&socket_path, self.progress_output()).await?;
-        Ok((child, transport))
+    /// Connect after the child published its endpoint, or let the caller terminate it.
+    async fn connect_launched_child(&self, child: &mut Child) -> Result<FramedTransport> {
+        let socket_path = self.wait_for_ready(child).await?;
+        connect_transport(&socket_path, self.progress_output()).await
     }
 
     /// TODO `[SIDECAR-STARTUP-HANDSHAKE]`: parse and validate versioned READY JSON.

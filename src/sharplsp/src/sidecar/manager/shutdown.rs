@@ -111,9 +111,28 @@ async fn reap(name: &str, child: &mut Child, acknowledged: bool, remaining: Dura
         return;
     }
     warn!(sidecar = %name, acknowledged, "Killing sidecar");
-    if let Err(error) = child.kill().await {
+    if let Err(error) = terminate_child(child).await {
         warn!(sidecar = %name, %error, "Killing the sidecar failed");
     }
+}
+
+/// Signal a verified Unix group while the child's PID is still owned, then reap the child.
+/// Windows uses the compiler's own Job Object. [SIDECAR-PROCESS-TREE]
+pub(super) async fn terminate_child(child: &mut Child) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if let Some(pid) = child
+        .id()
+        .and_then(|id| i32::try_from(id).ok())
+        .and_then(rustix::process::Pid::from_raw)
+        && rustix::process::getpgid(Some(pid)).ok() == Some(pid)
+    {
+        match rustix::process::kill_process_group(pid, rustix::process::Signal::KILL) {
+            Ok(()) => return child.wait().await.map(|_| ()),
+            Err(rustix::io::Errno::SRCH) => (),
+            Err(error) => warn!(%error, "Could not signal the sidecar's process group"),
+        }
+    }
+    child.kill().await
 }
 
 /// Whether the child exits by itself within `remaining`. An exit that is not

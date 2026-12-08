@@ -2239,6 +2239,7 @@ dependencies = [
  "quick-xml",
  "reqwest 0.12.28",
  "rmp-serde",
+ "rustix",
  "salsa",
  "serde",
  "serde_bytes",

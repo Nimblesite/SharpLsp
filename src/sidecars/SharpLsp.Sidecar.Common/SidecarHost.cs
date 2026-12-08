@@ -243,6 +243,7 @@ public abstract partial class SidecarHost : IAsyncDisposable
         await DisposeCoreAsync().ConfigureAwait(false);
         _shutdownCts.Dispose();
         SidecarLog.Shutdown();
+        _watchdog?.TerminateAbandonedProcessGroup();
         _ = _stopped.TrySetResult();
         GC.SuppressFinalize(this);
     }
@@ -350,7 +351,12 @@ public abstract partial class SidecarHost : IAsyncDisposable
         }
 
         Log.Fatal("Sidecar still running {Grace} after host exit; forcing exit", ParentExitGrace);
+        if (_listener is not null)
+        {
+            await _listener.DisposeAsync().ConfigureAwait(false);
+        }
         SidecarLog.Shutdown();
+        _watchdog?.TerminateAbandonedProcessGroup();
         Environment.Exit(1);
     }
 
