@@ -145,7 +145,7 @@ MERGE_COBERTURA = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tool
 KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/kover-line-percent/kover-line-percent.dll,$(DOTNET_SDK) run --file src/build/coverage/kover-line-percent.cs --)
 
 # The public surface. Everything under it is an internal step or a CI leg.
-.PHONY: build ci test lint fmt clean audit setup proofs _proofs-kani _proofs-lean \
+.PHONY: build ci test lint fmt clean audit setup _proofs _proofs-kani _proofs-lean \
         reinstall-vsix install-vsix uninstall-vsix install-dotnet-10
 
 .PHONY: _screenshots _test-release _website-build _website-dev _film _uninstall-dotnet-10 \
@@ -878,10 +878,10 @@ _test-website:
 
 # ── Lint ─────────────────────────────────────────────────────────
 
-## proofs: Formal verification — Kani proves sharplsp-load-state's load
+## _proofs: Formal verification — Kani proves sharplsp-load-state's load
 ## bookkeeping, Lean checks the models in src/proofs ([PERF-PROGRESSIVE-LOAD]).
 KANI_VERSION = 0.68.0
-proofs: _proofs-kani _proofs-lean
+_proofs: _proofs-kani _proofs-lean
 
 _proofs-kani:
 	@command -v cargo-kani >/dev/null || cargo install --locked kani-verifier --version $(KANI_VERSION)

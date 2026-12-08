@@ -146,5 +146,5 @@ jobs:
           lake-package-directory: src/proofs
           build: "false"
           auto-config: "false"
-      - name: Prove (make proofs)
-        run: make proofs
+      - name: Prove (make _proofs)
+        run: make _proofs

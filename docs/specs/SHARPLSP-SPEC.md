@@ -904,7 +904,7 @@ Sidecars flush project notifications before answering `workspace/open`. The host
 
 #### Formal verification `[PERF-PROGRESSIVE-LOAD-PROOFS]`
 
-`make proofs` (CI / Analyse, job "Formal verification") checks every guarantee below; a change that breaks one fails CI.
+`make _proofs` (CI / Analyse, job "Formal verification") checks every guarantee below; a change that breaks one fails CI.
 
 | Guarantee | Proof |
 |---|---|
@@ -917,6 +917,7 @@ Sidecars flush project notifications before answering `workspace/open`. The host
 | A failed restore blocks exactly the projects that reference it, transitively, and no others | Lean model, `src/proofs/RestoreFailureClosure.lean` |
 | At most one live compiler workspace; reloads clear stale actions and entities; the memory budget stays within bounds or exits | Lean model, `src/proofs/MemoryBounds.lean` ([SIDECAR-PROCESS-MEMORY]) |
 | Failed `noBuild` test discovery skips unchanged outputs, applies bounded exponential backoff (5 s–60 s) on repeated churn, recovers on build/manual refresh, and lazy source-location resolution selects only test projects | Lean model, `src/proofs/TestDiscoveryBackoff.lean` ([TEST-REACTIVITY-BUILD], [TEST-GOTO-SOURCE]) |
+| Progressive explorer batches preserve existing node identities, lazy cache updates isolate target keys, edits during loading supersede stale replies, icon-only progress never wakes reveal, terminal fetch failure settles idle pending languages, and refresh prunes removed progress projects | Lean model, `src/proofs/ProgressiveExplorer.lean` ([SE-LOADING-FEEDBACK], [SE-ACTIVE-EDITOR-SYNC], [VSCODE-REACTIVITY-STATE]) |
 
 Kani verifies the production functions themselves, in the dependency-free crate `sharplsp-load-state` (the host runs the same code), written against its `Table` trait so the proofs need no heap model. The Lean files prove models of the host, sidecar and editor state machines; the e2e tests tie each model to the code.
 
