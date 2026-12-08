@@ -11,6 +11,7 @@ import * as vscode from 'vscode';
 import { type CachedTestResult, type SharpLspTestController } from './testing.js';
 import { CMD_TEST_RUN_AT_CURSOR, CMD_TEST_DEBUG_AT_CURSOR } from './constants.js';
 import { info } from './log.js';
+import { testLensEnabled } from './test-state.js';
 import { forEachLeaf } from './test-tree.js';
 import { singleLine } from './utils.js';
 import {
@@ -32,23 +33,29 @@ export class TestStatusLensProvider implements vscode.CodeLensProvider {
   private readonly changeEmitter = new vscode.EventEmitter<void>();
   public readonly onDidChangeCodeLenses = this.changeEmitter.event;
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly signalStops: (() => void)[] = [];
 
   constructor(private readonly testController: SharpLspTestController) {
-    this.disposables.push(
-      testController.onResultsChanged(() => {
+    testLensEnabled.value = readTestLensEnabled();
+    this.signalStops.push(
+      this.testController.resultsSignal.subscribe(() => {
+        this.changeEmitter.fire();
+      }),
+      testLensEnabled.subscribe(() => {
         this.changeEmitter.fire();
       }),
     );
     this.disposables.push(
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('sharplsp.testLens.enabled')) {
-          this.changeEmitter.fire();
+          testLensEnabled.value = readTestLensEnabled();
         }
       }),
     );
   }
 
   public dispose(): void {
+    for (const stop of this.signalStops) stop();
     this.changeEmitter.dispose();
     for (const d of this.disposables) {
       d.dispose();
@@ -59,10 +66,7 @@ export class TestStatusLensProvider implements vscode.CodeLensProvider {
     document: vscode.TextDocument,
     _token: vscode.CancellationToken,
   ): vscode.CodeLens[] {
-    const enabled = vscode.workspace
-      .getConfiguration('sharplsp.testLens')
-      .get<boolean>('enabled', true);
-    if (!enabled) {
+    if (!testLensEnabled.peek()) {
       return [];
     }
 
@@ -164,6 +168,10 @@ export class TestStatusLensProvider implements vscode.CodeLensProvider {
     }
     return undefined;
   }
+}
+
+function readTestLensEnabled(): boolean {
+  return vscode.workspace.getConfiguration('sharplsp.testLens').get<boolean>('enabled', true);
 }
 
 /**

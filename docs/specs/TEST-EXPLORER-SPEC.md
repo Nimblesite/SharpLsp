@@ -178,9 +178,11 @@ Group nodes (Assembly → Namespace → Class) carry the same contract where a s
 file exists for them; an assembly root has no source file and keeps the project directory.
 
 A runner's own location wins (MTP reports one for every framework except NUnit). Every test it
-does not locate, including every VSTest test, is found in the discovery target's
-`sharplsp/workspaceSymbols` tree ([SE-WORKSPACE-SYMBOLS-REQUEST]), whether that target is the
-loaded solution or a workspace folder, by the name .NET reports: a member joins its container with
+does not locate, including every VSTest test, is found via the discovery target's lightweight
+`sharplsp/workspaceSymbols` project listing (`lazy: true`, [SE-WORKSPACE-SYMBOLS-REQUEST])
+followed by `sharplsp/projectSymbols` **only for the test projects that own discovered tests**
+— never requesting or indexing symbols for non-test library projects on large solutions. Each
+symbol is matched by the name .NET reports: a member joins its container with
 `.`, and a type or F# module nested in a type or module joins with `+` (`Ns.Outer+Inner.M`; an F#
 module compiles to a static class). F# declarations are re-rooted under the file's root namespace
 or module by range. The reveal lands on the symbol's `selectionRange`, and a data-row id
@@ -708,6 +710,14 @@ including every workspace folder, before listing outputs. Pending completions co
 to the latest revision; they never supersede discovery before an unbuilt target is built.
 Disposing the controller cancels deferred refreshes.
 
+When a `noBuild` sweep fails for a target with no discovered tests (for example, an unbuilt
+Debug configuration whose `bin/Debug/*.dll` outputs do not exist yet), the controller records
+a fingerprint of compiled assemblies under `bin/<configuration>` in centralized Signals state
+(`test-state.ts`). Subsequent `noBuild` sweeps skip that target without spawning `dotnet` while
+its output fingerprint is unchanged; repeated failing churn applies exponential backoff
+(5 s → 15 s → 45 s → 60 s cap). A real build that succeeds, switching solutions, or a manual
+full discovery (`discover(false)`) clears the target's backoff immediately.
+
 ## Environment `[TEST-ENV-LOCALE]`
 
 Every outcome the extension parses is decided by matching ENGLISH text the .NET CLI and
@@ -784,6 +794,7 @@ the `dotnet` CLI built — never mocks and never a hand-authored `.sln`. The sui
 | `debug-test-mtp-fsharp-e2e.test.ts` | The Debug profile on an F# MTP module: a backtick binding whose id carries SPACES attached to by pid and stopped in its body with its `let` bindings readable, an F# `[<Theory>]` stopping once per row with each row's arguments, and Debug Test at the cursor in the `.fs` file — none writing a result, ▶ afterwards reporting the real one ([TEST-MTP-DEBUG]) |
 | `test-explorer-output.test.ts` | What a test WRITES, shown where its framework sends it: ▶ over a real VSTest solution and a real MTP solution of xUnit, NUnit and MSTest in F# and C#, one test per channel each framework captures — every line attached to its own test and to no other, a failing test keeping its output and its failure, an xUnit theory keeping each row's line under its one id, the runner's console (NUnit progress, xUnit diagnostic messages) as the run's own output, CRLF and decoded XML references throughout — ▶ on a selection whose NUnit refusal reruns everything still showing only the selected tests their output, and Debug on one test of every project of each runner showing it its output and verdict, the line it wrote proving a debugger was attached to the process that RAN it, and every other session of the press — an MTP controller's — ending before the test host's ([TEST-RUN-OUTPUT], [TEST-MTP-DEBUG], [TEST-FILTER-ESCAPE]) |
 | `test-explorer-mtp-parsers.test.ts` | the JSON listing reader at its boundary: a byte-order mark, a leading blank line, an unknown `schemaVersion`, an empty `tests` array, a missing `location`, a missing `type`, and two rows collapsing onto one id with two uids; the `global.json` opt-in against every decoy that merely mentions MTP; the uid batcher; and the waiting-host pid line in BOTH its bare and its prefixed form ([TEST-MTP-DETECT], [TEST-MTP-DISCOVERY], [TEST-MTP-RUN], [TEST-MTP-DEBUG]) |
+| `test-discovery-backoff.test.ts` | `#697` unbuilt F# + C# `noBuild` failure skip on unchanged outputs, exponential backoff on rapid failing churn, manual recovery + post-build `buildCompleted` refresh; `#563` lazy `workspaceSymbols` + per-test-project `projectSymbols` over 120 projects (2 test projects, 118 libraries untouched); and reactive `TestStatusLensProvider` + Cobertura coverage Signals ([TEST-REACTIVITY-BUILD], [TEST-GOTO-SOURCE], [TEST-STATUS-LENS], [TEST-COVERAGE], [VSCODE-REACTIVITY-STATE]) |
 
 Every suite is declared in `src/editors/vscode/test-chunks.json` so it runs in the Windows
 matrix ([DIST-CI-WIN-VSIX]).

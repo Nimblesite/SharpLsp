@@ -181,7 +181,8 @@
         "test-coverage-parser.test.js",
         "test-explorer-mtp-parsers.test.js",
         "test-mtp-native-parsers.test.js",
-        "test-explorer-mtp-merges.test.js"
+        "test-explorer-mtp-merges.test.js",
+        "test-discovery-backoff.test.js"
       ]
     },
     "testexplorer-frameworks": {

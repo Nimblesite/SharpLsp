@@ -916,6 +916,7 @@ Sidecars flush project notifications before answering `workspace/open`. The host
 | A lazy listing can proceed once the model is published, with any number of outstanding read-aheads | Lean model, `src/proofs/ExplorerReadAhead.lean` |
 | A failed restore blocks exactly the projects that reference it, transitively, and no others | Lean model, `src/proofs/RestoreFailureClosure.lean` |
 | At most one live compiler workspace; reloads clear stale actions and entities; the memory budget stays within bounds or exits | Lean model, `src/proofs/MemoryBounds.lean` ([SIDECAR-PROCESS-MEMORY]) |
+| Failed `noBuild` test discovery skips unchanged outputs, applies bounded exponential backoff (5 s–60 s) on repeated churn, recovers on build/manual refresh, and lazy source-location resolution selects only test projects | Lean model, `src/proofs/TestDiscoveryBackoff.lean` ([TEST-REACTIVITY-BUILD], [TEST-GOTO-SOURCE]) |
 
 Kani verifies the production functions themselves, in the dependency-free crate `sharplsp-load-state` (the host runs the same code), written against its `Table` trait so the proofs need no heap model. The Lean files prove models of the host, sidecar and editor state machines; the e2e tests tie each model to the code.
 
