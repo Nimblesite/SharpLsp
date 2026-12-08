@@ -21,6 +21,7 @@ import { fileStemOf } from './paths';
 import type { CancellationToken } from 'vscode';
 import { info } from './log.js';
 import { err, ok, type Result } from './result.js';
+import { dotnetPath } from './state.js';
 import { getErrorMessage } from './utils.js';
 
 /**
@@ -69,19 +70,16 @@ export interface DotnetRun {
  * Absolute path to the `dotnet` executable resolved at activation
  * ([DIST-RUNTIME-ACQUIRE]). `dotnet` is NOT necessarily on `$PATH` — an
  * off-PATH SDK install is exactly what the acquisition step exists to handle —
- * so discovery and test runs must use the resolved path when there is one.
+ * so discovery and test runs use the centralized SDK Signal ([VSCODE-REACTIVITY-STATE]).
  */
-let dotnetExecutable = 'dotnet';
-
-/** Point every subsequent invocation at a specific `dotnet` executable. */
 export function configureDotnet(executablePath: string | undefined): void {
-  dotnetExecutable =
-    executablePath === undefined || executablePath === '' ? 'dotnet' : executablePath;
+  dotnetPath.value = executablePath === '' ? undefined : executablePath;
 }
 
 /** The executable currently in use, for logging and assertions. */
 export function currentDotnetExecutable(): string {
-  return dotnetExecutable;
+  const configured = dotnetPath.peek();
+  return configured === undefined || configured === '' ? 'dotnet' : configured;
 }
 
 /** The environment a `dotnet` child inherits, with the UI language pinned. */
@@ -126,7 +124,7 @@ export async function runDotnet(
   signal?: AbortSignal,
   hooks?: DotnetHooks,
 ): Promise<DotnetRun> {
-  return await runProcess(dotnetExecutable, args, cwd, timeoutMs, signal, hooks);
+  return await runProcess(currentDotnetExecutable(), args, cwd, timeoutMs, signal, hooks);
 }
 
 /**

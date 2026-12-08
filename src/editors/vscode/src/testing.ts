@@ -27,7 +27,7 @@ import {
 } from './test-reporting';
 import { DotnetQueue, NewestJob } from './test-queue';
 import { TestResultCache } from './test-result-cache';
-import { cancellationSignal, configureDotnet } from './dotnet-process';
+import { cancellationSignal } from './dotnet-process';
 import { discoveryTargets, dirOf, filterIdsFor, runCwd, runTarget } from './test-targets';
 import { collectRequestedTests } from './test-tree';
 import { FrameworkIndex } from './test-frameworks';
@@ -68,7 +68,6 @@ export class SharpLspTestController {
   /** Cancels the reactive solution-change subscription. */
   private readonly solutionSubscription: () => void;
   /** Cancels the reactive `dotnet` executable subscription. */
-  private readonly dotnetSubscription: () => void;
   private readonly buildSubscription: () => void;
   private readonly renderSubscription: () => void;
   /** One atomic discovery result drives the visible tree and its run plans. */
@@ -164,10 +163,6 @@ export class SharpLspTestController {
         await runFrameworkProfile(this.frameworkHost(), framework, request, token);
       },
     );
-    // Follow SDK acquisition and replacement. [DIST-RUNTIME-ACQUIRE]
-    this.dotnetSubscription = effect(() => {
-      configureDotnet(state.dotnetPath.value);
-    });
     // Revealing or refreshing the view engages discovery.
     this.controller.refreshHandler = async (): Promise<void> => {
       await this.activateAndDiscover();
@@ -205,7 +200,6 @@ export class SharpLspTestController {
   public dispose(): void {
     this.disposed = true;
     this.solutionSubscription();
-    this.dotnetSubscription();
     this.buildSubscription();
     this.renderSubscription();
     if (this.debounceHandle !== undefined) {
