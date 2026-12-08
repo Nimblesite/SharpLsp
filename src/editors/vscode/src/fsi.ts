@@ -1,13 +1,12 @@
 import * as fs from 'node:fs';
 import { directoryOf, fileNameOf, hasExtension, joinPath } from './paths';
 import * as vscode from 'vscode';
+import { fsiTerminal } from './activation-state.js';
 import { info } from './log';
 import * as config from './config.js';
 import * as state from './state.js';
 
 const FSI_TERMINAL_NAME = 'F# Interactive';
-
-let fsiTerminal: vscode.Terminal | undefined;
 
 /** True when the document is an F# source (.fs) file. */
 export function isFSharpSourceDocument(
@@ -49,19 +48,20 @@ export function fsiTerminalOptions(
 /** Create a fresh FSI terminal using the acquired SDK + configured args. */
 function createFsiTerminal(): vscode.Terminal {
   const options = fsiTerminalOptions(state.dotnetPath.value, config.fsiExtraArgs());
-  return vscode.window.createTerminal({
+  const terminal = vscode.window.createTerminal({
     name: options.name,
     shellPath: options.shellPath,
     shellArgs: [...options.shellArgs],
   });
+  fsiTerminal.value = terminal;
+  return terminal;
 }
 
 /** Return the live FSI terminal, creating one if none is running. */
 function ensureFsiTerminal(): vscode.Terminal {
-  if (fsiTerminal === undefined || fsiTerminal.exitStatus !== undefined) {
-    fsiTerminal = createFsiTerminal();
-  }
-  return fsiTerminal;
+  const active = fsiTerminal.peek();
+  if (active !== undefined && active.exitStatus === undefined) return active;
+  return createFsiTerminal();
 }
 
 /** The active editor when it holds F#; otherwise warn and answer undefined. */
@@ -147,12 +147,8 @@ function sendFileToFsi(): void {
 
 /** Start a fresh FSI session. */
 function startFsi(): void {
-  if (fsiTerminal !== undefined) {
-    fsiTerminal.dispose();
-    fsiTerminal = undefined;
-  }
-  fsiTerminal = createFsiTerminal();
-  fsiTerminal.show();
+  fsiTerminal.peek()?.dispose();
+  createFsiTerminal().show();
   info('Started fresh FSI session');
 }
 
@@ -167,8 +163,8 @@ export function registerFsiCommands(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.window.onDidCloseTerminal((terminal) => {
-      if (terminal === fsiTerminal) {
-        fsiTerminal = undefined;
+      if (terminal === fsiTerminal.peek()) {
+        fsiTerminal.value = undefined;
       }
     }),
   );

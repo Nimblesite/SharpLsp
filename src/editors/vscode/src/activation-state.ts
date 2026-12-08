@@ -2,7 +2,7 @@
  * Centralized reactive store for extension activation handles and Solution
  * Explorer view state ([VSCODE-REACTIVITY-STATE]).
  */
-import type { Memento } from 'vscode';
+import type { Memento, Terminal } from 'vscode';
 import type { SharpLspProfiler } from './profiler-host.js';
 import { Signal } from './signals.js';
 import type { SharpLspStatusBar } from './status.js';
@@ -26,6 +26,9 @@ export const profilerUi = new Signal<SharpLspProfiler | undefined>(undefined);
 
 /** Active Test Explorer controller. */
 export const testController = new Signal<SharpLspTestController | undefined>(undefined);
+
+/** The live F# Interactive terminal used by all FSI commands. */
+export const fsiTerminal = new Signal<Terminal | undefined>(undefined);
 
 /** Active target framework selector UI. */
 export const targetFrameworks = new Signal<TargetFrameworkUi | undefined>(undefined);
