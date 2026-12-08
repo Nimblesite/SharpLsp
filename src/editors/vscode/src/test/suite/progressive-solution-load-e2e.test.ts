@@ -114,7 +114,9 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
       },
     } as unknown as LanguageClient;
     const loader = solutionLoader({ client: () => client, explorer: () => undefined });
-    const select = async (target: string): Promise<void> => { await loader.load({ path: target, name: 'FreshMixed.slnx' }); };
+    const select = async (target: string): Promise<void> => {
+      await loader.load({ path: target, name: 'FreshMixed.slnx' });
+    };
     const ready = (loadId: number): void => {
       const event = parseLoadProgressNotification({
         solutionPath: first,
