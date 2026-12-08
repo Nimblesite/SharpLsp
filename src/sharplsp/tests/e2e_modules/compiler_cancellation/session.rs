@@ -141,6 +141,33 @@ impl<'a> Session<'a> {
         id
     }
 
+    /// Enter the same genuine analyzer via `textDocument/codeAction`.
+    /// [DIAG-ANALYSIS-CANCELLATION]
+    pub fn begin_analyzer_code_action(&mut self, compiler: sysinfo::Pid) -> i32 {
+        self.arm_and_open();
+        let id = self.begin_params(
+            "textDocument/codeAction",
+            json!({
+                "textDocument": {"uri": self.fixture.uri()},
+                "range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 0}},
+                "context": {"diagnostics": []}
+            }),
+        );
+        assert_eq!(self.wait_signal("entered", None), compiler.as_u32());
+        id
+    }
+
+    /// Prove the main LSP loop stays responsive while compiler work is held.
+    pub fn assert_responsive(&mut self) {
+        self.pump();
+    }
+
+    /// An edit supersedes an in-flight editor query with `ContentModified` and cancels the analyzer.
+    pub fn analyzer_content_modified(&mut self, compiler: sysinfo::Pid, id: i32) {
+        self.analyzer_cancelled(compiler);
+        self.assert_error(id, -32801);
+    }
+
     /// An input notification must reach the analyzer token before any fresh pull is sent.
     pub fn analyzer_superseded(&mut self, compiler: sysinfo::Pid, id: i32) {
         self.analyzer_cancelled(compiler);
@@ -313,8 +340,13 @@ impl<'a> Session<'a> {
 
     /// The old request gets cancellation, never successful absence or a second terminal reply.
     fn assert_cancelled(&mut self, id: i32) {
+        self.assert_error(id, -32800);
+    }
+
+    /// An interrupted request answers with its JSON-RPC error code and no result payload.
+    fn assert_error(&mut self, id: i32, code: i32) {
         let response = self.response(id);
-        assert_eq!(response["error"]["code"], -32800);
+        assert_eq!(response["error"]["code"], code);
         assert!(response.get("result").is_none());
     }
 

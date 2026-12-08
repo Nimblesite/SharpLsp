@@ -27,13 +27,19 @@ internal static class AnalyzerDiagnosticResolver
         "Microsoft.CodeAnalysis.CSharp.Features",
     ];
 
+    private sealed class ReportedDiagnostics(ImmutableArray<Diagnostic> items)
+    {
+        public ImmutableArray<Diagnostic> Items { get; } = items;
+    }
+
     /// <summary>
-    /// The document report's analyzer diagnostics, computed once per document snapshot: a
-    /// code-action request on every caret move must not re-analyze an unchanged file.
+    /// Completed document analyzer diagnostics cached weakly by document snapshot:
+    /// caret moves reuse them, while cancellation stops the analyzer instead of
+    /// leaving an uncancellable task behind. [DIAG-ANALYSIS-CANCELLATION]
     /// </summary>
     private static readonly ConditionalWeakTable<
         Document,
-        Task<ImmutableArray<Diagnostic>>
+        ReportedDiagnostics
     > ReportedByDocument = [];
 
     /// <summary>
@@ -54,18 +60,30 @@ internal static class AnalyzerDiagnosticResolver
             ? []
             : await ResolveWithCompilationAsync(document, model, span, analyzers, ct)
                 .ConfigureAwait(false);
-        var reported = await ReportedByDocument
-            .GetValue(document, snapshot =>
-                ResolveDocumentAsync(
-                    snapshot,
-                    model,
-                    DiscoverDocumentAnalyzers(snapshot.Project),
-                    CancellationToken.None
-                )
-            )
-            .WaitAsync(ct)
-            .ConfigureAwait(false);
+        var reported = await ResolveReportedAsync(document, model, ct).ConfigureAwait(false);
         return FilterDiagnostics(rewrites.AddRange(reported), model.SyntaxTree, span);
+    }
+
+    private static async Task<ImmutableArray<Diagnostic>> ResolveReportedAsync(
+        Document document,
+        SemanticModel model,
+        CancellationToken ct
+    )
+    {
+        if (ReportedByDocument.TryGetValue(document, out var cached))
+        {
+            return cached.Items;
+        }
+
+        var items = await ResolveDocumentAsync(
+                document,
+                model,
+                DiscoverDocumentAnalyzers(document.Project),
+                ct
+            )
+            .ConfigureAwait(false);
+        _ = ReportedByDocument.TryAdd(document, new ReportedDiagnostics(items));
+        return items;
     }
 
     /// <summary>

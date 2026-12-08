@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use lsp_server::Request;
 use lsp_types::request::{
-    Completion, InlayHintRequest, Request as _, SemanticTokensFullDeltaRequest,
+    CodeActionRequest, Completion, InlayHintRequest, Request as _, SemanticTokensFullDeltaRequest,
     SemanticTokensFullRequest, SemanticTokensRangeRequest, SignatureHelpRequest,
 };
 use serde_json::Value;
@@ -14,10 +14,11 @@ use serde_json::Value;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::Caller;
 use crate::vfs::Vfs;
-use crate::{inlay_hints, razor, semantic, semantic_tokens, signature_help};
+use crate::{code_actions, inlay_hints, nuget, razor, semantic, semantic_tokens, signature_help};
 
 /// Compiler-dependent editor queries that can wait while input keeps flowing.
-pub(crate) const METHODS: [&str; 6] = [
+pub(crate) const METHODS: [&str; 7] = [
+    CodeActionRequest::METHOD,
     Completion::METHOD,
     InlayHintRequest::METHOD,
     SemanticTokensFullRequest::METHOD,
@@ -39,6 +40,7 @@ pub(super) fn answer(
     vfs: &Vfs,
 ) -> Result<Value> {
     match req.method.as_str() {
+        CodeActionRequest::METHOD => code_action(req, caller, sidecar),
         Completion::METHOD => completion(req, caller, sidecar, vfs),
         InlayHintRequest::METHOD => inlay_hints::handle_inlay_hint(req, caller, sidecar, vfs),
         SemanticTokensFullRequest::METHOD => semantic_tokens::handle_full(req, caller, sidecar),
@@ -49,6 +51,19 @@ pub(super) fn answer(
         SignatureHelpRequest::METHOD => signature_help::handle(req, caller, sidecar),
         _ => bail!("Unknown background editor query {}", req.method),
     }
+}
+
+/// `MSBuild` documents take host vulnerability actions; code files ask the compiler.
+/// [PKG-VULN-FIX] [DIAG-ANALYSIS-CANCELLATION] [PERF-PROGRESSIVE-LOAD]
+fn code_action(
+    req: Request,
+    caller: Caller<'_>,
+    sidecar: Option<&Arc<SidecarManager>>,
+) -> Result<Value> {
+    if let Some(result) = nuget::vulnerability::msbuild_actions(&req, caller) {
+        return result;
+    }
+    code_actions::handle_code_action(req, caller, sidecar)
 }
 
 /// Razor markup triggers belong to its HTML provider outside Razor code.

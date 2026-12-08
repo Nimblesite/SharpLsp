@@ -10,11 +10,10 @@ use lsp_types::{
     Uri,
     request::{
         CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, CallHierarchyPrepare,
-        CodeActionRequest, CodeActionResolveRequest, DocumentDiagnosticRequest,
-        DocumentSymbolRequest, FoldingRangeRequest, HoverRequest, LinkedEditingRange,
-        PrepareRenameRequest, Request as _, ResolveCompletionItem, SelectionRangeRequest,
-        TypeHierarchyPrepare, TypeHierarchySubtypes, TypeHierarchySupertypes,
-        WorkspaceDiagnosticRequest, WorkspaceSymbolRequest,
+        CodeActionResolveRequest, DocumentDiagnosticRequest, DocumentSymbolRequest,
+        FoldingRangeRequest, HoverRequest, LinkedEditingRange, PrepareRenameRequest, Request as _,
+        ResolveCompletionItem, SelectionRangeRequest, TypeHierarchyPrepare, TypeHierarchySubtypes,
+        TypeHierarchySupertypes, WorkspaceDiagnosticRequest, WorkspaceSymbolRequest,
     },
 };
 use tracing::{debug, error};
@@ -69,10 +68,6 @@ pub(crate) fn answer(req: Request, ctx: RequestContext<'_>) -> Result<()> {
 /// Dispatch an incoming LSP request to the appropriate handler.
 fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
     let (runtime, sender) = (ctx.runtime, &ctx.connection.sender);
-    // `MSBuild` code actions answer from their own task. [PKG-VULN-FIX]
-    if nuget::vulnerability::spawn_msbuild_actions(&req, runtime, sender) {
-        return Ok(());
-    }
     // Fix all waits on the user, so it answers from its own task. [FIXALL-LSP]
     let sidecars = [ctx.csharp, ctx.fsharp];
     if code_actions::command::dispatch(&req, runtime, sidecars, ctx.vfs, sender) {
@@ -185,7 +180,6 @@ fn semantic_route(
         PrepareRenameRequest::METHOD => {
             semantic::rename::handle_prepare_rename(req, runtime, sidecar)
         }
-        CodeActionRequest::METHOD => code_actions::handle_code_action(req, runtime, sidecar),
         CodeActionResolveRequest::METHOD => {
             code_actions::handle_code_action_resolve(req, runtime, sidecar, vfs)
         }
