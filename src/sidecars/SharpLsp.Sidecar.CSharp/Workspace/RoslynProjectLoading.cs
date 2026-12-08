@@ -155,7 +155,12 @@ internal static class RoslynProjectLoading
             .LoadSolutionInfoAsync(target, cancellationToken: ct)
             .ConfigureAwait(false);
         // One batch: every project lands at once. [PERF-PROGRESSIVE-LOAD]
-        var loaded = info.Projects.Select(project => project.FilePath).OfType<string>().ToList();
+        // A multi-targeting project is one ProjectInfo per framework: count it once.
+        var loaded = info
+            .Projects.Select(project => project.FilePath)
+            .OfType<string>()
+            .Distinct(NativePaths.Comparer)
+            .ToList();
         foreach (var (project, done) in loaded.Select((project, at) => (project, at + 1)))
         {
             LoadProgress.Report("loaded", project, done, loaded.Count);

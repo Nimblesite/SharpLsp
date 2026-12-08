@@ -3,6 +3,8 @@
 //! editor's progress bar and per-project spinners follow these alone.
 //! Implements [PERF-PROGRESSIVE-LOAD].
 
+use std::sync::{Mutex, PoisonError};
+
 use anyhow::Result;
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
@@ -50,12 +52,36 @@ pub(crate) fn params(step: &Step, language: &str, solution: Option<&str>) -> Val
     })
 }
 
-/// Forward one compiler step, decoded from its `payload`.
+/// What each language's compiler is opening now, by language name: a step is
+/// stamped with ITS load, never with whatever the editor selected since.
+static OPENING: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
+
+/// Record that `sidecar` begins opening `target`.
+pub(crate) fn opening(sidecar: &SidecarManager, target: &str) {
+    let language = language_name(sidecar);
+    let mut opening = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+    opening.retain(|(held, _)| *held != language);
+    opening.push((language, target.to_owned()));
+}
+
+/// The target `language`'s compiler is opening, if any.
+fn opened_by(language: &str) -> Option<String> {
+    let opening = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+    opening
+        .iter()
+        .find(|(held, _)| *held == language)
+        .map(|(_, target)| target.clone())
+}
+
+/// Forward one compiler step, decoded from its `payload`, stamped with the
+/// solution that compiler is loading.
 pub(crate) fn forward(payload: &[u8], language: &str, sender: &Sender<Message>) -> Result<()> {
     let step: Step = rmp_serde::from_slice(payload)?;
     debug!(language, phase = %step.phase, done = step.done, total = step.total, "Load step");
-    let solution = crate::pull_diagnostics::state::selected_workspace();
-    send(params(&step, language, solution.as_deref()), sender)
+    send(
+        params(&step, language, opened_by(language).as_deref()),
+        sender,
+    )
 }
 
 /// Close `sidecar`'s load of `solution`: `ready` when it opened, else `failed`.

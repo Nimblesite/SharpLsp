@@ -94,3 +94,61 @@ fn a_decoded_step_round_trips_every_field() {
         }
     );
 }
+
+#[test]
+fn each_step_names_the_solution_its_own_compiler_is_loading_through_a_switch() {
+    let root = std::env::temp_dir();
+    let (csharp, fsharp) = (SidecarManager::csharp(&root), SidecarManager::fsharp(&root));
+    assert_eq!(language_name(&csharp), "csharp");
+    assert_eq!(language_name(&fsharp), "fsharp");
+    let (sender, receiver) = crossbeam_channel::unbounded();
+    let solution_of = |receiver: &crossbeam_channel::Receiver<Message>| match receiver.try_recv() {
+        Ok(Message::Notification(notification)) => notification.params["solutionPath"].clone(),
+        other => panic!("one notification, not {other:?}"),
+    };
+
+    // C# opens A, F# opens B: each step carries its own compiler's target.
+    opening(&csharp, "/w/A.sln");
+    opening(&fsharp, "/w/B.sln");
+    forward(&wire("loaded", "/w/A/A.csproj", 1, 2), "csharp", &sender).unwrap();
+    assert_eq!(solution_of(&receiver), "/w/A.sln");
+    forward(&wire("loaded", "/w/B/B.fsproj", 1, 1), "fsharp", &sender).unwrap();
+    assert_eq!(solution_of(&receiver), "/w/B.sln");
+
+    // The editor switches C# to B; a late step is B's, never relabelled A.
+    opening(&csharp, "/w/B.sln");
+    forward(&wire("loaded", "/w/B/C.csproj", 1, 1), "csharp", &sender).unwrap();
+    assert_eq!(solution_of(&receiver), "/w/B.sln");
+    forward(&wire("restoring", "/w/B/B.fsproj", 1, 1), "fsharp", &sender).unwrap();
+    assert_eq!(
+        solution_of(&receiver),
+        "/w/B.sln",
+        "F# is untouched by C#'s switch"
+    );
+    assert!(
+        receiver.try_recv().is_err(),
+        "exactly one notification per step"
+    );
+
+    // Closing a load names the solution it closes and the phase.
+    finished(&csharp, "/w/B.sln", true, &sender);
+    finished(&fsharp, "/w/B.sln", false, &sender);
+    let closes: Vec<Value> = receiver
+        .try_iter()
+        .map(|message| match message {
+            Message::Notification(notification) => notification.params,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(closes.len(), 2);
+    assert_eq!(closes[0]["phase"], "ready");
+    assert_eq!(closes[0]["language"], "csharp");
+    assert_eq!(closes[1]["phase"], "failed");
+    assert_eq!(closes[1]["language"], "fsharp");
+    assert!(
+        closes
+            .iter()
+            .all(|close| close["solutionPath"] == "/w/B.sln")
+    );
+    assert!(closes.iter().all(|close| close.get("project").is_none()));
+}

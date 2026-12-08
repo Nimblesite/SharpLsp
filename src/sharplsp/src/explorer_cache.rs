@@ -25,12 +25,12 @@ const DOCUMENT_SYMBOLS: &str = "textDocument/documentSymbols";
 
 /// What a cached answer was computed from: a file's bytes on disk, or the live
 /// buffer of an open document. Either changing makes the answer stale.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Stamp {
     /// The file's modification time and length.
     Disk(Option<SystemTime>, u64),
-    /// A hash of the open document's unsaved text.
-    Buffer(u64),
+    /// A hash: of an open document's unsaved text, or of a project and its imports.
+    Digest(u64),
 }
 
 /// The stamp `path` has now, live buffer first; `None` for a file that is gone.
@@ -38,10 +38,32 @@ fn stamp(path: &str, vfs: Option<&Vfs>) -> Option<Stamp> {
     if let Some(text) = vfs.and_then(|vfs| vfs.get_content_for_path(path)) {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         text.hash(&mut hasher);
-        return Some(Stamp::Buffer(hasher.finish()));
+        return Some(Stamp::Digest(hasher.finish()));
     }
     let meta = std::fs::metadata(path).ok()?;
     Some(Stamp::Disk(meta.modified().ok(), meta.len()))
+}
+
+/// The `MSBuild` files every project imports implicitly from its folder upward.
+const IMPLICIT_IMPORTS: [&str; 3] = [
+    "Directory.Build.props",
+    "Directory.Build.targets",
+    "Directory.Packages.props",
+];
+
+/// A project's stamp: the project file and every implicit import above it, so
+/// an edited `Directory.Build.props` re-reads the Compile items it may change.
+fn project_stamp(project: &str) -> Option<Stamp> {
+    let Stamp::Disk(modified, len) = stamp(project, None)? else {
+        return None;
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (modified, len).hash(&mut hasher);
+    let folders = Path::new(project).ancestors().skip(1);
+    for import in folders.flat_map(|folder| IMPLICIT_IMPORTS.map(|name| folder.join(name))) {
+        stamp(&import.to_string_lossy(), None).hash(&mut hasher);
+    }
+    Some(Stamp::Digest(hasher.finish()))
 }
 
 /// One cached answer and the stamp of the input it came from.
@@ -67,9 +89,10 @@ static STORE: Mutex<Option<Store>> = Mutex::new(None);
 fn with_store<T>(solution: &str, f: impl FnOnce(&mut Store) -> T) -> T {
     let mut guard = STORE.lock().unwrap_or_else(PoisonError::into_inner);
     let store = guard.get_or_insert_with(Store::default);
-    if store.solution.as_deref() != Some(solution) {
+    let solution = crate::paths::comparison_key(solution);
+    if store.solution.as_deref() != Some(solution.as_str()) {
         *store = Store {
-            solution: Some(solution.to_owned()),
+            solution: Some(solution),
             ..Store::default()
         };
     }
@@ -79,9 +102,9 @@ fn with_store<T>(solution: &str, f: impl FnOnce(&mut Store) -> T) -> T {
 }
 
 /// The fresh entry for `key`, if one is cached.
-fn fresh<T>(entries: &HashMap<String, Entry<T>>, key: &str, now: Option<Stamp>) -> Option<Arc<T>> {
+fn fresh<T>(entries: &HashMap<String, Entry<T>>, path: &str, now: Option<Stamp>) -> Option<Arc<T>> {
     entries
-        .get(key)
+        .get(&crate::paths::comparison_key(path))
         .filter(|(stamp, _)| Some(*stamp) == now)
         .map(|(_, value)| Arc::clone(value))
 }
@@ -124,18 +147,17 @@ pub(crate) async fn compile_items(
     project: &str,
     sidecar: &SidecarManager,
 ) -> Result<Arc<Vec<String>>> {
-    let now = stamp(project, None);
+    let now = project_stamp(project);
     if let Some(items) = with_store(solution, |store| fresh(&store.compile_items, project, now)) {
         return Ok(items);
     }
     let items = Arc::new(crate::project_sources::request_compile_items(project, sidecar).await?);
     if let Some(now) = now {
         with_store(solution, |store| {
-            drop(
-                store
-                    .compile_items
-                    .insert(project.to_owned(), (now, Arc::clone(&items))),
-            );
+            drop(store.compile_items.insert(
+                crate::paths::comparison_key(project),
+                (now, Arc::clone(&items)),
+            ));
         });
     }
     Ok(items)
@@ -165,10 +187,11 @@ pub(crate) async fn fsharp_symbols(
     let (mut found, missing) = with_store(solution, |store| {
         // Only the files asked about stay: a file that left the solution
         // leaves the cache with it.
-        let wanted: std::collections::HashSet<&str> = files.iter().map(String::as_str).collect();
-        store
-            .symbols
-            .retain(|file, _| wanted.contains(file.as_str()));
+        let wanted: std::collections::HashSet<String> = files
+            .iter()
+            .map(|file| crate::paths::comparison_key(file))
+            .collect();
+        store.symbols.retain(|key, _| wanted.contains(key));
         let mut found = HashMap::new();
         let mut missing = Vec::new();
         for (file, now) in &stamps {
@@ -198,11 +221,8 @@ pub(crate) async fn fsharp_symbols(
         for file in answered {
             let symbols = Arc::new(file.symbols);
             if let Some(Some(now)) = stamped.get(file.file_path.as_str()) {
-                drop(
-                    store
-                        .symbols
-                        .insert(file.file_path.clone(), (*now, Arc::clone(&symbols))),
-                );
+                let key = crate::paths::comparison_key(&file.file_path);
+                drop(store.symbols.insert(key, (*now, Arc::clone(&symbols))));
             }
             drop(found.insert(file.file_path, symbols));
         }

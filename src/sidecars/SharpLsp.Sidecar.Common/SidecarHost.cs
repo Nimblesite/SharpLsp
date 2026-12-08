@@ -95,23 +95,23 @@ public abstract partial class SidecarHost : IAsyncDisposable
         {
             var announces = notificationsSupported();
             // Load steps go to a host accepting unsolicited IPC as they happen,
-            // and only during this open. [PERF-PROGRESSIVE-LOAD]
+            // and only during this open. Every step is flushed before the open
+            // answers, so none arrives after the load is done. [PERF-PROGRESSIVE-LOAD]
+            var sent = new System.Collections.Concurrent.ConcurrentQueue<Task>();
             LoadProgress.Attach(
-                announces ? step => _ = NotifyAsync("workspace/progress", step, ct) : null
+                announces ? step => sent.Enqueue(NotifyAsync("workspace/progress", step, ct)) : null
             );
+            ByteResult opened;
             try
             {
-                return await CompleteWorkspaceAsync(
-                        await handler(payload, ct).ConfigureAwait(false),
-                        announces,
-                        ct
-                    )
-                    .ConfigureAwait(false);
+                opened = await handler(payload, ct).ConfigureAwait(false);
             }
             finally
             {
                 LoadProgress.Attach(null);
+                await Task.WhenAll(sent).ConfigureAwait(false);
             }
+            return await CompleteWorkspaceAsync(opened, announces, ct).ConfigureAwait(false);
         });
     }
 
