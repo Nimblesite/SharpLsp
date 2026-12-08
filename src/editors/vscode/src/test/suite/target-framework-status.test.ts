@@ -47,7 +47,11 @@ suite('Target framework status [NETFX-CONTEXT]', () => {
       });
       try {
         await focus(csharp.sourceFile);
-        assert.deepStrictEqual(snapshots, [[false, undefined, []]], 'no F# context in the C# editor');
+        assert.deepStrictEqual(
+          snapshots,
+          [[false, undefined, []]],
+          'no F# context in the C# editor',
+        );
       } finally {
         subscription.dispose();
       }

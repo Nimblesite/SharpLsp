@@ -121,9 +121,8 @@ public sealed class LoadProgressEndToEndTests
             .ToList();
         Assert.Equal(Projects + 1, steps.Count);
         Assert.All(steps, step => Assert.Equal(target, step.Target));
-        var (_, restoredProject, restoredDone, restoredTotal, _) = Assert.Single(
-            steps,
-            step => step.Phase == "restoring"
+        var (_, restoredProject, restoredDone, restoredTotal, _) = Assert.Single(steps, step =>
+            step.Phase == "restoring"
         );
         Assert.Equal(("/w/Restored.csproj", 1, 1), (restoredProject, restoredDone, restoredTotal));
         var loaded = steps.Where(step => step.Phase == "loaded").ToList();

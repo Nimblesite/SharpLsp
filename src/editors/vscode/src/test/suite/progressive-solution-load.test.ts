@@ -162,9 +162,10 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
 
     readded.resolve(loadedProject);
     await afterReadd;
-    assert.deepStrictEqual([...state.projectSymbols.peek().values()], [
-      { kind: 'loaded', symbols: loadedProject.symbols },
-    ]);
+    assert.deepStrictEqual(
+      [...state.projectSymbols.peek().values()],
+      [{ kind: 'loaded', symbols: loadedProject.symbols }],
+    );
   });
 
   test('streams per-project spinners, progress bar, status bar, and allows expanding loaded projects while siblings load', async function () {
