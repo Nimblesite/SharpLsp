@@ -138,7 +138,7 @@ async fn apply_batch(
     let concerned = super::relevance::concerned(batch.rescan, &batch.changes, sidecars).await?;
     let reloaded = concerned.contains(&true);
     if reloaded {
-        reload(sidecars, concerned, vfs, batch.restore).await?;
+        reload(sidecars, concerned, vfs, batch.restore, sender).await?;
     }
     let synced = sync_closed_sources(&batch.changes, sidecars, vfs).await?;
     // Removed paths that are no inputs and concern no compiler (an editor's
@@ -227,10 +227,11 @@ async fn reload(
     concerned: [bool; 2],
     vfs: &Vfs,
     restore: bool,
+    sender: &crossbeam_channel::Sender<Message>,
 ) -> Result<()> {
     for (sidecar, concerned) in sidecars.into_iter().zip(concerned) {
         if let Some(sidecar) = sidecar.filter(|_| concerned) {
-            reopen(sidecar, vfs, restore).await?;
+            reopen(sidecar, vfs, restore, sender).await?;
         }
     }
     Ok(())
@@ -242,19 +243,39 @@ async fn reload(
 /// replay after it, so an owner adopted for an open file survives the reload
 /// and a document an explicit selection excluded is never handed back to owner
 /// adoption. [DIAG-TRUTH-RECOVERY] [DIAG-LSP-REFRESH]
-async fn reopen(sidecar: &SidecarManager, vfs: &Vfs, restore: bool) -> Result<()> {
+async fn reopen(
+    sidecar: &SidecarManager,
+    vfs: &Vfs,
+    restore: bool,
+    sender: &crossbeam_channel::Sender<Message>,
+) -> Result<()> {
     let mut opened = sidecar.lock_workspace().await;
     let Some(target) = opened.target.clone() else {
         return Ok(());
     };
     let owned = graph(sidecar).await?;
-    crate::workspace_open::open_workspace_locked(sidecar, &mut opened, &target, restore).await?;
-    for overlay in sidecar.overlay_snapshot(vfs, Some(&owned)) {
+    let reopened = reopen_with_overlays(sidecar, &mut opened, &target, &owned, vfs, restore).await;
+    // A watcher open also streams restoring/loaded project steps. Close them
+    // after replay, while the workspace cannot be superseded. [PERF-PROGRESSIVE-LOAD]
+    crate::load_progress::finished(sidecar, &target, reopened.is_ok(), sender);
+    drop(opened);
+    reopened
+}
+
+/// Load and replay while the caller owns the workspace.
+async fn reopen_with_overlays(
+    sidecar: &SidecarManager,
+    opened: &mut crate::workspace_open::OpenedWorkspace,
+    target: &str,
+    owned: &HashSet<String>,
+    vfs: &Vfs,
+    restore: bool,
+) -> Result<()> {
+    crate::workspace_open::open_workspace_locked(sidecar, opened, target, restore).await?;
+    for overlay in sidecar.overlay_snapshot(vfs, Some(owned)) {
         let payload = rmp_serde::to_vec(&overlay)?;
         let _response = sidecar.request("textDocument/didChange", payload).await?;
     }
-    // Held through the overlay replay, so no switch interleaves. [DIAG-LSP-REFRESH]
-    drop(opened);
     Ok(())
 }
 

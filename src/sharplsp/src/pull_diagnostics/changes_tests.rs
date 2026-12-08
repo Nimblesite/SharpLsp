@@ -196,7 +196,22 @@ mod contract {
         let workspace = dir.path().join("W.sln").to_string_lossy().into_owned();
         select_and_open(&runtime, &compiler, &workspace)?;
         let mark = compiler.mark()?;
-        apply(&runtime, &compiler, &vfs, &rescan())?;
+        let (sender, notifications) = crossbeam_channel::unbounded();
+        let sidecars = [Some(&compiler.manager), None];
+        runtime.block_on(apply_batch(&rescan(), sidecars, &vfs, &sender))?;
+        let progress = notifications.try_iter().find_map(|message| match message {
+            Message::Notification(notification)
+                if notification.method == crate::load_progress::METHOD =>
+            {
+                Some(notification.params)
+            }
+            _ => None,
+        });
+        assert_eq!(
+            progress,
+            Some(json!({"language": "csharp", "phase": "ready", "solutionPath": workspace})),
+            "a watcher reopen settles the editor's progress"
+        );
 
         let replayed = compiler.replayed(mark)?;
         assert_eq!(
