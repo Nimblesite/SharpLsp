@@ -10,6 +10,7 @@
       "files": [
         "completions-visible.test.js",
         "hover.test.js",
+        "target-framework-status.test.js",
         "diagnostics.test.js",
         "diagnostic-accuracy-e2e.test.js",
         "diagnostic-analyzers-e2e.test.js",

@@ -9,9 +9,10 @@
 import { fileStemOf } from './paths';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
+import { activeEditorUri, frameworkRead, shownFramework } from './activation-state.js';
 import { CMD_SELECT_TARGET_FRAMEWORK } from './constants.js';
 import * as log from './log.js';
-import { Signal, effect } from './signals.js';
+import { effect } from './signals.js';
 import { getErrorMessage, isRecord } from './utils.js';
 
 /** The server's announcement that a project's framework changed. */
@@ -31,12 +32,12 @@ export interface FrameworkContext {
 }
 
 /** The framework context of the focused document. */
-interface Shown extends FrameworkContext {
+export interface ShownFramework extends FrameworkContext {
   readonly uri: vscode.Uri;
 }
 
 /** The context of a document whose project targets several frameworks. */
-type MultiTargeted = Shown & { readonly active: string };
+type MultiTargeted = ShownFramework & { readonly active: string };
 
 /** What the extension wires: the API's live view, and the client hook-up. */
 export interface TargetFrameworkUi {
@@ -67,8 +68,14 @@ function contextOf(reply: unknown): FrameworkContext {
 }
 
 /** A multi-targeted project shows the item; a single-target one hides it. */
-function isVisible(shown: Shown | undefined): shown is MultiTargeted {
+function isVisible(shown: ShownFramework | undefined): shown is MultiTargeted {
   return shown?.active !== undefined && shown.available.length > 0;
+}
+
+/** Only the focused document can drive the status item. */
+function visibleFramework(): MultiTargeted | undefined {
+  const shown = shownFramework.value;
+  return isVisible(shown) && shown.uri.toString() === activeEditorUri.value ? shown : undefined;
 }
 
 /** The pick's rows: every framework, in declared order, the active one marked. */
@@ -79,7 +86,7 @@ function pickItems(shown: MultiTargeted): vscode.QuickPickItem[] {
 }
 
 /** The project's display name: its file name without the extension. */
-function projectName(shown: Shown): string {
+function projectName(shown: ShownFramework): string {
   return shown.project === undefined ? shown.uri.fsPath : fileStemOf(shown.project);
 }
 
@@ -89,29 +96,33 @@ function focusedDocument(): vscode.Uri | undefined {
   return document !== undefined && LANGUAGES.has(document.languageId) ? document.uri : undefined;
 }
 
+/** Cancel a retry and retire any outstanding response before the next read. */
+function nextFrameworkRead(): number {
+  const previous = frameworkRead.peek();
+  clearTimeout(previous.retry);
+  const generation = previous.generation + 1;
+  frameworkRead.value = { generation, retry: undefined };
+  return generation;
+}
+
 /** Keeps the status view in step with the server. */
 class FrameworkView {
-  private readonly shown = new Signal<Shown | undefined>(undefined);
-  private generation = 0;
-  private retry: NodeJS.Timeout | undefined;
-
   constructor(
     public readonly item: vscode.StatusBarItem,
     private readonly client: () => LanguageClient | undefined,
   ) {}
 
   public status(): TargetFrameworkStatus {
-    const shown = this.shown;
     return {
       item: this.item,
       get visible() {
-        return isVisible(shown.value);
+        return visibleFramework() !== undefined;
       },
       get active() {
-        return isVisible(shown.value) ? shown.value.active : undefined;
+        return visibleFramework()?.active;
       },
       get available() {
-        return isVisible(shown.value) ? shown.value.available : [];
+        return visibleFramework()?.available ?? [];
       },
     };
   }
@@ -119,8 +130,8 @@ class FrameworkView {
   /** Render the item from the current context, whenever it changes. */
   public render(): () => void {
     return effect(() => {
-      const shown = this.shown.value;
-      if (!isVisible(shown)) {
+      const shown = visibleFramework();
+      if (shown === undefined) {
         this.item.hide();
         return;
       }
@@ -132,22 +143,22 @@ class FrameworkView {
 
   /** Re-read the focused document's context, retrying while the workspace loads. */
   public refresh(attempt = 0): void {
-    clearTimeout(this.retry);
-    const generation = ++this.generation;
+    const generation = nextFrameworkRead();
     const uri = focusedDocument();
     if (uri === undefined) {
-      this.shown.value = undefined;
+      shownFramework.value = undefined;
       return;
     }
     void this.read(uri).then((context) => {
-      if (generation !== this.generation) return;
-      this.shown.value = context === undefined ? undefined : { ...context, uri };
+      if (generation !== frameworkRead.peek().generation) return;
+      shownFramework.value = context === undefined ? undefined : { ...context, uri };
       // No project compiles it YET while the workspace loads: read again.
       const delay = RETRY_MS[attempt];
       if (context?.project === undefined && delay !== undefined) {
-        this.retry = setTimeout(() => {
+        const retry = setTimeout(() => {
           this.refresh(attempt + 1);
         }, delay);
+        frameworkRead.value = { generation, retry };
       }
     });
   }
@@ -162,8 +173,8 @@ class FrameworkView {
     const chosen = tfm ?? (await this.pick(shown));
     if (chosen === undefined) return;
     const switched = await this.send('sharplsp/setTargetFramework', shown.uri, chosen);
-    if (switched !== undefined && this.shown.value?.uri.toString() === shown.uri.toString()) {
-      this.shown.value = { ...switched, uri: shown.uri };
+    if (switched !== undefined && shownFramework.peek()?.uri.toString() === shown.uri.toString()) {
+      shownFramework.value = { ...switched, uri: shown.uri };
     }
   }
 
@@ -171,16 +182,18 @@ class FrameworkView {
    * The focused document's context, read NOW: the item's last read may still
    * describe the editor focused before this one.
    */
-  private async focused(): Promise<Shown | undefined> {
+  private async focused(): Promise<ShownFramework | undefined> {
+    const { generation } = frameworkRead.peek();
     const uri = focusedDocument();
     const context = uri === undefined ? undefined : await this.read(uri);
     const shown = uri === undefined || context === undefined ? undefined : { ...context, uri };
-    this.shown.value = shown;
+    if (generation === frameworkRead.peek().generation) shownFramework.value = shown;
     return shown;
   }
 
   public dispose(): void {
-    clearTimeout(this.retry);
+    nextFrameworkRead();
+    shownFramework.value = undefined;
   }
 
   private async pick(shown: MultiTargeted): Promise<string | undefined> {
@@ -228,15 +241,16 @@ export function registerTargetFramework(
   item.command = CMD_SELECT_TARGET_FRAMEWORK;
   const view = new FrameworkView(item, client);
   const stopRendering = view.render();
+  const stopFocus = activeEditorUri.subscribe(() => {
+    view.refresh();
+  });
   context.subscriptions.push(
+    { dispose: stopRendering },
+    { dispose: stopFocus },
     item,
     view,
-    { dispose: stopRendering },
     vscode.commands.registerCommand(CMD_SELECT_TARGET_FRAMEWORK, async (tfm?: unknown) => {
       await view.select(typeof tfm === 'string' ? tfm : undefined);
-    }),
-    vscode.window.onDidChangeActiveTextEditor(() => {
-      view.refresh();
     }),
   );
   const attach = (lsp: LanguageClient): void => {

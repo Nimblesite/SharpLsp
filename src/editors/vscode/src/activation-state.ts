@@ -6,7 +6,7 @@ import type { Memento, Terminal } from 'vscode';
 import type { SharpLspProfiler } from './profiler-host.js';
 import { Signal } from './signals.js';
 import type { SharpLspStatusBar } from './status.js';
-import type { TargetFrameworkUi } from './target-framework.js';
+import type { ShownFramework, TargetFrameworkUi } from './target-framework.js';
 import type { SharpLspTestController } from './testing.js';
 import type { SolutionExplorerProvider } from './tree.js';
 import type { ExplorerNode } from './tree-nodes.js';
@@ -45,6 +45,15 @@ export const openDocumentSync = createDocumentSync();
 
 /** Active target framework selector UI. */
 export const targetFrameworks = new Signal<TargetFrameworkUi | undefined>(undefined);
+
+/** The last server context for the focused document. */
+export const shownFramework = new Signal<ShownFramework | undefined>(undefined);
+
+/** The current framework read and scheduled retry, invalidated on focus changes. */
+export const frameworkRead = new Signal<{
+  readonly generation: number;
+  readonly retry: NodeJS.Timeout | undefined;
+}>({ generation: 0, retry: undefined });
 
 /** Active interactive tutorial API handle. */
 export const tutorial = new Signal<TutorialApi | undefined>(undefined);
