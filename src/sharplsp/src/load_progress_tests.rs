@@ -112,38 +112,59 @@ fn each_step_names_the_solution_its_own_open_loads_through_a_switch() {
         other => panic!("one notification, not {other:?}"),
     };
 
-    // Two opens in flight: each step carries its own open's target.
-    forward(
-        &wire_for("/w/A.sln", "loaded", "/w/A/A.csproj", 1, 2),
-        "csharp",
-        &sender,
-    )
-    .unwrap();
-    assert_eq!(solution_of(&receiver), "/w/A.sln");
-    forward(
-        &wire_for("/w/B.sln", "loaded", "/w/B/B.fsproj", 1, 1),
-        "fsharp",
-        &sender,
-    )
-    .unwrap();
-    assert_eq!(solution_of(&receiver), "/w/B.sln");
-
-    // A late step of A, after the editor switched to B, stays A's.
-    forward(
-        &wire_for("/w/A.sln", "loaded", "/w/A/C.csproj", 2, 2),
-        "csharp",
-        &sender,
-    )
-    .unwrap();
-    assert_eq!(solution_of(&receiver), "/w/A.sln");
-    // A step without a target names no solution rather than a wrong one.
-    forward(
-        &wire_for("", "restoring", "/w/B/B.fsproj", 1, 1),
-        "fsharp",
-        &sender,
-    )
-    .unwrap();
-    assert!(solution_of(&receiver).is_null());
+    // Two opens in flight, then a late step of A after the editor switched to
+    // B, then a step without a target: each names its own open, or none.
+    let steps = [
+        (
+            "/w/A.sln",
+            "loaded",
+            "/w/A/A.csproj",
+            1,
+            2,
+            "csharp",
+            json!("/w/A.sln"),
+        ),
+        (
+            "/w/B.sln",
+            "loaded",
+            "/w/B/B.fsproj",
+            1,
+            1,
+            "fsharp",
+            json!("/w/B.sln"),
+        ),
+        (
+            "/w/A.sln",
+            "loaded",
+            "/w/A/C.csproj",
+            2,
+            2,
+            "csharp",
+            json!("/w/A.sln"),
+        ),
+        (
+            "",
+            "restoring",
+            "/w/B/B.fsproj",
+            1,
+            1,
+            "fsharp",
+            Value::Null,
+        ),
+    ];
+    for (target, phase, project, done, total, language, expected) in steps {
+        forward(
+            &wire_for(target, phase, project, done, total),
+            language,
+            &sender,
+        )
+        .unwrap();
+        assert_eq!(
+            solution_of(&receiver),
+            expected,
+            "{language} step of {target:?}"
+        );
+    }
     assert!(
         receiver.try_recv().is_err(),
         "exactly one notification per step"
