@@ -34,11 +34,12 @@ impl SidecarManager {
         // slot; waiting it out would spend the acknowledgement budget.
         self.preemption.preempt_all();
         let started = Instant::now();
+        let group = self.child.lock().await.as_ref().and_then(owned_group);
         let acknowledged = self.request_shutdown_ack().await;
         let child = self.child.lock().await.take();
         if let Some(mut child) = child {
             let remaining = GRACEFUL_BUDGET.saturating_sub(started.elapsed());
-            reap(&self.name, &mut child, acknowledged, remaining).await;
+            reap(&self.name, &mut child, group, acknowledged, remaining).await;
         }
     }
 
@@ -106,39 +107,119 @@ fn verify_ack(reply: &Envelope, id: u32) -> Result<()> {
 
 /// End the child. One that acknowledged gets `remaining` to exit on its own;
 /// one that did not, or overstays, is killed.
-async fn reap(name: &str, child: &mut Child, acknowledged: bool, remaining: Duration) {
-    if acknowledged && exits_on_its_own(name, child, remaining).await {
+async fn reap(
+    name: &str,
+    child: &mut Child,
+    group: Option<u32>,
+    acknowledged: bool,
+    remaining: Duration,
+) {
+    let group = group
+        .filter(|pid| child.id() == Some(*pid))
+        .or_else(|| owned_group(child));
+    if acknowledged && exits_on_its_own(name, child, group, remaining).await {
         return;
     }
     warn!(sidecar = %name, acknowledged, "Killing sidecar");
-    if let Err(error) = terminate_child(child).await {
+    if let Err(error) = terminate_group_or_child(child, group).await {
         warn!(sidecar = %name, %error, "Killing the sidecar failed");
     }
 }
 
-/// Signal a verified Unix group while the child's PID is still owned, then reap the child.
+/// Check whether the live child is the leader of its own Unix process group.
+fn owned_group(child: &Child) -> Option<u32> {
+    #[cfg(unix)]
+    return child.id().filter(|&id| {
+        unix_pid(id).is_some_and(|pid| rustix::process::getpgid(Some(pid)).ok() == Some(pid))
+    });
+    #[cfg(not(unix))]
+    let _ = child;
+    #[cfg(not(unix))]
+    None
+}
+
+/// Signal the child's verified Unix group, then reap the child.
 /// Windows uses the compiler's own Job Object. [SIDECAR-PROCESS-TREE]
 pub(super) async fn terminate_child(child: &mut Child) -> std::io::Result<()> {
-    #[cfg(unix)]
-    if let Some(pid) = child
-        .id()
-        .and_then(|id| i32::try_from(id).ok())
-        .and_then(rustix::process::Pid::from_raw)
-        && rustix::process::getpgid(Some(pid)).ok() == Some(pid)
-    {
-        match rustix::process::kill_process_group(pid, rustix::process::Signal::KILL) {
-            Ok(()) => return child.wait().await.map(|_| ()),
-            Err(rustix::io::Errno::SRCH) => (),
-            Err(error) => warn!(%error, "Could not signal the sidecar's process group"),
-        }
+    terminate_group_or_child(child, owned_group(child)).await
+}
+
+/// Kill the verified group when available, otherwise kill the direct child.
+async fn terminate_group_or_child(child: &mut Child, group: Option<u32>) -> std::io::Result<()> {
+    if signal_owned_group(group) {
+        return child.wait().await.map(|_| ());
     }
     child.kill().await
 }
 
+#[cfg(unix)]
+/// Convert the process handle's unsigned ID to a positive Unix PID.
+fn unix_pid(id: u32) -> Option<rustix::process::Pid> {
+    i32::try_from(id)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+}
+
+/// Signal all members of a verified group while its leader's PID is still held.
+fn signal_owned_group(group: Option<u32>) -> bool {
+    #[cfg(unix)]
+    if let Some(pid) = group.and_then(unix_pid) {
+        return match rustix::process::kill_process_group(pid, rustix::process::Signal::KILL) {
+            Ok(()) => true,
+            Err(rustix::io::Errno::SRCH) => false,
+            Err(error) => {
+                warn!(%error, "Could not signal the sidecar's process group");
+                false
+            }
+        };
+    }
+    #[cfg(not(unix))]
+    let _ = group;
+    false
+}
+
+/// Reap a gracefully exited child after cleaning up any remaining group members.
+async fn wait_then_reap(
+    child: &mut Child,
+    group: Option<u32>,
+) -> std::io::Result<std::process::ExitStatus> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(pid) = group.and_then(unix_pid) {
+        await_group_leader_exit(pid).await?;
+        // The exited leader still owns its PID. Reaping first could let the OS
+        // assign the same ID to an unrelated process group. [SIDECAR-PROCESS-TREE]
+        let _signaled = signal_owned_group(group);
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let _ = group;
+    child.wait().await
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// Observe a child's exit without releasing its PID.
+async fn await_group_leader_exit(pid: rustix::process::Pid) -> std::io::Result<()> {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT | WaitIdOptions::NOHANG;
+    loop {
+        match waitid(WaitId::Pid(pid), options) {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) | Err(rustix::io::Errno::INTR) => (),
+            Err(error) => return Err(error.into()),
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// Whether the child exits by itself within `remaining`. An exit that is not
 /// clean is a failure, logged as one, though a process that is gone needs no kill.
-async fn exits_on_its_own(name: &str, child: &mut Child, remaining: Duration) -> bool {
-    match tokio::time::timeout(remaining, child.wait()).await {
+async fn exits_on_its_own(
+    name: &str,
+    child: &mut Child,
+    group: Option<u32>,
+    remaining: Duration,
+) -> bool {
+    match tokio::time::timeout(remaining, wait_then_reap(child, group)).await {
         Ok(Ok(status)) if status.success() => {
             info!(sidecar = %name, success = true, code = ?status.code(), "Sidecar acknowledged shutdown and exited on its own");
             true
@@ -196,13 +277,12 @@ mod tests {
         }
     }
 
-    /// A child that exits zero at once, or one that outlives every budget here.
-    fn spawn(lingers: bool) -> Child {
-        let (program, args): (&str, &[&str]) = match (cfg!(windows), lingers) {
-            (true, false) => ("cmd", &["/C", "exit 0"]),
-            (true, true) => ("ping", &["-n", "60", "127.0.0.1"]),
-            (false, false) => ("true", &[]),
-            (false, true) => ("sleep", &["60"]),
+    /// A child that outlives every budget here.
+    fn spawn_lingering() -> Child {
+        let (program, args): (&str, &[&str]) = if cfg!(windows) {
+            ("ping", &["-n", "60", "127.0.0.1"])
+        } else {
+            ("sleep", &["60"])
         };
         Command::new(program)
             .args(args)
@@ -300,44 +380,34 @@ mod tests {
         );
     }
 
-    /// Exiting after the acknowledgement is not enough: an exit that is not
-    /// clean is a failure, logged at warning level, and the gone process is
-    /// never killed. [SIDECAR-SHUTDOWN-PROTOCOL], [SIDECAR-OBSERVABILITY]
-    #[tokio::test]
-    async fn an_acknowledged_sidecar_that_exits_with_a_failure_is_warned_about_not_killed() {
-        let sink = Captured::default();
-        let writer = sink.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .finish();
-        let _logging = tracing::subscriber::set_default(subscriber);
-
-        let mut child = spawn_exiting(3);
-        reap("failing", &mut child, true, GRACEFUL_BUDGET).await;
-        let status = child.wait().await.unwrap();
-        let logged = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
-
-        assert_eq!(status.code(), Some(3), "it exited by itself: {status}");
-        assert!(
-            logged.contains("WARN") && logged.contains("exited with a failure"),
-            "an unclean exit is a warning: {logged}"
-        );
-        assert!(logged.contains("code=Some(3)"), "{logged}");
-        assert!(!logged.contains("Killing sidecar"), "{logged}");
-        assert!(!logged.contains("exited on its own"), "{logged}");
-    }
-
+    /// The exit status determines the log level. A sidecar that has already
+    /// exited keeps its original status. [SIDECAR-SHUTDOWN-PROTOCOL], [SIDECAR-OBSERVABILITY]
     #[tokio::test]
     async fn an_acknowledged_sidecar_exits_on_its_own() {
-        let mut child = spawn(false);
-        reap("test", &mut child, true, GRACEFUL_BUDGET).await;
-        let status = child.wait().await.unwrap();
-        assert!(
-            status.success(),
-            "it exited by itself, not killed: {status}"
-        );
-        assert_eq!(status.code(), Some(0));
+        for (code, level, message) in [
+            (0, "INFO", "exited on its own"),
+            (3, "WARN", "exited with a failure"),
+        ] {
+            let sink = Captured::default();
+            let writer = sink.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .with_writer(move || writer.clone())
+                .with_ansi(false)
+                .finish();
+            let _logging = tracing::subscriber::set_default(subscriber);
+            let mut child = spawn_exiting(code);
+            reap("test", &mut child, None, true, GRACEFUL_BUDGET).await;
+            let status = child.wait().await.unwrap();
+            let logged = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+            assert_eq!(status.code(), Some(i32::from(code)), "{status}");
+            assert!(
+                logged.contains(level) && logged.contains(message),
+                "{logged}"
+            );
+            assert!(logged.contains(&format!("code=Some({code})")), "{logged}");
+            assert!(!logged.contains("Killing sidecar"), "{logged}");
+            assert_eq!(logged.contains("exited on its own"), code == 0, "{logged}");
+        }
     }
 
     /// Acknowledged but staying: killed once its budget runs out. Never
@@ -349,9 +419,9 @@ mod tests {
             (true, short, short),
             (false, GRACEFUL_BUDGET, Duration::ZERO),
         ] {
-            let mut child = spawn(true);
+            let mut child = spawn_lingering();
             let started = Instant::now();
-            reap("test", &mut child, acknowledged, budget).await;
+            reap("test", &mut child, None, acknowledged, budget).await;
             let status = child.wait().await.unwrap();
             assert!(
                 !status.success(),

@@ -547,6 +547,8 @@ item and its required evidence are complete.
 - [x] On planned Unix hard termination, signal only the current generation's group and escalate within
       a bound. The [ownership proof](../../src/proofs/ProcessGroupOwnership.lean) checks that the
       group matches the supervisor's current child.
+- [x] On macOS and Linux, after an acknowledged shutdown, observe the sidecar's exit without reaping
+      it and stop any remaining members of its verified group before releasing the leader's PID.
 - [x] On hard parent death, dispose the listener and exit without an IPC shutdown request; on
       Windows the Job Object terminates descendants.
 - [x] On hard parent death on Unix, terminate the sidecar's process group after checking that it owns
@@ -555,8 +557,9 @@ item and its required evidence are complete.
 - [ ] Add a Windows test: fixture spawns child, host dies before IPC connect, sidecar and child vanish,
       and the pipe can be rebound.
 - [ ] Add a Windows test: wedged sidecar is hard-terminated and its child/BuildHost does not survive.
-- [x] On Unix, test that a held SDK restore and its detached worker exit after host death or a compiler
-      shutdown timeout (`sidecar_shutdown.rs`).
+- [x] Test that a held SDK restore and its detached worker exit after Unix host death or a compiler
+      shutdown timeout. Also test that a detached worker exits after an acknowledged shutdown
+      (`sidecar_shutdown.rs`).
 - [ ] Verify owned Unix socket cleanup after hard supervisor termination.
 - [ ] Assert every child is awaited/reaped and every containment/listener handle is disposed on all
       success and failure paths.

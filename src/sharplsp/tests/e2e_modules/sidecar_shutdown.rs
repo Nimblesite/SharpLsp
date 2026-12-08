@@ -230,7 +230,7 @@ const HELD_RESTORE: &str = r#"<Project>
 const RESTORE_WORKER: &str = r#"/bin/sh -c '
   printf "%s\n" "$$" > "$1/restore.worker"
   count=0
-  while [ ! -f "$1/restore.release" ] && [ "$count" -lt 450 ]; do
+  while [ ! -f "$1/worker.release" ] && [ "$count" -lt 450 ]; do
     sleep 0.1
     count=$((count + 1))
   done
@@ -265,12 +265,20 @@ fn process_group(pid: u32) -> u32 {
     u32::try_from(group.as_raw_pid()).expect("positive group ID")
 }
 
-/// [SIDECAR-PROCESS-TREE] A stuck compiler restore cannot survive either exit path.
 #[cfg(unix)]
-fn assert_gated_restore_dies(terminate: impl FnOnce(&mut LspClient)) {
+#[derive(Clone, Copy)]
+enum RestoreExit {
+    HostCrash,
+    ShutdownTimeout,
+    AcknowledgedShutdown,
+}
+
+/// [SIDECAR-PROCESS-TREE] Neither a restore nor its detached worker survives shutdown.
+#[cfg(unix)]
+fn assert_gated_restore_dies(exit: RestoreExit) {
     require_dotnet();
     let log = tempfile::NamedTempFile::new().unwrap();
-    let (fixture, root_uri, _, _) = create_test_workspace();
+    let (fixture, root_uri, file_uri, source) = create_test_workspace();
     std::fs::write(fixture.path().join("Directory.Build.targets"), HELD_RESTORE).unwrap();
     std::fs::write(fixture.path().join("restore-worker.sh"), RESTORE_WORKER).unwrap();
     let mut client = start_logging_to(&log);
@@ -289,13 +297,29 @@ fn assert_gated_restore_dies(terminate: impl FnOnce(&mut LspClient)) {
         "the compiler is a distinct process"
     );
 
-    terminate(&mut client);
+    let restore_release = fixture.path().join("restore.release");
+    match exit {
+        RestoreExit::HostCrash => hard_kill(&mut client),
+        RestoreExit::ShutdownTimeout => client.shutdown_and_exit(),
+        RestoreExit::AcknowledgedShutdown => {
+            std::fs::write(&restore_release, "").unwrap();
+            client.open_document(&file_uri, &source);
+            let ready =
+                poll_hover_until_ready(&mut client, &file_uri, 3, 14, Duration::from_secs(90));
+            assert!(!ready.is_null(), "the compiler answers after the restore");
+            assert!(is_running(worker), "its detached SDK worker is still alive");
+            client.shutdown_and_exit();
+            client.wait_with_timeout();
+            assert_graceful(&std::fs::read_to_string(log.path()).unwrap(), "C# (Roslyn)");
+        }
+    }
     let survivors: Vec<_> = [restore, worker]
         .into_iter()
         .filter(|pid| !exits_within(*pid, Duration::from_secs(6)))
         .collect();
     // Let a regressed, test-owned restore finish naturally before deleting its fixture.
-    std::fs::write(fixture.path().join("restore.release"), "").unwrap();
+    std::fs::write(restore_release, "").unwrap();
+    std::fs::write(fixture.path().join("worker.release"), "").unwrap();
     for survivor in &survivors {
         assert!(
             exits_within(*survivor, Duration::from_secs(12)),
@@ -319,13 +343,19 @@ fn assert_gated_restore_dies(terminate: impl FnOnce(&mut LspClient)) {
 #[cfg(unix)]
 #[test]
 fn unix_restore_dies_with_a_hard_killed_host() {
-    assert_gated_restore_dies(hard_kill);
+    assert_gated_restore_dies(RestoreExit::HostCrash);
 }
 
 #[cfg(unix)]
 #[test]
 fn unix_restore_dies_when_the_host_times_out_shutting_down_its_compiler() {
-    assert_gated_restore_dies(LspClient::shutdown_and_exit);
+    assert_gated_restore_dies(RestoreExit::ShutdownTimeout);
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_restore_worker_dies_after_acknowledged_shutdown() {
+    assert_gated_restore_dies(RestoreExit::AcknowledgedShutdown);
 }
 
 #[test]

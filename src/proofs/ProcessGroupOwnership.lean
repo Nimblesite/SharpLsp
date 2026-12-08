@@ -41,4 +41,28 @@ theorem sidecarSignalsOnlyItsOwnGroupAfterHostLoss (host parent self group targe
     injection owned with selfIsTarget
     exact ⟨lost, same.trans selfIsTarget.symm, selfIsTarget.symm⟩
 
+/-- Waiting without reaping retains child ownership. Reaping releases the PID. -/
+inductive ExitState where
+  | running
+  | exited (child : Nat)
+  | reaped
+
+def gracefulTarget (state : ExitState) (verifiedGroup : Nat) : Option Nat :=
+  match state with
+  | .exited child => hostTarget (some child) verifiedGroup
+  | _ => none
+
+theorem gracefulCleanupSignalsOnlyAfterExitBeforeReaping
+    (state : ExitState) (verifiedGroup target : Nat)
+    (signalled : gracefulTarget state verifiedGroup = some target) :
+    state = .exited target ∧ verifiedGroup = target ∧ 0 < target := by
+  cases state with
+  | running => simp [gracefulTarget] at signalled
+  | reaped => simp [gracefulTarget] at signalled
+  | exited child =>
+    obtain ⟨owned, same, positive⟩ := hostSignalsOnlyItsChildsGroup
+      (some child) verifiedGroup target signalled
+    injection owned with childIsTarget
+    exact ⟨congrArg ExitState.exited childIsTarget, same, positive⟩
+
 end SharpLsp.ProcessGroupOwnership
