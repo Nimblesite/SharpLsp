@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::document_symbols::SidecarDocumentSymbol;
 use crate::sidecar::manager::SidecarManager;
@@ -177,11 +177,22 @@ struct FileSymbols {
     symbols: Vec<SidecarDocumentSymbol>,
 }
 
+/// Which F# files a symbol request covers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Coverage {
+    /// Every F# file of the solution: a cached file not among them left it,
+    /// and leaves the cache too.
+    Solution,
+    /// Some projects' files only: every other project's entries stay.
+    Projects,
+}
+
 /// Every F# file's symbols: cached ones as they are, the rest asked of the F#
 /// `sidecar` in ONE batched request it parses in parallel.
 pub(crate) async fn fsharp_symbols(
     solution: &str,
     files: &[String],
+    coverage: Coverage,
     sidecar: &SidecarManager,
     vfs: Option<&Vfs>,
 ) -> Result<HashMap<String, Arc<Vec<SidecarDocumentSymbol>>>> {
@@ -190,13 +201,13 @@ pub(crate) async fn fsharp_symbols(
         .map(|file| (file.clone(), stamp(file, vfs)))
         .collect();
     let (mut found, missing) = with_store(solution, |store| {
-        // Only the files asked about stay: a file that left the solution
-        // leaves the cache with it.
-        let wanted: std::collections::HashSet<String> = files
-            .iter()
-            .map(|file| crate::paths::comparison_key(file))
-            .collect();
-        store.symbols.retain(|key, _| wanted.contains(key));
+        if coverage == Coverage::Solution {
+            let wanted: std::collections::HashSet<String> = files
+                .iter()
+                .map(|file| crate::paths::comparison_key(file))
+                .collect();
+            store.symbols.retain(|key, _| wanted.contains(key));
+        }
         let mut found = HashMap::new();
         let mut missing = Vec::new();
         for (file, now) in &stamps {
@@ -320,7 +331,11 @@ pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) 
             ms = started.elapsed().as_millis(),
             "Solution Explorer read ahead of the load"
         ),
-        Err(error) => debug!(sidecar = %sidecar.name(), %error, "Explorer read-ahead skipped"),
+        Err(error) => {
+            // Not read: the next open of this solution reads ahead again.
+            let _retried = with_store(target, |store| store.read_ahead.remove(language));
+            warn!(sidecar = %sidecar.name(), %error, "Explorer read-ahead failed");
+        }
     }
 }
 
@@ -335,7 +350,9 @@ async fn prefetch_solution(sidecar: &SidecarManager, solution: &str, vfs: &Vfs) 
     for project in model.fsharp_projects() {
         files.extend(crate::project_sources::fsharp_sources(solution, project, sidecar).await);
     }
-    Ok(fsharp_symbols(solution, &files, sidecar, Some(vfs))
-        .await?
-        .len())
+    Ok(
+        fsharp_symbols(solution, &files, Coverage::Solution, sidecar, Some(vfs))
+            .await?
+            .len(),
+    )
 }

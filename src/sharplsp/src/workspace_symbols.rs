@@ -15,6 +15,7 @@ use tokio::runtime::Handle;
 use tracing::{debug, warn};
 
 use crate::document_symbols::SidecarDocumentSymbol;
+use crate::explorer_cache::Coverage;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, TsParsers};
 use crate::vfs::Vfs;
@@ -175,7 +176,13 @@ pub fn handle(
             runtime,
             fsharp: fsharp_sidecar,
         };
-        symbols_of(&params.solution, &projects, vfs, engines)
+        symbols_of(
+            &params.solution,
+            &projects,
+            Coverage::Solution,
+            vfs,
+            engines,
+        )
     };
     debug!(
         projects = projects.len(),
@@ -211,6 +218,7 @@ pub fn project(
     symbols_of(
         &params.solution,
         std::slice::from_ref(&wanted),
+        Coverage::Projects,
         vfs,
         engines,
     )
@@ -264,13 +272,14 @@ fn listing(
 fn symbols_of(
     solution: &str,
     projects: &[ProjectInfo],
+    coverage: Coverage,
     vfs: &Vfs,
     engines: Engines<'_>,
 ) -> Vec<ProjectNode> {
     let sources = engines
         .runtime
         .block_on(project_sources(solution, projects, engines.fsharp));
-    let fsharp = fsharp_symbols(solution, &sources, vfs, engines.runtime, engines.fsharp);
+    let fsharp = fsharp_symbols(solution, &sources, coverage, vfs, engines);
     parse_projects(projects, &sources, vfs, &fsharp)
 }
 
@@ -295,9 +304,9 @@ async fn project_sources(
 fn fsharp_symbols(
     solution: &str,
     sources: &[Vec<String>],
+    coverage: Coverage,
     vfs: &Vfs,
-    runtime: &Handle,
-    fsharp_sidecar: Option<&SidecarManager>,
+    engines: Engines<'_>,
 ) -> FSharpSymbols {
     let files: Vec<String> = sources
         .iter()
@@ -305,13 +314,15 @@ fn fsharp_symbols(
         .filter(|file| LangId::from_path(Path::new(file)) == Some(LangId::FSharp))
         .cloned()
         .collect();
-    let Some(sidecar) = fsharp_sidecar.filter(|_| !files.is_empty()) else {
+    let Some(sidecar) = engines.fsharp.filter(|_| !files.is_empty()) else {
         return FSharpSymbols::new();
     };
-    runtime
+    engines
+        .runtime
         .block_on(crate::explorer_cache::fsharp_symbols(
             solution,
             &files,
+            coverage,
             sidecar,
             Some(vfs),
         ))
