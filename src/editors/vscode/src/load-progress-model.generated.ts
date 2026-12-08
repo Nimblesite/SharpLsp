@@ -18,4 +18,5 @@ export interface LoadProgressNotification {
   done: number;
   total: number;
   message: string | undefined;
+  loadId: number | undefined;
 }

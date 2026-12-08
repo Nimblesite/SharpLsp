@@ -34,6 +34,8 @@ interface WatchScope {
 const scope = new Signal<WatchScope | undefined>(undefined);
 /** Input timestamp associated with each parsed project snapshot. */
 const projectMtimes = new Signal(new Map<string, number>());
+const manualOwner = Symbol();
+const projectOwners = new Signal<ReadonlyMap<symbol, ReadonlySet<string>>>(new Map());
 
 /** Start watching project files and populate the signal. Idempotent. */
 export function initProjectDepsStore(context: vscode.ExtensionContext): void {
@@ -61,20 +63,37 @@ export function initProjectDepsStore(context: vscode.ExtensionContext): void {
  * O(N^2) cascading tree rebuilds on large solutions ([SE-LOADING-FEEDBACK]).
  */
 export function ensureAllTracked(projectPaths: readonly string[]): void {
-  const current = projectDependencies.value;
+  const previous = projectOwners.peek().get(manualOwner);
+  setTrackedProjects(manualOwner, [...(previous ?? []), ...projectPaths]);
+}
+
+/** Replace a consumer's projects and release resources for those with no remaining owner. */
+export function setTrackedProjects(owner: symbol, projectPaths: readonly string[]): void {
+  const owners = new Map(projectOwners.peek());
+  if (projectPaths.length === 0) owners.delete(owner);
+  else owners.set(owner, new Set(projectPaths.map((file) => resolvePath(file))));
+  projectOwners.value = owners;
+  reconcileProjects(new Set([...owners.values()].flatMap((paths) => [...paths])));
+}
+
+function reconcileProjects(wanted: ReadonlySet<string>): void {
+  const current = projectDependencies.peek();
   let next: Map<string, deps.ProjectDependencies> | undefined;
-  for (const projectPath of projectPaths) {
-    const absolute = resolvePath(projectPath);
+  for (const tracked of current.keys()) {
+    if (wanted.has(tracked)) continue;
+    disposeProjectResources(tracked);
+    projectMtimes.peek().delete(tracked);
+    next ??= new Map(current);
+    next.delete(tracked);
+  }
+  for (const absolute of wanted) {
     ensureProjectWatcher(absolute);
-    if (current.has(absolute) || next?.has(absolute) === true) continue;
+    if (current.has(absolute)) continue;
     next ??= new Map(current);
     next.set(absolute, deps.parseProjectDependencies(absolute));
     updateProjectMtime(absolute);
   }
-  if (next !== undefined) {
-    projectDependencies.value = next;
-    log.traceInfo(`project-deps-store: batch-tracked ${String(next.size)} projects`);
-  }
+  if (next !== undefined) projectDependencies.value = next;
 }
 
 /**
@@ -84,10 +103,8 @@ export function ensureAllTracked(projectPaths: readonly string[]): void {
  */
 export function ensureTracked(projectPath: string): deps.ProjectDependencies {
   const absolute = resolvePath(projectPath);
-  ensureProjectWatcher(absolute);
-  const existing = projectDependencies.value.get(absolute);
-  if (existing !== undefined) return existing;
-  return storeParsed(absolute, 'tracked');
+  ensureAllTracked([absolute]);
+  return projectDependencies.peek().get(absolute) ?? deps.parseProjectDependencies(absolute);
 }
 
 /** Synchronously refresh an already-tracked project from disk. */
@@ -189,17 +206,21 @@ function checkTrackedProjectMtimes(): void {
   if (projects.size === 0) return;
   running.checkingMtimes = true;
   void Promise.all(
-    [...projects.keys()].map(async (projectPath) => {
-      await checkProjectMtime(running, projectPath);
+    [...projects].map(async ([projectPath, snapshot]) => {
+      await checkProjectMtime(running, projectPath, snapshot);
     }),
   ).finally(() => {
     running.checkingMtimes = false;
   });
 }
 
-async function checkProjectMtime(running: WatchScope, projectPath: string): Promise<void> {
+async function checkProjectMtime(
+  running: WatchScope,
+  projectPath: string,
+  snapshot: deps.ProjectDependencies,
+): Promise<void> {
   const current = await readMtimeAsync(projectPath);
-  if (scope.peek() !== running || !projectDependencies.peek().has(projectPath)) return;
+  if (scope.peek() !== running || projectDependencies.peek().get(projectPath) !== snapshot) return;
   if (current === undefined) {
     remove(projectPath);
     return;
@@ -314,15 +335,9 @@ function rescan(filePath: string): void {
 function rescanOne(projectPath: string): void {
   const absolute = resolvePath(projectPath);
   if (!projectDependencies.value.has(absolute)) return;
-  storeParsed(absolute, 'rescanned');
-}
-
-/** Parse `absolute` from disk, record its mtime and publish it under `verb`. */
-function storeParsed(absolute: string, verb: 'tracked' | 'rescanned'): deps.ProjectDependencies {
   const parsed = deps.parseProjectDependencies(absolute);
   updateProjectMtime(absolute);
-  publish(absolute, parsed, verb);
-  return parsed;
+  publish(absolute, parsed, 'rescanned');
 }
 
 /** Replace one project's entry in the signal, notifying every consumer. */
@@ -339,11 +354,24 @@ function remove(filePath: string): void {
   const absolute = resolvePath(filePath);
   disposeProjectResources(absolute);
   if (!projectDependencies.value.has(absolute)) return;
+  forgetDeletedProject(absolute);
   const next = new Map(projectDependencies.value);
   next.delete(absolute);
   projectMtimes.peek().delete(absolute);
   projectDependencies.value = next;
   log.traceInfo(`project-deps-store: removed ${absolute}`);
+}
+
+function forgetDeletedProject(absolute: string): void {
+  const owners = new Map(projectOwners.peek());
+  for (const [owner, paths] of owners) {
+    if (!paths.has(absolute)) continue;
+    const remaining = new Set(paths);
+    remaining.delete(absolute);
+    if (remaining.size === 0) owners.delete(owner);
+    else owners.set(owner, remaining);
+  }
+  projectOwners.value = owners;
 }
 
 function disposeProjectResources(absolute: string): void {
@@ -367,6 +395,7 @@ export function resetForTests(): void {
   const running = scope.peek();
   if (running !== undefined) stopWatching(running);
   projectMtimes.peek().clear();
+  projectOwners.value = new Map();
   // A signal publishes on every assignment of a NEW Map, so an already-empty
   // store is left holding the map it has rather than waking every observer
   // for a change that changes nothing ([VSCODE-REACTIVITY]).

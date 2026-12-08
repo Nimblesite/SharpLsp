@@ -81,4 +81,75 @@ theorem unclosedProjectStepLeavesActive (initial : Bool) (prefixSteps : List Loa
     applyPhases initial (prefixSteps ++ [step]) = true := by
   simp [applyPhases, List.foldl_append, hProject]
 
+/-- Language sidecars tracked by `pendingLoadLanguages` (`state.ts`). -/
+inductive SidecarLang where
+  | csharp
+  | fsharp
+  deriving DecidableEq
+
+/-- Monotonic narrowing (`reconcilePendingLoadLanguages`) intersects pending with expected. -/
+def reconcilePending (pending expected : SidecarLang → Bool) : SidecarLang → Bool :=
+  fun l => pending l && expected l
+
+/-- Terminal `ready`/`failed` removes `lang` from `pendingLoadLanguages`. -/
+def settlePending (pending : SidecarLang → Bool) (lang : SidecarLang) : SidecarLang → Bool :=
+  fun l => if l = lang then false else pending l
+
+/-- Reconciliation and terminal settlement commute: whether `ready` arrives before or after
+    `sharplsp/loadSolution` replies with started `languages`, the resulting pending set matches. -/
+theorem reconcileSettleCommute (pending expected : SidecarLang → Bool) (lang : SidecarLang) :
+    reconcilePending (settlePending pending lang) expected =
+      settlePending (reconcilePending pending expected) lang := by
+  funext l
+  by_cases h : l = lang <;> simp [reconcilePending, settlePending, h]
+
+/-- A disabled sidecar (`expected l = false`) is never left pending after reconciliation. -/
+theorem disabledLanguageClearsOnReconcile (pending expected : SidecarLang → Bool)
+    (l : SidecarLang) (hDisabled : expected l = false) :
+    reconcilePending pending expected l = false := by
+  simp [reconcilePending, hDisabled]
+
+/-- Reconciliation is monotonic: an already-settled language can never be re-opened. -/
+theorem reconcileMonotonic (pending expected : SidecarLang → Bool) (l : SidecarLang)
+    (hSettled : pending l = false) :
+    reconcilePending pending expected l = false := by
+  simp [reconcilePending, hSettled]
+
+/-- Settling every started language leaves `pendingLoadLanguages` empty in any arrival order. -/
+theorem allExpectedSettledClearsPending (pending expected : SidecarLang → Bool)
+    (hExpectedSettled : ∀ l, expected l = true → pending l = false) (l : SidecarLang) :
+    reconcilePending pending expected l = false := by
+  cases hExp : expected l with
+  | false => simp [reconcilePending, hExp]
+  | true => simp [reconcilePending, hExpectedSettled l hExp]
+
+/-- Client selection/load identity tracking (`selectionGeneration` vs `activeLoadId`). -/
+structure LoadIdentityState where
+  selectionGen : Nat
+  activeLoadId : Nat
+
+/-- Starting a speculative picker (`pickAndLoad`) advances `selectionGen` only. -/
+def startSpeculativePicker (s : LoadIdentityState) : LoadIdentityState :=
+  { s with selectionGen := s.selectionGen + 1 }
+
+/-- Starting an actual solution load advances `selectionGen` AND binds `activeLoadId`. -/
+def startSolutionLoad (s : LoadIdentityState) : LoadIdentityState :=
+  let next := s.selectionGen + 1
+  { selectionGen := next, activeLoadId := next }
+
+/-- A tagged `sharplsp/loadProgress` notification is accepted iff its `loadId` matches `activeLoadId`. -/
+def acceptsTaggedEvent (s : LoadIdentityState) (eventLoadId : Nat) : Bool :=
+  decide (eventLoadId = s.activeLoadId)
+
+/-- Dismissing a speculative picker never drops events for the active solution load. -/
+theorem speculativePickerPreservesActiveLoadId (s : LoadIdentityState) :
+    acceptsTaggedEvent (startSpeculativePicker s) s.activeLoadId = true := by
+  simp [acceptsTaggedEvent, startSpeculativePicker]
+
+/-- Starting a new solution load strictly supersedes any prior active load id (`A → B → A`). -/
+theorem newLoadSupersedesPriorLoadId (s : LoadIdentityState) (hInv : s.activeLoadId ≤ s.selectionGen) :
+    acceptsTaggedEvent (startSolutionLoad s) s.activeLoadId = false := by
+  simp [acceptsTaggedEvent, startSolutionLoad]
+  omega
+
 end SharpLsp.LoadProgressOrdering

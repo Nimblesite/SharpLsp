@@ -70,6 +70,8 @@ State derived from disk is refreshed by [`project-deps-store.ts`](../../src/edit
 
 The store owns the watcher scope and project timestamps in Signals. Retracking a project MUST preserve the timestamp of its parsed snapshot so an edit missed by native watchers is still detected by the guard.
 
+The Solution Explorer owns the projects in its current workspace-symbol response. The NuGet Browser owns its current targets while its panel is open. The store MUST release a project's dependency snapshot, timestamp, watcher, and debounce timer when the last consumer releases it. A change to one consumer's project set publishes at most one dependency snapshot. [Project ownership proof](../../src/proofs/ProjectWatchOwnership.lean)
+
 ### Project-dependencies Watcher `[VSCODE-REACTIVITY-WATCHERS-PROJECTS]`
 
 Registered once during `activate()` by [project-deps-store.ts](../../src/editors/vscode/src/project-deps-store.ts) on the glob:

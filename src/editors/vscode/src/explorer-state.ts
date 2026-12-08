@@ -96,10 +96,12 @@ export function mountExplorerDerivation(): () => void {
     const stopProjectSymbols = effect(() => {
       applyProjectSymbolsUpdate(state.projectSymbolsView.value);
     });
+    const stopDependencies = projectDeps.projectDependencies.subscribe(refreshChangedDependencies);
     derivationDisposer.value = () => {
       stopStructure();
       stopProgress();
       stopProjectSymbols();
+      stopDependencies();
     };
   }
   let released = false;
@@ -114,6 +116,20 @@ export function mountExplorerDerivation(): () => void {
       stop?.();
     }
   };
+}
+
+/** A synchronous structural render already includes the new dependency snapshot. */
+function refreshChangedDependencies(): void {
+  const snapshot = explorerTree.peek();
+  queueMicrotask(() => {
+    if (
+      derivationRefCount.peek() > 0 &&
+      state.symbolsState.peek().kind === 'loaded' &&
+      explorerTree.peek() === snapshot
+    ) {
+      rebuildExplorerTree();
+    }
+  });
 }
 
 /** Depth-first search for the first node whose `symbolUri` matches `uri`. */
@@ -435,7 +451,7 @@ function renderLoadedTree(
 ): ExplorerNode[] {
   const order = state.sortOrder.value;
   const nest = state.nestNamespaces.value;
-  const trackedCount = projectDeps.projectDependencies.value.size;
+  const trackedCount = projectDeps.projectDependencies.peek().size;
   log.traceInfo(
     `Rebuilding tree: ${String(response.projects.length)} projects (${String(trackedCount)} tracked), sort=${order}, nest=${String(nest)}`,
   );

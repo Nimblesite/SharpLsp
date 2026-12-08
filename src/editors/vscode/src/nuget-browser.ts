@@ -72,6 +72,7 @@ export class NuGetBrowserPanel {
 
     store.resetNuGetBrowserState(projectName);
     projectDeps.initProjectDepsStore(context);
+    projectDeps.setTrackedProjects(store.nugetDependencyOwner, [projectPath]);
 
     log.info(`NuGetBrowserPanel: creating panel for ${projectName}`);
     this.panel = vscode.window.createWebviewPanel(
@@ -114,9 +115,11 @@ export class NuGetBrowserPanel {
       this.panel.onDidDispose(() => {
         log.info('NuGetBrowserPanel: panel disposed');
         this.disposed = true;
+        store.nugetTargetRequest.value = undefined;
         store.clearNuGetToastTimer();
         for (const disposable of this.disposables) disposable.dispose();
         this.disposables.length = 0;
+        projectDeps.setTrackedProjects(store.nugetDependencyOwner, []);
         if (store.nugetPanelInstance.peek() === this) {
           store.nugetPanelInstance.value = undefined;
         }
@@ -190,10 +193,7 @@ export class NuGetBrowserPanel {
 
   private async initialLoad(): Promise<InitialLoadOutcome> {
     await this.loadTargets();
-    projectDeps.ensureAllTracked([
-      this.initialProjectPath,
-      ...store.nugetTargets.peek().map((t) => t.path),
-    ]);
+    if (this.disposed) return 'unresolved';
     if (store.nugetSelectedTargetId.peek() === undefined) {
       log.warn('NuGetBrowserPanel: initial load unresolved, no target project selected');
       return 'unresolved';
@@ -266,6 +266,8 @@ export class NuGetBrowserPanel {
   // ── Targets ─────────────────────────────────────────────────
 
   private async loadTargets(): Promise<void> {
+    const request = Symbol();
+    store.nugetTargetRequest.value = request;
     store.nugetTargetsLoading.value = true;
     const lsp = this.getClient();
     if (lsp === undefined) {
@@ -274,9 +276,14 @@ export class NuGetBrowserPanel {
       return;
     }
     const result = await loadTargetsWithDefaults(lsp, this.context, this.initialProjectPath);
+    if (store.nugetTargetRequest.peek() !== request) return;
     store.nugetTargetsLoading.value = false;
     store.nugetTargets.value = result.targets;
     store.nugetSelectedTargetId.value = result.selectedTargetId;
+    projectDeps.setTrackedProjects(store.nugetDependencyOwner, [
+      this.initialProjectPath,
+      ...result.targets.map((target) => target.path),
+    ]);
     if (result.error !== undefined) {
       store.setNuGetToast({ kind: 'error', text: `Failed to load targets: ${result.error}` });
     }

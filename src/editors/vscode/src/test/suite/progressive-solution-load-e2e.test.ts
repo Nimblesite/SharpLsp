@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { type LanguageClient } from 'vscode-languageclient/node';
 import { VIEW_SOLUTION_EXPLORER } from '../../constants.js';
 import type { SharpLspExtensionApi } from '../../extension.js';
 import {
@@ -19,7 +20,11 @@ import {
   summarizeLoadProgress,
   wireLoadProgressBar,
 } from '../../load-progress.js';
-import { buildInitializationOptions, soleSolutionInDirectory } from '../../solution-load.js';
+import {
+  buildInitializationOptions,
+  soleSolutionInDirectory,
+  solutionLoader,
+} from '../../solution-load.js';
 import * as state from '../../state.js';
 import { type ExplorerNode } from '../../tree-nodes.js';
 import { recordProgress } from './progress-kit';
@@ -95,6 +100,65 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
   teardown(() => {
     state.clear();
     removeDirRecursive(tmpRoot);
+  });
+
+  test('returning to a solution ignores queued ready from its earlier open', async () => {
+    const first = writeRealMixedSolution(path.join(tmpRoot, 'First'));
+    const second = writeRealMixedSolution(path.join(tmpRoot, 'Second'));
+    const requests: { solutionPath: string; loadId?: number }[] = [];
+    const client = {
+      sendRequest: (method: string, params: { solutionPath: string; loadId?: number }) => {
+        assert.equal(method, 'sharplsp/loadSolution');
+        requests.push(params);
+        return Promise.resolve({ success: true, languages: ['fsharp'] });
+      },
+    } as unknown as LanguageClient;
+    const loader = solutionLoader({ client: () => client, explorer: () => undefined });
+    const select = async (target: string): Promise<void> => {
+      await loader.load({ path: target, name: 'FreshMixed.slnx' });
+    };
+    const ready = (loadId: number): void => {
+      const event = parseLoadProgressNotification({
+        solutionPath: first,
+        language: 'fsharp',
+        phase: 'ready',
+        loadId,
+      });
+      assert.ok(event);
+      state.recordLoadProgress(event);
+    };
+    await select(first);
+    const retired = state.selectionGeneration.peek();
+    await select(second);
+    await select(first);
+    const current = state.selectionGeneration.peek();
+    assert.ok(current > retired);
+    assert.equal(state.pendingLoadLanguages.peek().has('fsharp'), true);
+
+    ready(retired);
+    assert.equal(
+      state.pendingLoadLanguages.peek().has('fsharp'),
+      true,
+      'an old ready must not settle the current open',
+    );
+    assert.equal(
+      loadingHoverMessage(
+        state.loadPhase.peek(),
+        state.loadProgress.peek(),
+        'fsharp',
+        state.pendingLoadLanguages.peek(),
+      ),
+      'Loading solution…',
+    );
+    ready(current);
+    assert.equal(state.pendingLoadLanguages.peek().size, 0);
+    assert.equal(state.loadProgress.peek()?.languages.get('fsharp')?.phase, 'ready');
+    assert.deepEqual(
+      requests.map((request) => request.solutionPath),
+      [first, second, first],
+    );
+    assert.equal(requests[0]?.loadId, retired);
+    assert.equal(requests[2]?.loadId, current);
   });
 
   test('loadingHoverMessage, synchronous withProgress bar shares, and buildInitializationOptions', async function () {
@@ -326,6 +390,15 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
         treePopulatedAt = Date.now();
       }
     };
+    // The fixture's own startup load must settle first, or its still-open bar hides this one.
+    const idle = await pollUntilResult(
+      () => Promise.resolve(api.statusBar?.text ?? ''),
+      (text) => !text.includes('Loading') && !text.includes('Searching'),
+      LSP_RESPONSE_MS * 2,
+      undefined,
+      'the startup load to settle',
+    );
+    assert.ok(!idle.includes('Loading'), `startup load settled before the pick: ${idle}`);
     const progress = recordProgress();
     const stopTree = api.explorerProvider.onDidChangeTreeData(() => {
       checkTree();

@@ -9,6 +9,7 @@ import {
   type SolutionLoadProgress,
 } from './load-progress.js';
 import { normalizePath, samePath } from './paths';
+import { setTrackedProjects } from './project-deps-store.js';
 import {
   clearRefreshQueue,
   fetchProjectSymbols,
@@ -75,11 +76,7 @@ export type SymbolsState =
   | { readonly kind: 'loaded'; readonly response: WorkspaceSymbolsResponse }
   | { readonly kind: 'error'; readonly message: string };
 
-// ── Load-phase feedback ───────────────────────────────────────────
-// `LoadPhase` and `SolutionLoadProgress` live in `./load-progress.ts`
-// ([SE-LOADING-FEEDBACK], [PERF-PROGRESSIVE-LOAD]) and are re-exported above.
-
-// ── Centralized reactive state ──────────────────────────────────
+// `LoadPhase` and `SolutionLoadProgress` live in `./load-progress.ts` ([SE-LOADING-FEEDBACK]).
 
 const MAX_RETRIES = 3;
 const RETRY_DELAY_MS = 2_000;
@@ -113,12 +110,23 @@ export const nestNamespaces = new Signal<boolean>(true);
 
 /** Workspace symbols — empty, loaded, or error. */
 export const symbolsState = new Signal<SymbolsState>({ kind: 'empty' });
+const explorerDependencyOwner = Symbol();
+symbolsState.subscribe((symbols) => {
+  const projects = symbols.kind === 'loaded' ? symbols.response.projects : [];
+  setTrackedProjects(
+    explorerDependencyOwner,
+    projects.map((project) => project.path),
+  );
+});
 
 /** What the solution-loading pipeline is currently doing. */
 export const loadPhase = new Signal<LoadPhase>({ kind: 'idle' });
 
 /** Monotonic generation guarding solution selection (`pickAndLoad` / `load`). */
 export const selectionGeneration = new Signal<number>(0);
+
+/** Active `sharplsp/loadSolution` request id; unaffected by cancelled picker scans. */
+export const activeLoadId = new Signal<number>(0);
 
 /** Monotonic generation guarding async `workspaceSymbols` fetches ([VSCODE-REACTIVITY-STATE]). */
 export const fetchGeneration = new Signal<number>(0);
@@ -203,6 +211,10 @@ export function recordLoadProgress(event: LoadProgressNotification): void {
     log.traceInfo(`Ignoring stale loadProgress for ${event.solutionPath} (active=${active})`);
     return;
   }
+  if (event.loadId !== undefined && event.loadId !== activeLoadId.peek()) {
+    log.traceInfo(`Ignoring loadProgress from superseded load ${String(event.loadId)}`);
+    return;
+  }
   const previous = loadProgress.value;
   const hadProjects = (previous?.projects.size ?? 0) > 0;
   const updated = applyLoadProgress(previous, event);
@@ -225,7 +237,9 @@ export function recordLoadProgress(event: LoadProgressNotification): void {
 /** Mark languages pending when a live `sharplsp/loadSolution` starts, closing the hover gap. */
 export function markSidecarLoadPending(
   languages: readonly LoadProgressLanguage[] = ['csharp', 'fsharp'],
+  loadId?: number,
 ): void {
+  if (loadId !== undefined) activeLoadId.value = loadId;
   pendingLoadLanguages.value = new Set(languages);
 }
 
@@ -233,6 +247,7 @@ export function markSidecarLoadPending(
 export function clearLoadProgress(): void {
   clearProgressCoalesceTimer();
   pendingDirtyProjects.peek().clear();
+  activeLoadId.value = 0;
   pendingLoadLanguages.value = new Set();
   loadProgress.value = undefined;
   loadProgressView.value = { progress: undefined, dirtyProjects: undefined };
@@ -439,12 +454,17 @@ function settlePendingLanguage(language: LoadProgressLanguage): void {
   pendingLoadLanguages.value = next;
 }
 
-function narrowPendingLanguages(response: WorkspaceSymbolsResponse): void {
+/** Narrow pending languages monotonically to those in `expected` ([PERF-PROGRESSIVE-LOAD]). */
+export function reconcilePendingLoadLanguages(expected: Iterable<LoadProgressLanguage>): void {
   const current = pendingLoadLanguages.peek();
   if (current.size === 0) return;
-  const present = languagesInProjects(response.projects);
-  const next = new Set([...current].filter((lang) => present.has(lang)));
+  const allowed = expected instanceof Set ? expected : new Set(expected);
+  const next = new Set([...current].filter((lang) => allowed.has(lang)));
   if (next.size !== current.size) pendingLoadLanguages.value = next;
+}
+
+function narrowPendingLanguages(response: WorkspaceSymbolsResponse): void {
+  reconcilePendingLoadLanguages(languagesInProjects(response.projects));
 }
 
 function reconcilePendingOnFetchFailure(): void {

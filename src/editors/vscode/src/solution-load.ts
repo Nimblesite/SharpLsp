@@ -6,12 +6,13 @@
 import * as fs from 'node:fs';
 import { Disposable, type ExtensionContext, type Memento, Uri, window, workspace } from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
+import { type LoadProgressLanguage } from './load-progress.js';
 import * as log from './log.js';
 import { hasExtension, isAbsolutePath, joinPath } from './paths';
 import * as solution from './solution.js';
 import * as sharedState from './state.js';
 import { type SolutionExplorerProvider } from './tree.js';
-import { getErrorMessage } from './utils.js';
+import { getErrorMessage, isRecord } from './utils.js';
 
 /** The live client and explorer the loader drives; either may not exist yet. */
 export interface SolutionLoaderDeps {
@@ -132,7 +133,7 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
     // `finally`, never a trailing statement: a throw out of the explorer load
     // would otherwise leave the phase set forever ([SE-LOADING-FEEDBACK]).
     try {
-      await reloadSidecars(deps.client(), selected.path, stillSelected);
+      await reloadSidecars(deps.client(), selected.path, token);
       if (!stillSelected()) return;
       await deps.explorer()?.loadSolution(selected.path);
       if (!stillSelected()) return;
@@ -250,17 +251,32 @@ async function discoverSolutions(): Promise<readonly solution.SolutionSelection[
  * it the sidecar uses the workspace root and may pick the wrong solution when
  * several exist — breaking hover, definition, etc.
  */
+function parseExpectedLanguages(reply: unknown): readonly LoadProgressLanguage[] | undefined {
+  if (!isRecord(reply) || !Array.isArray(reply.languages)) return undefined;
+  return reply.languages.filter(
+    (entry): entry is LoadProgressLanguage => entry === 'csharp' || entry === 'fsharp',
+  );
+}
+
 async function reloadSidecars(
   client: LanguageClient | undefined,
   path: string,
-  stillSelected: () => boolean,
+  loadId: number,
 ): Promise<void> {
   if (client === undefined) return;
-  sharedState.markSidecarLoadPending();
+  const stillActive = (): boolean => loadId === sharedState.activeLoadId.peek();
+  sharedState.markSidecarLoadPending(undefined, loadId);
   try {
-    await client.sendRequest('sharplsp/loadSolution', { solutionPath: path });
+    const reply: unknown = await client.sendRequest('sharplsp/loadSolution', {
+      solutionPath: path,
+      loadId,
+    });
+    const expected = parseExpectedLanguages(reply);
+    if (stillActive() && expected !== undefined) {
+      sharedState.reconcilePendingLoadLanguages(expected);
+    }
   } catch (err: unknown) {
-    if (stillSelected()) sharedState.clearLoadProgress();
+    if (stillActive()) sharedState.clearLoadProgress();
     log.error(`sharplsp/loadSolution failed: ${getErrorMessage(err)}`);
   }
 }

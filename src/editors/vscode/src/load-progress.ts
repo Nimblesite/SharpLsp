@@ -16,7 +16,7 @@ export type LoadProgressLanguage = Model.LoadProgressLanguage['kind'];
 /** Lifecycle phase reported per project (`restoring|loading|loaded|failed`) or language (`ready|failed`). */
 export type LoadProgressPhase = Model.LoadProgressPhase['kind'];
 
-type OptionalNotificationField = 'project' | 'message';
+type OptionalNotificationField = 'project' | 'message' | 'loadId';
 
 /** Normalized `sharplsp/loadProgress` payload ([PERF-PROGRESSIVE-LOAD]). */
 export type LoadProgressNotification = Readonly<
@@ -80,6 +80,7 @@ export function parseLoadProgressNotification(raw: unknown): LoadProgressNotific
   const total = readNumberField(raw, 'total') ?? 0;
   const project = readStringField(raw, 'project');
   const message = readStringField(raw, 'message');
+  const loadId = readNumberField(raw, 'loadId');
   return {
     solutionPath,
     language,
@@ -88,6 +89,7 @@ export function parseLoadProgressNotification(raw: unknown): LoadProgressNotific
     total,
     ...(project !== undefined && project.length > 0 ? { project } : {}),
     ...(message !== undefined && message.length > 0 ? { message } : {}),
+    ...(loadId !== undefined && loadId > 0 && Number.isSafeInteger(loadId) ? { loadId } : {}),
   };
 }
 

@@ -77,6 +77,19 @@ On a copy of the 45-project `DataProvider.sln`, the full Explorer tree returned 
 The other 39 C# projects finished in 174.47 s, including time spent waiting for the
 restore timeout. Peak process-tree RSS was 1,678 MiB.
 
+The v0.40.0 release candidate was measured again on macOS arm64 with sidecars
+built using the repository-pinned .NET SDK 10.0.404. On the 80-project fixture,
+the lazy Explorer listed all projects in 2.59 s cold and 0.21 s warm, and both
+compilers were ready in 42.56 s and 13.29 s. The slowest syntax request during
+either load took 11.7 ms. Peak process-tree RSS was 2,108 MiB cold and 1,255 MiB
+warm. All 80 selected projects restored and none of the 10 unrelated projects
+restored.
+
+On a fresh DataProvider copy, the lazy Explorer listed 45 projects in 0.16 s.
+F# finished in 8.71 s and C# in 25.29 s, with all 45 projects loaded and peak
+process-tree RSS of 1,536 MiB. The previous run with a shorter inactivity window
+stopped before it saw C# completion.
+
 ## Latency Targets
 
 - [x] Cold start < 3 seconds to first LSP response — `performance_budgets.rs` `hover_completion_and_memory_meet_their_budgets`: 1.4s to the `initialize` response, 1.5s to the first syntax answer (debug host)
