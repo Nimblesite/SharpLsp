@@ -1206,6 +1206,27 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
         Assert.Contains(symbols, fun s -> s.Children.Length > 0)
     }
 
+    /// The explorer's batched read-ahead: every file answered in request order,
+    /// a missing file answered empty, never dropped. [PERF-PROGRESSIVE-LOAD]
+    [<Fact>]
+    member _.``batched document symbols answer every file in request order``() = task {
+        let missing = NativePaths.Temp($"sharplsp-missing-{System.Guid.NewGuid():N}.fs")
+        let request = { FilesRequest.FilePaths = [| fixture.Src; missing; fixture.Src |] }
+        let! r = fixture.Send("textDocument/documentSymbols", MessagePackSerializer.Serialize(request))
+        Assert.Null(r.Error)
+        let files = deserialize<FileSymbolsResult array>(r.Payload)
+        Assert.Equal<string array>(request.FilePaths, files |> Array.map _.FilePath)
+        Assert.Contains(files[0].Symbols, fun s -> s.Name = "Counter")
+        Assert.Contains(files[0].Symbols, fun s -> s.Children.Length > 0)
+        Assert.Empty(files[1].Symbols)
+        Assert.Equal<string array>(
+            files[0].Symbols |> Array.map _.Name,
+            files[2].Symbols |> Array.map _.Name)
+        let! empty = fixture.Send("textDocument/documentSymbols", MessagePackSerializer.Serialize({ FilesRequest.FilePaths = [||] }))
+        Assert.Null(empty.Error)
+        Assert.Empty(deserialize<FileSymbolsResult array>(empty.Payload))
+    }
+
     // ── Signature Help [SHARPLSP-FEATURES-INTELLIGENCE] ─────────
 
     [<Fact>]

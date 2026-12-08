@@ -114,6 +114,28 @@ let ``documentSymbols parses without a loaded project`` () =
         Assert.NotEmpty(symbols)
     }
 
+/// The batched read-ahead keeps request order, answers a repeated file the same
+/// and a missing one empty, and yields at once to a cancelled load. [PERF-PROGRESSIVE-LOAD]
+[<Fact>]
+let ``documentSymbolsOf answers every file in order and honours cancellation`` () =
+    task {
+        let (ws, src) = loaded.Value
+        let! single = FSharpSymbols.documentSymbols ws src
+        let! batch = FSharpSymbols.documentSymbolsOf ws [| src; missing; src |] System.Threading.CancellationToken.None
+        Assert.Equal<string array>([| src; missing; src |], batch |> Array.map fst)
+        Assert.Equal<string list>(symbolNames single, symbolNames (snd batch[0]))
+        Assert.Equal<string list>(symbolNames single, symbolNames (snd batch[2]))
+        Assert.Empty(snd batch[1])
+        let! none = FSharpSymbols.documentSymbolsOf ws [||] System.Threading.CancellationToken.None
+        Assert.Empty(none)
+        use cancelled = new System.Threading.CancellationTokenSource()
+        cancelled.Cancel()
+        let! _ =
+            Assert.ThrowsAnyAsync<System.OperationCanceledException>(fun () ->
+                FSharpSymbols.documentSymbolsOf ws [| src |] cancelled.Token :> System.Threading.Tasks.Task)
+        ()
+    }
+
 // ── Signature help ───────────────────────────────────────────────
 
 [<Fact>]
