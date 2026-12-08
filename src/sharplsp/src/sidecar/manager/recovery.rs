@@ -100,9 +100,7 @@ impl SidecarManager {
     /// Let the host parse and accept edits while the compiler opens a workspace.
     /// The next compiler request reconciles the path from the VFS. [PERF-PROGRESSIVE-LOAD]
     pub(crate) fn defer_editor_update(&self, path: &str) -> bool {
-        let loading = self.workspace.try_lock().is_err()
-            || (self.workspace_open_requested() && !self.workspace_open_finished());
-        if !loading {
+        if !self.loading_workspace() {
             return false;
         }
         self.session
@@ -112,6 +110,12 @@ impl SidecarManager {
                 let _ = paths.insert(path.to_owned());
                 true
             })
+    }
+
+    /// Whether compiler-dependent requests would wait for a workspace open.
+    pub(crate) fn loading_workspace(&self) -> bool {
+        self.workspace.try_lock().is_err()
+            || (self.workspace_open_requested() && !self.workspace_open_finished())
     }
 
     /// Restore a respawned compiler before answering the queued caller.

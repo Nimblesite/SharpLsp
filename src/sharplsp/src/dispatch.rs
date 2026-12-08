@@ -123,8 +123,8 @@ fn route(req: Request, ctx: RequestContext<'_>) -> Result<serde_json::Value> {
 }
 
 /// Syntax-only (tree-sitter, Rust) for C#; documentSymbol for F# is
-/// deliberately served by the sidecar's FCS items (richer symbol data than a
-/// syntax tree can give). The other syntax features — foldingRange,
+/// served by the sidecar's richer FCS items once its workspace is ready.
+/// During loading, Rust supplies the outline. The other syntax features — foldingRange,
 /// selectionRange, linkedEditingRange — run on the F# tree-sitter grammar for
 /// both languages. Razor has no grammar, so the C# sidecar answers every one
 /// of its syntax requests, selection ranges chained out to the whole document.
@@ -145,6 +145,9 @@ fn syntax_route(
     let razor = request_lang(&req) == Some(LangId::Razor);
     Ok(match req.method.as_str() {
         DocumentSymbolRequest::METHOD => match request_lang(&req) {
+            Some(LangId::FSharp) if sidecar.is_some_and(|engine| engine.loading_workspace()) => {
+                handlers::handle_document_symbols(req, vfs, parsers, trees)
+            }
             Some(LangId::FSharp | LangId::Razor) => {
                 document_symbols::handle_via_sidecar(req, runtime, sidecar)
             }

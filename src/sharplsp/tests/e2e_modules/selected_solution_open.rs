@@ -175,6 +175,10 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
         "textDocument/selectionRange",
         json!({"textDocument":{"uri":uri},"positions":[{"line":1,"character":18}]}),
     );
+    let outline = client.request(
+        "textDocument/documentSymbol",
+        json!({"textDocument":{"uri":uri}}),
+    );
     let ended = project.join("restore.ended").exists();
     std::fs::write(project.join("restore.release"), "").expect("release the gated restore");
     assert_rpc_ok(&response, "the syntax selection answers during restore");
@@ -186,6 +190,13 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
         response["result"][0]["range"]["start"],
         json!({"line":1,"character":12}),
         "selection must come from the new unsaved string: {response}"
+    );
+    assert_rpc_ok(&outline, "F# outline answers before the restore ends");
+    assert!(
+        outline["result"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["name"] == "Inside")),
+        "{outline}"
     );
 
     let hovered = poll_hover_until_ready(&mut client, &uri, 1, 5, COLD);

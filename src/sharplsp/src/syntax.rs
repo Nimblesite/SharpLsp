@@ -45,6 +45,13 @@ pub(crate) fn extract_symbol_name<'a>(node: Node<'a>, source: &[u8]) -> Option<(
         let name = name_node.utf8_text(source).ok()?.to_string();
         return Some((name, name_node));
     }
+    if node.kind() == "module_defn" {
+        let mut cursor = node.walk();
+        let name = node
+            .named_children(&mut cursor)
+            .find(|child| child.kind() == "identifier")?;
+        return Some((name.utf8_text(source).ok()?.to_owned(), name));
+    }
     // field_declaration / event_field_declaration: walk into variable_declarator
     find_variable_declarator_name(node, source)
 }
@@ -78,7 +85,10 @@ fn node_to_symbol(node: Node<'_>, source: &[u8]) -> Option<DocumentSymbol> {
         "constructor_declaration" => SymbolKind::CONSTRUCTOR,
         "property_declaration" => SymbolKind::PROPERTY,
         "field_declaration" => SymbolKind::FIELD,
-        "namespace_declaration" | "file_scoped_namespace_declaration" => SymbolKind::NAMESPACE,
+        "namespace_declaration" | "file_scoped_namespace_declaration" | "namespace" => {
+            SymbolKind::NAMESPACE
+        }
+        "named_module" | "module_defn" => SymbolKind::MODULE,
         "delegate_declaration" => SymbolKind::FUNCTION,
         "event_declaration" | "event_field_declaration" => SymbolKind::EVENT,
         "enum_member_declaration" => SymbolKind::ENUM_MEMBER,
