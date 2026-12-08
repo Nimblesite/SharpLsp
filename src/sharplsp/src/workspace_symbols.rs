@@ -27,14 +27,29 @@ mod model;
 mod worker;
 use file_symbols::file_symbols;
 pub(crate) use model::SolutionFileModel;
-use model::{SolutionFolderEntry, SolutionItemEntry, SolutionProjectEntry};
+pub(crate) use model::is_dotnet_project_path;
+use model::{ProjectInfo, model_folders, model_projects, solution_item_count, standalone_project};
 pub(crate) use worker::Worker;
 
 /// Request params for `sharplsp/workspaceSymbols`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceSymbolsParams {
     /// Path to the `.sln` or `.slnx` file to scan.
     pub solution: String,
+    /// Projects only, without symbols: the editor asks each project's symbols
+    /// with `sharplsp/projectSymbols` when it shows them, so a large solution's
+    /// whole symbol tree never travels at once. [PERF-PROGRESSIVE-LOAD]
+    #[serde(default)]
+    pub lazy: bool,
+}
+
+/// Request params for `sharplsp/projectSymbols`: one project of a solution.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub struct ProjectSymbolsParams {
+    /// The solution (or project or folder) the explorer shows.
+    pub solution: String,
+    /// The project whose symbols are wanted, by its absolute path.
+    pub project: String,
 }
 
 /// Full response for `sharplsp/workspaceSymbols`.
@@ -149,40 +164,23 @@ pub fn handle(
     fsharp_sidecar: Option<&SidecarManager>,
 ) -> Result<WorkspaceSymbolsResponse> {
     let started = std::time::Instant::now();
-    // A read-ahead already scheduled answers this walk from the cache; racing it
-    // would queue the walk behind the compiler's whole load. [PERF-PROGRESSIVE-LOAD]
-    runtime.block_on(crate::explorer_cache::read_ahead_settled(
-        &params.solution,
-        crate::explorer_cache::READ_AHEAD_WAIT,
-    ));
-    let target = Path::new(&params.solution);
-    let (projects, solution_folders) = if crate::workspace_targets::is_solution(target) {
-        let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;
-        let model = runtime.block_on(crate::explorer_cache::solution_model(
-            &params.solution,
-            sidecar,
-        ))?;
-        debug!(
-            solution = %model.path,
-            format = %model.format,
-            items = solution_item_count(&model.files),
-            "Solution model"
-        );
-        (model_projects(&model), model_folders(&model.folders))
-    } else {
-        let projects = crate::workspace_targets::projects_of(target)
+    let (projects, solution_folders) = listing(&params.solution, runtime, solution_sidecar)?;
+    let projects = if params.lazy {
+        projects
             .iter()
-            .enumerate()
-            .map(|(order, path)| standalone_project(path, order))
-            .collect();
-        (projects, Vec::new())
+            .map(|project| node(project, Vec::new()))
+            .collect()
+    } else {
+        let engines = Engines {
+            runtime,
+            fsharp: fsharp_sidecar,
+        };
+        symbols_of(&params.solution, &projects, vfs, engines)
     };
-    let sources = runtime.block_on(project_sources(&params.solution, &projects, fsharp_sidecar));
-    let fsharp = fsharp_symbols(&params.solution, &sources, vfs, runtime, fsharp_sidecar);
-    let projects = parse_projects(&projects, &sources, vfs, &fsharp);
     debug!(
         projects = projects.len(),
         folders = solution_folders.len(),
+        lazy = params.lazy,
         ms = started.elapsed().as_millis(),
         "sharplsp/workspaceSymbols"
     );
@@ -190,6 +188,90 @@ pub fn handle(
         projects,
         solution_folders,
     })
+}
+
+/// Answer `sharplsp/projectSymbols`: one project's node, exactly as the full
+/// explorer answer lists it. [PERF-PROGRESSIVE-LOAD]
+pub fn project(
+    params: &ProjectSymbolsParams,
+    vfs: &Vfs,
+    runtime: &Handle,
+    solution_sidecar: Option<&SidecarManager>,
+    fsharp_sidecar: Option<&SidecarManager>,
+) -> Result<ProjectNode> {
+    let (projects, _) = listing(&params.solution, runtime, solution_sidecar)?;
+    let wanted = projects
+        .into_iter()
+        .find(|project| crate::paths::native_paths_equal(&project.path, &params.project))
+        .with_context(|| format!("{} is not a project of {}", params.project, params.solution))?;
+    let engines = Engines {
+        runtime,
+        fsharp: fsharp_sidecar,
+    };
+    symbols_of(
+        &params.solution,
+        std::slice::from_ref(&wanted),
+        vfs,
+        engines,
+    )
+    .pop()
+    .context("the project's symbols were not built")
+}
+
+/// The runtime compiler requests run on, and the F# compiler.
+#[derive(Clone, Copy)]
+struct Engines<'a> {
+    /// Where compiler requests are awaited.
+    runtime: &'a Handle,
+    /// The F# compiler, which answers F# Compile items and symbols.
+    fsharp: Option<&'a SidecarManager>,
+}
+
+/// The target's projects and solution folders, after any read-ahead of it.
+fn listing(
+    solution: &str,
+    runtime: &Handle,
+    solution_sidecar: Option<&SidecarManager>,
+) -> Result<(Vec<ProjectInfo>, Vec<SolutionFolderNode>)> {
+    // A read-ahead already scheduled answers from the cache; racing it would
+    // queue this walk behind the compiler's whole load. [PERF-PROGRESSIVE-LOAD]
+    runtime.block_on(crate::explorer_cache::read_ahead_settled(
+        solution,
+        crate::explorer_cache::READ_AHEAD_WAIT,
+    ));
+    let target = Path::new(solution);
+    if !crate::workspace_targets::is_solution(target) {
+        let projects = crate::workspace_targets::projects_of(target)
+            .iter()
+            .enumerate()
+            .map(|(order, path)| standalone_project(path, order))
+            .collect();
+        return Ok((projects, Vec::new()));
+    }
+    let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;
+    let model = runtime.block_on(crate::explorer_cache::solution_model(solution, sidecar))?;
+    debug!(
+        solution = %model.path,
+        format = %model.format,
+        items = solution_item_count(&model.files),
+        "Solution model"
+    );
+    Ok((model_projects(&model), model_folders(&model.folders)))
+}
+
+/// `projects`' nodes with their symbols: F# from one batched compiler answer,
+/// C# parsed across the machine's cores.
+fn symbols_of(
+    solution: &str,
+    projects: &[ProjectInfo],
+    vfs: &Vfs,
+    engines: Engines<'_>,
+) -> Vec<ProjectNode> {
+    let sources = engines
+        .runtime
+        .block_on(project_sources(solution, projects, engines.fsharp));
+    let fsharp = fsharp_symbols(solution, &sources, vfs, engines.runtime, engines.fsharp);
+    parse_projects(projects, &sources, vfs, &fsharp)
 }
 
 /// Each project's source files, in project order.
@@ -272,149 +354,6 @@ fn parse_projects(
     })
 }
 
-/// Convert sidecar project entries to workspace-symbol project info.
-fn model_projects(model: &SolutionFileModel) -> Vec<ProjectInfo> {
-    let mut projects: Vec<ProjectInfo> = model
-        .projects
-        .iter()
-        .filter(|project| is_dotnet_project(project))
-        .map(|project| project_info(project, &model.folders))
-        .collect();
-    projects.sort_by(|left, right| {
-        left.declaration_order
-            .cmp(&right.declaration_order)
-            .then_with(|| left.identity.cmp(&right.identity))
-    });
-    projects
-}
-
-/// Convert a sidecar project DTO to local project info.
-fn project_info(project: &SolutionProjectEntry, folders: &[SolutionFolderEntry]) -> ProjectInfo {
-    ProjectInfo {
-        name: project_name(project),
-        path: project.path.clone(),
-        identity: project.identity.clone(),
-        parent_folder: parent_folder_name(project, folders),
-        declaration_order: project.declaration_order,
-    }
-}
-
-/// A project named directly rather than read from a solution.
-fn standalone_project(path: &str, declaration_order: usize) -> ProjectInfo {
-    ProjectInfo {
-        name: crate::paths::file_stem_of(path).unwrap_or_else(|| path.to_string()),
-        path: path.to_string(),
-        identity: path.to_string(),
-        parent_folder: None,
-        declaration_order,
-    }
-}
-
-/// Resolve a project display name, falling back to the project file stem.
-fn project_name(project: &SolutionProjectEntry) -> String {
-    if !project.display_name.is_empty() {
-        return project.display_name.clone();
-    }
-
-    crate::paths::file_stem_of(&project.path).unwrap_or_else(|| project.relative_path.clone())
-}
-
-/// Resolve a project's parent solution-folder name.
-fn parent_folder_name(
-    project: &SolutionProjectEntry,
-    folders: &[SolutionFolderEntry],
-) -> Option<String> {
-    project.parent_folder.clone().or_else(|| {
-        let parent_path = project.parent_folder_path.as_ref()?;
-        folders
-            .iter()
-            .find(|folder| folder.path == *parent_path)
-            .map(|folder| folder.name.clone())
-    })
-}
-
-/// Convert sidecar folder entries to workspace-symbol folder nodes.
-fn model_folders(folders: &[SolutionFolderEntry]) -> Vec<SolutionFolderNode> {
-    let mut ordered: Vec<&SolutionFolderEntry> = folders.iter().collect();
-    ordered.sort_by_key(|folder| folder.declaration_order);
-    ordered
-        .into_iter()
-        .map(|folder| SolutionFolderNode {
-            name: folder.name.clone(),
-            guid: folder.identity.clone(),
-            parent_guid: parent_folder_identity(folder, folders),
-        })
-        .collect()
-}
-
-/// Resolve a parent folder identity from a slash-delimited folder path.
-fn parent_folder_identity(
-    folder: &SolutionFolderEntry,
-    folders: &[SolutionFolderEntry],
-) -> Option<String> {
-    folder
-        .parent_path
-        .as_ref()
-        .and_then(|parent_path| {
-            folders
-                .iter()
-                .find(|candidate| candidate.path == *parent_path)
-                .map(|parent| parent.identity.clone())
-        })
-        .or_else(|| {
-            let parent_name = folder.parent_name.as_ref()?;
-            folders
-                .iter()
-                .find(|candidate| candidate.name == *parent_name)
-                .map(|parent| parent.identity.clone())
-        })
-}
-
-/// Count solution item files while touching every field in the sidecar DTO.
-fn solution_item_count(files: &[SolutionItemEntry]) -> usize {
-    files
-        .iter()
-        .filter(|file| {
-            !file.path.is_empty()
-                || !file.relative_path.is_empty()
-                || file.parent_folder.is_some()
-                || file.parent_folder_path.is_some()
-                || file.declaration_order > 0
-        })
-        .count()
-}
-
-/// Check whether the sidecar project entry is a C# or F# project.
-fn is_dotnet_project(project: &SolutionProjectEntry) -> bool {
-    is_dotnet_project_path(&project.path)
-        || is_dotnet_project_path(&project.relative_path)
-        || is_dotnet_project_type(&project.project_type)
-}
-
-/// Check whether a path points at a C# or F# project file.
-pub(crate) fn is_dotnet_project_path(path: &str) -> bool {
-    crate::paths::has_extension(path, &["csproj", "fsproj"])
-}
-
-/// Check whether a project type marker identifies a C# or F# project.
-fn is_dotnet_project_type(project_type: &str) -> bool {
-    crate::paths::is_extension(project_type, &["csproj", "fsproj"])
-}
-
-/// Intermediate representation of a project discovered in a solution.
-struct ProjectInfo {
-    /// Project name.
-    name: String,
-    /// Absolute path to the project file.
-    path: String,
-    /// Stable identity from the solution model.
-    identity: String,
-    /// Name of the parent solution folder, if any.
-    parent_folder: Option<String>,
-    /// Zero-based declaration order from the solution model.
-    declaration_order: usize,
-}
-
 /// A project's node: each source file's symbols, C# from tree-sitter and F#
 /// from the compiler's batched answer. `[SE-FSHARP-SYMBOLS]`
 fn build_project_node(
@@ -429,6 +368,11 @@ fn build_project_node(
         .filter_map(|file| file_symbols(file, parsers, vfs, fsharp).ok())
         .filter(|fs| !fs.symbols.is_empty())
         .collect();
+    node(project, symbols)
+}
+
+/// `project`'s node holding `symbols`.
+fn node(project: &ProjectInfo, symbols: Vec<FileSymbol>) -> ProjectNode {
     ProjectNode {
         name: project.name.clone(),
         path: project.path.clone(),

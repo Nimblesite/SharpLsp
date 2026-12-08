@@ -1,6 +1,7 @@
 //! Tests for `sharplsp/workspaceSymbols`. [SE-WORKSPACE-SYMBOLS-REQUEST] [SE-SYMBOL-KINDS]
 
 use super::file_symbols::reparent_file_scoped_members;
+use super::model::*;
 use super::*;
 
 fn make_symbol(name: &str, kind: &str) -> SymbolNode {

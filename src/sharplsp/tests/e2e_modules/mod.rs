@@ -68,6 +68,7 @@ pub mod diagnostics;
 pub mod diagnostics_full_stack;
 pub mod document_sync;
 pub mod editor_navigation;
+pub mod explorer_lazy;
 pub mod file_based_closure;
 pub mod filebased_diagnostics;
 pub mod filebased_folder;

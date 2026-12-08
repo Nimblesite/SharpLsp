@@ -1,4 +1,5 @@
-//! One worker thread answers every `sharplsp/workspaceSymbols`, never the
+//! One worker thread answers every `sharplsp/workspaceSymbols` and
+//! `sharplsp/projectSymbols`, never the
 //! request loop: the walk parses every project and may wait on a compiler, and
 //! the editor must keep getting answers meanwhile. Requests that queue while one
 //! is answered are coalesced: one walk per solution answers all of them, so a
@@ -6,7 +7,6 @@
 //! threads. The thread ends when the host drops the worker.
 //! Implements [PERF-PROGRESSIVE-LOAD].
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
@@ -14,12 +14,42 @@ use lsp_server::{Message, Request, RequestId, Response};
 use tokio::runtime::Handle;
 use tracing::{debug, warn};
 
-use super::WorkspaceSymbolsParams;
+use super::{ProjectSymbolsParams, WorkspaceSymbolsParams};
 use crate::sidecar::manager::SidecarManager;
 use crate::vfs::Vfs;
 
-/// The request this worker answers.
+/// The explorer's tree request.
 pub(crate) const METHOD: &str = "sharplsp/workspaceSymbols";
+/// One project's symbols, asked when the explorer shows them. [PERF-PROGRESSIVE-LOAD]
+pub(crate) const PROJECT_METHOD: &str = "sharplsp/projectSymbols";
+
+/// What one queued request asks; equal asks share one walk.
+#[derive(PartialEq, Eq)]
+enum Ask {
+    /// The tree of a solution, lazy or with every symbol.
+    Tree(WorkspaceSymbolsParams),
+    /// One project's symbols.
+    Project(ProjectSymbolsParams),
+    /// Params that do not decode, refused with this reason.
+    Malformed(&'static str),
+}
+
+impl Ask {
+    /// What `request` asks.
+    fn of(request: &Request) -> Self {
+        let params = request.params.clone();
+        if request.method == PROJECT_METHOD {
+            return serde_json::from_value(params).map_or(
+                Self::Malformed("sharplsp/projectSymbols requires { solution, project }"),
+                Self::Project,
+            );
+        }
+        serde_json::from_value(params).map_or(
+            Self::Malformed("sharplsp/workspaceSymbols requires { solution: string }"),
+            Self::Tree,
+        )
+    }
+}
 
 /// What every walk reads.
 struct Context {
@@ -65,7 +95,7 @@ impl Worker {
 
     /// Queue `req` when it is the explorer's request; whether it was taken.
     pub(crate) fn take(&self, req: &Request) -> bool {
-        if req.method != METHOD {
+        if req.method != METHOD && req.method != PROJECT_METHOD {
             return false;
         }
         if let Err(error) = self.jobs.send(req.clone()) {
@@ -85,58 +115,60 @@ fn run(queue: &Receiver<Request>, context: &Context) {
     debug!("Solution Explorer worker stopped");
 }
 
-/// One walk per distinct solution in `batch`, its answer sent to every request for it.
+/// One walk per distinct ask in `batch`, its answer sent to every request for
+/// it: [`sharplsp_load_state::coalesce`] answers each request exactly once, with
+/// its own ask's walk (proved with Kani).
 fn answer(batch: Vec<Request>, context: &Context) {
-    let mut by_solution: HashMap<Option<String>, Vec<RequestId>> = HashMap::new();
-    for request in batch {
-        let solution = serde_json::from_value::<WorkspaceSymbolsParams>(request.params)
-            .ok()
-            .map(|params| params.solution);
-        by_solution.entry(solution).or_default().push(request.id);
+    let keyed = batch
+        .into_iter()
+        .map(|request| (Ask::of(&request), request.id));
+    let groups = sharplsp_load_state::coalesce::coalesce(keyed);
+    if groups.iter().any(|(_, ids)| ids.len() > 1) {
+        debug!(asks = groups.len(), "Coalesced explorer requests");
     }
-    if by_solution.values().any(|ids| ids.len() > 1) {
-        debug!(solutions = by_solution.len(), "Coalesced explorer requests");
-    }
-    for (solution, ids) in by_solution {
-        let result = walk(solution, context);
-        for id in ids {
-            send(id, &result, &context.client);
-        }
+    for (ask, ids) in groups {
+        send(&ids, walk(&ask, context), &context.client);
     }
 }
 
-/// The explorer's answer for `solution`; a request without one is refused.
-fn walk(solution: Option<String>, context: &Context) -> Result<serde_json::Value, String> {
-    let solution = solution.ok_or("sharplsp/workspaceSymbols requires { solution: string }")?;
+/// The explorer's answer to `ask`.
+fn walk(ask: &Ask, context: &Context) -> Result<serde_json::Value, String> {
     let [csharp, fsharp] = context.engines.each_ref().map(Option::as_deref);
-    super::handle(
-        &WorkspaceSymbolsParams { solution },
-        &context.vfs,
-        &context.runtime,
-        csharp.or(fsharp),
-        fsharp,
-    )
-    .and_then(|response| Ok(serde_json::to_value(response)?))
+    let (vfs, runtime, solution_sidecar) = (&context.vfs, &context.runtime, csharp.or(fsharp));
+    match ask {
+        Ask::Tree(params) => super::handle(params, vfs, runtime, solution_sidecar, fsharp)
+            .and_then(|tree| Ok(serde_json::to_value(tree)?)),
+        Ask::Project(params) => super::project(params, vfs, runtime, solution_sidecar, fsharp)
+            .and_then(|node| Ok(serde_json::to_value(node)?)),
+        Ask::Malformed(reason) => return Err((*reason).to_owned()),
+    }
     .map_err(|error| format!("{error:#}"))
 }
 
-/// Answer request `id` with `result`.
-fn send(id: RequestId, result: &Result<serde_json::Value, String>, client: &Sender<Message>) {
-    let response = match result {
-        Ok(value) => Response::new_ok(id, value.clone()),
-        Err(error) => {
-            warn!(method = METHOD, %error, "Request failed");
-            Response::new_err(
-                id,
-                crate::error_code_i32(lsp_server::ErrorCode::InternalError),
-                error.clone(),
-            )
+/// Answer every request in `ids` with `result`; only all but the last answer
+/// is a copy, so one large tree is never held more than twice.
+fn send(ids: &[RequestId], result: Result<serde_json::Value, String>, client: &Sender<Message>) {
+    let Some((last, rest)) = ids.split_last() else {
+        return;
+    };
+    let respond = |id: RequestId, result: Result<serde_json::Value, String>| {
+        let response = match result {
+            Ok(value) => Response::new_ok(id, value),
+            Err(error) => {
+                warn!(method = METHOD, %error, "Request failed");
+                let code = crate::error_code_i32(lsp_server::ErrorCode::InternalError);
+                Response::new_err(id, code, error)
+            }
+        };
+        if client.send(Message::Response(response)).is_err() {
+            warn!(
+                method = METHOD,
+                "Answer not delivered: the client connection is closed"
+            );
         }
     };
-    if client.send(Message::Response(response)).is_err() {
-        warn!(
-            method = METHOD,
-            "Answer not delivered: the client connection is closed"
-        );
+    for id in rest {
+        respond(id.clone(), result.clone());
     }
+    respond(last.clone(), result);
 }

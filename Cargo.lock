@@ -2243,6 +2243,7 @@ dependencies = [
  "serde",
  "serde_bytes",
  "serde_json",
+ "sharplsp-load-state",
  "shipwright",
  "shipwright-manifest",
  "sysinfo 0.40.4",
@@ -2261,6 +2262,10 @@ dependencies = [
  "wait-timeout",
  "zip",
 ]
+
+[[package]]
+name = "sharplsp-load-state"
+version = "0.1.0"
 
 [[package]]
 name = "shipwright"

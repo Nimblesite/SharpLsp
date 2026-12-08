@@ -10,6 +10,8 @@ repository = { workspace = true }
 readme = { workspace = true }
 
 [dependencies]
+# Load bookkeeping proved with Kani. [PERF-PROGRESSIVE-LOAD]
+sharplsp-load-state = { path = "../load-state" }
 # Version dispatch — Shipwright binary version contract [DIST-VERSION-OUTPUT]
 shipwright = "0.11"
 shipwright-manifest = "0.11"

@@ -20,6 +20,8 @@ use crate::tree_sitter_parse::LangId;
 use crate::vfs::Vfs;
 use crate::workspace_symbols::SolutionFileModel;
 
+use sharplsp_load_state::pending;
+
 /// The F# compiler's batched symbol request: every file's tree in one exchange.
 const DOCUMENT_SYMBOLS: &str = "textDocument/documentSymbols";
 
@@ -108,7 +110,7 @@ fn with_store<T>(solution: &str, f: impl FnOnce(&mut Store) -> T) -> T {
 fn fresh<T>(entries: &HashMap<String, Entry<T>>, path: &str, now: Option<Stamp>) -> Option<Arc<T>> {
     entries
         .get(&crate::paths::comparison_key(path))
-        .filter(|(stamp, _)| Some(*stamp) == now)
+        .filter(|(stamp, _)| sharplsp_load_state::fresh::fresh(stamp, now.as_ref()))
         .map(|(_, value)| Arc::clone(value))
 }
 
@@ -122,7 +124,7 @@ pub(crate) async fn solution_model(
         store
             .model
             .as_ref()
-            .filter(|(stamp, _)| Some(*stamp) == now)
+            .filter(|(stamp, _)| sharplsp_load_state::fresh::fresh(stamp, now.as_ref()))
             .map(|(_, model)| Arc::clone(model))
     });
     if let Some(model) = cached {
@@ -237,7 +239,7 @@ pub(crate) async fn fsharp_symbols(
 pub(crate) const READ_AHEAD_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Read-aheads scheduled but not finished, by solution comparison key.
-static PENDING: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+static PENDING: Mutex<pending::Pending<String>> = Mutex::new(Vec::new());
 /// Wakes every walk waiting on a read-ahead once one finishes.
 static SETTLED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
@@ -246,20 +248,16 @@ static SETTLED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 /// instead of racing it into the compiler's queue behind `workspace/open`.
 pub(crate) fn announce(target: &str) {
     let key = crate::paths::comparison_key(target);
-    let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-    match pending.iter_mut().find(|(held, _)| *held == key) {
-        Some((_, count)) => *count += 1,
-        None => pending.push((key, 1)),
-    }
+    pending::announce(
+        &mut PENDING.lock().unwrap_or_else(PoisonError::into_inner),
+        key,
+    );
 }
 
 /// How many read-aheads of `key` are still to finish.
 fn pending(key: &str) -> usize {
-    let pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-    pending
-        .iter()
-        .find(|(held, _)| held == key)
-        .map_or(0, |(_, count)| *count)
+    let held = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    pending::count(&held, &key.to_owned())
 }
 
 /// One read-ahead of `key` finished, whatever its outcome.
@@ -267,12 +265,10 @@ struct Settles(String);
 
 impl Drop for Settles {
     fn drop(&mut self) {
-        let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, count)) = pending.iter_mut().find(|(held, _)| *held == self.0) {
-            *count = count.saturating_sub(1);
-        }
-        pending.retain(|(_, count)| *count > 0);
-        drop(pending);
+        pending::settle(
+            &mut PENDING.lock().unwrap_or_else(PoisonError::into_inner),
+            &self.0,
+        );
         SETTLED.notify_waiters();
     }
 }

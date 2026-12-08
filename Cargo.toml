@@ -1,5 +1,5 @@
 [workspace]
-members = ["src/sharplsp"]
+members = ["src/sharplsp", "src/load-state"]
 default-members = ["src/sharplsp"]
 resolver = "2"
 
@@ -171,6 +171,9 @@ panic_in_result_fn   = "deny"
 integer_division     = "deny"
 
 [workspace.lints.rust]
+
+# Kani proofs compile only under `cargo kani` ([PERF-PROGRESSIVE-LOAD] proofs).
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kani)"] }
 
 # ── Memory safety: MAX ([SHARPLSP-LINTS-MEMORY-SAFETY]) ───────────────────────
 # ONE list, identical in every Nimblesite Rust workspace (SharpLsp, lspkit,
