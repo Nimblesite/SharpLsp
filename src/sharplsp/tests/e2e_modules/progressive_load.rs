@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::fixall_fsharp_tests::write_project;
 use super::*;
 
+#[path = "progressive_load_partial.rs"]
+mod partial;
+
 /// How long a cold compiler may take once released.
 pub(super) const COLD: Duration = Duration::from_mins(3);
 /// The longest any answer may take while a compiler is busy loading.

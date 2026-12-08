@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.MSBuild;
 using Outcome;
 using Serilog;
 using SharpLsp.Sidecar.Common;
@@ -27,13 +28,19 @@ internal sealed partial class WorkspaceManager
     /// </summary>
     private VoidResult AdoptOwner(string filePath, string newText)
     {
+        var workspace = _workspace;
         var owner =
-            _workspace is null || !NativePaths.HasExtension(filePath, ".cs")
+            workspace is null || !NativePaths.HasExtension(filePath, ".cs")
                 ? null
                 : OwningProject(filePath);
         if (owner is null || _solution!.Projects.Any(p => NativePaths.AreEqual(p.FilePath, owner)))
         {
             return VoidResult.Failure($"Document not found: {filePath}");
+        }
+
+        if (_restoreFailures?.TryGetValue(owner, out var failed) == true)
+        {
+            return VoidResult.Failure(failed);
         }
 
         if (!Restored(owner))
@@ -43,8 +50,9 @@ internal sealed partial class WorkspaceManager
 
         _pendingTextEdits[filePath] = newText;
         // Loaded as the user's restore spelled it, so its obj stays as their build wrote it.
+        var solution = _solution!;
         _ = _owningLoads.GetOrAdd(owner, _ =>
-            Task.Run(() => AdoptNowAsync(PackageAssets.RestoredSpelling(owner), filePath))
+            Task.Run(() => AdoptNowAsync(workspace!, solution, owner, filePath))
         );
         return new VoidResult.Ok<Unit, string>(Unit.Value);
     }
@@ -145,19 +153,31 @@ internal sealed partial class WorkspaceManager
     }
 
     /// <summary>Load <paramref name="owner"/> beside the workspace, logging the outcome.</summary>
-    private async Task AdoptNowAsync(string owner, string filePath)
+    private async Task AdoptNowAsync(
+        MSBuildWorkspace workspace,
+        Microsoft.CodeAnalysis.Solution solution,
+        string owner,
+        string filePath
+    )
     {
         try
         {
             var infos = await RoslynProjectLoading
-                .LoadBesideAsync(_workspace!, _solution!, owner, CancellationToken.None)
+                .LoadBesideAsync(
+                    workspace,
+                    solution,
+                    PackageAssets.RestoredSpelling(owner),
+                    CancellationToken.None
+                )
                 .ConfigureAwait(false);
-            await AddOwnerAsync(infos).ConfigureAwait(false);
-            Log.Information(
-                "C# loaded {Project}, which owns {File}, beside the workspace",
-                owner,
-                filePath
-            );
+            if (await AddOwnerAsync(workspace, infos).ConfigureAwait(false))
+            {
+                Log.Information(
+                    "C# loaded {Project}, which owns {File}, beside the workspace",
+                    owner,
+                    filePath
+                );
+            }
         }
         catch (Exception ex)
         {
@@ -170,19 +190,32 @@ internal sealed partial class WorkspaceManager
     }
 
     /// <summary>The loaded projects into the live solution, then the edits held for them.</summary>
-    private async Task AddOwnerAsync(IReadOnlyList<Microsoft.CodeAnalysis.ProjectInfo> infos)
+    private async Task<bool> AddOwnerAsync(
+        MSBuildWorkspace workspace,
+        IReadOnlyList<Microsoft.CodeAnalysis.ProjectInfo> infos
+    )
     {
         await _solutionMutationLock.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (!ReferenceEquals(workspace, _workspace) || infos.Any(HasFailedRestore))
+            {
+                return false;
+            }
             _solution = AddCrossLanguageMetadataReferences(
                 RoslynProjectLoading.WithNew(_solution!, infos)
             );
             ReplayPendingTextEdits();
+            return true;
         }
         finally
         {
             _ = _solutionMutationLock.Release();
         }
+    }
+
+    private bool HasFailedRestore(Microsoft.CodeAnalysis.ProjectInfo info)
+    {
+        return info.FilePath is { } path && _restoreFailures?.ContainsKey(path) == true;
     }
 }

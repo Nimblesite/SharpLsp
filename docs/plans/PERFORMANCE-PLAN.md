@@ -25,6 +25,9 @@ responsive editor UI.
 - [x] Restore and F# project evaluation run with bounded concurrency (2–4 SDK restores /
       `SemaphoreSlim(clamp(cpu, 2, 4))` F# evaluations), keeping 100+ project RSS bounded —
       `WorkspaceRestoreConcurrencyTests`, `FSharpWorkspaceLoading.fs`
+- [x] A failed Roslyn solution restore leaves independent projects available for semantic queries.
+      Failed projects retain syntax features, and repaired projects rejoin on reopen —
+      `WorkspaceRestoreGateTests`, `progressive_load_partial.rs`, `RestoreFailureClosure.lean`
 - [x] Reuse one Roslyn BuildHost for mixed-solution C# roots that share an SDK pin,
       preserving F# ownership and avoiding watcher reloads — `WorkspaceManagerFSharpOwnershipTests.cs`,
       `progressive_load.rs`
