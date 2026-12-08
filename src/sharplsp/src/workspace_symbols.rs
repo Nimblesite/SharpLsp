@@ -23,7 +23,12 @@ use crate::vfs::Vfs;
 type FSharpSymbols = HashMap<String, Arc<Vec<SidecarDocumentSymbol>>>;
 
 mod file_symbols;
+mod model;
+mod worker;
 use file_symbols::file_symbols;
+pub(crate) use model::SolutionFileModel;
+use model::{SolutionFolderEntry, SolutionItemEntry, SolutionProjectEntry};
+pub(crate) use worker::Worker;
 
 /// Request params for `sharplsp/workspaceSymbols`.
 #[derive(Debug, Deserialize)]
@@ -130,88 +135,6 @@ pub struct SymbolPosition {
     pub line: u32,
     /// Zero-based character offset.
     pub character: u32,
-}
-
-/// Sidecar DTO returned by `solution/read`.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SolutionFileModel {
-    /// Absolute path to the solution file.
-    path: String,
-    /// Solution format: `sln` or `slnx`.
-    format: String,
-    /// Projects in declaration order.
-    projects: Vec<SolutionProjectEntry>,
-    /// Solution folders in declaration order.
-    folders: Vec<SolutionFolderEntry>,
-    /// Solution item files that are not project nodes.
-    files: Vec<SolutionItemEntry>,
-}
-
-impl SolutionFileModel {
-    /// The F# projects the solution lists, by absolute path.
-    pub(crate) fn fsharp_projects(&self) -> impl Iterator<Item = &str> {
-        self.projects
-            .iter()
-            .map(|project| project.path.as_str())
-            .filter(|path| crate::paths::has_extension(path, &["fsproj"]))
-    }
-}
-
-/// Sidecar DTO for a project entry in the solution model.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SolutionProjectEntry {
-    /// Project display name.
-    display_name: String,
-    /// Absolute project path.
-    path: String,
-    /// Original solution-relative project path.
-    relative_path: String,
-    /// Project type name, GUID, or extension.
-    project_type: String,
-    /// Stable identity from the solution model.
-    identity: String,
-    /// Parent solution folder display name.
-    parent_folder: Option<String>,
-    /// Parent solution folder path.
-    parent_folder_path: Option<String>,
-    /// Zero-based project declaration order.
-    declaration_order: usize,
-}
-
-/// Sidecar DTO for a virtual solution folder.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SolutionFolderEntry {
-    /// Folder display name.
-    name: String,
-    /// Slash-delimited folder path.
-    path: String,
-    /// Stable identity from the solution model.
-    identity: String,
-    /// Parent folder path, if nested.
-    parent_path: Option<String>,
-    /// Parent folder name, if nested.
-    parent_name: Option<String>,
-    /// Zero-based folder declaration order.
-    declaration_order: usize,
-}
-
-/// Sidecar DTO for a solution item file.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SolutionItemEntry {
-    /// Absolute file path.
-    path: String,
-    /// Original solution-relative file path.
-    relative_path: String,
-    /// Parent folder name.
-    parent_folder: Option<String>,
-    /// Parent folder path.
-    parent_folder_path: Option<String>,
-    /// Zero-based file declaration order.
-    declaration_order: usize,
 }
 
 /// Answer `sharplsp/workspaceSymbols`. The compilers are asked only for what

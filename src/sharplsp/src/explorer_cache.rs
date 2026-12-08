@@ -111,7 +111,7 @@ pub(crate) async fn solution_model(
         Arc::new(rmp_serde::from_slice(&response).context("deserialize solution/read response")?);
     if let Some(now) = now {
         with_store(solution, |store| {
-            store.model = Some((now, Arc::clone(&model)))
+            store.model = Some((now, Arc::clone(&model)));
         });
     }
     Ok(model)
@@ -163,6 +163,12 @@ pub(crate) async fn fsharp_symbols(
         .map(|file| (file.clone(), stamp(file, vfs)))
         .collect();
     let (mut found, missing) = with_store(solution, |store| {
+        // Only the files asked about stay: a file that left the solution
+        // leaves the cache with it.
+        let wanted: std::collections::HashSet<&str> = files.iter().map(String::as_str).collect();
+        store
+            .symbols
+            .retain(|file, _| wanted.contains(file.as_str()));
         let mut found = HashMap::new();
         let mut missing = Vec::new();
         for (file, now) in &stamps {

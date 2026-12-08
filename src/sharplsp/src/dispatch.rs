@@ -54,6 +54,8 @@ pub(crate) struct RequestContext<'a> {
     pub(crate) csharp: Option<&'a Arc<SidecarManager>>,
     /// The F# sidecar, when F# is enabled.
     pub(crate) fsharp: Option<&'a Arc<SidecarManager>>,
+    /// The Solution Explorer's worker. [PERF-PROGRESSIVE-LOAD]
+    pub(crate) explorer: &'a crate::workspace_symbols::Worker,
 }
 
 /// A route's answer, or the request handed back for the next route.
@@ -86,7 +88,7 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
     if nuget::vulnerability::command::dispatch(&req, runtime, sidecars, sender) {
         return Ok(());
     }
-    if custom::spawn_workspace_symbols(&req, ctx) {
+    if ctx.explorer.take(&req) {
         return Ok(());
     }
     let (id, method) = (req.id.clone(), req.method.clone());
