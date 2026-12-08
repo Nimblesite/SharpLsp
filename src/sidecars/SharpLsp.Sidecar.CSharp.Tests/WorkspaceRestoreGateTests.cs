@@ -101,10 +101,7 @@ public sealed class WorkspaceRestoreGateTests : IDisposable
     {
         var opened = await _manager.OpenAsync(solution).ConfigureAwait(false);
         Assert.True(opened.IsOk, opened.Match(_ => "ok", error => error));
-        Assert.Equal(
-            projects.AsEnumerable(),
-            await LoadedProjectsAsync().ConfigureAwait(false)
-        );
+        Assert.Equal(projects.AsEnumerable(), await LoadedProjectsAsync().ConfigureAwait(false));
     }
 
     private Task<string?[]> LoadedProjectsAsync()
