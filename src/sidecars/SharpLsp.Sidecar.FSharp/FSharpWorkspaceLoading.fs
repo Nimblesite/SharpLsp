@@ -25,8 +25,10 @@ let private activateWorkspace
     let files = String.Join(", ", options.SourceFiles |> Array.map NativePaths.NameOf)
     Log.Debug("F# {Kind} loaded from {Path} with files: [{Files}]", kind, path, files)
 
-/// Replace the loaded project graph when a valid workspace has no F# projects.
+/// Drop the previous graph and its compiler caches before installing a replacement.
+/// [SIDECAR-PROCESS-MEMORY] [PERF-PROGRESSIVE-LOAD]
 let private clearWorkspace (state: FSharpWorkspaceState) =
+    let hadGraph = state.ProjectOptions.IsSome || not state.Projects.IsEmpty
     state.LastLoadWasEmpty <- true
     state.ProjectOptions <- None
     state.IsLoaded <- false
@@ -35,7 +37,8 @@ let private clearWorkspace (state: FSharpWorkspaceState) =
     state.CSharpBuilds.Clear()
     state.CompileSources.Clear()
     state.Entities.Clear()
-    state.Checker.InvalidateAll()
+    if hadGraph then
+        state.Checker.InvalidateAll()
 
 /// Bound concurrent SDK processes on large solutions. [PERF-PROGRESSIVE-LOAD]
 let private evaluateProjects (state: FSharpWorkspaceState) (files: string array) autoRestore ct =
@@ -68,12 +71,9 @@ let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string arra
             return Ok()
         else
             try
-                state.CompileSources.Clear()
                 let! entries = evaluateProjects state fsprojFiles autoRestore ct
-                state.Projects.Clear()
-                state.References.Clear()
-                // Cached entities pin the import tables of the build that made them. [SIDECAR-PROCESS-MEMORY]
-                state.Entities.Clear()
+                clearWorkspace state
+                state.LastLoadWasEmpty <- false
 
                 for entry in entries do
                     let key = NativePaths.NormalizeFullPath entry.Path

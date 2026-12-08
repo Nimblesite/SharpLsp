@@ -62,3 +62,39 @@ let ``an edit builds no unchecked build and every check reads the newest buffer`
         finally
             try Directory.Delete(dir, true) with _ -> ()
     }
+
+/// A sidecar keeps one checker's project cache across opens, so check the
+/// old builder directly as well as the new workspace's hover. [SIDECAR-PROCESS-MEMORY]
+[<Fact>]
+let ``replacing a nonempty workspace retires its built graph`` () =
+    task {
+        let older = createTestProject ()
+        let latest = createTestProject ()
+        try
+            let workspace = FSharpWorkspace.create ()
+            let oldSource = NativePaths.Resolve(older, "Library.fs")
+            let newSource = NativePaths.Resolve(latest, "Library.fs")
+            let oldText = "module Library\nlet oldValue = 12\nlet observed = oldValue\n"
+            let newText = "module Library\nlet newValue = \"latest\"\nlet observed = newValue\n"
+            File.WriteAllText(oldSource, oldText)
+            File.WriteAllText(newSource, newText)
+
+            let! oldLoad = FSharpWorkspaceLoading.loadProject workspace older
+            Assert.True(Result.isOk oldLoad)
+            let! oldHover = hoverLast workspace oldSource oldText "oldValue"
+            Assert.Contains("int", hoverText oldHover)
+            let oldOptions = FSharpWorkspace.optionsFor workspace oldSource |> Option.get
+            let stillBuilt () = FSharpWorkspaceRuntime.holdsBuilder workspace.Checker oldOptions
+            Assert.Equal(Some true, stillBuilt ())
+
+            let! newLoad = FSharpWorkspaceLoading.loadProject workspace latest
+            Assert.True(Result.isOk newLoad)
+            Assert.Equal(Some false, stillBuilt ())
+            let! newHover = hoverLast workspace newSource newText "newValue"
+            Assert.Contains("newValue", hoverText newHover)
+            Assert.Contains("string", hoverText newHover)
+            Assert.Equal(Some false, stillBuilt ())
+        finally
+            for root in [ older; latest ] do
+                try Directory.Delete(root, true) with _ -> ()
+    }
