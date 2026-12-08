@@ -298,16 +298,15 @@ static SETTLED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 pub(crate) fn announce(target: &str) {
     select(target);
     let key = crate::paths::comparison_key(target);
-    pending::announce(
-        &mut PENDING.lock().unwrap_or_else(PoisonError::into_inner),
-        key,
-    );
+    let mut held = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    pending::announce(&mut *held, key);
+    drop(held);
 }
 
 /// How many read-aheads of `key` are still to finish.
 fn pending(key: &str) -> usize {
     let held = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-    pending::count(&held, &key.to_owned())
+    pending::count(&*held, &key.to_owned())
 }
 
 /// One read-ahead of `key` finished, whatever its outcome.
@@ -315,10 +314,9 @@ struct Settles(String);
 
 impl Drop for Settles {
     fn drop(&mut self) {
-        pending::settle(
-            &mut PENDING.lock().unwrap_or_else(PoisonError::into_inner),
-            &self.0,
-        );
+        let mut held = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        pending::settle(&mut *held, &self.0);
+        drop(held);
         SETTLED.notify_waiters();
     }
 }

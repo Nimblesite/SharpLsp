@@ -113,3 +113,38 @@ jobs:
             exit 1
           fi
           "$bin" src
+
+  # Formal verification beside the linters: Kani proves sharplsp-load-state's
+  # load bookkeeping on the production code, Lean checks the models in
+  # src/proofs. Its own runner, so it never lengthens the lint job.
+  # [PERF-PROGRESSIVE-LOAD]
+  proofs:
+    name: Formal verification (Kani + Lean)
+    runs-on: ${{ vars.UBUNTU_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # toolchain pinned below, as in rust-toolchain.toml
+        with:
+          toolchain: 1.100.1
+      - name: Cache the Kani verifier
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-kani
+            ~/.cargo/bin/kani
+            ~/.kani
+          key: ${{ runner.os }}-kani-0.68.0
+      - name: Install Kani 0.68.0
+        run: |-
+          set -euo pipefail
+          command -v cargo-kani >/dev/null || cargo install --locked kani-verifier --version 0.68.0
+          [ -d "$HOME/.kani/kani-0.68.0" ] || cargo kani setup
+      - name: Set up Lean (src/proofs/lean-toolchain)
+        uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64 # v1.7.0
+        with:
+          lake-package-directory: src/proofs
+          build: "false"
+          auto-config: "false"
+      - name: Prove (make proofs)
+        run: make proofs

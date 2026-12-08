@@ -7,6 +7,7 @@
 pub mod coalesce;
 pub mod fresh;
 pub mod pending;
+pub mod table;
 
 #[cfg(test)]
 mod tests {

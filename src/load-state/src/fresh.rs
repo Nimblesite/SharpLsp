@@ -18,7 +18,7 @@ mod proofs {
         let stored: u64 = kani::any();
         let now: Option<u64> = kani::any();
         let served = fresh(&stored, now.as_ref());
-        assert_eq!(served, now == Some(stored));
+        assert!(served == (now == Some(stored)));
         if now.is_none() {
             assert!(!served, "a deleted input is re-read, never served");
         }
