@@ -2,8 +2,9 @@
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import * as path from 'node:path';
+import { ProgressLocation, window } from 'vscode';
 import { wireLoadProgressBar } from '../../load-progress.js';
+import { joinPath } from '../../paths.js';
 import * as state from '../../state.js';
 import { recordProgress } from './progress-kit';
 import { pollUntilResult, removeDirRecursive } from './test-helpers';
@@ -11,12 +12,16 @@ import { SETTLE_MS } from './test-timeouts';
 
 suite('Solution Explorer progress across live selection changes', () => {
   test('a new active solution gets a fresh native progress bar', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-bar-switch-'));
-    const first = path.join(root, 'First.slnx');
-    const second = path.join(root, 'Second.slnx');
+    const root = fs.mkdtempSync(joinPath(os.tmpdir(), 'slsp-bar-switch-'));
+    const first = joinPath(root, 'ProgressSwitchFirst.slnx');
+    const second = joinPath(root, 'ProgressSwitchSecond.slnx');
     for (const solution of [first, second]) fs.writeFileSync(solution, '<Solution />');
     state.clear();
     const native = recordProgress();
+    const solutionBars = (name: string) =>
+      native.calls.filter((call) =>
+        call.reports.some((report) => report.message === `Loading ${name}…`),
+      );
     const bar = wireLoadProgressBar(
       state.loadPhase,
       state.loadProgress,
@@ -25,31 +30,53 @@ suite('Solution Explorer progress across live selection changes', () => {
     );
     try {
       state.prepareSolutionSwitch(first);
-      let phase = state.beginLoading(first);
+      state.beginLoading(first);
+      const firstBar = await pollUntilResult(
+        () => Promise.resolve(solutionBars('ProgressSwitchFirst.slnx')[0]),
+        (call) => call !== undefined,
+        SETTLE_MS,
+      );
+      assert.ok(firstBar);
       state.recordLoadProgress({
         solutionPath: first,
         language: 'fsharp',
         phase: 'loaded',
         done: 9,
         total: 10,
-        project: path.join(root, 'First.fsproj'),
+        project: joinPath(root, 'First.fsproj'),
       });
-      assert.equal(native.calls.length, 1);
-      assert.equal(native.calls[0]?.settledAt, undefined);
+      assert.equal(firstBar.settledAt, undefined);
+      assert.ok(
+        firstBar.reports.some(
+          (report) =>
+            report.message?.startsWith('Loading 9/10 projects') && (report.increment ?? 0) > 0,
+        ),
+      );
 
       state.prepareSolutionSwitch(second);
-      phase = state.beginLoading(second);
-      assert.equal(native.calls.length, 2, 'Second gets an independent progress bar');
+      const phase = state.beginLoading(second);
+      const secondBar = await pollUntilResult(
+        () => Promise.resolve(solutionBars('ProgressSwitchSecond.slnx')[0]),
+        (call) => call !== undefined,
+        SETTLE_MS,
+      );
+      assert.ok(secondBar);
+      assert.notEqual(firstBar, secondBar, 'Second gets an independent progress bar');
+      assert.equal(secondBar.reports[0]?.increment, undefined, 'Second starts indeterminate');
       await pollUntilResult(
-        () => Promise.resolve(native.calls[0]?.settledAt),
+        () => Promise.resolve(firstBar.settledAt),
         (settled) => settled !== undefined,
         SETTLE_MS,
       );
       assert.equal(
-        native.calls[1]?.settledAt,
+        secondBar.settledAt,
         undefined,
         'the previous bar closing leaves the new one open',
       );
+      // Workbench progress from another operation can arrive while this load is active.
+      await window.withProgress({ location: ProgressLocation.Window }, async (progress) => {
+        progress.report({ message: 'Checking packages…' });
+      });
 
       state.recordLoadProgress({
         solutionPath: second,
@@ -60,11 +87,12 @@ suite('Solution Explorer progress across live selection changes', () => {
       });
       state.endLoadPhase(phase);
       await pollUntilResult(
-        () => Promise.resolve(native.calls[1]?.settledAt),
+        () => Promise.resolve(secondBar.settledAt),
         (settled) => settled !== undefined,
         SETTLE_MS,
       );
-      assert.equal(native.calls.length, 2, 'the terminal event settles the new bar');
+      assert.equal(solutionBars('ProgressSwitchFirst.slnx').length, 1);
+      assert.equal(solutionBars('ProgressSwitchSecond.slnx').length, 1);
     } finally {
       bar.dispose();
       native.restore();

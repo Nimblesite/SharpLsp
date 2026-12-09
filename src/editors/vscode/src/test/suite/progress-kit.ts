@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 /** Real progress lifetime, shared by build and profiler presentation tests. */
 interface ProgressCall {
   readonly options: vscode.ProgressOptions;
+  readonly reports: { message?: string; increment?: number }[];
   settledAt: number | undefined;
 }
 
@@ -15,9 +16,19 @@ export function recordProgress(token?: vscode.CancellationToken): {
   const original = mutable.withProgress;
   const calls: ProgressCall[] = [];
   mutable.withProgress = async (options, body) => {
-    const call: ProgressCall = { options, settledAt: undefined };
+    const call: ProgressCall = { options, reports: [], settledAt: undefined };
     calls.push(call);
-    const result = await original(options, (progress, actual) => body(progress, token ?? actual));
+    const result = await original(options, (progress, actual) =>
+      body(
+        {
+          report: (update) => {
+            call.reports.push(update);
+            progress.report(update);
+          },
+        },
+        token ?? actual,
+      ),
+    );
     call.settledAt = Date.now();
     return result;
   };
