@@ -16,7 +16,8 @@ type OwnerRestoreNotificationsTests(fixture: EngineDiagnosticsFixture) =
     let project = NativePaths.Resolve(directory, "Owned.fsproj")
     let entry = NativePaths.Resolve(directory, "Entry.fs")
     let closed = NativePaths.Resolve(directory, "Closed.fs")
-    let package = NativePaths.Resolve(directory, "packages", "newtonsoft.json", "13.0.3")
+    let packages = NativePaths.Resolve(directory, "packages")
+    let package = NativePaths.Resolve(packages, "newtonsoft.json", "13.0.3")
     let source = "module Owned.Entry\nlet length = Newtonsoft.Json.JsonConvert.SerializeObject(42).Length\n"
     let clean = "module Owned.Closed\nlet value: int = 42\n"
     let broken = "module Owned.Closed\nlet value: int = \"broken\"\n"
@@ -30,7 +31,9 @@ type OwnerRestoreNotificationsTests(fixture: EngineDiagnosticsFixture) =
         document.Descendants(XName.Get "DisableImplicitFSharpCoreReference")
         |> Seq.iter (fun property -> property.Value <- "false")
         document.Descendants(XName.Get "Compile") |> Seq.toArray |> Array.iter _.Remove()
-        root.Add(XElement(XName.Get "PropertyGroup", XElement(XName.Get "RestorePackagesPath", "$(MSBuildProjectDirectory)/packages")))
+        root.Add(XElement(XName.Get "PropertyGroup",
+            XElement(XName.Get "RestorePackagesPath", "$(MSBuildProjectDirectory)/packages"),
+            XElement(XName.Get "NuGetAudit", "false")))
         let sources = XElement(XName.Get "ItemGroup")
         for name in [ "Entry.fs"; "Closed.fs" ] do
             sources.Add(XElement(XName.Get "Compile", XAttribute(XName.Get "Include", name)))
@@ -39,12 +42,25 @@ type OwnerRestoreNotificationsTests(fixture: EngineDiagnosticsFixture) =
         root.Add(sources)
         document.Save(project)
 
+    /// Recover the actual packages from a local source after clearing the isolated cache.
+    member private _.KeepPackageArchives() =
+        let feed = NativePaths.Resolve(directory, "package-source")
+        Directory.CreateDirectory(feed) |> ignore
+        for archive in Directory.EnumerateFiles(packages, "*.nupkg", SearchOption.AllDirectories) do
+            File.Copy(archive, NativePaths.Resolve(feed, NativePaths.NameOf(archive)))
+        Assert.True(File.Exists(NativePaths.Resolve(feed, "newtonsoft.json.13.0.3.nupkg")))
+        let source = XElement(XName.Get "add", XAttribute(XName.Get "key", "fixture"), XAttribute(XName.Get "value", feed))
+        let configuration = XDocument(XElement(XName.Get "configuration",
+            XElement(XName.Get "packageSources", XElement(XName.Get "clear"), source)))
+        configuration.Save(NativePaths.Resolve(directory, "NuGet.Config"))
+
     member private this.RemoveActualPackage() =
         this.WriteProject()
         File.WriteAllText(entry, source)
         File.WriteAllText(closed, clean)
         FSharpDesignTimeTests.dotnet directory $"build \"{project}\" --nologo --disable-build-servers"
         Assert.True(File.Exists(NativePaths.Resolve(package, "lib", "net6.0", "Newtonsoft.Json.dll")))
+        this.KeepPackageArchives()
         File.WriteAllText(closed, broken)
         Directory.Delete(package, true)
         Assert.False(Directory.Exists(package))
