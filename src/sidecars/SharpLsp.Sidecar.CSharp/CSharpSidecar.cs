@@ -31,10 +31,8 @@ internal sealed partial class CSharpSidecar : SidecarHost
             HandleDiagnosticMetadataAsync(payload, projectsOnly: true, ct)
         );
         Register("workspace/diagnostics/project", (payload, ct) =>
-            HandleRequestAsync(
-                payload,
-                (string projectPath) => _workspace.GetProjectDiagnosticsAsync(projectPath, ct),
-                ct
+            HandleRequestAsync(payload, (string projectPath) =>
+                _workspace.GetProjectDiagnosticsAsync(projectPath, ct)
             )
         );
         Register("diagnostics/configure", HandleConfigureDiagnosticsAsync);
@@ -111,12 +109,9 @@ internal sealed partial class CSharpSidecar : SidecarHost
     {
         try
         {
-            var request = MessagePackSerializer.Deserialize<AnalyzerConfigRequest>(
-                payload,
-                cancellationToken: ct
-            );
+            var request = MessagePackSerializer.Deserialize<AnalyzerConfigRequest>(payload);
             _workspace.ConfigureAnalyzers(request.DeadCode, request.Monorepo);
-            var bytes = MessagePackSerializer.Serialize("ok", cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize("ok");
             return Task.FromResult<ByteResult>(new ByteResult.Ok<byte[], string>(bytes));
         }
         catch (Exception ex)
@@ -129,17 +124,14 @@ internal sealed partial class CSharpSidecar : SidecarHost
     {
         try
         {
-            var request = MessagePackSerializer.Deserialize<DiagnosticsConfiguration>(
-                payload,
-                cancellationToken: ct
-            );
+            var request = MessagePackSerializer.Deserialize<DiagnosticsConfiguration>(payload);
             _workspace.ConfigureDiagnostics(request.AnalyzersEnabled);
             _workspace.AutoRestoreOnOpen = request.AutoRestoreOnOpen ?? true;
             _workspace.DirectiveReloadDebounce = TimeSpan.FromMilliseconds(
                 request.ReloadDebounceMs ?? 0
             );
             _refreshSupported = request.RefreshSupported;
-            var bytes = MessagePackSerializer.Serialize("ok", cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize("ok");
             return Task.FromResult<ByteResult>(new ByteResult.Ok<byte[], string>(bytes));
         }
         catch (Exception ex)
@@ -161,7 +153,7 @@ internal sealed partial class CSharpSidecar : SidecarHost
             var result = await (
                 projectsOnly ? _workspace.GetProjectsAsync(ct) : _workspace.GetDocumentsAsync(ct)
             ).ConfigureAwait(false);
-            return SerializeResult(result, ct);
+            return SerializeResult(result);
         }
         catch (Exception ex)
         {
@@ -204,27 +196,22 @@ internal sealed partial class CSharpSidecar : SidecarHost
 
     private Task<ByteResult> HandleCodeActionAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (CodeActionRequest request) =>
-                _workspace.GetCodeActionsAsync(
-                    request.FilePath,
-                    request.StartLine,
-                    request.StartCharacter,
-                    request.EndLine,
-                    request.EndCharacter,
-                    ct
-                ),
-            ct
+        return HandleRequestAsync(payload, (CodeActionRequest request) =>
+            _workspace.GetCodeActionsAsync(
+                request.FilePath,
+                request.StartLine,
+                request.StartCharacter,
+                request.EndLine,
+                request.EndCharacter,
+                ct
+            )
         );
     }
 
     private Task<ByteResult> HandleCodeActionResolveAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (CodeActionResolveRequest request) => _workspace.ResolveCodeActionAsync(request.Id, ct),
-            ct
+        return HandleRequestAsync(payload, (CodeActionResolveRequest request) =>
+            _workspace.ResolveCodeActionAsync(request.Id, ct)
         );
     }
 
@@ -234,11 +221,8 @@ internal sealed partial class CSharpSidecar : SidecarHost
     /// </summary>
     private Task<ByteResult> HandleFixAllAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (FixAllRequest request) =>
-                _workspace.FixAllAsync(request.FilePath, request.FixKey, request.Scope, ct),
-            ct
+        return HandleRequestAsync(payload, (FixAllRequest request) =>
+            _workspace.FixAllAsync(request.FilePath, request.FixKey, request.Scope, ct)
         );
     }
 
@@ -246,14 +230,11 @@ internal sealed partial class CSharpSidecar : SidecarHost
     {
         try
         {
-            var request = MessagePackSerializer.Deserialize<DidChangeRequest>(
-                payload,
-                cancellationToken: ct
-            );
+            var request = MessagePackSerializer.Deserialize<DidChangeRequest>(payload);
             var result = await _workspace
                 .UpdateDocumentTextAsync(request.FilePath, request.NewText, ct)
                 .ConfigureAwait(false);
-            return AckOrFailure(result, "Update failed", ct);
+            return AckOrFailure(result, "Update failed");
         }
         catch (Exception ex)
         {
@@ -273,14 +254,11 @@ internal sealed partial class CSharpSidecar : SidecarHost
     {
         try
         {
-            var request = MessagePackSerializer.Deserialize<CompletionResolveRequest>(
-                payload,
-                cancellationToken: ct
-            );
+            var request = MessagePackSerializer.Deserialize<CompletionResolveRequest>(payload);
             var result = await _workspace
                 .ResolveCompletionAsync(request.Index, ct)
                 .ConfigureAwait(false);
-            var bytes = MessagePackSerializer.Serialize(result, cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize(result);
             return new ByteResult.Ok<byte[], string>(bytes);
         }
         catch (Exception ex)
@@ -301,20 +279,16 @@ internal sealed partial class CSharpSidecar : SidecarHost
 
     private Task<ByteResult> HandleDiagnosticsAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (string filePath) => _workspace.GetCurrentDiagnosticsAsync(filePath, ct),
-            ct
+        return HandleRequestAsync(payload, (string filePath) =>
+            _workspace.GetCurrentDiagnosticsAsync(filePath, ct)
         );
     }
 
     // Implements [PKG-UNUSED-DETECT-CS]
     private Task<ByteResult> HandleUnusedPackagesAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (string projectPath) => _workspace.GetReferenceUsageAsync(projectPath, ct),
-            ct
+        return HandleRequestAsync(payload, (string projectPath) =>
+            _workspace.GetReferenceUsageAsync(projectPath, ct)
         );
     }
 
@@ -336,17 +310,14 @@ internal sealed partial class CSharpSidecar : SidecarHost
 
     private Task<ByteResult> HandleReferencesAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (ReferencesRequest request) =>
-                _workspace.GetReferencesAsync(
-                    request.FilePath,
-                    request.Line,
-                    request.Character,
-                    request.IncludeDeclaration,
-                    ct
-                ),
-            ct
+        return HandleRequestAsync(payload, (ReferencesRequest request) =>
+            _workspace.GetReferencesAsync(
+                request.FilePath,
+                request.Line,
+                request.Character,
+                request.IncludeDeclaration,
+                ct
+            )
         );
     }
 
@@ -366,10 +337,7 @@ internal sealed partial class CSharpSidecar : SidecarHost
         CancellationToken ct
     )
     {
-        var request = MessagePackSerializer.Deserialize<PositionRequest>(
-            payload,
-            cancellationToken: ct
-        );
+        var request = MessagePackSerializer.Deserialize<PositionRequest>(payload);
         return workspaceMethod(request.FilePath, request.Line, request.Character, ct);
     }
 
@@ -382,18 +350,14 @@ internal sealed partial class CSharpSidecar : SidecarHost
     /// </summary>
     private static async Task<ByteResult> HandleRequestAsync<TRequest, TValue>(
         byte[] payload,
-        Func<TRequest, Task<Result<TValue, string>>> query,
-        CancellationToken ct
+        Func<TRequest, Task<Result<TValue, string>>> query
     )
     {
         try
         {
-            var request = MessagePackSerializer.Deserialize<TRequest>(
-                payload,
-                cancellationToken: ct
-            );
+            var request = MessagePackSerializer.Deserialize<TRequest>(payload);
             var result = await query(request).ConfigureAwait(false);
-            return SerializeResult(result, ct);
+            return SerializeResult(result);
         }
         catch (Exception ex)
         {
@@ -410,11 +374,8 @@ internal sealed partial class CSharpSidecar : SidecarHost
         CancellationToken ct
     )
     {
-        return HandleRequestAsync(
-            payload,
-            (PositionRequest request) =>
-                workspaceMethod(request.FilePath, request.Line, request.Character, ct),
-            ct
+        return HandleRequestAsync(payload, (PositionRequest request) =>
+            workspaceMethod(request.FilePath, request.Line, request.Character, ct)
         );
     }
 
@@ -434,7 +395,7 @@ internal sealed partial class CSharpSidecar : SidecarHost
                 return ByteResult.Failure(!result ?? "Unknown error");
             }
 
-            var bytes = MessagePackSerializer.Serialize(value, cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize(value);
             return new ByteResult.Ok<byte[], string>(bytes);
         }
         catch (Exception ex)
@@ -476,7 +437,7 @@ internal sealed partial class CSharpSidecar : SidecarHost
                 list.Locations.Add(location);
             }
 
-            var bytes = MessagePackSerializer.Serialize(list, cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize(list);
             return new ByteResult.Ok<byte[], string>(bytes);
         }
         catch (Exception ex)
@@ -490,26 +451,20 @@ internal sealed partial class CSharpSidecar : SidecarHost
     /// a failure carrying its message (falling back to <paramref name="failureMessage"/>). Shared
     /// tail of the document-update and workspace-open handlers.
     /// </summary>
-    private static ByteResult AckOrFailure<T>(
-        Result<T, string> result,
-        string failureMessage,
-        CancellationToken ct
-    )
+    private static ByteResult AckOrFailure<T>(Result<T, string> result, string failureMessage)
     {
         return result.IsError
             ? ByteResult.Failure(!result ?? failureMessage)
-            : new ByteResult.Ok<byte[], string>(
-                MessagePackSerializer.Serialize("ok", cancellationToken: ct)
-            );
+            : new ByteResult.Ok<byte[], string>(MessagePackSerializer.Serialize("ok"));
     }
 
     private async Task<ByteResult> HandleWorkspaceOpenAsync(byte[] payload, CancellationToken ct)
     {
         try
         {
-            var path = MessagePackSerializer.Deserialize<string>(payload, cancellationToken: ct);
+            var path = MessagePackSerializer.Deserialize<string>(payload);
             var openResult = await _workspace.OpenAsync(path, ct).ConfigureAwait(false);
-            return AckOrFailure(openResult, "Open failed", ct);
+            return AckOrFailure(openResult, "Open failed");
         }
         catch (Exception ex)
         {
@@ -521,7 +476,7 @@ internal sealed partial class CSharpSidecar : SidecarHost
     {
         try
         {
-            var bytes = MessagePackSerializer.Serialize(_workspace.Status, cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize(_workspace.Status);
             return Task.FromResult<ByteResult>(new ByteResult.Ok<byte[], string>(bytes));
         }
         catch (Exception ex)
@@ -532,17 +487,13 @@ internal sealed partial class CSharpSidecar : SidecarHost
 
     private static Task<ByteResult> HandleSolutionReadAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (string path) => SolutionFileReader.ReadAsync(path, ct),
-            ct
-        );
+        return HandleRequestAsync(payload, (string path) => SolutionFileReader.ReadAsync(path, ct));
     }
 
-    private static ByteResult SerializeResult<T>(Result<T, string> result, CancellationToken ct)
+    private static ByteResult SerializeResult<T>(Result<T, string> result)
     {
         return result is Result<T, string>.Ok<T, string> { Value: var value }
-            ? Serialized(value, ct)
+            ? Serialized(value)
             : ByteResult.Failure(!result ?? "Unknown error");
     }
 }

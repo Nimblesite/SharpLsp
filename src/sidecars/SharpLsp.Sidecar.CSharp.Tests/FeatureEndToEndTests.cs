@@ -45,7 +45,7 @@ public sealed class FeatureEndToEndTests(CSharpSidecarFixture fixture)
     {
         var lenses = await fixture.SendAndDeserializeAsync<CodeLensResult[]>(
             "textDocument/codeLens",
-            fixture.PosPayload(3, 0)
+            MessagePackSerializer.Serialize(new[] { fixture.SourceFile })
         );
         Assert.NotNull(lenses);
         Assert.NotEmpty(lenses);
@@ -57,7 +57,7 @@ public sealed class FeatureEndToEndTests(CSharpSidecarFixture fixture)
     {
         var tokens = await fixture.SendAndDeserializeAsync<SemanticTokensResult>(
             "textDocument/semanticTokens/full",
-            fixture.PosPayload(0, 0)
+            MessagePackSerializer.Serialize(new[] { fixture.SourceFile })
         );
         Assert.NotEmpty(tokens.Data);
     }

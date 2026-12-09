@@ -90,7 +90,7 @@ public abstract partial class SidecarHost
         {
             return false;
         }
-        var envelope = MessagePackSerializer.Deserialize<Envelope>(frame, cancellationToken: ct);
+        var envelope = MessagePackSerializer.Deserialize<Envelope>(frame);
         return await AcceptEnvelopeAsync(envelope, requests, ct).ConfigureAwait(false);
     }
 
@@ -102,7 +102,7 @@ public abstract partial class SidecarHost
     {
         if (envelope.Method == "$/cancelRequest" && envelope.Id is null)
         {
-            CancelRequest(requests, envelope, ct);
+            CancelRequest(requests, envelope);
             return true;
         }
         if (envelope.Id is { } id && envelope.Method is not null)
@@ -127,13 +127,9 @@ public abstract partial class SidecarHost
         return !accepted.IsError;
     }
 
-    private static void CancelRequest(
-        RequestPump<Envelope, Envelope?> requests,
-        Envelope envelope,
-        CancellationToken ct
-    )
+    private static void CancelRequest(RequestPump<Envelope, Envelope?> requests, Envelope envelope)
     {
-        var id = MessagePackSerializer.Deserialize<uint>(envelope.Payload, cancellationToken: ct);
+        var id = MessagePackSerializer.Deserialize<uint>(envelope.Payload);
         if (requests.Cancel(id).IsError)
         {
             Log.Warning("Request cancellation failed for {Id}", id);

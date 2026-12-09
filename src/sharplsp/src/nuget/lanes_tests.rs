@@ -1,9 +1,12 @@
 //! A lane is one per directory, whatever the spelling, and holds a second
 //! taker until the first lets go. [NUGET-REQUESTS-INSTALLED]
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
-use super::lane;
+use super::{lane, package_restore_turn};
 
 #[test]
 #[expect(
@@ -75,4 +78,45 @@ fn idle_lanes_are_dropped_and_held_ones_kept() -> anyhow::Result<()> {
         "a held lane is still the one its directory's next restore takes"
     );
     Ok(())
+}
+
+/// A scan holding the lane for a slow `dotnet list --vulnerable` must not let a
+/// queued package restore block every workspace open behind it. [PKG-VULN-DIAG]
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries runtime errors"
+)]
+fn a_restore_queued_behind_a_busy_lane_never_blocks_workspace_opens() -> anyhow::Result<()> {
+    let project = std::env::temp_dir()
+        .join("slsp-lane-turn")
+        .join("App.csproj");
+    let busy = lane(&project.to_string_lossy())?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async {
+        let workspace_restores = tokio::sync::RwLock::new(());
+        let scan = busy.lock().await;
+        let mut restore = pin!(package_restore_turn(&busy, &workspace_restores));
+        let turn = poll_fn(|context| Poll::Ready(restore.as_mut().poll(context))).await;
+        assert!(
+            turn.is_pending(),
+            "the package restore waits for its directory"
+        );
+        assert!(
+            workspace_restores.try_read().is_ok(),
+            "a workspace open can proceed"
+        );
+        drop(scan);
+        let active = tokio::time::timeout(Duration::from_secs(5), restore).await?;
+        assert!(
+            workspace_restores.try_read().is_err(),
+            "the package restore runs exclusively"
+        );
+        drop(active);
+        assert!(
+            workspace_restores.try_write().is_ok(),
+            "the restore releases workspace opens"
+        );
+        Ok(())
+    })
 }

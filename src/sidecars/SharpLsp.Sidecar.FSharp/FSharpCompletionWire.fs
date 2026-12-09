@@ -12,7 +12,7 @@ open MessagePack
 type CompletionItemResult =
     { [<Key(0)>] Label: string
       [<Key(1)>] Kind: string
-      [<Key(2)>] Detail: string
+      [<Key(2)>] Detail: string | null
       [<Key(3)>] InsertText: string
       [<Key(4)>] Index: int
       /// Edit that REPLACES the identifier span at the caret so acceptance does

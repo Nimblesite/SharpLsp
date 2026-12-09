@@ -11,7 +11,7 @@ namespace SharpLsp.Sidecar.CSharp;
 /// <param name="FilePath">Absolute path of the project file that gains the reference.</param>
 /// <param name="ReferencePath">Absolute path of the referenced project file.</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record ProjectReferenceRequest(
+internal sealed partial record ProjectReferenceRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] string ReferencePath
 );

@@ -422,7 +422,7 @@ type SidecarSuccessBranchTests(fixture: SidecarFixture) =
             File.WriteAllText(bad, "module Bad\nlet x = ( \n")
             let! r = fixture.Send("textDocument/formattingPreview", posPayload bad 0 0)
             Assert.Null(r.Error)
-            Assert.Equal<byte[]>([| 0xC0uy |], r.Payload)
+            Assert.Equal<byte>([| 0xC0uy |], r.Payload)
         }
 
     /// workspace/status serializes a status string (serializeOk); a prepare on a
@@ -435,6 +435,6 @@ type SidecarSuccessBranchTests(fixture: SidecarFixture) =
             Assert.False(System.String.IsNullOrEmpty(deserialize<string> s.Payload))
             let! c = fixture.Send("textDocument/prepareCallHierarchy", posPayload fixture.Src 1 0)
             Assert.Null(c.Error)
-            Assert.Equal<byte[]>([| 0xC0uy |], c.Payload)
+            Assert.Equal<byte>([| 0xC0uy |], c.Payload)
         }
 

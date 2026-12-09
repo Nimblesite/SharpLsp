@@ -119,10 +119,6 @@ type ReferenceUsageResult =
 
 [<MessagePackObject(AllowPrivate = true)>]
 [<NoComparison; NoEquality>]
-type FileRequest = { [<Key(0)>] FilePath: string }
-
-[<MessagePackObject(AllowPrivate = true)>]
-[<NoComparison; NoEquality>]
 type CodeLensItemResult =
     { [<Key(0)>] Line: int
       [<Key(1)>] Character: int
@@ -266,7 +262,7 @@ module internal Helpers =
 
     /// Serialize a value to a successful ByteResult.
     let serializeOk<'T> (value: 'T) (ct: CancellationToken) : ByteResult =
-        Outcome.Result<byte[], string>.Ok<byte[], string>(MessagePackSerializer.Serialize(value, cancellationToken = ct)) :> ByteResult
+        Outcome.Result<byte[], string>.Ok<byte[], string>(MessagePackSerializer.Serialize(value)) :> ByteResult
 
     /// Answer with the value, or fail with the reason.
     let resultOf (result: Result<'T, string>) (ct: CancellationToken) : ByteResult =
@@ -290,7 +286,7 @@ module internal Helpers =
         Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
                 try
-                    let request = MessagePackSerializer.Deserialize<'Request>(payload, cancellationToken = ct)
+                    let request = MessagePackSerializer.Deserialize<'Request>(payload)
                     let! result = query request ct
                     ct.ThrowIfCancellationRequested()
                     return respond result ct
@@ -405,7 +401,7 @@ module internal Helpers =
     let toCompletionItem (entry: FSharpCompletion.CompletionEntry) : CompletionItemResult =
         { Label = entry.Label
           Kind = entry.Kind
-          Detail = (match entry.Detail with Some value -> value | None -> Unchecked.defaultof<string>)
+          Detail = Option.toObj entry.Detail
           InsertText = entry.InsertText
           Index = entry.Index
           TextEdit =

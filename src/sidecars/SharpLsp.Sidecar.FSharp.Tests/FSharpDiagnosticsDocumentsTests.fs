@@ -70,7 +70,7 @@ let private createFixtureProject () =
     dir
 
 let private deserialize<'T> (payload: byte array) : 'T =
-    MessagePackSerializer.Deserialize<'T>(ReadOnlyMemory<byte>(payload), MessagePackSerializerOptions.Standard)
+    MessagePackSerializer.Deserialize<'T>(ReadOnlySpan<byte>(payload), MessagePackSerializerOptions.Default)
 
 /// A fresh real sidecar over IPC with the fixture project loaded.
 type EngineDiagnosticsFixture() =

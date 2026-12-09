@@ -12,12 +12,9 @@ internal sealed partial class CSharpSidecar
     {
         try
         {
-            var request = MessagePackSerializer.Deserialize<HotReloadRequest>(
-                payload,
-                cancellationToken: ct
-            );
+            var request = MessagePackSerializer.Deserialize<HotReloadRequest>(payload);
             var response = await _hotReload.HandleAsync(request, ct).ConfigureAwait(false);
-            var bytes = MessagePackSerializer.Serialize(response, cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize(response);
             return new ByteResult.Ok<byte[], string>(bytes);
         }
         catch (Exception ex)
@@ -28,7 +25,7 @@ internal sealed partial class CSharpSidecar
 }
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class HotReloadRequest
+internal sealed partial class HotReloadRequest
 {
     [Key(0)]
     public string Action { get; set; } = "";
@@ -54,7 +51,7 @@ internal sealed class HotReloadRequest
 
 /// <summary>One saved document in a multi-file update batch.</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class HotReloadDocument
+internal sealed partial class HotReloadDocument
 {
     [Key(0)]
     public string FilePath { get; set; } = "";
@@ -64,7 +61,7 @@ internal sealed class HotReloadDocument
 }
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class HotReloadResponse
+internal sealed partial class HotReloadResponse
 {
     [Key(0)]
     public string Status { get; set; } = "";
@@ -83,7 +80,7 @@ internal sealed class HotReloadResponse
 }
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class HotReloadDelta
+internal sealed partial class HotReloadDelta
 {
     [Key(0)]
     public string ModuleId { get; set; } = "";

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use anyhow::{Result, anyhow};
+use tokio::sync::{MutexGuard, RwLock, RwLockWriteGuard};
 
 /// The lane one directory's restores take in turn.
 pub type Lane = Arc<tokio::sync::Mutex<()>>;
@@ -16,7 +17,18 @@ pub type Lane = Arc<tokio::sync::Mutex<()>>;
 /// Workspace opens may restore concurrently. A restore after a package edit
 /// waits for those opens so their older inputs cannot replace its assets.
 /// [PKG-VULN-DIAG]
-pub(crate) static WORKSPACE_RESTORES: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+pub(crate) static WORKSPACE_RESTORES: RwLock<()> = RwLock::const_new(());
+
+/// A package restore's turn: its directory's lane, then exclusive of workspace
+/// opens. The lane comes first: a scan may hold it for a slow `dotnet list`, and
+/// a writer queued meanwhile would block every new open. [PKG-VULN-DIAG]
+pub(super) async fn package_restore_turn<'a>(
+    lane: &'a Lane,
+    workspace_restores: &'a RwLock<()>,
+) -> (MutexGuard<'a, ()>, RwLockWriteGuard<'a, ()>) {
+    let restoring = lane.lock().await;
+    (restoring, workspace_restores.write().await)
+}
 
 /// Every directory's lane, created on its first restore.
 static LANES: LazyLock<Mutex<HashMap<String, Lane>>> = LazyLock::new(Mutex::default);

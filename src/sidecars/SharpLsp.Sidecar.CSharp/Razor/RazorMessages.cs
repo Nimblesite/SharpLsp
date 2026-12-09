@@ -8,7 +8,7 @@ namespace SharpLsp.Sidecar.CSharp.Razor;
 /// Implements [RAZOR-FEATURES-STRUCTURE].
 /// </summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record DocumentSymbolResult(
+internal sealed partial record DocumentSymbolResult(
     [property: Key(0)] string Name,
     [property: Key(1)] string Kind,
     [property: Key(2)] int StartLine,
@@ -24,7 +24,7 @@ internal sealed record DocumentSymbolResult(
 
 /// <summary>A foldable line range. Implements [RAZOR-FEATURES-STRUCTURE].</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record FoldingRangeResult(
+internal sealed partial record FoldingRangeResult(
     [property: Key(0)] int StartLine,
     [property: Key(1)] int EndLine
 );

@@ -96,7 +96,7 @@ public sealed class MessageRouter
             Method = method,
             Payload = payload,
         };
-        var bytes = MessagePackSerializer.Serialize(request, cancellationToken: ct);
+        var bytes = MessagePackSerializer.Serialize(request);
         await transport.WriteFrameAsync(bytes, ct).ConfigureAwait(false);
 
         await using (ct.Register(() => tcs.TrySetCanceled(ct)))

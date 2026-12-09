@@ -1,4 +1,5 @@
 using MessagePack;
+using SharpLsp.Sidecar.Common.Messages;
 using ByteResult = Outcome.Result<byte[], string>;
 
 namespace SharpLsp.Sidecar.CSharp;
@@ -8,19 +9,15 @@ internal sealed partial class CSharpSidecar
     // Implements [RAZOR-ARCHITECTURE-ROUTING].
     private Task<ByteResult> HandleDocumentSymbolAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (PositionRequest request) => _workspace.GetDocumentSymbolsAsync(request.FilePath, ct),
-            ct
+        return HandleRequestAsync(payload, (FileRequest request) =>
+            _workspace.GetDocumentSymbolsAsync(request.FilePath, ct)
         );
     }
 
     private Task<ByteResult> HandleFoldingRangeAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (PositionRequest request) => _workspace.GetFoldingRangesAsync(request.FilePath, ct),
-            ct
+        return HandleRequestAsync(payload, (FileRequest request) =>
+            _workspace.GetFoldingRangesAsync(request.FilePath, ct)
         );
     }
 
@@ -37,37 +34,31 @@ internal sealed partial class CSharpSidecar
     // Implements [RAZOR-FEATURES-SELECTION].
     private Task<ByteResult> HandleSelectionRangeAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (SelectionRangeRequest request) =>
-                _workspace.GetSelectionRangesAsync(
-                    request.FilePath,
-                    [.. request.Positions.Select(position => (position.Line, position.Character))],
-                    ct
-                ),
-            ct
+        return HandleRequestAsync(payload, (SelectionRangeRequest request) =>
+            _workspace.GetSelectionRangesAsync(
+                request.FilePath,
+                [.. request.Positions.Select(position => (position.Line, position.Character))],
+                ct
+            )
         );
     }
 
     // Implements [RAZOR-ARCHITECTURE-HTML].
     private Task<ByteResult> HandleRazorHtmlProjectionAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(
-            payload,
-            (HtmlProjectionRequest request) =>
-                _workspace.GetRazorHtmlProjectionAsync(
-                    request.FilePath,
-                    ct,
-                    request.Position is [var line, var character] ? (line, character) : null
-                ),
-            ct
+        return HandleRequestAsync(payload, (HtmlProjectionRequest request) =>
+            _workspace.GetRazorHtmlProjectionAsync(
+                request.FilePath,
+                ct,
+                request.Position is [var line, var character] ? (line, character) : null
+            )
         );
     }
 }
 
 /// <summary>An optional caret restricts HTML forwarding to markup. [RAZOR-FEATURES-HTML]</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class HtmlProjectionRequest
+internal sealed partial class HtmlProjectionRequest
 {
     [Key(0)]
     public string FilePath { get; set; } = "";
@@ -78,7 +69,7 @@ internal sealed class HtmlProjectionRequest
 
 /// <summary>The position-preserving HTML projection, [RAZOR-ARCHITECTURE-HTML].</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class HtmlProjectionResult
+internal sealed partial class HtmlProjectionResult
 {
     [Key(0)]
     public string Text { get; set; } = "";
@@ -86,7 +77,7 @@ internal sealed class HtmlProjectionResult
 
 /// <summary>The Razor file and the carets whose selection ranges to chain. [RAZOR-FEATURES-SELECTION]</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class SelectionRangeRequest
+internal sealed partial class SelectionRangeRequest
 {
     [Key(0)]
     public string FilePath { get; set; } = "";
@@ -97,7 +88,7 @@ internal sealed class SelectionRangeRequest
 
 /// <summary>One caret of a <see cref="SelectionRangeRequest"/>.</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class SelectionRangePosition
+internal sealed partial class SelectionRangePosition
 {
     [Key(0)]
     public int Line { get; init; }
@@ -108,7 +99,7 @@ internal sealed class SelectionRangePosition
 
 /// <summary>One position's selection ranges, innermost first. [RAZOR-FEATURES-SELECTION]</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class SelectionRangeResult
+internal sealed partial class SelectionRangeResult
 {
     [Key(0)]
     public List<SelectionSpanResult> Ranges { get; set; } = [];
@@ -116,7 +107,7 @@ internal sealed class SelectionRangeResult
 
 /// <summary>A range of the Razor file.</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class SelectionSpanResult
+internal sealed partial class SelectionSpanResult
 {
     [Key(0)]
     public int StartLine { get; init; }
