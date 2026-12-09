@@ -226,7 +226,13 @@ pub(crate) async fn open_workspace_locked(
     let auto_restore = restore_stale_inputs && config.auto_restore_on_open;
     configure_diagnostics(sidecar, config.analyzers_enabled, auto_restore).await?;
     let payload = rmp_serde::to_vec(target).context("serialize workspace path")?;
+    let sdk_restore = if auto_restore {
+        Some(crate::nuget::lanes::WORKSPACE_RESTORES.read().await)
+    } else {
+        None
+    };
     drop(sidecar.request("workspace/open", payload).await?);
+    drop(sdk_restore);
     opened.settled = Some(SystemTime::now());
     opened.auto_restore = Some(auto_restore);
     sidecar.workspace_opened();

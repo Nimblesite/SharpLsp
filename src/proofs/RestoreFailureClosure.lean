@@ -43,4 +43,30 @@ theorem closedWorklistIsComplete {Project : Type} (imports : Project → Project
   | restoreFailure failure => exact seeded _ failure
   | dependencyFailure _ edge parent => exact closed _ _ parent edge
 
+/-- The SDK restore lock tracks shared workspace opens and one exclusive package edit. -/
+structure RestoreAccess where
+  workspaceReaders : Nat
+  packageWriter : Bool
+
+inductive RestoreStep : RestoreAccess → RestoreAccess → Prop where
+  | workspaceStarts (readers : Nat) : RestoreStep ⟨readers, false⟩ ⟨readers + 1, false⟩
+  | workspaceFinishes (readers : Nat) : RestoreStep ⟨readers + 1, false⟩ ⟨readers, false⟩
+  | packageStarts : RestoreStep ⟨0, false⟩ ⟨0, true⟩
+  | packageFinishes : RestoreStep ⟨0, true⟩ ⟨0, false⟩
+
+inductive RestoreHistory : RestoreAccess → Prop where
+  | empty : RestoreHistory ⟨0, false⟩
+  | next {before after : RestoreAccess} :
+      RestoreHistory before → RestoreStep before after → RestoreHistory after
+
+/-- Stale workspace outputs cannot overwrite a package restore in any admitted schedule.
+    [PKG-VULN-DIAG] -/
+theorem packageRestoreHasExclusiveAccess (access : RestoreAccess)
+    (history : RestoreHistory access) :
+    access.packageWriter = true → access.workspaceReaders = 0 := by
+  cases history with
+  | empty => simp
+  | next _ transition =>
+    cases transition <;> simp
+
 end SharpLsp.RestoreFailureClosure

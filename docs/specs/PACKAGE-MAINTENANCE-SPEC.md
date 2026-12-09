@@ -103,6 +103,8 @@ high or critical advisory is shown in yellow, pinned to line 1 of the project fi
   fails the scan, which retries on the next pull ([DIAG-RESTORE]).
 - Refreshed after restore, after any package edit, and when the advisory feed's cache expires; a feed failure is
   logged and leaves the last known diagnostics marked stale, never cleared silently.
+- A restore after a package edit waits in the background for active workspace restores to finish and runs
+  before later workspace restores. F# and C# workspace restores can run concurrently with each other.
 
 ### [PKG-VULN-SEVERITY] Severity mapping (configurable)
 

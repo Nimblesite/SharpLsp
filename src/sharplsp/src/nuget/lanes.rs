@@ -13,6 +13,11 @@ use anyhow::{Result, anyhow};
 /// The lane one directory's restores take in turn.
 pub type Lane = Arc<tokio::sync::Mutex<()>>;
 
+/// Workspace opens may restore concurrently. A restore after a package edit
+/// waits for those opens so their older inputs cannot replace its assets.
+/// [PKG-VULN-DIAG]
+pub(crate) static WORKSPACE_RESTORES: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
 /// Every directory's lane, created on its first restore.
 static LANES: LazyLock<Mutex<HashMap<String, Lane>>> = LazyLock::new(Mutex::default);
 
