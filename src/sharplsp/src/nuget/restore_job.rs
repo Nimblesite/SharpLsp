@@ -48,7 +48,7 @@ pub(super) fn spawn_restore(
     drop(handle.spawn(async move {
         let (phase, message) = match (target_dir, lane) {
             (Some(dir), Ok(lane)) => {
-                let _turn = lanes::package_restore_turn(&lane).await;
+                let _turn = lanes::package_restore_turn(&lane, &lanes::WORKSPACE_RESTORES).await;
                 send_restore_progress(
                     &sender,
                     &target_id,

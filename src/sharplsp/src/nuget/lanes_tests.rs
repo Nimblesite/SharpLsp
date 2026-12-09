@@ -1,9 +1,12 @@
 //! A lane is one per directory, whatever the spelling, and holds a second
 //! taker until the first lets go. [NUGET-REQUESTS-INSTALLED]
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
-use super::{WORKSPACE_RESTORES, lane, package_restore_turn};
+use super::{lane, package_restore_turn};
 
 #[test]
 #[expect(
@@ -90,33 +93,30 @@ fn a_restore_queued_behind_a_busy_lane_never_blocks_workspace_opens() -> anyhow:
         .join("App.csproj");
     let busy = lane(&project.to_string_lossy())?;
     let runtime = tokio::runtime::Runtime::new()?;
-    let scan = runtime.block_on(Arc::clone(&busy).lock_owned());
-    let restore = runtime.spawn(async move {
-        drop(package_restore_turn(&busy).await);
-    });
-    runtime.block_on(async { tokio::time::sleep(Duration::from_millis(50)).await });
-    let open = runtime.block_on(async {
-        tokio::time::timeout(Duration::from_millis(500), WORKSPACE_RESTORES.read()).await
-    });
-    assert!(
-        open.is_ok(),
-        "a workspace open proceeds while a scan holds the lane"
-    );
-    drop(open);
-    assert!(
-        !restore.is_finished(),
-        "the restore still waits for the scan's lane"
-    );
-    drop(scan);
-    let finished =
-        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), restore).await });
-    assert!(
-        matches!(finished, Ok(Ok(()))),
-        "the restore runs once the scan lets go"
-    );
-    assert!(
-        WORKSPACE_RESTORES.try_write().is_ok(),
-        "the finished restore releases workspace opens"
-    );
-    Ok(())
+    runtime.block_on(async {
+        let workspace_restores = tokio::sync::RwLock::new(());
+        let scan = busy.lock().await;
+        let mut restore = pin!(package_restore_turn(&busy, &workspace_restores));
+        let turn = poll_fn(|context| Poll::Ready(restore.as_mut().poll(context))).await;
+        assert!(
+            turn.is_pending(),
+            "the package restore waits for its directory"
+        );
+        assert!(
+            workspace_restores.try_read().is_ok(),
+            "a workspace open can proceed"
+        );
+        drop(scan);
+        let active = tokio::time::timeout(Duration::from_secs(5), restore).await?;
+        assert!(
+            workspace_restores.try_read().is_err(),
+            "the package restore runs exclusively"
+        );
+        drop(active);
+        assert!(
+            workspace_restores.try_write().is_ok(),
+            "the restore releases workspace opens"
+        );
+        Ok(())
+    })
 }
