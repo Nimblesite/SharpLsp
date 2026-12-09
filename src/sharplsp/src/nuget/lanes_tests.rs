@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::lane;
+use super::{WORKSPACE_RESTORES, lane, package_restore_turn};
 
 #[test]
 #[expect(
@@ -73,6 +73,50 @@ fn idle_lanes_are_dropped_and_held_ones_kept() -> anyhow::Result<()> {
     assert!(
         Arc::ptr_eq(&held, &lane(&project(0).to_string_lossy())?),
         "a held lane is still the one its directory's next restore takes"
+    );
+    Ok(())
+}
+
+/// A scan holding the lane for a slow `dotnet list --vulnerable` must not let a
+/// queued package restore block every workspace open behind it. [PKG-VULN-DIAG]
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries runtime errors"
+)]
+fn a_restore_queued_behind_a_busy_lane_never_blocks_workspace_opens() -> anyhow::Result<()> {
+    let project = std::env::temp_dir()
+        .join("slsp-lane-turn")
+        .join("App.csproj");
+    let busy = lane(&project.to_string_lossy())?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    let scan = runtime.block_on(Arc::clone(&busy).lock_owned());
+    let restore = runtime.spawn(async move {
+        drop(package_restore_turn(&busy).await);
+    });
+    runtime.block_on(async { tokio::time::sleep(Duration::from_millis(50)).await });
+    let open = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_millis(500), WORKSPACE_RESTORES.read()).await
+    });
+    assert!(
+        open.is_ok(),
+        "a workspace open proceeds while a scan holds the lane"
+    );
+    drop(open);
+    assert!(
+        !restore.is_finished(),
+        "the restore still waits for the scan's lane"
+    );
+    drop(scan);
+    let finished =
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), restore).await });
+    assert!(
+        matches!(finished, Ok(Ok(()))),
+        "the restore runs once the scan lets go"
+    );
+    assert!(
+        WORKSPACE_RESTORES.try_write().is_ok(),
+        "the finished restore releases workspace opens"
     );
     Ok(())
 }

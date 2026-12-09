@@ -18,6 +18,19 @@ pub type Lane = Arc<tokio::sync::Mutex<()>>;
 /// [PKG-VULN-DIAG]
 pub(crate) static WORKSPACE_RESTORES: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
 
+/// A package restore's turn: its directory's lane, then exclusive of workspace
+/// opens. The lane comes first: a scan may hold it for a slow `dotnet list`, and
+/// a writer queued meanwhile would block every new open. [PKG-VULN-DIAG]
+pub(crate) async fn package_restore_turn(
+    lane: &Lane,
+) -> (
+    tokio::sync::MutexGuard<'_, ()>,
+    tokio::sync::RwLockWriteGuard<'static, ()>,
+) {
+    let restoring = lane.lock().await;
+    (restoring, WORKSPACE_RESTORES.write().await)
+}
+
 /// Every directory's lane, created on its first restore.
 static LANES: LazyLock<Mutex<HashMap<String, Lane>>> = LazyLock::new(Mutex::default);
 
