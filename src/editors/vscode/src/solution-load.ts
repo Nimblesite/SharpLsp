@@ -147,7 +147,11 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
   // loaded; only a workspace with neither is asked.
   // [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]
   const selectAndLoad = async (): Promise<void> => {
-    const known = (await configured(deps.client())) ?? remembered(deps.memory);
+    const started = sharedState.selectionGeneration.peek();
+    const initialSolution = sharedState.solutionPath.peek();
+    const setting = await configured(deps.client());
+    if (!isCurrent(started, initialSolution)) return;
+    const known = setting ?? remembered(deps.memory);
     if (known === undefined) {
       await pickAndLoad();
       return;

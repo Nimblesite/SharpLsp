@@ -10,7 +10,9 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import type { LanguageClient } from 'vscode-languageclient/node';
 import { configuredSolution, findSolutions } from '../../solution.js';
+import { clear, solutionPath } from '../../state.js';
 import {
   activation,
   assertSameFiles,
@@ -29,6 +31,57 @@ suite('A configured solution is loaded without asking [SE-SOLUTION]', () => {
   });
   teardown(() => {
     stubs.restore();
+  });
+
+  test('a delayed startup setting cannot replace a manual selection', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-startup-selection-'));
+    const configured = path.join(root, 'Configured.slnx');
+    const manual = path.join(root, 'Manual.slnx');
+    for (const file of [configured, manual]) fs.writeFileSync(file, '<Solution />');
+    clear();
+    let releaseConfiguration = (): void => undefined;
+    const pending = new Promise<void>((release) => {
+      releaseConfiguration = release;
+    });
+    const calls: string[] = [];
+    const client = {
+      clientOptions: {},
+      sendRequest: async (method: string) => {
+        calls.push(method);
+        if (method === 'sharplsp/configuration') {
+          await pending;
+          return { csharp: { solution_path: configured } };
+        }
+        return { success: true, languages: [] };
+      },
+    } as unknown as LanguageClient;
+    const rendered: string[] = [];
+    const memory = new WorkspaceMemory();
+    const loader = activation(memory, rendered, client);
+    try {
+      const startup = loader.selectAndLoad();
+      assert.deepEqual(calls, ['sharplsp/configuration']);
+      await loader.open(manual);
+      assertSameFiles(rendered, [manual], 'the manual command opens while startup is pending');
+
+      releaseConfiguration();
+      await startup;
+      assertSameFiles(
+        rendered,
+        [manual],
+        'the delayed default leaves the manual selection visible',
+      );
+      assertSameFiles(
+        [solutionPath.peek(), memory.get<string>('sharplsp.solution')],
+        [manual, manual],
+        'the active and remembered paths both stay manual',
+      );
+      assert.deepEqual(calls, ['sharplsp/configuration', 'sharplsp/loadSolution']);
+    } finally {
+      releaseConfiguration();
+      clear();
+      removeDirRecursive(root);
+    }
   });
 
   test('csharp.solution_path beats the picker and a remembered pick; a stale one does neither', async function () {
