@@ -6,13 +6,13 @@ namespace SharpLsp.Sidecar.CSharp;
 // ── Existing Request/Response Types ──────────────────────────────
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record DidChangeRequest(
+internal sealed partial record DidChangeRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] string NewText
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record PositionRequest(
+internal sealed partial record PositionRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int Line,
     [property: Key(2)] int Character
@@ -32,7 +32,7 @@ internal sealed record PositionRequest(
 /// <param name="Documentation">Markdown documentation for the item, when it has any. [RAZOR-FEATURES-COMPLETION]</param>
 /// <param name="SortText">The order an editor sorts the item in, when it is not the label's.</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CompletionItem(
+internal sealed partial record CompletionItem(
     [property: Key(0)] string Label,
     [property: Key(1)] string Kind,
     [property: Key(2)] string? Detail,
@@ -44,18 +44,18 @@ internal sealed record CompletionItem(
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CompletionResolveRequest(
+internal sealed partial record CompletionResolveRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int Index
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CompletionResolveResult(
+internal sealed partial record CompletionResolveResult(
     [property: Key(0)] List<TextEditResult> AdditionalEdits
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record HoverResult(
+internal sealed partial record HoverResult(
     [property: Key(0)] string Contents,
     [property: Key(1)] int? StartLine,
     [property: Key(2)] int? StartCharacter,
@@ -73,7 +73,7 @@ internal sealed record HoverResult(
 /// host can ask the F# sidecar for its F# declaration. [DEFINITION-CROSSLANG-IDENTITY]
 /// </param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record LocationResult(
+internal sealed partial record LocationResult(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int Line,
     [property: Key(2)] int Character,
@@ -83,10 +83,12 @@ internal sealed record LocationResult(
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record LocationListResult([property: Key(0)] List<LocationResult> Locations);
+internal sealed partial record LocationListResult(
+    [property: Key(0)] List<LocationResult> Locations
+);
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record ReferencesRequest(
+internal sealed partial record ReferencesRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int Line,
     [property: Key(2)] int Character,
@@ -94,7 +96,7 @@ internal sealed record ReferencesRequest(
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record DocumentHighlightResult(
+internal sealed partial record DocumentHighlightResult(
     [property: Key(0)] int StartLine,
     [property: Key(1)] int StartCharacter,
     [property: Key(2)] int EndLine,
@@ -103,7 +105,7 @@ internal sealed record DocumentHighlightResult(
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record DocumentHighlightListResult(
+internal sealed partial record DocumentHighlightListResult(
     [property: Key(0)] List<DocumentHighlightResult> Highlights
 );
 
@@ -118,7 +120,7 @@ internal sealed record DocumentHighlightListResult(
 /// <param name="HelpLink">The rule's documentation link (descriptor <c>HelpLinkUri</c>), if any.</param>
 /// <param name="Tags">LSP <c>DiagnosticTag</c> numbers: unnecessary, deprecated. [DIAG-CATEGORIES-TAGS]</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record DiagnosticResult(
+internal sealed partial record DiagnosticResult(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int StartLine,
     [property: Key(2)] int StartCharacter,
@@ -137,7 +139,7 @@ internal sealed record DiagnosticResult(
 /// Mirrors the F# sidecar's <c>AnalyzerConfigRequest</c> wire layout.
 /// </summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record AnalyzerConfigRequest(
+internal sealed partial record AnalyzerConfigRequest(
     [property: Key(0)] bool DeadCode,
     [property: Key(1)] bool Monorepo
 );
@@ -145,7 +147,7 @@ internal sealed record AnalyzerConfigRequest(
 // ── Code Action Types ────────────────────────────────────────────
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CodeActionRequest(
+internal sealed partial record CodeActionRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int StartLine,
     [property: Key(2)] int StartCharacter,
@@ -171,7 +173,7 @@ internal sealed record CodeActionRequest(
 /// <c>solution</c>. Null when the fix has no fix-all. [FIXALL-SCOPES]
 /// </param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CodeActionItem(
+internal sealed partial record CodeActionItem(
     [property: Key(0)] int Id,
     [property: Key(1)] string Title,
     [property: Key(2)] string Kind,
@@ -182,7 +184,7 @@ internal sealed record CodeActionItem(
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CodeActionResolveRequest([property: Key(0)] int Id);
+internal sealed partial record CodeActionResolveRequest([property: Key(0)] int Id);
 
 // ── Fix All Types ([FIXALL], GitHub #577) ───────────────────────
 
@@ -195,14 +197,14 @@ internal sealed record CodeActionResolveRequest([property: Key(0)] int Id);
 /// <param name="FixKey">The <c>CodeAction</c> equivalence key identifying the fix — never a title.</param>
 /// <param name="Scope">The scope to fix at: <c>document</c>, <c>project</c> or <c>solution</c>.</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record FixAllRequest(
+internal sealed partial record FixAllRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] string FixKey,
     [property: Key(2)] string Scope
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record TextEditResult(
+internal sealed partial record TextEditResult(
     [property: Key(0)] int StartLine,
     [property: Key(1)] int StartCharacter,
     [property: Key(2)] int EndLine,
@@ -215,7 +217,7 @@ internal sealed record TextEditResult(
 /// <param name="Create">Whether the edit creates the file: it holds the new file's whole text. [RAZOR-CODE-ACTIONS]</param>
 /// <param name="RenameTo">The new absolute path when this edit renames the file. [REFACTOR-MOVE-TYPE-RENAME-FILE]</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record DocumentEditResult(
+internal sealed partial record DocumentEditResult(
     [property: Key(0)] string FilePath,
     [property: Key(1)] List<TextEditResult> Edits,
     [property: Key(2)] bool Create,
@@ -223,14 +225,14 @@ internal sealed record DocumentEditResult(
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record WorkspaceEditResult(
+internal sealed partial record WorkspaceEditResult(
     [property: Key(0)] List<DocumentEditResult> DocumentChanges
 );
 
 // ── Formatting Types ─────────────────────────────────────────────
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record RangeFormattingRequest(
+internal sealed partial record RangeFormattingRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int StartLine,
     [property: Key(2)] int StartCharacter,
@@ -239,7 +241,7 @@ internal sealed record RangeFormattingRequest(
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record OnTypeFormattingRequest(
+internal sealed partial record OnTypeFormattingRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int Line,
     [property: Key(2)] int Character
@@ -248,12 +250,12 @@ internal sealed record OnTypeFormattingRequest(
 // ── Semantic Tokens Types ────────────────────────────────────────
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record SemanticTokensResult([property: Key(0)] int[] Data);
+internal sealed partial record SemanticTokensResult([property: Key(0)] int[] Data);
 
 // ── Inlay Hint Types ─────────────────────────────────────────────
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record InlayHintRequest(
+internal sealed partial record InlayHintRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int StartLine,
     [property: Key(2)] int EndLine
@@ -264,7 +266,7 @@ internal sealed record InlayHintRequest(
 /// <param name="Label">The hint's text, such as <c>name:</c> or <c>: int</c>.</param>
 /// <param name="Kind">The hint's kind: 1=Type, 2=Parameter.</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record InlayHintResult(
+internal sealed partial record InlayHintResult(
     [property: Key(0)] int Line,
     [property: Key(1)] int Character,
     [property: Key(2)] string Label,
@@ -274,7 +276,7 @@ internal sealed record InlayHintResult(
 // ── Code Lens Types ──────────────────────────────────────────────
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CodeLensResult(
+internal sealed partial record CodeLensResult(
     [property: Key(0)] int Line,
     [property: Key(1)] int Character,
     [property: Key(2)] string Title
@@ -288,7 +290,7 @@ internal sealed record CodeLensResult(
 /// does in the F# sidecar.
 /// </summary>
 [MessagePackObject(AllowPrivate = true)]
-internal class HierarchyItem
+internal partial class HierarchyItem
 {
     [Key(0)]
     public string Name { get; set; } = "";
@@ -314,7 +316,7 @@ internal class HierarchyItem
 
 /// <summary>One range at which a call appears, inside the item that reports it.</summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CallSiteResult(
+internal sealed partial record CallSiteResult(
     [property: Key(0)] int Line,
     [property: Key(1)] int Character,
     [property: Key(2)] int EndLine,
@@ -326,7 +328,7 @@ internal sealed record CallSiteResult(
 /// then the ranges the call appears at.
 /// </summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed class CallHierarchyCallResult : HierarchyItem
+internal sealed partial class CallHierarchyCallResult : HierarchyItem
 {
     /// <summary>
     /// Every range at which the call appears, per LSP 3.17 `fromRanges`.
@@ -340,7 +342,7 @@ internal sealed class CallHierarchyCallResult : HierarchyItem
 // Implements [RENAME-PREPARE] and [RENAME-APPLY]
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record RenameRequest(
+internal sealed partial record RenameRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] int Line,
     [property: Key(2)] int Character,
@@ -348,7 +350,7 @@ internal sealed record RenameRequest(
 );
 
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record PrepareRenameResult(
+internal sealed partial record PrepareRenameResult(
     [property: Key(0)] bool CanRename,
     [property: Key(1)] int StartLine,
     [property: Key(2)] int StartCharacter,
@@ -365,7 +367,7 @@ internal sealed record PrepareRenameResult(
 /// <param name="AllPaths">Absolute paths of every assembly referenced by the compilation.</param>
 /// <param name="PackagesRoot">NuGet global packages folder used to map assemblies to packages.</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record ReferenceUsageResult(
+internal sealed partial record ReferenceUsageResult(
     [property: Key(0)] string[] UsedPaths,
     [property: Key(1)] string[] AllPaths,
     [property: Key(2)] string PackagesRoot
@@ -380,7 +382,7 @@ internal sealed record ReferenceUsageResult(
 /// <param name="Version">Version to write (ignored for removal / <c>referenceNoVersion</c>).</param>
 /// <param name="ElementKind"><c>reference</c> | <c>referenceNoVersion</c> | <c>version</c>.</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record PackageEditRequest(
+internal sealed partial record PackageEditRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] string PackageId,
     [property: Key(2)] string Version,
@@ -390,7 +392,7 @@ internal sealed record PackageEditRequest(
 /// <param name="Modified">Whether the file was actually changed on disk.</param>
 /// <param name="Message">Human-readable description of what happened.</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record PackageEditResult(
+internal sealed partial record PackageEditResult(
     [property: Key(0)] bool Modified,
     [property: Key(1)] string Message
 )
@@ -418,7 +420,7 @@ internal sealed record PackageEditResult(
 /// <param name="AnchorInclude">Existing Compile include to anchor to (empty for the default position).</param>
 /// <param name="Position"><c>default</c> (before the last Compile item) | <c>before</c> | <c>after</c> the anchor.</param>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record CompileInsertRequest(
+internal sealed partial record CompileInsertRequest(
     [property: Key(0)] string FilePath,
     [property: Key(1)] string Include,
     [property: Key(2)] string AnchorInclude,

@@ -10,7 +10,7 @@ namespace SharpLsp.Sidecar.CSharp;
 /// Implements [SHARPLSP-FEATURES-INTELLIGENCE-SIGNATURE-HELP].
 /// </summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record SignatureInfoResult(
+internal sealed partial record SignatureInfoResult(
     [property: Key(0)] string Label,
     [property: Key(1)] List<string> Parameters
 );
@@ -21,7 +21,7 @@ internal sealed record SignatureInfoResult(
 /// host's <c>SidecarSignatureHelp</c>.
 /// </summary>
 [MessagePackObject(AllowPrivate = true)]
-internal sealed record SignatureHelpResult(
+internal sealed partial record SignatureHelpResult(
     [property: Key(0)] List<SignatureInfoResult> Signatures,
     [property: Key(1)] int ActiveSignature,
     [property: Key(2)] int ActiveParameter

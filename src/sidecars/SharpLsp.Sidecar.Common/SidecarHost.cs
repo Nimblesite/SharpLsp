@@ -172,7 +172,7 @@ public abstract partial class SidecarHost : IAsyncDisposable
             {
                 return ByteResult.Failure("Sidecar notification transport unavailable");
             }
-            var payload = MessagePackSerializer.Serialize(value, cancellationToken: ct);
+            var payload = MessagePackSerializer.Serialize(value);
             await WriteResponseAsync(
                     transport,
                     new Envelope { Method = method, Payload = payload },
@@ -418,14 +418,14 @@ public abstract partial class SidecarHost : IAsyncDisposable
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bounded.CancelAfter(ResponseWriteBudget);
-        var bytes = MessagePackSerializer.Serialize(response, cancellationToken: bounded.Token);
+        var bytes = MessagePackSerializer.Serialize(response);
         await transport.WriteFrameAsync(bytes, bounded.Token).ConfigureAwait(false);
     }
 
     // Ping responder for [SIDECAR-HEALTH-ACTIVITY].
     private static Task<ByteResult> HandlePingAsync(byte[] _, CancellationToken ct)
     {
-        return Task.FromResult(Serialized("pong", ct));
+        return Task.FromResult(Serialized("pong"));
     }
 
     /// <summary>
@@ -435,7 +435,7 @@ public abstract partial class SidecarHost : IAsyncDisposable
     /// </summary>
     private Task<ByteResult> HandleShutdownAsync(byte[] _, CancellationToken ct)
     {
-        var reply = Serialized("ok", ct);
+        var reply = Serialized("ok");
         _stopRequested = !reply.IsError;
         return Task.FromResult(reply);
     }
@@ -444,11 +444,11 @@ public abstract partial class SidecarHost : IAsyncDisposable
     /// A handler's answer, serialized for the wire. A value that cannot be
     /// serialized is that handler's failure, never an exception in the loop.
     /// </summary>
-    protected static ByteResult Serialized<T>(T value, CancellationToken ct)
+    protected static ByteResult Serialized<T>(T value)
     {
         try
         {
-            var bytes = MessagePackSerializer.Serialize(value, cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize(value);
             return new ByteResult.Ok<byte[], string>(bytes);
         }
         catch (Exception ex)

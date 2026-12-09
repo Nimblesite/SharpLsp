@@ -39,14 +39,11 @@ internal sealed partial class CSharpSidecar
     {
         try
         {
-            var request = MessagePackSerializer.Deserialize<TRequest>(
-                payload,
-                cancellationToken: ct
-            );
+            var request = MessagePackSerializer.Deserialize<TRequest>(payload);
             var result = await FileLocks
                 .RetryWhileLockedAsync(() => edit(request), EditLockTimeout, ct)
                 .ConfigureAwait(false);
-            var bytes = MessagePackSerializer.Serialize(result, cancellationToken: ct);
+            var bytes = MessagePackSerializer.Serialize(result);
             return new ByteResult.Ok<byte[], string>(bytes);
         }
         catch (Exception ex)

@@ -18,7 +18,7 @@ buildscript {
 
 plugins {
     id("java")
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     // The 2.x plugin requires Gradle 9.0+, matching the wrapper pin.
     id("org.jetbrains.intellij.platform") version "2.20.1"
     // Line coverage for the Rider plugin, gated by the repo-wide ratchet in

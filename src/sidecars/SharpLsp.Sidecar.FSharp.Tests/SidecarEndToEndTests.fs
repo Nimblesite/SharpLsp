@@ -210,8 +210,7 @@ let createTestProject () =
 /// Deserialize a MessagePack byte[] payload to the target type.
 /// Public so the extra-coverage suite ([FSharpExtraCoverageTests]) can reuse it.
 let deserialize<'T> (payload: byte array) : 'T =
-    let buf : ReadOnlyMemory<byte> = ReadOnlyMemory<byte>(payload)
-    MessagePackSerializer.Deserialize<'T>(buf, MessagePackSerializerOptions.Standard)
+    MessagePackSerializer.Deserialize<'T>(ReadOnlySpan<byte>(payload), MessagePackSerializerOptions.Default)
 
 /// Send an IPC request envelope and return the response.
 let private sendRequest (transport: FramedTransport) id meth payload : Task<Envelope> =

@@ -52,7 +52,7 @@ type FSharpSidecar() as this =
         // Analyzer configuration push from the host ([analyzers] in sharplsp.toml).
         base.Register("analyzers/configure", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             try
-                let req = MessagePackSerializer.Deserialize<AnalyzerConfigRequest>(payload, cancellationToken = ct)
+                let req = MessagePackSerializer.Deserialize<AnalyzerConfigRequest>(payload)
                 analyzerConfig <- FSharpAnalyzers.AnalyzerConfig.Create(req.DeadCode, req.Monorepo)
                 Task.FromResult<ByteResult>(Helpers.serializeOk "ok" ct)
             with ex ->
@@ -60,7 +60,7 @@ type FSharpSidecar() as this =
         base.RegisterWorkspaceOpen(Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
                 try
-                    let path = MessagePackSerializer.Deserialize<string>(payload, cancellationToken = ct)
+                    let path = MessagePackSerializer.Deserialize<string>(payload)
                     // Extended-length (`\\?\`) spellings from canonicalizing
                     // callers break MSBuild-style project resolution —
                     // normalize at the boundary. [GitHub #110]
@@ -85,7 +85,7 @@ type FSharpSidecar() as this =
         base.Register("solution/read", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
                 try
-                    let path = MessagePackSerializer.Deserialize<string>(payload, cancellationToken = ct)
+                    let path = MessagePackSerializer.Deserialize<string>(payload)
                     let! result = SolutionFileReader.ReadAsync(path, ct)
                     if result.IsError then
                         return ByteResult.Failure(result.Match((fun _ -> String.Empty), (fun err -> err)))
@@ -122,7 +122,7 @@ type FSharpSidecar() as this =
         base.Register("textDocument/didChange", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
                 try
-                    let request = MessagePackSerializer.Deserialize<DidChangeRequest>(payload, cancellationToken = ct)
+                    let request = MessagePackSerializer.Deserialize<DidChangeRequest>(payload)
                     FSharpWorkspace.applyDidChange workspace request.FilePath request.NewText
                     let! changed = FSharpDiagnosticQueries.refreshInputs workspace request.FilePath ct
                     let! notified = this.NotifyScopeChangeAsync(changed, ct)
@@ -141,7 +141,7 @@ type FSharpSidecar() as this =
         base.Register("textDocument/didClose", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
                 try
-                    let request = MessagePackSerializer.Deserialize<DidChangeRequest>(payload, cancellationToken = ct)
+                    let request = MessagePackSerializer.Deserialize<DidChangeRequest>(payload)
                     FSharpWorkspace.removeOverlay workspace request.FilePath
                     return Helpers.serializeOk "ok" ct
                 with ex ->
@@ -151,7 +151,7 @@ type FSharpSidecar() as this =
         // The analyzer gate from the host's `[diagnostics] analyzers_enabled`.
         base.Register("diagnostics/configure", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             try
-                let request = MessagePackSerializer.Deserialize<DiagnosticsConfiguration>(payload, cancellationToken = ct)
+                let request = MessagePackSerializer.Deserialize<DiagnosticsConfiguration>(payload)
                 analyzersEnabled <- request.AnalyzersEnabled
                 refreshSupported <- request.RefreshSupported
                 autoRestoreOnOpen <- request.AutoRestoreOnOpen.GetValueOrDefault(true)
@@ -221,7 +221,7 @@ type FSharpSidecar() as this =
         base.Register("textDocument/codeAction", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
                 try
-                    let request = MessagePackSerializer.Deserialize<CodeActionRequest>(payload, cancellationToken = ct)
+                    let request = MessagePackSerializer.Deserialize<CodeActionRequest>(payload)
                     let analyzers = if analyzersEnabled then Some analyzerConfig else None
                     let! actions =
                         FSharpCodeFixes.getCodeActions
@@ -248,7 +248,7 @@ type FSharpSidecar() as this =
         base.Register("codeAction/fixAll", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
                 try
-                    let request = MessagePackSerializer.Deserialize<FixAllRequest>(payload, cancellationToken = ct)
+                    let request = MessagePackSerializer.Deserialize<FixAllRequest>(payload)
                     let analyzers = if analyzersEnabled then Some analyzerConfig else None
 
                     match! FSharpFixAll.fixAll workspace analyzers request.FilePath request.FixKey request.Scope ct with
@@ -272,7 +272,7 @@ type FSharpSidecar() as this =
         // Code action resolve
         base.Register("codeAction/resolve", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             try
-                let request = MessagePackSerializer.Deserialize<CodeActionResolveRequest>(payload, cancellationToken = ct)
+                let request = MessagePackSerializer.Deserialize<CodeActionResolveRequest>(payload)
                 match FSharpCodeFixes.resolveCodeAction codeFixState request.Id with
                 | Some edit -> Task.FromResult<ByteResult>(Helpers.serializeOk (toWorkspaceEditResult edit.DocumentChanges) ct)
                 | None ->
@@ -300,7 +300,7 @@ type FSharpSidecar() as this =
         base.Register("textDocument/formattingPreview", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
                 try
-                    let request = MessagePackSerializer.Deserialize<PositionRequest>(payload, cancellationToken = ct)
+                    let request = MessagePackSerializer.Deserialize<PositionRequest>(payload)
                     let! preview = FSharpFeatures.formatPreview workspace request.FilePath
                     match preview with
                     | Some result ->
@@ -353,7 +353,7 @@ type FSharpSidecar() as this =
         // use. [DEFINITION-CROSSLANG-IDENTITY] [REFERENCES-CROSS-LANGUAGE]
         // Live C# text, so definition lands where the editor shows the declaration. [DEFINITION-CROSSLANG]
         base.Register("workspace/csharpBuffers", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
-            let request = MessagePackSerializer.Deserialize<CSharpBuffersRequest>(payload, cancellationToken = ct)
+            let request = MessagePackSerializer.Deserialize<CSharpBuffersRequest>(payload)
             workspace.CSharpBuffers.Clear()
             for buffer in request.Buffers do
                 workspace.CSharpBuffers[buffer.FilePath] <- buffer.NewText

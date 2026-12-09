@@ -28,7 +28,7 @@ public sealed class LoadProgressEndToEndTests
             Register("announce", (_, ct) =>
             {
                 _announces = true;
-                return Task.FromResult(Serialized("ok", ct));
+                return Task.FromResult(Serialized("ok"));
             });
             RegisterWorkspaceOpen(LoadAsync, () => _announces);
         }
