@@ -4,8 +4,8 @@
  * blocking the tree or editor UI. Implements [PERF-PROGRESSIVE-LOAD] and
  * [SE-LOADING-FEEDBACK].
  */
-import { Disposable, type Progress, window } from 'vscode';
-import { VIEW_SOLUTION_EXPLORER } from './constants.js';
+import { Disposable } from 'vscode';
+import { closeLoadProgress, presentLoadProgress } from './load-progress-bar-state.js';
 import type * as Model from './load-progress-model.generated.js';
 import { fileNameOf, fileStemOf, hasExtension, normalizePath, samePath } from './paths';
 import { effect, type Signal } from './signals.js';
@@ -243,111 +243,23 @@ export function wireLoadProgressBar(
   pendingSignal?: Signal<ReadonlySet<LoadProgressLanguage>>,
   solutionSignal?: Signal<string | undefined>,
 ): Disposable {
-  let activeBar: ActiveProgressBar | undefined;
-  let progressState: ProgressBarTrack = { percent: 0, determinate: false };
-  const finish = (): void => {
-    progressState = { percent: 0, determinate: false };
-    if (activeBar === undefined) return;
-    const closing = activeBar;
-    activeBar = undefined;
-    closing.closed = true;
-    closing.resolve();
-  };
-  const reportCurrent = (bar: ActiveProgressBar, summary: LoadProgressSummary): void => {
-    progressState = reportProgressBar(bar, summary, progressState);
-  };
+  const owner = Symbol();
   const disposeEffect = effect(() => {
-    const summary = summarizeLoadProgress(
-      phaseSignal.value,
-      progressSignal.value,
-      pendingSignal?.value,
-      solutionSignal?.value,
-    );
-    if (summary === undefined) {
-      finish();
-      return;
-    }
-    if (activeBar === undefined) {
-      progressState = { percent: 0, determinate: false };
-      startProgressBar(
-        (bar) => {
-          activeBar = bar;
-        },
-        (bar) => {
-          const current = summarizeLoadProgress(
-            phaseSignal.peek(),
-            progressSignal.peek(),
-            pendingSignal?.peek(),
-            solutionSignal?.peek(),
-          );
-          if (current !== undefined) reportCurrent(bar, current);
-        },
-      );
-      return;
-    }
-    reportCurrent(activeBar, summary);
+    const phase = phaseSignal.value;
+    const progress = progressSignal.value;
+    const solution = solutionSignal?.value;
+    const summary = summarizeLoadProgress(phase, progress, pendingSignal?.value, solution);
+    const target =
+      phase.kind === 'loading' ? phase.solutionPath : (progress?.solutionPath ?? solution);
+    presentLoadProgress(owner, phase.kind === 'discovering' ? undefined : target, summary);
   });
   return new Disposable(() => {
     disposeEffect();
-    finish();
+    closeLoadProgress(owner);
   });
 }
 
 // ── Internal helpers ─────────────────────────────────────────────
-
-interface ActiveProgressBar {
-  reporter?: Progress<{ message?: string; increment?: number }>;
-  closed: boolean;
-  readonly resolve: () => void;
-}
-
-interface ProgressBarTrack {
-  readonly percent: number;
-  readonly determinate: boolean;
-}
-
-function startProgressBar(
-  onCreated: (bar: ActiveProgressBar) => void,
-  onReady: (bar: ActiveProgressBar) => void,
-): void {
-  let resolveBar = (): void => {
-    // Assigned synchronously inside the Promise executor below.
-  };
-  const done = new Promise<void>((resolve) => {
-    resolveBar = resolve;
-  });
-  const bar: ActiveProgressBar = { closed: false, resolve: resolveBar };
-  // Publish handle BEFORE calling withProgress: native VS Code invokes the task
-  // callback synchronously before withProgress returns.
-  onCreated(bar);
-  void window.withProgress({ location: { viewId: VIEW_SOLUTION_EXPLORER } }, async (progress) => {
-    if (bar.closed) return;
-    bar.reporter = progress;
-    onReady(bar);
-    await done;
-  });
-}
-
-function reportProgressBar(
-  bar: ActiveProgressBar,
-  summary: LoadProgressSummary,
-  previous: ProgressBarTrack,
-): ProgressBarTrack {
-  if (bar.reporter === undefined) return previous;
-  const determinate = previous.determinate || summary.percent !== undefined;
-  const nextPercent =
-    summary.percent !== undefined && summary.percent > previous.percent
-      ? summary.percent
-      : previous.percent;
-  const delta = nextPercent - previous.percent;
-  // Once determinate, VS Code's withCompositeProgress switches back to infinite
-  // if `increment` is omitted; always pass `increment: delta` (including 0).
-  bar.reporter.report({
-    message: summary.text,
-    ...(determinate ? { increment: delta } : {}),
-  });
-  return { percent: nextPercent, determinate };
-}
 
 function toLanguageState(
   event: LoadProgressNotification,

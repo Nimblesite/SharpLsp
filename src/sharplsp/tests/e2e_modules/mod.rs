@@ -281,8 +281,7 @@ impl LspClient {
         serde_json::from_slice(&body).unwrap()
     }
 
-    /// Send a request and return the response, skipping any
-    /// server-initiated notifications (e.g. `publishDiagnostics`).
+    /// Send a request and wait for its response through server-originated messages.
     pub fn request(&mut self, method: &str, params: Value) -> Value {
         let id = next_id();
         self.send(&with_member(
@@ -292,8 +291,7 @@ impl LspClient {
         ));
         loop {
             let msg = self.recv();
-            // Notifications have no "id" field — skip them.
-            if msg.get("id").is_some() {
+            if msg.get("method").is_none() && msg["id"].as_i64() == Some(i64::from(id)) {
                 return msg;
             }
         }

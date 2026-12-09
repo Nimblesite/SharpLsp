@@ -66,6 +66,18 @@ theorem current_callbacks_can_write {Solution : Type} (state : State Solution) (
     (step state (.fail state.generation)).loading = false := by
   simp [step]
 
+/-- A configuration reply may start a pick only while its captured selection is current. -/
+def startConfigured {Solution : Type} (state : State Solution) (token : Nat) : State Solution :=
+  if token = state.generation then
+    { state with generation := state.generation + 1, loading := true }
+  else state
+
+theorem supersededConfigurationCannotStartAnotherPick {Solution : Type} (state : State Solution)
+    (events : List (Event Solution)) (token : Nat) (expired : token < state.generation) :
+    startConfigured (run state events) token = run state events := by
+  have stale := Nat.ne_of_lt (Nat.lt_of_lt_of_le expired (run_preserves_generation_order state events))
+  simp [startConfigured, stale]
+
 end SharpLsp.SolutionSelection
 
 namespace SharpLsp.ProjectRequestIdentity

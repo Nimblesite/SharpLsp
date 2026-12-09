@@ -116,4 +116,24 @@ theorem prune_bounds_progress_projects {K : Type} [DecidableEq K]
   have hDec : decide (k ∈ valid) = true := (List.mem_filter.mp hMem).2
   exact of_decide_eq_true hDec
 
+/-- Each native bar has a fresh reporter identity and its own percent. -/
+structure NativeBar where
+  token : Nat
+  percent : Nat
+
+def replaceBar (old : NativeBar) : NativeBar :=
+  ⟨old.token + 1, 0⟩
+
+def updateBar (bar : NativeBar) (token percent : Nat) : NativeBar :=
+  if token = bar.token then { bar with percent := max bar.percent percent } else bar
+
+theorem switchingResetsPercentAndRetiresThePreviousReporter (old : NativeBar) (percent : Nat) :
+    (replaceBar old).percent = 0 ∧
+    updateBar (replaceBar old) old.token percent = replaceBar old := by
+  simp [replaceBar, updateBar]
+
+theorem updatesAreMonotonicWithinOneBar (bar : NativeBar) (percent : Nat) :
+    bar.percent ≤ (updateBar bar bar.token percent).percent := by
+  simpa [updateBar] using Nat.le_max_left bar.percent percent
+
 end SharpLsp.ProgressiveExplorer

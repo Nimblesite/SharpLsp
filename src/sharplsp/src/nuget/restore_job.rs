@@ -46,15 +46,16 @@ pub(super) fn spawn_restore(
     let refresh_handle = handle.clone();
     send_restore_progress(&sender, &target_id, types::RestorePhase::Started, None);
     drop(handle.spawn(async move {
-        send_restore_progress(
-            &sender,
-            &target_id,
-            types::RestorePhase::Restoring,
-            Some(format!("Restoring {}", modified_files.join(", "))),
-        );
         let (phase, message) = match (target_dir, lane) {
             (Some(dir), Ok(lane)) => {
+                let _package_restore = lanes::WORKSPACE_RESTORES.write().await;
                 let _restoring = lane.lock().await;
+                send_restore_progress(
+                    &sender,
+                    &target_id,
+                    types::RestorePhase::Restoring,
+                    Some(format!("Restoring {}", modified_files.join(", "))),
+                );
                 let outcome = run_restore(&dir, &target_id).await;
                 if matches!(outcome.0, types::RestorePhase::Succeeded) {
                     super::vulnerability::invalidate_restored(&project);
