@@ -256,6 +256,7 @@
         "progressive-solution-load.test.js",
         "progressive-solution-load-e2e.test.js",
         "progressive-explorer-invariants.test.js",
+        "load-progress-switch.test.js",
         "lazy-explorer-symbols.test.js",
         "csharp-reference-import.test.js",
         "context-menus.test.js",
