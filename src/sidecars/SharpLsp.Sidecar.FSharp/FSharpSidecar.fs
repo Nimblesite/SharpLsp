@@ -209,7 +209,7 @@ type FSharpSidecar() as this =
             FSharpFeatures.formatRange workspace request.FilePath request.StartLine request.StartCharacter request.EndLine request.EndCharacter) Helpers.serializeOk)
 
         // Semantic tokens
-        base.Register("textDocument/semanticTokens/full", Helpers.handle (fun (request: PositionRequest) ->
+        base.Register("textDocument/semanticTokens/full", Helpers.handle (fun (request: FileRequest) ->
             FSharpFeatures.getSemanticTokens workspace request.FilePath) (fun data ct -> Helpers.serializeOk { Data = data } ct))
 
         // Semantic tokens range

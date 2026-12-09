@@ -1,4 +1,5 @@
 using MessagePack;
+using SharpLsp.Sidecar.Common.Messages;
 using ByteResult = Outcome.Result<byte[], string>;
 
 namespace SharpLsp.Sidecar.CSharp;
@@ -8,14 +9,14 @@ internal sealed partial class CSharpSidecar
     // Implements [RAZOR-ARCHITECTURE-ROUTING].
     private Task<ByteResult> HandleDocumentSymbolAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(payload, (PositionRequest request) =>
+        return HandleRequestAsync(payload, (FileRequest request) =>
             _workspace.GetDocumentSymbolsAsync(request.FilePath, ct)
         );
     }
 
     private Task<ByteResult> HandleFoldingRangeAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(payload, (PositionRequest request) =>
+        return HandleRequestAsync(payload, (FileRequest request) =>
             _workspace.GetFoldingRangesAsync(request.FilePath, ct)
         );
     }

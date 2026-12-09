@@ -484,7 +484,7 @@ type SidecarOverlayTests(fixture: SidecarFixture) =
                 Assert.Null(dc.Error)
                 let! r = fixture.Send("textDocument/formatting", posPayload path 0 0)
                 Assert.Null(r.Error)
-                let edits = deserialize<FormatEditWire array>(r.Payload)
+                let edits = deserialize<FSharpFeatures.FormatEditWire array>(r.Payload)
                 Assert.Single(edits) |> ignore
                 Assert.Contains("let bufferOnly = 2", edits[0].NewText)
                 Assert.DoesNotContain("diskOnly", edits[0].NewText)

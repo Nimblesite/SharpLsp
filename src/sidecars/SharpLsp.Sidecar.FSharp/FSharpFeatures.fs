@@ -4,6 +4,7 @@ module SharpLsp.Sidecar.FSharp.FSharpFeatures
 open System
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Symbols
+open MessagePack
 open Serilog
 
 // ── Formatting via Fantomas ─────────────────────────────────────
@@ -12,6 +13,16 @@ open Serilog
 // these functions. Sources are read through the workspace overlay so edits
 // are computed from the live buffer, never stale disk text.
 // [HOVER-FSHARP-OVERLAY]
+
+/// The named-key edit returned by the internal Fantomas formatting methods.
+[<MessagePackObject>]
+[<NoComparison; NoEquality>]
+type FormatEditWire =
+    { [<Key("StartLine")>] StartLine: int
+      [<Key("StartCharacter")>] StartCharacter: int
+      [<Key("EndLine")>] EndLine: int
+      [<Key("EndCharacter")>] EndCharacter: int
+      [<Key("NewText")>] NewText: string }
 
 /// Fantomas defaults to the environment's newline (CRLF on Windows), but a
 /// formatter must preserve the document's own line endings — an LF file must
@@ -40,11 +51,11 @@ let formatDocument (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: stri
                 let lastLine = max 0 (lines.Length - 1)
                 let lastChar = if lines.Length > 0 then lines[lastLine].Length else 0
                 return
-                    [| {| StartLine = 0
-                          StartCharacter = 0
-                          EndLine = lastLine
-                          EndCharacter = lastChar
-                          NewText = result |} |]
+                    [| { FormatEditWire.StartLine = 0
+                         StartCharacter = 0
+                         EndLine = lastLine
+                         EndCharacter = lastChar
+                         NewText = result } |]
         with ex ->
             Log.Debug(ex, "[F# Format] failed")
             return [||]
@@ -74,11 +85,11 @@ let formatRange
                 return [||]
             else
                 return
-                    [| {| StartLine = startLine
-                          StartCharacter = 0
-                          EndLine = endLine
-                          EndCharacter = if endLine < lines.Length then lines[endLine].Length else 0
-                          NewText = result |} |]
+                    [| { FormatEditWire.StartLine = startLine
+                         StartCharacter = 0
+                         EndLine = endLine
+                         EndCharacter = if endLine < lines.Length then lines[endLine].Length else 0
+                         NewText = result } |]
         with ex ->
             Log.Debug(ex, "[F# FormatRange] failed")
             return [||]

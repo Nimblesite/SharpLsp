@@ -1,3 +1,4 @@
+using SharpLsp.Sidecar.Common.Messages;
 using ByteResult = Outcome.Result<byte[], string>;
 
 namespace SharpLsp.Sidecar.CSharp;
@@ -9,7 +10,7 @@ internal sealed partial class CSharpSidecar
 {
     private Task<ByteResult> HandleCodeLensAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(payload, (PositionRequest request) =>
+        return HandleRequestAsync(payload, (FileRequest request) =>
             _workspace.GetCodeLensesAsync(request.FilePath, ct)
         );
     }
@@ -44,7 +45,7 @@ internal sealed partial class CSharpSidecar
 
     private Task<ByteResult> HandleSemanticTokensFullAsync(byte[] payload, CancellationToken ct)
     {
-        return HandleRequestAsync(payload, (PositionRequest request) =>
+        return HandleRequestAsync(payload, (FileRequest request) =>
             _workspace.GetSemanticTokensFullAsync(request.FilePath, ct)
         );
     }

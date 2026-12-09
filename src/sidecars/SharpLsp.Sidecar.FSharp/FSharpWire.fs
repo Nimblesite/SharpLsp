@@ -119,10 +119,6 @@ type ReferenceUsageResult =
 
 [<MessagePackObject(AllowPrivate = true)>]
 [<NoComparison; NoEquality>]
-type FileRequest = { [<Key(0)>] FilePath: string }
-
-[<MessagePackObject(AllowPrivate = true)>]
-[<NoComparison; NoEquality>]
 type CodeLensItemResult =
     { [<Key(0)>] Line: int
       [<Key(1)>] Character: int
@@ -405,7 +401,7 @@ module internal Helpers =
     let toCompletionItem (entry: FSharpCompletion.CompletionEntry) : CompletionItemResult =
         { Label = entry.Label
           Kind = entry.Kind
-          Detail = (match entry.Detail with Some value -> value | None -> Unchecked.defaultof<string>)
+          Detail = Option.toObj entry.Detail
           InsertText = entry.InsertText
           Index = entry.Index
           TextEdit =

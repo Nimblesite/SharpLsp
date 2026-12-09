@@ -14,20 +14,6 @@ open SharpLsp.Sidecar.Common.Messages
 open SharpLsp.Sidecar.FSharp
 open SharpLsp.Sidecar.Common
 
-// ── Wire mirrors for handler responses built from anonymous records ──
-// The sidecar serializes anonymous records (formatting edits, inlay hints) as
-// MessagePack maps keyed by field name. These string-keyed mirrors deserialize
-// them by name.
-
-[<MessagePackObject>]
-[<NoComparison; NoEquality>]
-type FormatEditWire =
-    { [<Key("StartLine")>] StartLine: int
-      [<Key("StartCharacter")>] StartCharacter: int
-      [<Key("EndLine")>] EndLine: int
-      [<Key("EndCharacter")>] EndCharacter: int
-      [<Key("NewText")>] NewText: string }
-
 // Inlay hints are now serialized as a POSITIONAL MessagePack record (keyed
 // 0..3) so the Rust host's `SidecarInlayHint` ([line, character, label, kind])
 // can deserialize them. Mirror that layout here.
@@ -229,6 +215,9 @@ let private sendRequest (transport: FramedTransport) id meth payload : Task<Enve
 let posPayload file line char =
     MessagePackSerializer.Serialize(
         { PositionRequest.FilePath = file; Line = line; Character = char })
+
+/// Match the host's one-element document request independently of the DTO.
+let private filePayload (file: string) = MessagePackSerializer.Serialize([| file |])
 
 /// Serialize an `analyzers/configure` request payload.
 let analyzerConfigPayload deadCode monorepo =
@@ -812,10 +801,11 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
 
     [<Fact>]
     member _.``semantic tokens full returns data``() = task {
-        let! r = fixture.Send("textDocument/semanticTokens/full", posPayload fixture.Src 0 0)
+        let! r = fixture.Send("textDocument/semanticTokens/full", filePayload fixture.Src)
         Assert.Null(r.Error)
         let tokens = deserialize<SemanticTokensResult>(r.Payload)
         Assert.NotEmpty(tokens.Data)
+        Assert.Equal(0, tokens.Data.Length % 5)
     }
 
     // ── Inlay Hints ────────────────────────────────────────────
@@ -858,7 +848,7 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
         // either way the handler must serialize a (possibly empty) edit array.
         let! r = fixture.Send("textDocument/formatting", posPayload fixture.Src 0 0)
         Assert.Null(r.Error)
-        let edits = deserialize<FormatEditWire array>(r.Payload)
+        let edits = deserialize<FSharpFeatures.FormatEditWire array>(r.Payload)
         Assert.NotNull(edits)
     }
 
@@ -871,7 +861,7 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
         try
             let! r = fixture.Send("textDocument/formatting", posPayload bad 0 0)
             Assert.Null(r.Error)
-            let edits = deserialize<FormatEditWire array>(r.Payload)
+            let edits = deserialize<FSharpFeatures.FormatEditWire array>(r.Payload)
             Assert.Single(edits) |> ignore
             Assert.Equal(0, edits[0].StartLine)
             Assert.Equal(0, edits[0].StartCharacter)
@@ -892,7 +882,7 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
                       EndLine = 1; EndCharacter = 16 })
             let! r = fixture.Send("textDocument/rangeFormatting", payload)
             Assert.Null(r.Error)
-            let edits = deserialize<FormatEditWire array>(r.Payload)
+            let edits = deserialize<FSharpFeatures.FormatEditWire array>(r.Payload)
             Assert.NotNull(edits)
             for e in edits do
                 Assert.Equal(1, e.StartLine)
@@ -917,7 +907,8 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
         // Token data is a flat array of 5-int groups.
         Assert.Equal(0, ranged.Data.Length % 5)
         // Full document has at least as many tokens as the restricted range.
-        let! full = fixture.Send("textDocument/semanticTokens/full", posPayload fixture.Src 0 0)
+        let! full = fixture.Send("textDocument/semanticTokens/full", filePayload fixture.Src)
+        Assert.Null(full.Error)
         let fullTokens = deserialize<SemanticTokensResult>(full.Payload)
         Assert.True(ranged.Data.Length <= fullTokens.Data.Length)
     }
@@ -1041,7 +1032,9 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
         Assert.Null(r.Error)
         let items = deserialize<CompletionItemResult array>(r.Payload)
         Assert.NotEmpty(items)
-        Assert.Contains(items, fun i -> i.Label = "Greet")
+        let memberItem = Assert.Single(items, fun i -> i.Label = "Greet")
+        Assert.Null(memberItem.Detail)
+        Assert.Equal("Greet", memberItem.InsertText)
     }
 
     [<Fact>]
@@ -1135,8 +1128,7 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
 
     [<Fact>]
     member _.``code lens reports reference counts``() = task {
-        let payload = MessagePackSerializer.Serialize({ FileRequest.FilePath = fixture.Src })
-        let! r = fixture.Send("textDocument/codeLens", payload)
+        let! r = fixture.Send("textDocument/codeLens", filePayload fixture.Src)
         Assert.Null(r.Error)
         let lenses = deserialize<CodeLensItemResult array>(r.Payload)
         Assert.NotEmpty(lenses)
@@ -1181,10 +1173,15 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
             Assert.Null(rr.Error)
             return deserialize<CompletionResolveResultWire>(rr.Payload)
         }
-        let unopened = items |> Array.find (fun item -> not (String.IsNullOrEmpty item.Detail) && item.Detail.StartsWith "(open ")
-        let! opened = resolve unopened.Index
+        let unopenedIndex, detail =
+            items |> Array.pick (fun item ->
+                match item.Detail with
+                | Null -> None
+                | NonNull detail when detail.StartsWith "(open " -> Some (item.Index, detail)
+                | NonNull _ -> None)
+        let! opened = resolve unopenedIndex
         let edit = Assert.Single(opened.AdditionalEdits)
-        Assert.Equal($"open {unopened.Detail.Substring(6).TrimEnd(')')}\n", edit.NewText)
+        Assert.Equal($"open {detail.Substring(6).TrimEnd(')')}\n", edit.NewText)
 
         let! inScope = resolve (items |> Array.find (fun item -> item.Label = "add")).Index
         Assert.Empty(inScope.AdditionalEdits)
@@ -1194,8 +1191,7 @@ type SidecarEndToEndTests(fixture: SidecarFixture) =
 
     [<Fact>]
     member _.``document symbols list types and nested members``() = task {
-        let payload = MessagePackSerializer.Serialize({ FileRequest.FilePath = fixture.Src })
-        let! r = fixture.Send("textDocument/documentSymbol", payload)
+        let! r = fixture.Send("textDocument/documentSymbol", filePayload fixture.Src)
         Assert.Null(r.Error)
         let symbols = deserialize<DocumentSymbolResult array>(r.Payload)
         Assert.NotEmpty(symbols)
