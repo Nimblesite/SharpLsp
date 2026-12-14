@@ -116,4 +116,54 @@ theorem wrongPongIdDisconnects (idleMs intervalMs activeId : Nat)
       .disconnected := by
   simp [probeStep, isIdle, afterExchange, mismatch]
 
+-- ── #692: Sidecar preemption strict partial order (livelock-freedom) ──
+
+inductive MethodClass where
+  | interactive
+  | passiveTextDoc
+  | docDiagnostics
+  | projectDiagnostics
+  | codeLens
+  | warmUp
+  | readAhead
+  | polling
+  | workspaceIndependent
+  | otherWorkspace
+  deriving DecidableEq
+
+/-- Exact decision model of `preemption::preempts` in
+    `src/sharplsp/src/sidecar/manager/preemption.rs` (#504, #513, #681, #692). -/
+def methodPreempts (incoming background : MethodClass) : Bool :=
+  let speculative := incoming = .warmUp || incoming = .readAhead || incoming = .polling
+  match background with
+  | .warmUp => !speculative
+  | .readAhead => !speculative && incoming != .workspaceIndependent
+  | .docDiagnostics | .projectDiagnostics => incoming = .interactive
+  | .codeLens =>
+      incoming = .docDiagnostics || incoming = .interactive || incoming = .passiveTextDoc
+  | _ => false
+
+theorem preemptsIrreflexive (m : MethodClass) : methodPreempts m m = false := by
+  cases m <;> rfl
+
+theorem preemptsAsymmetric (a b : MethodClass) :
+    methodPreempts a b = true → methodPreempts b a = false := by
+  cases a <;> cases b <;> decide
+
+theorem docDiagnosticsPreemptsCodeLens :
+    methodPreempts .docDiagnostics .codeLens = true := by
+  rfl
+
+theorem codeLensNeverPreemptsDocDiagnostics :
+    methodPreempts .codeLens .docDiagnostics = false := by
+  rfl
+
+theorem projectDiagnosticsNeverPreemptsCodeLens :
+    methodPreempts .projectDiagnostics .codeLens = false := by
+  rfl
+
+theorem pollingNeverPreemptsAnything (b : MethodClass) :
+    methodPreempts .polling b = false := by
+  cases b <;> rfl
+
 end SharpLsp.SidecarProtocol

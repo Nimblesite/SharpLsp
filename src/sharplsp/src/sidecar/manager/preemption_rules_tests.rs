@@ -52,3 +52,23 @@ fn the_read_ahead_never_preempts_other_background_work() {
     assert!(preempts("textDocument/hover", "textDocument/codeLens"));
     assert!(preempts("textDocument/hover", "workspace/diagnostics"));
 }
+
+/// Open-document diagnostics (`workspace/diagnostics`) must preempt background
+/// code lenses so a re-requested lens never stalls post-edit squiggles, while
+/// code lenses and background project scans never preempt each other or
+/// document diagnostics (strict asymmetry, zero livelock). (#692)
+#[test]
+fn document_diagnostics_preempt_code_lens_without_mutual_preemption() {
+    assert!(preempts("workspace/diagnostics", "textDocument/codeLens"));
+    assert!(!preempts("textDocument/codeLens", "workspace/diagnostics"));
+    assert!(!preempts(
+        "workspace/diagnostics/project",
+        "textDocument/codeLens"
+    ));
+    assert!(!preempts(
+        "textDocument/codeLens",
+        "workspace/diagnostics/project"
+    ));
+    assert!(!preempts("workspace/diagnostics", "workspace/diagnostics"));
+    assert!(!preempts("textDocument/codeLens", "textDocument/codeLens"));
+}
