@@ -201,16 +201,13 @@ public sealed class NativePathsFrameworkTests : IDisposable
 
         Assert.NotNull(source);
         Assert.Equal(source, MetadataDecompiler.DecompileTypeToFile(implementation, type, type));
-        var declaration = MetadataDecompiler.FindDeclaration(
+        var declaration = DecompiledDeclaration.FindInFile(
             source,
-            "JsonSerializer",
-            " JsonSerializer"
+            new DecompiledSymbol(DecompiledSymbolKind.NamedType, "JsonSerializer", null, [])
         );
-        Assert.True(declaration.Line > 0, $"declared on line {declaration.Line}");
-        Assert.Contains(
-            "class JsonSerializer",
-            File.ReadLines(source).ElementAt(declaration.Line),
-            StringComparison.Ordinal
-        );
+        Assert.True(declaration.StartLine > 0, $"declared on line {declaration.StartLine}");
+        var line = File.ReadLines(source).ElementAt(declaration.StartLine);
+        Assert.Contains("class JsonSerializer", line, StringComparison.Ordinal);
+        Assert.Equal("JsonSerializer", line[declaration.StartCharacter..declaration.EndCharacter]);
     }
 }

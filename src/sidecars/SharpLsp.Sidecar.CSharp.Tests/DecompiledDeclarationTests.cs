@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
+using DecompiledDeclaration = SharpLsp.Sidecar.CSharp.Workspace.DecompiledDeclaration;
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
@@ -111,6 +112,30 @@ public sealed class DecompiledDeclarationTests
         var absent = DecompiledDeclaration.Find("class Other { void WriteLine() { } }", writeLine);
         Assert.Equal(default, absent);
         Assert.Equal(default, DecompiledDeclaration.Find(string.Empty, writeLine));
+    }
+
+    [Fact]
+    public void An_event_is_told_from_a_field_of_its_name_however_it_is_written()
+    {
+        var cancel = SymbolOf("E:System.Console.CancelKeyPress");
+        const string Field = "    int CancelKeyPress;\n";
+        const string Property = "    int CancelKeyPress { get; }\n";
+
+        // Written as a field-like event, then with its own accessors.
+        var fieldLike = Field + Property + "    event System.EventHandler CancelKeyPress;\n";
+        var custom = Field + Property + "    event System.EventHandler CancelKeyPress { add { } remove { } }\n";
+        Assert.Equal(2, LineOf(fieldLike, cancel));
+        Assert.Equal(2, LineOf(custom, cancel));
+        Assert.Equal(Find(fieldLike, cancel), Find(custom, cancel));
+        Assert.Equal(14, Find(custom, cancel).End.Character - Find(custom, cancel).Start.Character);
+
+        // Only things of other kinds carry the name: the event's type is the landing.
+        Assert.Equal(new LinePosition(0, 6), Find(Field + Property, cancel).Start);
+
+        // A type that is not written in the source lands at the start of the file.
+        var console = SymbolOf("T:System.Console");
+        Assert.Equal(new LinePosition(0, 6), Find(Field, console).Start);
+        Assert.Equal(default, DecompiledDeclaration.Find("class Other { int Console; }", console));
     }
 
     /// <summary>Where <paramref name="symbol"/> lands in a <c>Console</c> class holding <paramref name="members"/>.</summary>

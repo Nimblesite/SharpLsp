@@ -7,13 +7,9 @@ using Serilog;
 
 namespace SharpLsp.Sidecar.Common;
 
-/// <summary>Position of a declaration within a decompiled source file (0-based).</summary>
-public sealed record DecompiledPosition(int Line, int Character);
-
 /// <summary>
-/// Decompiles metadata types to navigable source and locates declarations within
-/// the result. Shared by the C# and F# sidecars so metadata-as-source
-/// navigation — into the BCL, NuGet dependencies, and the *other language's*
+/// Decompiles metadata types to navigable source. Shared by the C# and F# sidecars so
+/// metadata-as-source navigation — into the BCL, NuGet dependencies, and the *other language's*
 /// compiled assemblies (cross-language go-to-definition) — is implemented once.
 /// Implements [DEFINITION-CROSSLANG].
 /// <para>
@@ -169,58 +165,5 @@ public static class MetadataDecompiler
         {
             Log.Debug("[MetadataDecompiler] {FilePath} was published by another process", target);
         }
-    }
-
-    /// <summary>
-    /// Locate a declaration in a decompiled file: search <paramref name="pattern"/>
-    /// first (when supplied), then the plain <paramref name="name"/> (backtick arity
-    /// suffix stripped). Falls back to line 0, column 0 when nothing matches so the
-    /// caller still navigates to the file.
-    /// </summary>
-    public static DecompiledPosition FindDeclaration(string filePath, string name, string? pattern)
-    {
-        try
-        {
-            var lines = File.ReadAllLines(filePath);
-            var plainName = name.Split('`')[0];
-            return SearchLines(lines, pattern, plainName) ?? new DecompiledPosition(0, 0);
-        }
-        catch (Exception ex)
-        {
-            Log.Debug(ex, "[MetadataDecompiler] FindDeclaration failed in {File}", filePath);
-            return new DecompiledPosition(0, 0);
-        }
-    }
-
-    private static DecompiledPosition? SearchLines(
-        string[] lines,
-        string? pattern,
-        string plainName
-    )
-    {
-        if (pattern is not null)
-        {
-            var byPattern = SearchLines(lines, pattern, columnOffset: 1);
-            if (byPattern is not null)
-            {
-                return byPattern;
-            }
-        }
-
-        return SearchLines(lines, plainName, columnOffset: 0);
-    }
-
-    private static DecompiledPosition? SearchLines(string[] lines, string term, int columnOffset)
-    {
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var column = lines[i].IndexOf(term, StringComparison.Ordinal);
-            if (column >= 0)
-            {
-                return new DecompiledPosition(i, column + columnOffset);
-            }
-        }
-
-        return null;
     }
 }

@@ -32,6 +32,8 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- Shared AST-based decompiled declaration lookup ([DEFINITION-METADATA-DECLARATION], #714). -->
+        <PackageReference Update="Microsoft.CodeAnalysis.CSharp" PrivateAssets="none" />
         <PackageReference Include="ICSharpCode.Decompiler" Version="11.2.0.10050" />
         <PackageReference Include="MessagePack" Version="4.0.0" />
         <PackageReference Include="Microsoft.VisualStudio.SolutionPersistence" Version="1.0.52" />

@@ -50,6 +50,27 @@ let ``an FSharp.Core function's definition is decompiled source that exists, not
     Assert.EndsWith(".cs", location.FilePath)
 }
 
+/// A constructor, a type, a property and a method each land on their declared
+/// name: the range covers the name and nothing else, on the line that declares it
+/// ([DEFINITION-METADATA-DECLARATION], GitHub #391, #714).
+[<Theory>]
+[<InlineData("module M\nlet built = System.Text.StringBuilder(16)\n", "StringBuilder", "public StringBuilder(int capacity)")>]
+[<InlineData("module M\nlet started: System.DateTime = System.DateTime.UtcNow\n", "DateTime", "struct DateTime")>]
+[<InlineData("module M\nlet now = System.DateTime.UtcNow\n", "UtcNow", "DateTime UtcNow")>]
+[<InlineData("module M\nlet text = System.String.Concat(\"a\", \"b\")\n", "Concat", "Concat(string")>]
+[<InlineData("module M\nlet printed = System.Console.WriteLine(\"hi\")\n", "WriteLine", "WriteLine(string")>]
+let ``an imported symbol's definition range is its declared name and matching overload`` (src: string, name: string, written: string) = task {
+    let! (definition, _) = definitionOf src 1 name
+
+    Assert.True(definition.IsSome, $"{name} must navigate somewhere")
+    let location = definition.Value
+    let line = (File.ReadAllLines location.FilePath)[location.Line]
+    Assert.Contains(written, line)
+    Assert.Equal(name, line.Substring(location.Character, location.EndCharacter - location.Character))
+    Assert.Equal(location.Line, location.EndLine)
+    Assert.True(location.Line > 0, $"{name} is declared on line {location.Line}")
+}
+
 [<Fact>]
 let ``a symbol declared in the project's own source still lands in that source`` () = task {
     let! (definition, sourceFile) =

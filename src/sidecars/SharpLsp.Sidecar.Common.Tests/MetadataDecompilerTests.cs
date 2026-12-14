@@ -194,24 +194,38 @@ public sealed class MetadataDecompilerTests
     }
 
     [Fact]
-    public void FindDeclaration_matches_pattern_then_name_then_falls_back_to_origin()
+    public void DecompiledDeclaration_locates_symbols_by_syntax_tree_and_falls_back_to_origin()
     {
         var file = NativePaths.Temp($"decompiled-{Guid.NewGuid():N}.cs");
-        File.WriteAllText(file, "namespace N;\npublic class Widget\n{\n    public int Value;\n}\n");
+        File.WriteAllText(
+            file,
+            "namespace N;\npublic class Widget\n{\n    public int Value;\n    public void Run(int count) { }\n    public void Run(string? text) { }\n}\n"
+        );
         try
         {
-            // Pattern hit uses columnOffset 1.
-            var byPattern = MetadataDecompiler.FindDeclaration(file, "Widget", "class Widget");
-            Assert.Equal(1, byPattern.Line);
-            Assert.True(byPattern.Character > 0);
+            var widget = new DecompiledSymbol(DecompiledSymbolKind.NamedType, "Widget", null, []);
+            var typeSpan = DecompiledDeclaration.FindInFile(file, widget);
+            Assert.Equal(1, typeSpan.StartLine);
+            Assert.Equal(13, typeSpan.StartCharacter);
+            Assert.Equal(19, typeSpan.EndCharacter);
 
-            // Name-only hit strips the backtick arity suffix (`Widget`1` -> `Widget`).
-            var byName = MetadataDecompiler.FindDeclaration(file, "Widget`1", pattern: null);
-            Assert.Equal(1, byName.Line);
+            // Base type + parameter name matches `string? text` even without `?` (F# metadata).
+            var runString = new DecompiledSymbol(
+                DecompiledSymbolKind.Method,
+                "Run",
+                "Widget",
+                [new DecompiledParameter("string", "text")],
+                widget
+            );
+            var methodSpan = DecompiledDeclaration.FindInFile(file, runString);
+            Assert.Equal(5, methodSpan.StartLine);
 
-            // Nothing matches -> navigate to the file origin.
-            var origin = MetadataDecompiler.FindDeclaration(file, "Absent", "also absent");
-            Assert.Equal(new DecompiledPosition(0, 0), origin);
+            // Unknown member with no containing type falls back to origin.
+            var origin = DecompiledDeclaration.FindInFile(
+                file,
+                new DecompiledSymbol(DecompiledSymbolKind.NamedType, "Absent", null, [])
+            );
+            Assert.Equal(default, origin);
         }
         finally
         {
@@ -220,14 +234,13 @@ public sealed class MetadataDecompilerTests
     }
 
     [Fact]
-    public void FindDeclaration_on_missing_file_returns_origin()
+    public void DecompiledDeclaration_on_missing_file_returns_origin()
     {
-        var pos = MetadataDecompiler.FindDeclaration(
+        var span = DecompiledDeclaration.FindInFile(
             NativePaths.Temp($"gone-{Guid.NewGuid():N}.cs"),
-            "X",
-            null
+            new DecompiledSymbol(DecompiledSymbolKind.NamedType, "X", null, [])
         );
 
-        Assert.Equal(new DecompiledPosition(0, 0), pos);
+        Assert.Equal(default, span);
     }
 }
