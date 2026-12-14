@@ -180,6 +180,76 @@ fn a_respawn_replays_the_remembered_workspace_only_while_it_exists() -> Result<(
     Ok(())
 }
 
+/// One semantic request; the workspaces the compiler was offered while answering it.
+fn pull(runtime: &tokio::runtime::Runtime, fake: &Fake) -> (Result<Vec<u8>>, Result<Vec<String>>) {
+    let method = "workspace/diagnostics/documents";
+    let mark = fake.mark();
+    let answer = rmp_serde::to_vec(&())
+        .map_err(anyhow::Error::from)
+        .and_then(|payload| runtime.block_on(fake.manager.request(method, payload)));
+    (answer, mark.and_then(|mark| fake.opened(mark)))
+}
+
+/// A remembered workspace the compiler refuses, such as a root that holds
+/// several solutions, fails the restore and keeps the compiler. Dropping it
+/// respawned a compiler that was refused exactly as the last one was: 36
+/// respawns in three minutes, with every request between them failing.
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn a_refused_workspace_fails_the_restore_and_keeps_the_compiler() -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let root = tempfile::tempdir()?;
+    let target = root.path().to_string_lossy().into_owned();
+    let refusing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = Arc::clone(&refusing);
+    let faults: Faults = Arc::new(move |method, _| {
+        (method == "workspace/open" && flag.load(Ordering::Acquire))
+            .then(|| Fault::Refuse("Found 2 solutions under the root".to_owned()))
+    });
+    let fake = Fake::connect_faulting(&runtime, LangId::CSharp, answering(empty()), faults);
+    let open = rmp_serde::to_vec(&target)?;
+    let _opened = runtime.block_on(fake.manager.request("workspace/open", open))?;
+    refusing.store(true, Ordering::Release);
+    fake.manager.session.pending.store(true, Ordering::Release);
+
+    for attempt in 1..=3 {
+        let (answer, offered) = pull(&runtime, &fake);
+        let Err(refused) = answer else {
+            anyhow::bail!("attempt {attempt}: a refused workspace is never a restored session");
+        };
+        let refused = format!("{refused:#}");
+        assert!(
+            refused.contains("restore compiler workspace inputs"),
+            "attempt {attempt}: the restore itself fails: {refused}"
+        );
+        assert!(
+            refused.contains("Found 2 solutions under the root"),
+            "attempt {attempt}: the compiler's reason reaches the caller: {refused}"
+        );
+        assert_eq!(
+            offered?,
+            std::slice::from_ref(&target),
+            "attempt {attempt}: the workspace is offered once"
+        );
+        let _pong = runtime
+            .block_on(fake.manager.request("ping", Vec::new()))
+            .with_context(|| format!("attempt {attempt}: the compiler is still connected"))?;
+    }
+
+    // The same compiler restores once it accepts the workspace, and only once.
+    refusing.store(false, Ordering::Release);
+    let (answer, offered) = pull(&runtime, &fake);
+    let _documents = answer.context("the accepted workspace restores the session")?;
+    assert_eq!(offered?, [target], "the workspace it refused is reopened");
+    let (answer, offered) = pull(&runtime, &fake);
+    let _documents = answer.context("a restored session answers")?;
+    assert!(offered?.is_empty(), "a finished restore is never repeated");
+    Ok(())
+}
+
 /// Drain every `sharplsp/loadProgress` `(solutionPath, language, phase)` queued on `rx`.
 fn drain_progress(
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::sidecar::manager::CompilerEvent>,

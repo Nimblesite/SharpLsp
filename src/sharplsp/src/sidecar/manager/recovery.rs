@@ -235,14 +235,18 @@ impl SidecarManager {
         Ok(())
     }
 
-    /// A failed restore invalidates the connection instead of exposing an empty workspace.
+    /// A failed restore never exposes an empty workspace: the session stays
+    /// unrestored. Only a compiler that stopped answering is dropped; one that
+    /// refuses its workspace would refuse it again after every respawn.
     async fn restore_session(
         &self,
         connection: &mut Option<FramedTransport>,
         pending: &str,
     ) -> Result<()> {
         if let Err(error) = self.replay_inputs(connection, pending).await {
-            self.disconnect(connection).await;
+            if !error.is::<CompilerRefusal>() {
+                self.disconnect(connection).await;
+            }
             return Err(error).context("restore compiler workspace inputs");
         }
         info!(sidecar = %self.name, "Compiler session restored");
