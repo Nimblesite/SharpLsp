@@ -2,7 +2,7 @@
 //!
 //! Configured extensions route to the C# sidecar for C# intelligence (hover,
 //! completion, definition, references, rename, diagnostics) without depending
-//! on the Razor compiler or a tree-sitter grammar (#619).
+//! on the Razor compiler or a tree-sitter grammar (#619). Implements [RAZOR-TEMPLATES].
 
 use std::collections::HashSet;
 use std::sync::{OnceLock, RwLock};

@@ -74,6 +74,9 @@ high = "error"
 moderate = "warning"
 low = "information"
 enforce_in_build = false
+
+[templates]
+extensions = []
 ```
 
 すべてのフィールドは任意です。省略したフィールドには、上記の値が使われます。
@@ -85,6 +88,17 @@ enforce_in_build = false
 例外で停止するには `debug.exceptions.break_on` を `all` にします。`unhandled` は未処理の例外だけで停止し、`editor` はデバッガーのチェックボックスに従います。Just My Code は外部コード内で処理される例外をスキップします。`just_my_code = false` では外部の例外でも停止し、`external_code = "throw-site"` は元のソースを、`"user-boundary"` はユーザーコードの呼び出し元を表示します。例外の詳細は保持されます。起動設定の `cwd` が指定されていればユーザーソースのルートとなり、未指定ならワークスペースのフォルダーを使います。
 
 テストプラットフォーム自身の DLL は Release ビルドの場合があります。その警告は、ユーザーのテストアセンブリが Release でビルドされたことを意味しません。
+
+## テンプレートファイル
+
+ソースジェネレーターでコンパイルされるテンプレート言語でも、Razor と同じように、そのファイル内で C# のホバー、補完、定義へ移動、参照、名前の変更、診断を利用できます。ファイルの拡張子を指定します。
+
+```toml
+[templates]
+extensions = [".nwui"]
+```
+
+テンプレートがプロジェクトの `AdditionalFiles` 項目であり、ジェネレーターがユーザーの C# の各断片を、テンプレートを指す `#line` ディレクティブの下に同じ列位置で出力し、自身の足場コードを `#line hidden` の下に置いている場合に動作します。マークアップの機能は、その言語のエディター拡張機能が担当します。VS Code では、代わりに `sharplsp.templates.extensions` を設定します。拡張機能がこれらのファイルをサーバーへ送り、一覧も渡します。
 
 ## 実行時の動作に影響する設定
 

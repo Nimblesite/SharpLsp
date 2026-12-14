@@ -9,7 +9,7 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// <summary>
 /// TDD tests for #619: generic C# features for non-Razor <c>AdditionalFiles</c> (such as
 /// NetWasm.UI <c>.nwui</c>) mapped by source-generator <c>#line</c> directives, without
-/// depending on the Razor compiler.
+/// depending on the Razor compiler. Implements [RAZOR-TEMPLATES].
 /// </summary>
 public sealed class LineMappedAdditionalFileTests
 {

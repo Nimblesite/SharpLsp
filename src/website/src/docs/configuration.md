@@ -73,6 +73,9 @@ high = "error"
 moderate = "warning"
 low = "information"
 enforce_in_build = false
+
+[templates]
+extensions = []
 ```
 
 Every field is optional. Omitted fields use the values shown above.
@@ -84,6 +87,17 @@ Every field is optional. Omitted fields use the values shown above.
 For exception debugging, set `debug.exceptions.break_on` to `all` to stop on handled throws, or `unhandled` to stop only on terminal exceptions. `editor` follows the debugger's exception checkboxes. Just My Code skips handled exceptions in external code. With `just_my_code = false`, external throws also stop: `external_code = "throw-site"` shows their original source, while `"user-boundary"` shows the caller in your code and preserves the exception details. An explicit launch `cwd` defines the user-source root; otherwise workspace folders are used.
 
 The test platform's own DLLs can be prebuilt in Release. Their debugger warnings do not mean your test assembly was compiled in Release.
+
+## Template Files
+
+A template language that compiles through a source generator can get C# hover, completion, go to definition, references, rename and diagnostics in its own files, the way Razor does. List its file extensions:
+
+```toml
+[templates]
+extensions = [".nwui"]
+```
+
+It works when the template is an `AdditionalFiles` item of the project and the generator emits each piece of your C# under a `#line` directive that names the template, at the same columns, with its own scaffolding under `#line hidden`. Markup features stay with the language's own editor extension. In VS Code, set `sharplsp.templates.extensions` instead: the extension sends those files to the server and passes the list on.
 
 ## Settings That Affect Runtime Behavior
 
