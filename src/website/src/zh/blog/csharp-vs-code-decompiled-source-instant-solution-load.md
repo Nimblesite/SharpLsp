@@ -74,7 +74,7 @@ SharpLsp 0.41 反编译已安装运行时自己的程序集，因此你读到的
 - 包含多个解决方案的文件夹会让每次受监视文件的变化都尝试一次无法确定目标的重新加载，因此永远停不下来；现在这些重新加载会停止；
 - 内存修剪或工作区重新加载现在会压缩它本应释放的 F# 缓存。
 
-在被引用项目中做了未保存编辑后立即发起的 F# 引用、CodeLens 和层次结构查询，现在会复用缓存的后台引用，而不再重新检查每个读取该项目的未保存文件（[#314](https://github.com/Nimblesite/SharpLsp/issues/314)）。F# Compiler Service 已更新到 43.13.405（[#602](https://github.com/Nimblesite/SharpLsp/issues/602)）。
+在被引用项目中做了未保存编辑后立即发起的 F# 引用、CodeLens 和层次结构查询，现在会复用缓存的后台引用，而不再重新检查每个读取该项目的未保存文件（[#314](https://github.com/Nimblesite/SharpLsp/issues/314)）。
 
 文件监视也有修复（[#694](https://github.com/Nimblesite/SharpLsp/issues/694)）：在已存在的文件夹中新建的项目现在能被识别，连续的文件事件会合并为一次重新扫描，重新扫描也不再取消所有进行中的请求。
 

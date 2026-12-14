@@ -73,7 +73,7 @@ A 50-minute session on SharpLsp's own repository showed the F# sidecar growing p
 - a folder holding several solutions made every watched-file change try to reload an ambiguous choice, so it never settled; those reloads now stop;
 - a memory trim or a workspace reload now compacts the F# caches it is meant to release.
 
-F# references, code lens and hierarchy queries made right after an unsaved edit in a referenced project now reuse cached background references instead of re-checking every unsaved file that reads the edited project ([#314](https://github.com/Nimblesite/SharpLsp/issues/314)). The F# Compiler Service is updated to 43.13.405 ([#602](https://github.com/Nimblesite/SharpLsp/issues/602)).
+F# references, code lens and hierarchy queries made right after an unsaved edit in a referenced project now reuse cached background references instead of re-checking every unsaved file that reads the edited project ([#314](https://github.com/Nimblesite/SharpLsp/issues/314)).
 
 The file watcher also got fixes ([#694](https://github.com/Nimblesite/SharpLsp/issues/694)): a project created in a folder that already existed is now picked up, bursts of file events are merged into one rescan, and a rescan no longer cancels every request in flight.
 
