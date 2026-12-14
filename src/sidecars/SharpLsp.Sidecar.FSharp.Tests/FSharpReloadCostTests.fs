@@ -9,6 +9,7 @@ module SharpLsp.Sidecar.FSharp.Tests.FSharpReloadCostTests
 open System
 open System.Diagnostics.Tracing
 open System.Threading
+open System.Threading.Tasks
 open Xunit
 open SharpLsp.Sidecar.Common
 open SharpLsp.Sidecar.FSharp
@@ -64,7 +65,7 @@ let private mark () =
 
 /// The full collections forced while `work` ran: those between two marks, which are
 /// themselves outside the count whatever generation the collector took them to.
-let private fullCollectionsForcedBy (work: unit -> Threading.Tasks.Task<unit>) =
+let private fullCollectionsForcedBy (work: unit -> Task<unit>) =
     task {
         let struct (_, first) = mark ()
         do! work ()
