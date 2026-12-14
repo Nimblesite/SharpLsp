@@ -236,6 +236,7 @@
         "bundled-binary.test.js",
         "bundled-sidecars.test.js",
         "extension.test.js",
+        "localization-parity.test.js",
         "lifecycle-e2e.test.js",
         "sdk-host-kit.test.js",
         "sdk-pin.test.js",
