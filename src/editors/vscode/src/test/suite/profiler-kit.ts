@@ -284,17 +284,21 @@ export function completed(step: MemoryStep): Extract<MemoryStep, { kind: 'Comple
   return step.result;
 }
 
+/** The value the dashboard embedded for its script as `const <name> = …;`, when it parses. */
+export function embedded(html: string, name: string): unknown {
+  const marker = `const ${name} = `;
+  const at = html.indexOf(marker);
+  if (at < 0) return undefined;
+  try {
+    return JSON.parse(html.slice(at + marker.length, html.indexOf(';\n', at))) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The suspected leaks the dashboard embedded for its script (`const leaks = [...]`). */
 export function embeddedLeaks(html: string): Partial<DashboardLeak>[] {
-  const marker = 'const leaks = ';
-  const at = html.indexOf(marker);
-  if (at < 0) return [];
-  const end = html.indexOf(';\n', at);
-  try {
-    return JSON.parse(html.slice(at + marker.length, end)) as Partial<DashboardLeak>[];
-  } catch {
-    return [];
-  }
+  return (embedded(html, 'leaks') ?? []) as Partial<DashboardLeak>[];
 }
 
 /** Profile `pid` from its processes-panel row; resolves once the session records. */
