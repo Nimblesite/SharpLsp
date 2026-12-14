@@ -378,7 +378,7 @@ export {
   assertHtml,
   assertHardened,
   pollUntilResult,
-  PollOptions,
+  type PollOptions,
   removeTestDir,
   closeAllEditors,
 } from '@nimblesite/lsp-profiler-ui/out/src/testing/webview-contract-helpers';
