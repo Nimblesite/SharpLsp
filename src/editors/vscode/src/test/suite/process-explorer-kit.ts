@@ -27,6 +27,7 @@ import {
   ungroup,
 } from './profiler-ui-helpers';
 import { rawField } from '@nimblesite/lsp-profiler-ui/out/src/unknown-shape';
+import { mustHave } from './test-helpers';
 
 export type { ProfilerStore as Store } from '@nimblesite/lsp-profiler-ui/out/src/store';
 
@@ -235,7 +236,7 @@ export function assertProfilerStart(
 ): void {
   const fired = profilerStarts(requests);
   assert.strictEqual(fired.length, 1, countWhy);
-  assert.strictEqual(startPid(fired[0]!), pid, pidWhy);
+  assert.strictEqual(startPid(mustHave(fired[0], 'fired[0]')), pid, pidWhy);
 }
 
 /** Assert no `basilisk.profiler.start` was recorded at all, with `why` on failure. */

@@ -32,6 +32,7 @@ import {
   debuggerContribution,
   menuItems,
 } from './run-debug-kit';
+import { mustHave } from './test-helpers';
 
 export const { DEBUG_TYPE } = constants;
 /** Every command this extension owns carries this prefix. */
@@ -142,7 +143,7 @@ export function commandEntry(id: string): Record<string, any> {
   const matches = commandEntries().filter((entry) => entry.command === id);
   const seen = sharpLspIds().join(', ');
   assert.strictEqual(matches.length, 1, `'${id}' contributed exactly once; have: ${seen}`);
-  return matches[0]!;
+  return mustHave(matches[0], 'matches[0]');
 }
 
 /** Every `CMD_*` value the constants module exports — each one names a command. */

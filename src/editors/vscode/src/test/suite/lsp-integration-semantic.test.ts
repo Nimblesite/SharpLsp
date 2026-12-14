@@ -20,6 +20,7 @@ import {
   pollProvider,
   assertContainsAll,
   labelOf,
+  mustHave,
 } from './test-helpers';
 import { assertCompletionEditSpans } from './lsp-invariants-kit';
 import { LSP_RESPONSE_MS } from './test-timeouts';
@@ -116,7 +117,7 @@ suite('LSP Integration — Real Semantic LSP', () => {
     );
     assert.strictEqual(definitions.length, 1, 'a non-overloaded method has ONE definition');
     assert.ok(
-      doc.lineAt(definitions[0]!.range.start.line).text.includes('Add'),
+      doc.lineAt(mustHave(definitions[0], 'definitions[0]').range.start.line).text.includes('Add'),
       'and the line it lands on really declares Add',
     );
 

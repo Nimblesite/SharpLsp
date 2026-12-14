@@ -13,7 +13,7 @@ import {
   workspaceFixturePath,
   type OpenFixture,
 } from './refactor-test-helpers';
-import { comparablePath, executeProvider, pollUntilResult, sleep } from './test-helpers';
+import { comparablePath, executeProvider, pollUntilResult, sleep, mustHave } from './test-helpers';
 import { COMMAND_MS, SIDECAR_COLD_MS } from './test-timeouts';
 
 // The user's view of Go To Definition across C# ↔ F#: the real command, then what
@@ -199,7 +199,7 @@ async function assertProviderAnswersOnlyOrigin(
     position,
   );
   assert.equal(found.length, 1, `${spec.name}: ${provider} must answer exactly the declaration`);
-  const target = targetOf(found[0]!);
+  const target = targetOf(mustHave(found[0], 'found[0]'));
   assert.ok(samePath(target.uri.fsPath, origin.uri.fsPath), `${spec.name}: ${provider} elsewhere`);
   assert.equal(origin.getText(target.range), spec.landsOn, `${spec.name}: ${provider} range`);
 }

@@ -102,6 +102,7 @@ import {
 } from './test-explorer-matrix-kit';
 import { removeDirRecursive, assertContainsAll, assertContainsNone } from './test-helpers.js';
 import { DOTNET_CLI_MS, FAST_MS, FIXTURE_BUILD_MS } from './test-timeouts';
+import { mustHave } from './test-helpers';
 
 /** Every fully-qualified name the name-decorating adapter fixture exposes. */
 const EXPECTED: readonly string[] = fixtureFqns(FIXTURE);
@@ -142,7 +143,7 @@ function onlyChild(item: vscode.TestItem, why: string): vscode.TestItem {
     1,
     `${why}; got: ${children.map((child) => child.label).join(' | ') || '(nothing)'}`,
   );
-  return children[0]!;
+  return mustHave(children[0], 'children[0]');
 }
 
 /** Every leaf beneath `item`, with the depth it sits at. */
@@ -433,7 +434,7 @@ suite('Test Explorer — adapter-decorated names become BARE test ids', () => {
       [FIXTURE.projectName],
       'the fixture is one project, so the Testing view shows one assembly root',
     );
-    const assemblyNode = roots[0]!;
+    const assemblyNode = mustHave(roots[0], 'roots[0]');
     assertAssemblyGroupRow(
       assemblyNode,
       `an assembly root is a GROUP id, never an FQN; got ${assemblyNode.id}`,

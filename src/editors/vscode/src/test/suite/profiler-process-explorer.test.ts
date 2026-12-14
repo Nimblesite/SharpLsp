@@ -38,6 +38,7 @@ import {
   seedSignal,
 } from './profiler-ui-helpers';
 import { numberField, recordArrayField } from '@nimblesite/lsp-profiler-ui/out/src/unknown-shape';
+import { mustHave } from './test-helpers';
 
 const MB = 1024 * 1024;
 
@@ -222,11 +223,11 @@ suite('Processes Panel', () => {
       'must return a placeholder row, not an empty list that triggers the welcome',
     );
     assert.strictEqual(
-      nonAction[0]!.contextValue,
+      mustHave(nonAction[0], 'nonAction[0]').contextValue,
       'processesMessage',
       'the row is a non-process placeholder',
     );
-    const label = labelText(nonAction[0]!);
+    const label = labelText(mustHave(nonAction[0], 'nonAction[0]'));
     assert.ok(
       label.includes('nonexistent-zzz') && label.includes('3 running'),
       `the placeholder must explain the filter hid running processes: ${label}`,
@@ -437,7 +438,7 @@ suite('Processes Panel — zero-filter display cues', () => {
     withDecorations(provider, (decorations) => {
       const rows = provider.getChildren();
       assert.strictEqual(
-        pidOf(rows[rows.length - 1]!),
+        pidOf(mustHave(rows[rows.length - 1], 'rows[rows.length - 1]')),
         900,
         'the non-debuggable row sinks to the bottom despite the highest CPU',
       );
@@ -473,7 +474,11 @@ suite('Processes Panel — display cues: icons, precedence, tooltip, grouping', 
   const slot = providerSlot();
 
   test('each process state renders its own info icon (R4)', async () => {
-    const plain: ProcessInfo = { ...STUB_PROCESSES[0]!, pid: 111, inWorkspace: false };
+    const plain: ProcessInfo = {
+      ...mustHave(STUB_PROCESSES[0], 'STUB_PROCESSES[0]'),
+      pid: 111,
+      inWorkspace: false,
+    };
     const store = storeWith([MACHINERY, plain, ...STUB_PROCESSES]);
     store.profilerActive(100, 'sess-cpu'); // mark PID 100 as actively profiled (store-derived, #148)
     const provider = await slot.load(store);
@@ -607,7 +612,11 @@ suite('Processes Panel — pinned launch buttons', () => {
       ['sharplsp.profiler.profileCurrentFileCpu', 'sharplsp.profiler.trackMemoryCurrentFile'],
       'both launches must be pinned, CPU then memory',
     );
-    assert.strictEqual(rows[0]!.contextValue, 'launchAction', 'a launch row is first');
+    assert.strictEqual(
+      mustHave(rows[0], 'rows[0]').contextValue,
+      'launchAction',
+      'a launch row is first',
+    );
     assert.ok(processRows(rows).length > 0, 'the process rows still follow the launches');
   });
 

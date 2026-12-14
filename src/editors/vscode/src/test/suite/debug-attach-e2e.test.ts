@@ -30,7 +30,7 @@ import {
   matchesProcessName,
   resolveAttachTarget,
 } from '../../attach-target.js';
-import { deepEq, eq, neq, requireAt, sleep } from './test-helpers';
+import { deepEq, eq, neq, requireAt, sleep, mustHave } from './test-helpers';
 import { DEBUG_TEST_MS, QUIET_MS } from './test-timeouts';
 
 suite('Debug attach — taking control of a process that is already running', () => {
@@ -166,7 +166,7 @@ suite('Debug attach — taking control of a process that is already running', ()
       // Same upstream attach stack-walk defect as the pid attach above.
       this.skip();
     }
-    const frame = walk[0]!;
+    const frame = mustHave(walk[0], 'walk[0]');
     assert.ok(frame.id > 0, 'and must produce an inspectable frame');
     assert.ok(
       isAlive(running.pid),

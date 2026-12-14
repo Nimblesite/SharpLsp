@@ -15,6 +15,7 @@ import {
   assertContainsAll,
   assertContainsNone,
   labelOf,
+  mustHave,
 } from './test-helpers';
 import { expandProjects } from './explorer-kit';
 import { requireExtensionExports } from './extension-manifest-kit';
@@ -148,8 +149,14 @@ suite('Hover / Quick Info', () => {
     );
     assert.ok(definitions, 'Must get definitions for Add method');
     assert.ok(definitions.length > 0, 'Must have at least one definition location');
-    assert.ok(definitions[0]!.uri.fsPath.endsWith('.cs'), 'Definition must point to a .cs file');
-    assert.ok(definitions[0]!.range.start.line >= 0, 'Definition must have valid line');
+    assert.ok(
+      mustHave(definitions[0], 'definitions[0]').uri.fsPath.endsWith('.cs'),
+      'Definition must point to a .cs file',
+    );
+    assert.ok(
+      mustHave(definitions[0], 'definitions[0]').range.start.line >= 0,
+      'Definition must have valid line',
+    );
 
     goToEditor.selection = new vscode.Selection(definitionPosition, definitionPosition);
     goToEditor.revealRange(new vscode.Range(definitionPosition, definitionPosition));

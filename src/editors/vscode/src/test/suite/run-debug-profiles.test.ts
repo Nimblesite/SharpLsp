@@ -36,7 +36,7 @@ import {
   writeRunJson,
 } from './run-debug-fixtures';
 import { type UiStubs } from './ui-stubs';
-import { comparablePath } from './test-helpers';
+import { comparablePath, mustHave } from './test-helpers';
 import { DOTNET_CLI_MS } from './test-timeouts';
 import { useRunDebugCase } from './run-debug-case';
 
@@ -156,7 +156,7 @@ async function resolveVia(root: string, config: Config): Promise<Config> {
   assert.notStrictEqual(resolved, undefined, 'returning undefined cancels the launch');
   assert.notStrictEqual(resolved, null, 'returning null abandons the launch');
   assert.strictEqual(typeof resolved, 'object', 'a resolver returns a configuration object');
-  return resolved!;
+  return mustHave(resolved, 'resolved');
 }
 
 suite('Run and Debug: launch profiles', () => {

@@ -20,6 +20,7 @@ import {
   restoreCommitted,
 } from './refactor-test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
+import { mustHave } from './test-helpers';
 
 const FILE = 'RefactorCore.cs';
 const TITLE = 'Sort Usings';
@@ -67,7 +68,9 @@ async function runOrganizeImports(fixture: OpenFixture, committedText: string): 
   const range = rangeOf(fixture.document, 'using System.Text;');
   const discovered = await discover(fixture, range);
   const version = fixture.document.version;
-  const snapshots = await applyWorkspaceEdit(discovered.action.edit!);
+  const snapshots = await applyWorkspaceEdit(
+    mustHave(discovered.action.edit, 'discovered.action.edit'),
+  );
   assertSingleDocumentEdit(snapshots, fixture);
   assertApplied(fixture, version);
   const after = await rawCodeActions(fixture.uri, rangeOf(fixture.document, 'using System;'));

@@ -15,7 +15,7 @@ import * as projectDeps from '../../project-deps-store.js';
 import * as state from '../../state.js';
 import { SolutionExplorerProvider } from '../../tree.js';
 import { type ExplorerNode, NodeType } from '../../tree-nodes.js';
-import { EXTENSION_ID, pollUntilResult, removeDirRecursive } from './test-helpers';
+import { EXTENSION_ID, pollUntilResult, removeDirRecursive, mustHave } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
 
@@ -264,8 +264,8 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
 
       // Interaction 2: expanding 1 F# project shows loading~spin immediately, coalesces
       // duplicate getChildren calls, and updates ONLY that project node when loaded.
-      const fs006 = specs[6]!;
-      const fs006Node = projectNodes[6]!;
+      const fs006 = mustHave(specs[6], 'specs[6]');
+      const fs006Node = mustHave(projectNodes[6], 'projectNodes[6]');
       const gateFs006 = deferred<state.ProjectNode>();
       pendingProjectReplies.set(fs006.path, gateFs006);
       invalidations.length = 0;
@@ -308,8 +308,8 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       );
 
       // Interaction 3: error on expand shows error row and does NOT infinite-loop on re-read.
-      const cs011 = specs[11]!;
-      const cs011Node = projectNodes[11]!;
+      const cs011 = mustHave(specs[11], 'specs[11]');
+      const cs011Node = mustHave(projectNodes[11], 'projectNodes[11]');
       const gateCs011 = deferred<state.ProjectNode>();
       pendingProjectReplies.set(cs011.path, gateCs011);
       provider.getChildren(cs011Node);
@@ -324,7 +324,7 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       assert.strictEqual(projectCalls.length, callsAfterErr, 'error row must not re-fetch loop');
 
       // Interaction 4: active-editor reveal auto-loads ONLY the owning unloaded project.
-      const cs041 = specs[41]!;
+      const cs041 = mustHave(specs[41], 'specs[41]');
       activationState.activeEditorUri.value = vscode.Uri.file(cs041.sourcePath).toString();
       await pollUntilResult(
         async () => fakeTree.revealed.length,
@@ -356,11 +356,11 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       assert.strictEqual(fs006Node.children[0]?.children[0]?.sortName, 'Fs006EditOnly');
       // Editing a file in an unloaded project issues ZERO requests.
       const projBeforeUnloadedEdit = projectCalls.length;
-      state.scheduleDocumentRefresh(specs[5]!.sourcePath, 0);
+      state.scheduleDocumentRefresh(mustHave(specs[5], 'specs[5]').sourcePath, 0);
       await state.refreshPendingChanges();
       assert.strictEqual(projectCalls.length, projBeforeUnloadedEdit, 'unloaded doc edit = 0 RPC');
 
-      const removedProj = specs[119]!;
+      const removedProj = mustHave(specs[119], 'specs[119]');
       const removedGate = deferred<state.ProjectNode>();
       pendingProjectReplies.set(removedProj.path, removedGate);
       const row119 = projectNodes[119];
@@ -406,7 +406,7 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       assert.strictEqual(retryNode.children[0]?.children[0]?.sortName, 'Cs011V2');
 
       // Interaction 6: solution switch clears projectSymbols and drops late in-flight replies.
-      const cs099 = specs[99]!;
+      const cs099 = mustHave(specs[99], 'specs[99]');
       const lateGate = deferred<state.ProjectNode>();
       pendingProjectReplies.set(cs099.path, lateGate);
       const row99 = afterRefreshRoots[0]?.children[99];
@@ -454,8 +454,14 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
     }
 
     // Load into live explorerProvider and expand 1 C# project + 1 F# project.
-    const csTarget = projects.find((p) => !p.isFSharp)!;
-    const fsTarget = projects.find((p) => p.isFSharp)!;
+    const csTarget = mustHave(
+      projects.find((p) => !p.isFSharp),
+      'projects.find((p) => !p.isFSharp)',
+    );
+    const fsTarget = mustHave(
+      projects.find((p) => p.isFSharp),
+      'projects.find((p) => p.isFSharp)',
+    );
     try {
       await api.explorerProvider.loadSolution(slnPath);
       const roots = (api.explorerProvider.getChildren() as ExplorerNode[] | undefined) ?? [];

@@ -24,7 +24,7 @@ import {
   menuItems,
   packageJson,
 } from './run-debug-kit';
-import { EXTENSION_ID, pollUntilResult, assertContainsAll } from './test-helpers';
+import { EXTENSION_ID, pollUntilResult, assertContainsAll, mustHave } from './test-helpers';
 import { ACTIVATION_MS, COMMAND_MS } from './test-timeouts';
 import {
   ACCIDENT,
@@ -487,7 +487,10 @@ suite('Run/Debug manifest contributions', () => {
     );
 
     // 3. The user writes `"command": "rebuild"` in that task entry. B07
-    const definition = definitions.find((entry) => entry.type === BUILD_TYPE)!;
+    const definition = mustHave(
+      definitions.find((entry) => entry.type === BUILD_TYPE),
+      'definitions.find((entry) => entry.type === BUILD_TYPE)',
+    );
     assert.strictEqual(
       typeof definition.properties,
       'object',
@@ -511,7 +514,7 @@ suite('Run/Debug manifest contributions', () => {
     // 4. The user saves that tasks.json entry and VS Code calls resolveTask.
     const bare = new vscode.Task({ type: BUILD_TYPE }, vscode.TaskScope.Workspace, 'x', 'SharpLsp');
     assert.strictEqual(provider.resolveTask(bare), undefined, 'a command-less entry is refused');
-    const resolved = provider.resolveTask(provided[1]!);
+    const resolved = provider.resolveTask(mustHave(provided[1], 'provided[1]'));
     assert.strictEqual(resolved?.definition.command, 'rebuild', 'the verb survives the round trip');
     assert.strictEqual(resolved?.definition.type, BUILD_TYPE, 'the resolved type is unchanged');
     assert.strictEqual(resolved?.name, 'Rebuild', 'the resolved task keeps the label');

@@ -23,7 +23,7 @@ import * as vscode from 'vscode';
 import { SharpLspBuildTaskProvider, createBuildTask } from '../../build.js';
 import { writeCSharpConsole } from './run-debug-fixtures';
 import { assertCommandRegistered, invokeCommand } from './run-debug-kit';
-import { removeDirRecursive } from './test-helpers';
+import { removeDirRecursive, mustHave } from './test-helpers';
 import { DOTNET_CLI_MS } from './test-timeouts';
 import { recordProgress } from './progress-kit';
 
@@ -110,7 +110,7 @@ suite('Solution Explorer build presentation [SE-ACTIONS-BUILD]', () => {
 
       // 3 — a notification was raised, and it named the build.
       assert.strictEqual(progress.calls.length, 1, 'exactly one progress notification per build');
-      const call = progress.calls[0]!;
+      const call = mustHave(progress.calls[0], 'progress.calls[0]');
       const silent = 'a status-bar spinner is not a notification; the spec says notification';
       assert.strictEqual(call.options.location, vscode.ProgressLocation.Notification, silent);
       const title = call.options.title ?? '';
@@ -121,7 +121,11 @@ suite('Solution Explorer build presentation [SE-ACTIONS-BUILD]', () => {
       assert.strictEqual(exits.endedAt.length, 1, 'the build process ran exactly once');
       assert.notStrictEqual(call.settledAt, undefined, 'the progress body must have completed');
       const flashed = 'progress that resolves before the build exits reports nothing to anyone';
-      assert.ok(call.settledAt! >= exits.endedAt[0]!, flashed);
+      assert.ok(
+        mustHave(call.settledAt, 'call.settledAt') >=
+          mustHave(exits.endedAt[0], 'exits.endedAt[0]'),
+        flashed,
+      );
     } finally {
       progress.restore();
       exits.restore();

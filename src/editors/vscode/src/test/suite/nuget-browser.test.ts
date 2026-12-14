@@ -9,6 +9,7 @@ import {
   pollUntilResult,
   assertContainsAll,
   assertContainsNone,
+  mustHave,
 } from './test-helpers';
 import {
   BY_ID_PREFIX,
@@ -287,7 +288,7 @@ suite('NuGet Browser', () => {
         ),
         'the initial load must also enrich the installed package by id',
       );
-      const initial = browseSearches[0]!;
+      const initial = mustHave(browseSearches[0], 'browseSearches[0]');
       assert.strictEqual(
         initial.query,
         '',
@@ -497,7 +498,8 @@ suite('NuGet Browser', () => {
         'typing a query must issue exactly one more search',
       );
       assert.strictEqual(
-        feed.searches[feed.searches.length - 1]!.query,
+        mustHave(feed.searches[feed.searches.length - 1], 'feed.searches[feed.searches.length - 1]')
+          .query,
         'Bravo',
         'the panel must send the query the user typed, verbatim',
       );
@@ -656,7 +658,10 @@ suite('NuGet Browser', () => {
       const html = panel.getRenderedHtml();
       assertContainsAll(
         html,
-        ['class="package-icon-img"', INSTALLED_FIXTURE_PACKAGE.iconUrl!],
+        [
+          'class="package-icon-img"',
+          mustHave(INSTALLED_FIXTURE_PACKAGE.iconUrl, 'INSTALLED_FIXTURE_PACKAGE.iconUrl'),
+        ],
         'html',
       );
       assert.strictEqual(
@@ -703,7 +708,10 @@ suite('NuGet Browser', () => {
       const section = installedIdx >= 0 ? html.slice(installedIdx) : '';
       assertContainsAll(
         section,
-        ['class="package-icon-img"', INSTALLED_FIXTURE_PACKAGE.iconUrl!],
+        [
+          'class="package-icon-img"',
+          mustHave(INSTALLED_FIXTURE_PACKAGE.iconUrl, 'INSTALLED_FIXTURE_PACKAGE.iconUrl'),
+        ],
         'section',
       );
       assert.strictEqual(
@@ -1276,13 +1284,13 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
     const results = [searchResult({ id: 'Pkg', isInstalled: false })];
     const snap = applyOptimisticInstall(installed, results, 'Pkg', '2.0.0');
     assert.strictEqual(installed.get('Pkg'), '2.0.0');
-    assert.strictEqual(results[0]!.isInstalled, true);
-    assert.strictEqual(results[0]!.installedVersion, '2.0.0');
+    assert.strictEqual(mustHave(results[0], 'results[0]').isInstalled, true);
+    assert.strictEqual(mustHave(results[0], 'results[0]').installedVersion, '2.0.0');
     assert.strictEqual(snap.previousVersion, undefined);
     revertOptimisticInstall(installed, 'Pkg', snap);
     assert.ok(!installed.has('Pkg'), 'revert removes a freshly-added package');
-    assert.strictEqual(results[0]!.isInstalled, false);
-    assert.strictEqual(results[0]!.installedVersion, undefined);
+    assert.strictEqual(mustHave(results[0], 'results[0]').isInstalled, false);
+    assert.strictEqual(mustHave(results[0], 'results[0]').installedVersion, undefined);
   });
 
   test('applyOptimisticInstall + revert (upgrade restores previous version)', () => {
@@ -1300,12 +1308,12 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
     const results = [searchResult({ id: 'Pkg', isInstalled: true, installedVersion: '1.0.0' })];
     const snap = applyOptimisticUninstall(installed, results, 'Pkg');
     assert.ok(!installed.has('Pkg'), 'optimistic uninstall removes the package');
-    assert.strictEqual(results[0]!.isInstalled, false);
+    assert.strictEqual(mustHave(results[0], 'results[0]').isInstalled, false);
     assert.strictEqual(snap.previousVersion, '1.0.0');
     revertOptimisticUninstall(installed, 'Pkg', snap);
     assert.strictEqual(installed.get('Pkg'), '1.0.0', 'revert reinstates the package');
-    assert.strictEqual(results[0]!.isInstalled, true);
-    assert.strictEqual(results[0]!.installedVersion, '1.0.0');
+    assert.strictEqual(mustHave(results[0], 'results[0]').isInstalled, true);
+    assert.strictEqual(mustHave(results[0], 'results[0]').installedVersion, '1.0.0');
   });
 
   test('revertOptimisticUninstall is a no-op when nothing was previously installed', () => {
@@ -1344,7 +1352,10 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
     const pkg = barePackage();
     await enrichPackageMetadata(handle.client, projectTarget(), pkg);
     assert.strictEqual(pkg.description, 'Enriched!', 'description merged in place');
-    assert.strictEqual(handle.calls[0]!.method, 'sharplsp/nuget/search');
+    assert.strictEqual(
+      mustHave(handle.calls[0], 'handle.calls[0]').method,
+      'sharplsp/nuget/search',
+    );
   });
 
   test('enrichPackageMetadata leaves package unchanged on search failure or no match', async () => {
@@ -1394,8 +1405,11 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
     const result = await loadTargetsWithDefaults(handle.client, ctx, '/v/Only.csproj');
     assert.strictEqual(result.error, 'targets boom');
     assert.strictEqual(result.targets.length, 1, 'fallback target synthesized');
-    assert.strictEqual(result.targets[0]!.path, '/v/Only.csproj');
-    assert.strictEqual(result.selectedTargetId, result.targets[0]!.id);
+    assert.strictEqual(mustHave(result.targets[0], 'result.targets[0]').path, '/v/Only.csproj');
+    assert.strictEqual(
+      result.selectedTargetId,
+      mustHave(result.targets[0], 'result.targets[0]').id,
+    );
   });
 
   test('loadTargetsWithDefaults prepends fallback + honours persisted selection', async () => {
@@ -1409,7 +1423,11 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
     const result = await loadTargetsWithDefaults(handle.client, ctx, '/v/Initial.csproj');
     assert.strictEqual(result.error, undefined);
     assert.strictEqual(result.targets.length, 2, 'fallback prepended to remote target');
-    assert.strictEqual(result.targets[0]!.path, '/v/Initial.csproj', 'fallback first');
+    assert.strictEqual(
+      mustHave(result.targets[0], 'result.targets[0]').path,
+      '/v/Initial.csproj',
+      'fallback first',
+    );
     assert.strictEqual(result.selectedTargetId, 'remote', 'persisted target wins');
   });
 
@@ -1423,7 +1441,7 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
       '/v/Empty.csproj',
     );
     assert.strictEqual(result.targets.length, 1, 'empty list synthesizes a fallback');
-    assert.strictEqual(result.targets[0]!.path, '/v/Empty.csproj');
+    assert.strictEqual(mustHave(result.targets[0], 'result.targets[0]').path, '/v/Empty.csproj');
   });
 });
 
@@ -1436,9 +1454,12 @@ suite('NuGet Browser — lsp wrappers (success + failure)', () => {
       versions: { versions: ['1.0.0', '2.0.0'] },
     });
     const t = await fetchTargets(handle.client, '/ws');
-    assert.ok(t.ok && t.value.targets[0]!.id === 'proj-1');
+    assert.ok(t.ok && mustHave(t.value.targets[0], 't.value.targets[0]').id === 'proj-1');
     const inst = await fetchInstalled(handle.client, projectTarget());
-    assert.ok(inst.ok && inst.value.packages[0]!.resolvedVersion === '1.0.1');
+    assert.ok(
+      inst.ok &&
+        mustHave(inst.value.packages[0], 'inst.value.packages[0]').resolvedVersion === '1.0.1',
+    );
     const s = await searchPackages(handle.client, projectTarget(), 'json');
     assert.ok(s.ok && s.value.packages.length === 1);
     const v = await fetchVersions(handle.client, 'Pkg');
@@ -1941,7 +1962,7 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
     try {
       await panel.waitForInitialLoad();
       assert.strictEqual(handle.restoreHandlers.length, 1, 'restore handler subscribed');
-      const fire = handle.restoreHandlers[0]!;
+      const fire = mustHave(handle.restoreHandlers[0], 'handle.restoreHandlers[0]');
       fire({ targetId: 'props-1', phase: 'started', message: 'Restoring…' });
       assert.ok(
         panel.getActiveLoadingKeys().includes(restoreKey('props-1')),

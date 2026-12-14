@@ -658,6 +658,19 @@ export function requireAt<T>(items: readonly T[], index: number, label: string):
   return item;
 }
 
+/**
+ * A value the test cannot go on without, failing by name when it is missing.
+ *
+ * `value!` checks nothing: a missing value surfaces lines later as a TypeError
+ * about `undefined`, with no word on what was expected to be there.
+ */
+export function mustHave<T>(value: T | null | undefined, what: string): T {
+  if (value === undefined || value === null) {
+    throw new Error(`${what} must be present`);
+  }
+  return value;
+}
+
 // ── Assertion shorthand ──────────────────────────────────────────
 
 /**

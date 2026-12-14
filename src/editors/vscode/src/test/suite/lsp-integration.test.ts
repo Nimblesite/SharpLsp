@@ -29,6 +29,7 @@ import {
   waitForSelectionRanges,
   assertContainsAll,
   openCSharpOutline,
+  mustHave,
 } from './test-helpers';
 import {
   assertFoldAllHidesLines,
@@ -533,8 +534,8 @@ suite('LSP Integration — Selection Ranges', () => {
 
     // Interaction 2 — each chain belongs to ITS OWN caret. A provider that
     // answers both positions with one chain silently moves the second cursor.
-    const firstDepth = assertSelectionChain(first, positions[0]!, doc);
-    const secondDepth = assertSelectionChain(second, positions[1]!, doc);
+    const firstDepth = assertSelectionChain(first, mustHave(positions[0], 'positions[0]'), doc);
+    const secondDepth = assertSelectionChain(second, mustHave(positions[1], 'positions[1]'), doc);
     assert.strictEqual(doc.getText(first.range), 'a', 'the first chain selects a');
     assert.strictEqual(doc.getText(second.range), 'b', 'and the second selects b');
     assert.ok(!first.range.isEqual(second.range), 'the two chains are distinct');
