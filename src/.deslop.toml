@@ -1,6 +1,6 @@
 # agent-pmo:a72c926
 [threshold]
-max_duplication_percent = 3
+max_duplication_percent = 2.8
 
 [defaults]
 exclude = [
