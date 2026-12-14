@@ -138,6 +138,30 @@ public sealed class NativePathsFrameworkTests : IDisposable
     }
 
     [Fact]
+    public void A_package_reference_maps_to_the_same_framework_in_its_own_lib()
+    {
+        // A NuGet package may ship `ref` beside `lib`; the compiler is handed `ref`.
+        var modern = Touch("packages", "probe.library", "4.5.0", "ref", "net10.0", Library);
+        var legacy = Touch("packages", "probe.library", "4.5.0", "ref", "netstandard2.0", Library);
+        var other = Touch("packages", "probe.library", "4.4.0", "ref", "net10.0", Library);
+        Assert.Equal(modern, NativePaths.ImplementationOf(modern));
+
+        var implementation = Touch("packages", "probe.library", "4.5.0", "lib", "net10.0", Library);
+        _ = Touch("packages", "probe.library", "4.5.0", "lib", "net10.0", "Other.dll");
+        _ = Runtime("probe.library", "4.5.0");
+
+        Assert.Equal(implementation, NativePaths.ImplementationOf(modern));
+        // Another framework's build, and another version's, are other assemblies.
+        Assert.Equal(legacy, NativePaths.ImplementationOf(legacy));
+        Assert.Equal(other, NativePaths.ImplementationOf(other));
+        // An implementation is its own.
+        Assert.Equal(implementation, NativePaths.ImplementationOf(implementation));
+
+        File.Delete(implementation);
+        Assert.Equal(modern, NativePaths.ImplementationOf(modern));
+    }
+
+    [Fact]
     public void An_assembly_outside_a_targeting_pack_is_its_own_implementation()
     {
         _ = Runtime("Microsoft.NETCore.App", "10.0.5");

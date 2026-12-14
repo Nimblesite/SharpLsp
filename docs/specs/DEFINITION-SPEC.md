@@ -202,8 +202,9 @@ Before a symbol is decompiled, the sidecar resolves what it stands for:
   source MUST show the implementation: `MetadataDecompiler` reads the same file from the shared
   framework the pack describes (`shared/Microsoft.NETCore.App/<version>/`), at the newest installed
   patch of the pack's own major and minor version, in the pack's .NET root first and the sidecar's
-  own second. The type-forwarder step then runs on that file. Only when no such runtime carries the
-  file is the reference assembly decompiled. The mapping is the path module's
+  own second. A NuGet package that ships `ref/<tfm>/` beside `lib/<tfm>/` is read from its `lib`
+  for the same framework. The type-forwarder step then runs on that file. Only when no
+  implementation of the file is on disk is the reference assembly decompiled. The mapping is the path module's
   (`NativePaths.ImplementationOf`).
 - **The declaration** `[DEFINITION-METADATA-DECLARATION]`. The C# sidecar lands on the symbol's own
   declaration in the decompiled source, found through that source's syntax tree: the name token of
