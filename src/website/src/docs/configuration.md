@@ -159,8 +159,15 @@ The server then sends request spans (`lsp.request`, `sidecar.request`) and metri
 | `sharplsp.hotReload.onSave` | Trigger hot reload on save |
 | `sharplsp.testLens.enabled` | Show test CodeLens actions |
 | `sharplsp.solutionExplorer.autoReveal` | Follow the active editor in the tree |
-
-Member-sort ordering and the debug-adapter path are also configurable in the VS Code Settings UI.
+| `sharplsp.solutionExplorer.nestNamespaces` | Nest namespaces on `.` in the tree, so `Serilog.Core` sits under `Serilog`; off shows one flat row per namespace |
+| `sharplsp.templates.extensions` | Template file extensions that get C# features through `#line` directives (see Template Files) |
+| `sharplsp.memberSortOrder.hierarchy` | The order of the criteria **Sort Members** groups by: accessibility, category, alphabetical |
+| `sharplsp.memberSortOrder.accessibilityOrder` | Access-modifier priority for **Sort Members**, highest first |
+| `sharplsp.memberSortOrder.categoryOrder` | Member-kind priority for **Sort Members**, highest first |
+| `sharplsp.debug.netcoredbgPath` | Path to the netcoredbg executable; empty detects it |
+| `sharplsp.trace.server` | Trace the LSP messages between VS Code and the server |
+| `sharplsp.profiler.preset` | `default` uses the sample-rate settings; `quick` is 10 seconds at 100 Hz, `detailed` 60 seconds at 200 Hz, `longRunning` 50 Hz with no time limit |
+| `sharplsp.profiler.palette` | Override profiler colors: `critical`, `hot`, `warm`, `memory`, `memoryHot`, `memoryWarm`, `memoryCool`, `leak`, `success` |
 
 The three inlay-hint settings are registered and readable by the extension, but no production path currently uses them to filter returned hints. Changing them therefore has no effect yet.
 

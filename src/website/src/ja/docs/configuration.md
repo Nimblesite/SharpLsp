@@ -160,8 +160,15 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 | `sharplsp.hotReload.onSave` | 保存時にホットリロードを実行します |
 | `sharplsp.testLens.enabled` | テストの CodeLens アクションを表示します |
 | `sharplsp.solutionExplorer.autoReveal` | ツリーをアクティブなエディターに追従させます |
-
-メンバーの並べ替え順とデバッグアダプターのパスも、VS Code の Settings UI で設定できます。
+| `sharplsp.solutionExplorer.nestNamespaces` | ツリーで名前空間を `.` で入れ子にします（`Serilog.Core` は `Serilog` の下）。オフにすると名前空間ごとに 1 行で表示します |
+| `sharplsp.templates.extensions` | `#line` ディレクティブを通じて C# の機能を利用するテンプレートファイルの拡張子（「テンプレートファイル」を参照） |
+| `sharplsp.memberSortOrder.hierarchy` | **Sort Members** がグループ化に使う基準の順序：accessibility、category、alphabetical |
+| `sharplsp.memberSortOrder.accessibilityOrder` | **Sort Members** のアクセス修飾子の優先順位（先頭が最優先） |
+| `sharplsp.memberSortOrder.categoryOrder` | **Sort Members** のメンバー種別の優先順位（先頭が最優先） |
+| `sharplsp.debug.netcoredbgPath` | netcoredbg 実行ファイルへのパス。空の場合は自動検出します |
+| `sharplsp.trace.server` | VS Code とサーバー間の LSP メッセージをトレースします |
+| `sharplsp.profiler.preset` | `default` はサンプルレートの設定を使用します。`quick` は 100 Hz で 10 秒、`detailed` は 200 Hz で 60 秒、`longRunning` は 50 Hz で時間制限なしです |
+| `sharplsp.profiler.palette` | プロファイラーの色を上書きします：`critical`、`hot`、`warm`、`memory`、`memoryHot`、`memoryWarm`、`memoryCool`、`leak`、`success` |
 
 3 つのインレイヒント設定は拡張機能に登録され、読み取り可能ですが、現在の本番経路では返されるヒントの絞り込みに使用されていません。そのため、設定を変更してもまだ効果はありません。
 

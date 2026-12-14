@@ -160,8 +160,15 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 | `sharplsp.hotReload.onSave` | 保存时触发热重载 |
 | `sharplsp.testLens.enabled` | 显示测试 CodeLens 操作 |
 | `sharplsp.solutionExplorer.autoReveal` | 在树中跟随活动编辑器 |
-
-成员排序顺序和调试适配器路径也可以在 VS Code 设置界面中配置。
+| `sharplsp.solutionExplorer.nestNamespaces` | 在树中按 `.` 嵌套命名空间，`Serilog.Core` 位于 `Serilog` 之下；关闭后每个命名空间显示为一行 |
+| `sharplsp.templates.extensions` | 通过 `#line` 指令获得 C# 功能的模板文件扩展名（见“模板文件”） |
+| `sharplsp.memberSortOrder.hierarchy` | **Sort Members** 分组所用条件的顺序：accessibility、category、alphabetical |
+| `sharplsp.memberSortOrder.accessibilityOrder` | **Sort Members** 的访问修饰符优先级，最高者在前 |
+| `sharplsp.memberSortOrder.categoryOrder` | **Sort Members** 的成员种类优先级，最高者在前 |
+| `sharplsp.debug.netcoredbgPath` | netcoredbg 可执行文件的路径；留空则自动检测 |
+| `sharplsp.trace.server` | 跟踪 VS Code 与服务器之间的 LSP 消息 |
+| `sharplsp.profiler.preset` | `default` 使用采样率设置；`quick` 为 100 Hz 下 10 秒，`detailed` 为 200 Hz 下 60 秒，`longRunning` 为 50 Hz 且不限时长 |
+| `sharplsp.profiler.palette` | 覆盖分析器颜色：`critical`、`hot`、`warm`、`memory`、`memoryHot`、`memoryWarm`、`memoryCool`、`leak`、`success` |
 
 这三个内联提示设置已注册，扩展也可以读取它们，但目前没有任何生产路径使用它们来筛选返回的提示。因此，更改这些设置尚不起作用。
 
