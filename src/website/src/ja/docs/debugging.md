@@ -56,6 +56,23 @@ C# の呼び出し元から F# ライブラリへ移動し、同じデバッグ�
 
 すでに実行中のプロセスをデバッグするには、`"request": "attach"` とその `processId` を使います。アタッチ構成では `justMyCode` と `exceptionPolicy` も指定できます。
 
+## ホットリロード
+
+起動構成で `"hotReload": true` を設定します。セッションの実行中に、デバッグ対象プロジェクトの C# または Razor ファイルを保存すると、その編集が実行中のプロセスに適用され、以降の呼び出しは新しいコードを実行します。SharpLsp は [.NET ホットリロード](https://learn.microsoft.com/ja-jp/dotnet/core/tools/dotnet-watch#hot-reload)を使うため、Windows、macOS、Linux で同じように動作します。
+
+| 編集 | 再起動なしで適用 |
+|---|---|
+| メソッド本体の変更 | はい |
+| メソッド、静的フィールド、非ジェネリック クラスの追加 | はい（.NET 8 以降） |
+| メソッド シグネチャの変更 | いいえ |
+| ジェネリック型パラメーターの追加・削除 | いいえ |
+| ラムダがキャプチャする変数の変更 | いいえ |
+| 型の基底クラスやインターフェイスの変更 | いいえ |
+
+適用できない編集は理由が報告され、反映するには再起動が必要です。
+
+デバッガーを使わない場合は、**SharpLsp: ホットリロードを開始 (dotnet watch)** がターミナルで `dotnet watch` を実行し、**ホットリロードを停止** がそれを終了します。
+
 ## ビルド タスク
 
 SharpLsp は **Tasks: Run Task** に **Build**、**Rebuild**、**Clean** を追加します。いずれもターミナルで `dotnet` を実行し、コンパイル エラーを［問題］パネルに一覧表示します。`.vscode/tasks.json` で、たとえば `preLaunchTask` として指定するには、`sharplsp-build` タイプを使い、`command` を `build`、`rebuild`、`clean` のいずれかにします:
