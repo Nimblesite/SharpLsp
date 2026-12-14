@@ -47,6 +47,7 @@
     <Compile Include="FSharpMultiProjectTests.fs" />
     <Compile Include="FSharpBackgroundReferencesTests.fs" />
     <Compile Include="FSharpMemoryRetentionTests.fs" />
+    <Compile Include="FSharpReloadCostTests.fs" />
     <Compile Include="FSharpResolvedReferenceTests.fs" />
     <Compile Include="FSharpCSharpReferenceTests.fs" />
     <Compile Include="FSharpOwningProjectTests.fs" />
