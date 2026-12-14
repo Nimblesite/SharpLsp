@@ -150,6 +150,7 @@ export class SharpLspTestController {
     this.subscriptions.push(
       state.solutionPath.subscribe(() => {
         clearFailedBuildDiscovery();
+        this.results.clear();
       }),
       onDiscoveryInputs(() => {
         if (testDiscoveryActive.peek()) this.scheduleDiscovery();

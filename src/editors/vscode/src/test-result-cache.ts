@@ -66,6 +66,12 @@ export class TestResultCache {
     this.staged.set(testId, result);
   }
 
+  /** Forget every outcome: a newly loaded solution's tests were never run here. */
+  public clear(): void {
+    this.staged = undefined;
+    if (testResults.peek().size > 0) testResults.value = new Map();
+  }
+
   /**
    * Drop cached outcomes for tests no longer in the tree. Listeners hear about
    * it only when something was actually dropped.
