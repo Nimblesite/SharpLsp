@@ -24,6 +24,9 @@ internal sealed class GcWatch : IDisposable
     /// <summary>Whether a full collection completed while watching.</summary>
     public bool Collected { get; private set; }
 
+    /// <summary>Whether the watched collection has started and not yet completed.</summary>
+    public bool Collecting => _induced >= 0 && !Collected;
+
     /// <summary>Generation sizes after the collection: gen0, gen1, gen2, large, pinned.</summary>
     public List<long> Generations()
     {

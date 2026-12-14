@@ -1,7 +1,7 @@
 // Command dispatch for the .NET profiling engine. Implements [PROF-DOTNET-ENGINE].
 //
 //   cpu      --pid N [--native]                  sample until a line (or EOF) arrives on stdin
-//   snapshot --pid N --graph PATH [--max-types K] [--buffer-mb M]
+//   snapshot --pid N --graph PATH [--max-types K] [--buffer-mb M] [--max-buffer-mb C]
 //                                                 capture the live heap graph and summarise it
 //   analyze  --graph PATH [--max-types K]         summarise a kept heap graph
 //   refs     --graph PATH --type T [--max-depth D] [--max-nodes N]
@@ -38,7 +38,7 @@ namespace SharpLsp.Profiler.Engine
                     options.Int("pid"),
                     options.Text("graph"),
                     options.Int("max-types", 50),
-                    options.Int("buffer-mb", HeapCapture.DefaultBufferMB)
+                    new(options.Optional("buffer-mb"), options.Optional("max-buffer-mb"))
                 ),
                 "analyze" => HeapCommands.Analyze(
                     options.Text("graph"),
@@ -102,6 +102,11 @@ namespace SharpLsp.Profiler.Engine
         public int Int(string name, int fallback)
         {
             return _values.ContainsKey(name) ? Int(name) : fallback;
+        }
+
+        public int? Optional(string name)
+        {
+            return _values.ContainsKey(name) ? Int(name) : null;
         }
 
         public bool Flag(string name)

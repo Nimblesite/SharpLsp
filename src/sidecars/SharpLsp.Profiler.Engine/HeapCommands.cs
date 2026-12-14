@@ -9,7 +9,7 @@ internal static class HeapCommands
 {
     private const int SummaryTypes = 20;
 
-    public static int Snapshot(int pid, string graphPath, int maxTypes, int bufferMB)
+    public static int Snapshot(int pid, string graphPath, int maxTypes, HeapBufferRequest buffer)
     {
         var (client, failure) = Errors.Connect(pid);
         if (client is null)
@@ -17,7 +17,9 @@ internal static class HeapCommands
             Emit.Message(failure);
             return 1;
         }
-        var graph = HeapCapture.Capture(client, bufferMB);
+        var ceiling = buffer.CeilingMB ?? HeapBuffer.Ceiling(MachineBytes());
+        var first = HeapBuffer.First(buffer.FirstMB, TargetBytes(pid), ceiling);
+        var graph = HeapCapture.Capture(client, first, ceiling);
         graph.Save(graphPath);
         return Summarize(graphPath, graph, maxTypes);
     }
@@ -42,6 +44,25 @@ internal static class HeapCommands
         return 0;
     }
 
+    /// <summary>The memory the target holds now, or none when the OS will not say.</summary>
+    private static long TargetBytes(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return process.WorkingSet64;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+
+    private static long MachineBytes()
+    {
+        return GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+    }
+
     private static int Summarize(string graphPath, HeapGraph graph, int maxTypes)
     {
         using var locator = new SourceLocator();
@@ -50,3 +71,6 @@ internal static class HeapCommands
         return 0;
     }
 }
+
+/// <summary>The capture buffer a snapshot command asked for: each part absent unless given.</summary>
+internal readonly record struct HeapBufferRequest(int? FirstMB, int? CeilingMB);

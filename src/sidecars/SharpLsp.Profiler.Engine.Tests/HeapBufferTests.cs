@@ -1,0 +1,163 @@
+// Unit tests for the buffer a heap snapshot asks the runtime for. Implements
+// [PROFILER-SHARED-LIBRARY-ENGINE-HEAP]: the first buffer follows the target's memory, a
+// capture that dropped events is repeated with twice the buffer, and only the
+// ceiling refuses a heap.
+using Xunit;
+
+namespace SharpLsp.Profiler.Engine.Tests;
+
+public sealed class HeapBufferTests
+{
+    private const long MB = 1L << 20;
+    private const long GB = 1L << 30;
+
+    [Theory]
+    // A small target still gets the floor: the buffer is committed only as events fill it.
+    [InlineData(0L, 16384, 1024)]
+    [InlineData(70 * MB, 16384, 1024)]
+    [InlineData(1024 * MB, 16384, 1024)]
+    // The 2.8 GB language server whose snapshot the fixed 1024 MB buffer refused.
+    [InlineData(2867 * MB, 16384, 2867)]
+    [InlineData(8 * GB, 16384, 8192)]
+    // Never above the ceiling, however much the target holds.
+    [InlineData(8 * GB, 4096, 4096)]
+    [InlineData(64 * GB, 16384, 16384)]
+    [InlineData(long.MaxValue, 16384, 16384)]
+    public void TheFirstBufferIsTheTargetsMemoryWithinTheFloorAndTheCeiling(
+        long targetBytes,
+        int ceilingMB,
+        int expected
+    )
+    {
+        var first = HeapBuffer.First(null, targetBytes, ceilingMB);
+
+        Assert.Equal(expected, first);
+        Assert.InRange(first, 1, ceilingMB);
+        Assert.True(first >= Math.Min(HeapBuffer.FloorMB, ceilingMB));
+    }
+
+    [Theory]
+    [InlineData(1, 0L, 16384, 1)]
+    [InlineData(1, 8 * GB, 16384, 1)]
+    [InlineData(256, 2867 * MB, 16384, 256)]
+    [InlineData(4096, 0L, 16384, 4096)]
+    // A ceiling below the request wins: the caller never gets more than it allowed.
+    [InlineData(8, 0L, 1, 1)]
+    [InlineData(4096, 8 * GB, 2048, 2048)]
+    public void ARequestedFirstBufferIsUsedAsAskedUpToTheCeiling(
+        int requestedMB,
+        long targetBytes,
+        int ceilingMB,
+        int expected
+    )
+    {
+        var first = HeapBuffer.First(requestedMB, targetBytes, ceilingMB);
+
+        Assert.Equal(expected, first);
+        Assert.Equal(Math.Min(requestedMB, ceilingMB), first);
+        Assert.True(first <= ceilingMB);
+    }
+
+    [Theory]
+    [InlineData(1, 16384, 2)]
+    [InlineData(2, 16384, 4)]
+    [InlineData(1024, 16384, 2048)]
+    [InlineData(2867, 16384, 5734)]
+    [InlineData(8192, 16384, 16384)]
+    // The last step stops at the ceiling instead of passing it.
+    [InlineData(1, 1024, 2)]
+    [InlineData(600, 1024, 1024)]
+    [InlineData(10000, 16384, 16384)]
+    [InlineData(int.MaxValue - 1, int.MaxValue, int.MaxValue)]
+    public void ACaptureThatDroppedEventsIsRepeatedWithTwiceTheBuffer(
+        int bufferMB,
+        int ceilingMB,
+        int expected
+    )
+    {
+        var next = HeapBuffer.Next(bufferMB, ceilingMB);
+
+        Assert.Equal(expected, next);
+        Assert.True(next > bufferMB);
+        Assert.True(next <= ceilingMB);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1024, 1024)]
+    [InlineData(16384, 16384)]
+    [InlineData(2048, 1024)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    public void NoBufferFollowsTheCeiling(int bufferMB, int ceilingMB)
+    {
+        Assert.Null(HeapBuffer.Next(bufferMB, ceilingMB));
+    }
+
+    [Theory]
+    [InlineData(
+        1,
+        16384,
+        new[] { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384 }
+    )]
+    [InlineData(1024, 8192, new[] { 1024, 2048, 4096, 8192 })]
+    [InlineData(2867, 8192, new[] { 2867, 5734, 8192 })]
+    [InlineData(1, 1, new[] { 1 })]
+    [InlineData(3, 20, new[] { 3, 6, 12, 20 })]
+    public void RepeatedCapturesClimbToTheCeilingAndStop(int firstMB, int ceilingMB, int[] expected)
+    {
+        List<int> buffers = [firstMB];
+        while (HeapBuffer.Next(buffers[^1], ceilingMB) is { } next)
+        {
+            buffers.Add(next);
+        }
+
+        Assert.Equal(expected, buffers);
+        Assert.Equal(ceilingMB, buffers[^1]);
+        Assert.Equal(buffers.Order(), buffers);
+        Assert.Equal(buffers.Count, buffers.Distinct().Count());
+    }
+
+    [Theory]
+    // Half the machine's memory.
+    [InlineData(8 * GB, 4096)]
+    [InlineData(16 * GB, 8192)]
+    [InlineData(24 * GB, 12288)]
+    [InlineData(32 * GB, 16384)]
+    // Never below the floor, never above the largest ceiling.
+    [InlineData(0L, 1024)]
+    [InlineData(1 * GB, 1024)]
+    [InlineData(2 * GB, 1024)]
+    [InlineData(64 * GB, 16384)]
+    [InlineData(long.MaxValue, 16384)]
+    public void TheCeilingIsHalfTheMachineWithinItsBounds(long machineBytes, int expected)
+    {
+        var ceiling = HeapBuffer.Ceiling(machineBytes);
+
+        Assert.Equal(expected, ceiling);
+        Assert.InRange(ceiling, HeapBuffer.FloorMB, 16 * 1024);
+        Assert.Equal(ceiling, HeapBuffer.First(null, long.MaxValue, ceiling));
+        Assert.Null(HeapBuffer.Next(ceiling, ceiling));
+    }
+
+    [Theory]
+    [InlineData(13901L, 1024)]
+    [InlineData(171L, 1)]
+    [InlineData(1L, 16384)]
+    public void ARefusedHeapNamesTheDroppedEventsAndTheBufferThatFilled(long lost, int bufferMB)
+    {
+        var message = HeapCapture.TooLarge(lost, bufferMB);
+
+        Assert.StartsWith(
+            "The heap is too large to capture completely",
+            message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains($"dropped {lost} heap events", message, StringComparison.Ordinal);
+        Assert.Contains(
+            $"the {bufferMB} MB capture buffer filled",
+            message,
+            StringComparison.Ordinal
+        );
+        Assert.EndsWith("so none was kept.", message, StringComparison.Ordinal);
+    }
+}
