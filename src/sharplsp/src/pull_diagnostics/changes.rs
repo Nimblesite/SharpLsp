@@ -16,7 +16,7 @@ use crate::vfs::Vfs;
 /// editor/test fixture writes becomes a burst of these; the worker collapses
 /// them so the foreground loop never waits behind a full project-graph reload.
 struct ReloadBatch {
-    /// Native observation loss (`sharplspRescan`) forces an unconditional reload.
+    /// Native observation loss (`sharplspRescan`) reloads compilers whose inputs changed.
     rescan: bool,
     /// Touched paths owed a reload check and closed-file disk sync.
     changes: Vec<FileEvent>,
@@ -53,8 +53,9 @@ pub fn watched(
     // ([DIAG-LSP-REFRESH]), then hand the reload itself to the background
     // worker so request handling is never blocked by a compiler-workspace load.
     // A removed path that is no input (a vanished folder, or an editor's temp
-    // file) supersedes nothing until the worker finds it concerns a compiler.
-    if rescan || !params.changes.iter().all(removed_non_input) {
+    // file) or a pure rescan supersedes nothing until the worker finds it
+    // concerns a compiler (#694).
+    if !params.changes.iter().all(removed_non_input) {
         super::state::invalidate()?;
     }
     if !rescan && params.changes.is_empty() {
@@ -138,6 +139,10 @@ async fn apply_batch(
     let concerned = super::relevance::concerned(batch.rescan, &batch.changes, sidecars).await?;
     let reloaded = concerned.contains(&true);
     if reloaded {
+        if batch.rescan {
+            super::state::supersede_all();
+            super::state::invalidate()?;
+        }
         reload(sidecars, concerned, vfs, batch.restore).await?;
     }
     let synced = sync_closed_sources(&batch.changes, sidecars, vfs).await?;

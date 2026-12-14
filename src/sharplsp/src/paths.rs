@@ -20,7 +20,7 @@ mod runtime;
 pub use cone::cone_owner;
 pub use family::family_siblings;
 pub use inherited::{
-    diagnostic_input_in_scope, diagnostic_watch_scopes, opened_workspace_inputs,
+    diagnostic_input_in_scope, diagnostic_watch_scopes, folder_project_files,
     project_ambient_inputs,
 };
 pub use inputs::{

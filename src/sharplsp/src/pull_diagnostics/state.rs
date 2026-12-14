@@ -28,6 +28,8 @@ struct Session {
     inputs: super::monitor::InputMonitor,
     /// Internal input events share the serialized LSP request queue.
     inbound: Option<crossbeam_channel::Sender<Message>>,
+    /// Weak protocol control used when a rescan proves compiler inputs changed (#694).
+    cancellation: Option<lspkit_server::CancellationHandle>,
     /// Semantic engines receive live analyzer configuration changes.
     engines: Vec<Arc<SidecarManager>>,
     /// Last explicitly requested compiler workspace, independent of editor root.
@@ -61,6 +63,7 @@ pub fn initialize(
     let session = Session {
         inputs: super::monitor::InputMonitor::default(),
         inbound: None,
+        cancellation: None,
         engines: sidecars.into_iter().flatten().map(Arc::clone).collect(),
         workspace: None,
         workspace_generation: 0,
@@ -158,13 +161,21 @@ pub fn connect_inputs(
     cancellation: lspkit_server::CancellationHandle,
 ) -> Result<()> {
     with_session(|session| {
-        session.inputs.connect(cancellation);
+        session.cancellation = Some(cancellation);
         if let Some(target) = &session.workspace {
             session.inputs.replace(target, &session.runtime, &inbound)?;
         }
         session.inbound = Some(inbound);
         Ok(())
     })
+}
+
+/// Supersede every in-flight diagnostic and semantic request once a rescan
+/// confirms a compiler's inputs changed on disk (#694).
+pub(super) fn supersede_all() {
+    if let Ok(Some(cancellation)) = with_session(|session| Ok(session.cancellation.clone())) {
+        cancellation.supersede_all();
+    }
 }
 
 /// The foreground dispatch queue, once the connection has created it.
