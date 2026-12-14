@@ -167,9 +167,7 @@ internal static class SessionRun
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
-            var left = deadline - clock.Elapsed;
-            var slice = left < Poll ? TimeSpan.FromTicks(Math.Max(left.Ticks, 0)) : Poll;
-            switch (WaitHandle.WaitAny(ends, slice))
+            switch (WaitHandle.WaitAny(ends, Slice(deadline - clock.Elapsed)))
             {
                 case 0:
                     return SessionEnd.Watched;
@@ -187,6 +185,18 @@ internal static class SessionRun
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// How long the next wait lasts with <paramref name="left"/> to the deadline. A wait counts
+    /// whole milliseconds and drops the rest, so what is left rounds up: one of no time at all
+    /// would ask again at once, over and over, until the deadline.
+    /// </summary>
+    internal static TimeSpan Slice(TimeSpan left)
+    {
+        return left >= Poll
+            ? Poll
+            : TimeSpan.FromMilliseconds(Math.Max(Math.Ceiling(left.TotalMilliseconds), 0));
     }
 
     /// <summary>Why <paramref name="collection"/> was not seen, as the command fails with it.</summary>
