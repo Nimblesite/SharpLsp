@@ -33,12 +33,47 @@ enum Probe {
 /// Classify every `.NET` candidate, memoising directory probes per call.
 #[must_use]
 pub fn classify_all(candidates: &[ProcessCandidate]) -> Vec<(usize, Classification)> {
+    classify_all_excluding(candidates, is_os_thread)
+}
+
+/// Classify every non-thread `.NET` candidate, skipping OS threads reported by `is_thread`.
+fn classify_all_excluding(
+    candidates: &[ProcessCandidate],
+    is_thread: impl Fn(u32) -> bool,
+) -> Vec<(usize, Classification)> {
     let mut cache: HashMap<PathBuf, Probe> = HashMap::new();
     candidates
         .iter()
         .enumerate()
+        .filter(|(_, candidate)| !is_thread(candidate.pid))
         .filter_map(|(index, candidate)| classify(candidate, &mut cache).map(|c| (index, c)))
         .collect()
+}
+
+/// Whether `pid` is a Linux OS thread (`Tgid != Pid` in `/proc/<pid>/status`).
+/// `sysinfo` on Linux includes threads in `System::processes()`; without filtering
+/// them, each `.NET` process appears alongside every managed thread it owns.
+#[cfg(target_os = "linux")]
+fn is_os_thread(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()
+        .is_some_and(|status| is_thread_status(pid, &status))
+}
+
+/// Non-Linux platforms never expose OS threads through `sysinfo::System::processes()`.
+#[cfg(not(target_os = "linux"))]
+const fn is_os_thread(_pid: u32) -> bool {
+    false
+}
+
+/// True when a Linux `/proc/<pid>/status` payload reports a `Tgid` other than `pid`.
+#[cfg(any(target_os = "linux", test))]
+fn is_thread_status(pid: u32, status: &str) -> bool {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("Tgid:"))
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .is_some_and(|tgid| tgid != pid)
 }
 
 /// One candidate's classification, `None` when it is not .NET.
@@ -269,5 +304,38 @@ mod tests {
     #[test]
     fn a_pid_without_an_endpoint_is_not_attachable() {
         assert_eq!(has_endpoint(u32::MAX), Some(false));
+    }
+
+    #[test]
+    fn linux_proc_status_distinguishes_threads_from_processes() {
+        let main_status = "Name:\tsharplsp-sideca\nTgid:\t4200\nPid:\t4200\nPPid:\t3883\n";
+        let thread_status = "Name:\t.NET TP Worker\nTgid:\t4200\nPid:\t4215\nPPid:\t3883\n";
+        assert!(!is_thread_status(4200, main_status));
+        assert!(is_thread_status(4215, thread_status));
+        assert!(!is_thread_status(
+            4200,
+            "Name:\tsharplsp-sideca\nPid:\t4200\n"
+        ));
+        assert!(!is_thread_status(4200, "Tgid:\tnotanumber\nPid:\t4200\n"));
+    }
+
+    #[test]
+    fn classify_all_excludes_os_threads_sharing_a_dotnet_executable() {
+        let Ok(dir) = tempfile::tempdir() else {
+            return;
+        };
+        let cfg = r#"{"runtimeOptions":{"tfm":"net10.0"}}"#;
+        drop(write_runtimeconfig(dir.path(), cfg));
+        let exe = dir
+            .path()
+            .join("sharplsp-sidecar-csharp")
+            .display()
+            .to_string();
+        let (mut leader, mut worker) = (candidate(&exe, &[&exe]), candidate(&exe, &[&exe]));
+        (leader.pid, worker.pid) = (4200, 4215);
+        let found = classify_all_excluding(&[leader, worker], |pid| pid == 4215);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, 0);
+        assert_eq!(found[0].1.runtime_version.as_deref(), Some("net10.0"));
     }
 }
