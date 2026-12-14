@@ -136,7 +136,8 @@ async fn apply_batch(
         rescan = batch.rescan,
         "Diagnostic inputs changed"
     );
-    let concerned = super::relevance::concerned(batch.rescan, &batch.changes, sidecars, vfs).await?;
+    let concerned =
+        super::relevance::concerned(batch.rescan, &batch.changes, sidecars, vfs).await?;
     let reloaded = concerned.contains(&true);
     if reloaded {
         if batch.rescan {

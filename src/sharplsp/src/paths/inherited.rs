@@ -89,6 +89,24 @@ pub fn folder_project_files(target: &str) -> Option<BTreeMap<String, PathBuf>> {
     Some(projects)
 }
 
+/// Whether `directory` holds, at any depth, a diagnostic source `known` rejects:
+/// what an SDK-style project compiles from a directory created beneath it, with
+/// no project edit to announce it. Build output is never entered. [DIAG-LSP-REFRESH]
+pub fn holds_unknown_source(directory: &Path, known: &dyn Fn(&Path) -> bool) -> bool {
+    let mut unknown = false;
+    if !super::is_unwalked_directory(directory) {
+        crate::source_walk::visit_files(directory, &mut |path| {
+            unknown = super::is_diagnostic_source(path) && !known(path);
+            if unknown {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        });
+    }
+    unknown
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

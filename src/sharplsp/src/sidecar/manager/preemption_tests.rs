@@ -282,7 +282,13 @@ async fn document_diagnostics_preempt_in_flight_code_lens_without_livelock() -> 
 
     // 1. A code lens is in flight when document diagnostics arrive: the lens yields.
     let (held_lens, lens_request) = counting(&manager, &mut compiler, &client).await?;
-    preempts(&manager, &mut compiler, "workspace/diagnostics", &lens_request).await?;
+    preempts(
+        &manager,
+        &mut compiler,
+        "workspace/diagnostics",
+        &lens_request,
+    )
+    .await?;
     assert_preempted(held_lens, &client).await?;
 
     // 2. While document diagnostics are in flight, a re-requested code lens waits.
@@ -316,6 +322,9 @@ async fn document_diagnostics_preempt_in_flight_code_lens_without_livelock() -> 
         "project-wide background scan must not preempt code lens"
     );
     compiler.answer(&lens_request, b"lenses").await?;
-    anyhow::ensure!(held_lens.await?? == b"lenses", "lens finishes uninterrupted");
+    anyhow::ensure!(
+        held_lens.await?? == b"lenses",
+        "lens finishes uninterrupted"
+    );
     Ok(())
 }

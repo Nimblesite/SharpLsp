@@ -300,16 +300,19 @@ impl LoadedGraph {
         written_after(file, self.settled)
     }
 
-    /// True when `dir` holds a new diagnostic input not in `self.inputs`, or cannot be read (#713).
+    /// True when `dir` holds a new diagnostic input not in `self.inputs`, directly or
+    /// in a directory created or changed beneath it, or cannot be read (#713).
     fn has_untracked_input(&self, dir: &Path) -> bool {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return true;
         };
-        entries.flatten().any(|entry| {
-            let path = entry.path();
-            path.is_file()
-                && paths::is_diagnostic_input(&path)
-                && !self.knows(&path.to_string_lossy())
+        let known = |file: &Path| self.knows(&file.to_string_lossy());
+        entries.flatten().map(|entry| entry.path()).any(|path| {
+            if path.is_dir() {
+                written_after(&path, self.settled) && paths::holds_unknown_source(&path, &known)
+            } else {
+                paths::is_diagnostic_input(&path) && !known(&path)
+            }
         })
     }
 

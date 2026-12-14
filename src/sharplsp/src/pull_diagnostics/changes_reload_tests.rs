@@ -179,7 +179,10 @@ fn rescan_after_saving_an_open_source_file_does_not_reload_workspace() -> Result
     // Interaction 1 — editor saves open file (plus atomic temp file touching dir mtime).
     write_later(&dir.path().join("App/.Program.fs.tmp"), "tmp")?;
     std::fs::remove_file(dir.path().join("App/.Program.fs.tmp"))?;
-    write_later(&dir.path().join("App/Program.fs"), "module Program\nlet v = 2")?;
+    write_later(
+        &dir.path().join("App/Program.fs"),
+        "module Program\nlet v = 2",
+    )?;
     apply_over(&runtime, compilers, &vfs, &rescan())?;
     assert_eq!(
         fsharp.opened(mark)?.len(),
@@ -198,12 +201,74 @@ fn rescan_after_saving_an_open_source_file_does_not_reload_workspace() -> Result
 
     // Interaction 3 — closing the file and editing it externally on disk reloads.
     vfs.close(&program_uri);
-    write_later(&dir.path().join("App/Program.fs"), "module Program\nlet v = 3")?;
+    write_later(
+        &dir.path().join("App/Program.fs"),
+        "module Program\nlet v = 3",
+    )?;
     apply_over(&runtime, compilers, &vfs, &rescan())?;
     assert_eq!(
         fsharp.opened(mark)?.len(),
         2,
         "a closed source edited on disk still reloads on rescan"
     );
+    Ok(())
+}
+
+/// A rescan stands in for events that may have carried sources created in a
+/// directory new to a loaded project. An SDK-style C# project compiles them
+/// with no project edit, so only the project's own directories can tell; build
+/// output in a new directory is no source and reloads nothing. [DIAG-LSP-REFRESH]
+#[test]
+fn a_rescan_reloads_for_sources_in_a_directory_new_to_a_loaded_project() -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let dir = workspace(&[
+        ("App/App.csproj", "<Project/>"),
+        ("App/Program.cs", "class Program {}"),
+    ])?;
+    let path = |rel: &str| dir.path().join(rel).to_string_lossy().into_owned();
+    let loaded = graph(&[(&path("App/Program.cs"), &path("App/App.csproj"))]);
+    let csharp = Fake::connect_as(&runtime, LangId::CSharp, answering(loaded));
+    let compilers = [Some(&csharp.manager), None];
+    pull_session_over(&runtime, compilers)?;
+    select_and_open(&runtime, &csharp, &path("App/App.csproj"))?;
+    let mark = csharp.mark()?;
+    let vfs = Arc::new(Vfs::new());
+    let reopens = || -> Result<usize> {
+        apply_over(&runtime, compilers, &vfs, &rescan())?;
+        Ok(csharp.opened(mark)?.len())
+    };
+
+    assert_eq!(reopens()?, 0, "an idle rescan reloads nothing");
+    write_later(&dir.path().join("App/bin/Debug/App.dll"), "build output")?;
+    write_later(
+        &dir.path().join("App/obj/App.AssemblyInfo.cs"),
+        "// generated",
+    )?;
+    assert_eq!(
+        reopens()?,
+        0,
+        "build output in new directories is no source"
+    );
+
+    write_later(&dir.path().join("App/Models/Order.cs"), "class Order {}")?;
+    assert_eq!(
+        reopens()?,
+        1,
+        "a source in a directory new to the project reloads"
+    );
+    assert_eq!(reopens()?, 1, "and that reload's open consumed it");
+
+    write_later(&dir.path().join("App/Assets/logo.svg"), "<svg/>")?;
+    assert_eq!(
+        reopens()?,
+        1,
+        "a new directory holding no source reloads nothing"
+    );
+    write_later(
+        &dir.path().join("App/Features/Billing/Invoice.cs"),
+        "class Invoice {}",
+    )?;
+    assert_eq!(reopens()?, 2, "a source nested in a new tree reloads");
+    assert_eq!(reopens()?, 2, "exactly once");
     Ok(())
 }
