@@ -12,7 +12,9 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.750501" />
-        <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.0" />
+        <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
+        <!-- Pin patched transitive dependency (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89). -->
+        <PackageReference Include="System.Text.Json" Version="10.0.16" />
     </ItemGroup>
     <!-- TraceEvent copies KernelTraceControl.dll (native, for ETW kernel-event
        merging) to every Windows build. The engine reads EventPipe only and never
