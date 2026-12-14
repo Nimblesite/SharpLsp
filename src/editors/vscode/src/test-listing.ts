@@ -141,10 +141,14 @@ function listedPieces(raw: string): string[] {
     : [line];
 }
 
+/** `output` as its passes would have written it in turn: each piece on a line of its own. */
+function unglued(output: string): string {
+  return output.split('\n').flatMap(listedPieces).join('\n');
+}
+
 /** Parse `dotnet test --list-tests` output into a de-duplicated list of names. */
 export function parseTestList(output: string): string[] {
-  const pieces = output.split('\n').flatMap(listedPieces);
-  return dedupeLines(pieces.join('\n'), isDiscoveredTestLine);
+  return dedupeLines(unglued(output), isDiscoveredTestLine);
 }
 
 /**
