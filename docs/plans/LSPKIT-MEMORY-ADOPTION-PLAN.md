@@ -45,4 +45,6 @@ adoption is the SharpLsp agent on the open `fix/*` branch. They coordinate on To
 - [ ] `make ci` locally. Open a PR with `gh pr merge --auto --squash`, then own it until it's green.
 - [ ] Measure the F# sidecar RSS on this repo for 30 minutes of idle plus editing. It must stay under the #566 soft budget
       (2 GB), with no repeated `workspace/open` in the host log.
+      v0.40.2 measured 2026-12-14 while two agents edited: 2.6 GB at 52 minutes, 19 `workspace/open`s, and a budget trim
+      that freed 16 MB of 2.2 GB (#713). Measure again on the release that carries #694.
 - [ ] Release SharpLsp and verify #566 and #563 against the released binaries. Only then close the issues and delete this plan.
