@@ -14,7 +14,6 @@ open LintSourceBuild.Archive
 open LintSourceBuild.AstRewrite
 open LintSourceBuild.Incremental
 open LintSourceBuild.Json
-open LintSourceBuild.RecordSpreadRewrite
 open LintSourceBuild.SourcePaths
 
 let private emit (pairs: (string * obj) array) : int =
@@ -44,33 +43,29 @@ let private writeProvenance (destination: string) (archiveFile: string) (sha: st
         + "- AST compatibility rewrite applied to: " + RewriteTargetRelative
         + " (two BasicQualifiedName match patterns wrapped in Some; verified by re-parse).\n"
         + "- Rule state correction: CyclomaticComplexity cleanup releases the captured threshold after every run.\n"
-        + "- FCS 43.13 record-spread AST compatibility rewrites applied to Ast.fs, AbstractSyntaxArray.fs, FavourStaticEmptyFields.fs, RecordFieldNames.fs, and Indentation.fs (9 edits; verified by re-parse).\n"
     try
         File.WriteAllText(provenancePath destination, text)
         Ok()
     with e ->
         Error(err "provenance-failed" e.Message)
 
-let private finish destination archiveFile sha targetRelative targetPath fileCount spreadEdits : Result<int, PrepError> =
+let private finish destination archiveFile sha targetRelative targetPath fileCount : Result<int, PrepError> =
     sha256File targetPath
     |> Result.bind (fun targetSha ->
         sha256File (ruleStatePath destination)
         |> Result.bind (fun stateSha ->
-            recordSpreadDigest destination
-            |> Result.bind (fun spreadSha ->
-                writeProvenance destination archiveFile sha
-                |> Result.bind (fun () -> write destination (build sha targetRelative targetSha stateSha spreadSha)))
-            |> Result.map (fun () ->
-                emit
-                    [| "status", "ok"
-                       "archiveSha256", sha
-                       "revision", PinnedRevision
-                       "destination", destination
-                       "filesExtracted", fileCount
-                       "rewrittenFile", targetRelative
-                       "wrappedPatterns", 2
-                       "resetRuleState", 1
-                       "recordSpreadEdits", spreadEdits |])))
+            writeProvenance destination archiveFile sha
+            |> Result.bind (fun () -> write destination (build sha targetRelative targetSha stateSha)))
+        |> Result.map (fun () ->
+            emit
+                [| "status", "ok"
+                   "archiveSha256", sha
+                   "revision", PinnedRevision
+                   "destination", destination
+                   "filesExtracted", fileCount
+                   "rewrittenFile", targetRelative
+                   "wrappedPatterns", 2
+                   "resetRuleState", 1 |]))
 
 let private buildFresh archiveFile destination sha : Result<int, PrepError> =
     extract archiveFile destination
@@ -82,8 +77,7 @@ let private buildFresh archiveFile destination sha : Result<int, PrepError> =
         else
             rewriteFile targetPath
             |> Result.bind (fun () -> rewriteRuleState (ruleStatePath destination))
-            |> Result.bind (fun () -> rewriteRecordSpreads destination)
-            |> Result.bind (fun spreadEdits -> finish destination archiveFile sha targetRelative targetPath fileCount spreadEdits))
+            |> Result.bind (fun () -> finish destination archiveFile sha targetRelative targetPath fileCount))
 
 let private prepare archiveFile destination sha : Result<int, PrepError> =
     isUpToDate destination sha

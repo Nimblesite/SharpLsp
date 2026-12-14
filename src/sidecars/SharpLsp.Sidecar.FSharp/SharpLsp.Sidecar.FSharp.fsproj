@@ -53,8 +53,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="FSharp.Core" Version="10.1.405" GeneratePathProperty="true" />
-    <PackageReference Include="FSharp.Compiler.Service" Version="43.13.405" />
+    <PackageReference Include="FSharp.Core" Version="10.1.403" GeneratePathProperty="true" />
+    <PackageReference Include="FSharp.Compiler.Service" Version="43.12.403" />
     <!-- Roslyn compiles the C# projects an F# project references, in memory, so the
          sidecar ships it like the C# sidecar does: restore full asset flow.
          [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES] -->

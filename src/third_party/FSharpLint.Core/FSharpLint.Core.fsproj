@@ -24,8 +24,8 @@
     <ProjectReference Include="../../build/fsharp-lint-source/LintSourceBuild.fsproj"
                       ReferenceOutputAssembly="false" Private="false" PrivateAssets="all"
                       OutputItemType="FSharpLintSourceBuilder" />
-    <PackageReference Include="FSharp.Core" Version="10.1.405" />
-    <PackageReference Include="FSharp.Compiler.Service" Version="43.13.405" />
+    <PackageReference Include="FSharp.Core" Version="10.1.403" />
+    <PackageReference Include="FSharp.Compiler.Service" Version="43.12.403" />
     <PackageReference Include="FParsec" Version="1.1.1" />
     <PackageReference Include="FSharpx.Collections" Version="3.1.0" />
     <PackageReference Include="Ionide.ProjInfo" Version="0.70.2" />
@@ -41,7 +41,7 @@
   </ItemGroup>
   <Target Name="PreparePinnedFSharpLint" AfterTargets="ResolveProjectReferences"
           Inputs="$(FSharpLintSourceArchive);@(FSharpLintSourceBuilder);$(MSBuildProjectFullPath)"
-          Outputs="$(FSharpLintCache).lint-source-build.fingerprint.json;$(FSharpLintProjectDirectory)FSharpLint.Core.fsproj;$(FSharpLintProjectDirectory)Rules/NamingHelper.fs;$(FSharpLintProjectDirectory)Rules/Conventions/CyclomaticComplexity.fs;$(FSharpLintProjectDirectory)Framework/Ast.fs;$(FSharpLintProjectDirectory)Framework/AbstractSyntaxArray.fs;$(FSharpLintProjectDirectory)Rules/Conventions/FavourStaticEmptyFields.fs;$(FSharpLintProjectDirectory)Rules/Conventions/Naming/RecordFieldNames.fs;$(FSharpLintProjectDirectory)Rules/Formatting/Typography/Indentation.fs">
+          Outputs="$(FSharpLintCache).lint-source-build.fingerprint.json;$(FSharpLintProjectDirectory)FSharpLint.Core.fsproj;$(FSharpLintProjectDirectory)Rules/NamingHelper.fs;$(FSharpLintProjectDirectory)Rules/Conventions/CyclomaticComplexity.fs">
     <MakeDir Directories="$(FSharpLintCache)" />
     <DownloadFile SourceUrl="https://codeload.github.com/fsprojects/FSharpLint/tar.gz/$(FSharpLintRevision)"
                   DestinationFolder="$(FSharpLintCache)" DestinationFileName="upstream.tar.gz"

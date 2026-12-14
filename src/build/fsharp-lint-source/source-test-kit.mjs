@@ -43,11 +43,6 @@ export function preparedPaths(destination) {
     return {
         target: join(root, 'src/FSharpLint.Core/Rules/NamingHelper.fs'),
         state: join(root, 'src/FSharpLint.Core/Rules/Conventions/CyclomaticComplexity.fs'),
-        ast: join(root, 'src/FSharpLint.Core/Framework/Ast.fs'),
-        abstractSyntaxArray: join(root, 'src/FSharpLint.Core/Framework/AbstractSyntaxArray.fs'),
-        favourStaticEmptyFields: join(root, 'src/FSharpLint.Core/Rules/Conventions/FavourStaticEmptyFields.fs'),
-        recordFieldNames: join(root, 'src/FSharpLint.Core/Rules/Conventions/Naming/RecordFieldNames.fs'),
-        indentation: join(root, 'src/FSharpLint.Core/Rules/Formatting/Typography/Indentation.fs'),
         fingerprint: join(destination, '.lint-source-build.fingerprint.json'),
         provenance: join(destination, 'PROVENANCE.md'),
         license: join(root, 'LICENSE'),
@@ -64,17 +59,6 @@ export function assertPrepared(destination) {
     assert.equal(fingerprint.targetRelative, `FSharpLint-${revision}/src/FSharpLint.Core/Rules/NamingHelper.fs`);
     assert.equal(fingerprint.targetSha256, hash(files.target));
     assert.equal(fingerprint.ruleStateSha256, hash(files.state));
-    const spreadHashes = [
-        files.ast,
-        files.abstractSyntaxArray,
-        files.favourStaticEmptyFields,
-        files.recordFieldNames,
-        files.indentation,
-    ].map(hash).join('\n');
-    assert.equal(
-        fingerprint.recordSpreadSha256,
-        createHash('sha256').update(spreadHashes).digest('hex'),
-    );
     assert.ok(statSync(files.license).size > 100, 'the genuine upstream license survives preparation');
     assert.ok(readFileSync(files.provenance, 'utf8').includes(archiveSha), 'provenance records verified bytes');
     return fingerprint;

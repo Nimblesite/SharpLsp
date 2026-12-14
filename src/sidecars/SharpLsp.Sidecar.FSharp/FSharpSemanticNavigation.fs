@@ -50,7 +50,7 @@ let internal scanLine (tokenizer: FSharpSourceTokenizer) (text: string) state =
 /// do not compile it, so nothing there may resolve — though a name lookup at the
 /// position would still find a same-named symbol that IS compiled. [NETFX-CONTEXT]
 let private isInactiveCode (checkResults: FSharpCheckFileResults) (lines: string array) line character =
-    let tokenizer = FSharpSourceTokenizer(definesOf checkResults, None, None)
+    let tokenizer = FSharpSourceTokenizer(definesOf checkResults, None, None, None)
 
     let atLine =
         lines
@@ -145,7 +145,7 @@ let private quickSymbolUse (checkResults: FSharpCheckFileResults) line character
 
 /// The identifier token under the cursor on `lineText`, as the lexer reads it.
 let private identifierAt (lineText: string) character =
-    let tokenizer = FSharpSourceTokenizer([], None, None)
+    let tokenizer = FSharpSourceTokenizer([], None, None, None)
 
     fst (scanLine tokenizer lineText FSharpTokenizerLexState.Initial)
     |> List.tryFind (fun token ->

@@ -88,11 +88,10 @@ type LintFailureDiagnosticsTests(fixture: EngineDiagnosticsFixture) =
         do! this.Compiler(None)
     }
 
-    /// All five FSharpLint files rewritten for FCS 43.13 record-spread AST shapes
-    /// (Ast, AbstractSyntaxArray, FavourStaticEmptyFields, RecordFieldNames, Indentation)
-    /// must run to completion and report real diagnostics on nominal and anonymous records (#602).
+    /// Nominal and anonymous record lint rules (recordFieldNames, favourStaticEmptyFields,
+    /// indentation) must run to completion and report real diagnostics without SLSPF0104 (#602).
     [<Fact>]
-    member this.``record and anonymous record lint rules run cleanly on FCS 43.13``() = task {
+    member this.``record and anonymous record lint rules run cleanly``() = task {
         let records =
             "module TestProject.Valid\n"
             + "type Sample =\n"

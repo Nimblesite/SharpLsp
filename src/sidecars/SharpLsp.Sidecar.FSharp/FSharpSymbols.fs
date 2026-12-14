@@ -82,7 +82,7 @@ let private posMax (a: pos) (b: pos) : pos =
     if a.Line > b.Line || (a.Line = b.Line && a.Column >= b.Column) then a else b
 
 /// FCS's own lexer, which finds a declaration's name among its tokens.
-let private tokenizer = FSharpSourceTokenizer([], None, None)
+let private tokenizer = FSharpSourceTokenizer([], None, None, None)
 
 /// True when `token` on `text`, at or after `fromColumn`, is the identifier `name`
 /// (a backticked name's ticks stripped).
