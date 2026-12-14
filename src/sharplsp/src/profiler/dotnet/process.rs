@@ -56,8 +56,7 @@ fn classify_all_excluding(
 #[cfg(target_os = "linux")]
 fn is_os_thread(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/status"))
-        .ok()
-        .is_some_and(|status| is_thread_status(pid, &status))
+        .is_ok_and(|status| is_thread_status(pid, &status))
 }
 
 /// Non-Linux platforms never expose OS threads through `sysinfo::System::processes()`.
