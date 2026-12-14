@@ -4,8 +4,8 @@ title: "VS Code の C# と F#：.NET 逆コンパイラーと瞬時のソリュ�
 description: "SharpLsp 0.40〜0.41 は大きな C#・F# ソリューションを VS Code で約 1 秒で表示し、定義へ移動に .NET 逆コンパイラーを組み込み、F# コンパイラーのメモリ問題を修正しました。"
 date: 2026-12-14
 author: SharpLsp Team
-image: /assets/screenshots/docs/definition.webp
-imageAlt: "CheckoutPipeline.Checkout に移動した定義へ移動。パンくずに完全な型パスが表示される"
+image: /assets/images/blog/csharp-vs-code-decompiled-source-instant-solution-load.webp
+imageAlt: "F12 キーが持ち上がり、3 つのプロジェクト タイルにつながるソースコードが現れる。"
 lang: ja
 tags:
   - posts

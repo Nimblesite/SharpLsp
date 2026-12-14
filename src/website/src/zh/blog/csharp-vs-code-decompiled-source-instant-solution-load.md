@@ -4,8 +4,8 @@ title: "VS Code 中的 C# 与 F#：.NET 反编译器与即时加载解决方案"
 description: "SharpLsp 0.40–0.41 在 VS Code 中约一秒显示大型 C# 和 F# 解决方案，为转到定义内置 .NET 反编译器，并修复 F# 编译器的内存问题。"
 date: 2026-12-14
 author: SharpLsp Team
-image: /assets/screenshots/docs/definition.webp
-imageAlt: "跳转到定义落在 CheckoutPipeline.Checkout，面包屑显示完整类型路径"
+image: /assets/images/blog/csharp-vs-code-decompiled-source-instant-solution-load.webp
+imageAlt: "F12 键抬起，露出与三个项目方块相连的源代码。"
 lang: zh
 tags:
   - posts
