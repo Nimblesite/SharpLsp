@@ -71,7 +71,7 @@ let private projectUsageSymbols (symbol: FSharpSymbol) : FSharpSymbol array =
            yield! memberOrValue.EventForFSharpProperty |> Option.toArray |> Array.map (fun event -> event :> FSharpSymbol) |]
     | _ -> [| symbol |]
 
-let internal sourceRangeKey (range: FSharp.Compiler.Text.Range) =
+let private sourceRangeKey (range: FSharp.Compiler.Text.Range) =
     NativePaths.NormalizeFullPath range.FileName, range.StartLine, range.StartColumn, range.EndLine, range.EndColumn
 
 let private isCliEvent (memberOrValue: FSharpMemberOrFunctionOrValue) =
@@ -182,7 +182,7 @@ let getProjectUsages state filePath line character ct =
 /// when the declaring project changed: a reader's own edits still refresh, while
 /// reference invalidation waits for the next fresh check of that reader (#314).
 /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-REFERENCES]
-let internal findReaderRanges
+let private findReaderRanges
     (state: FSharpWorkspace.FSharpWorkspaceState)
     (readers: FSharpProjectOptions list)
     (symbol: FSharpSymbol)

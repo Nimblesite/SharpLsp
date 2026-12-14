@@ -29,15 +29,6 @@ let private isLensable (su: FSharpSymbolUse) : bool =
         | :? FSharpMemberOrFunctionOrValue as mfv -> mfv.IsModuleValueOrMember
         | _ -> false)
 
-let private groupDefinitions (definitions: FSharpSymbolUse[]) =
-    definitions
-    |> Array.filter (fun su ->
-        let anchor = su.Range
-        anchor.FileName <> "")
-    |> Array.groupBy (fun su ->
-        let anchor = su.Range
-        (anchor.StartLine, anchor.StartColumn))
-
 /// References to one definition symbol in every project, excluding the definition
 /// itself: a use in one project of a symbol from another counts there. The count is
 /// synchronous, so it observes cancellation before each symbol and inside each scan:
@@ -57,64 +48,39 @@ let private referenceCount (projects: FSharpCheckProjectResults list) (ct: Cance
 /// "0 references | 1 reference" above a single declaration. Summing them is
 /// what Roslyn's count for a class already is: uses of the name and
 /// constructions of it, together.
-let lensesByAnchor (projects: FSharpCheckProjectResults list) (ct: CancellationToken) (definitions: FSharpSymbolUse[]) =
-    groupDefinitions definitions
+let internal lensesByAnchor (projects: FSharpCheckProjectResults list) (ct: CancellationToken) (definitions: FSharpSymbolUse[]) =
+    definitions
+    |> Array.filter (fun su ->
+        let anchor = su.Range
+        anchor.FileName <> "")
+    |> Array.groupBy (fun su ->
+        let anchor = su.Range
+        (anchor.StartLine, anchor.StartColumn))
     |> Array.map (fun ((line, column), group) ->
         { Line = line - 1
           Character = column
           Title = group |> Array.sumBy (fun su -> referenceCount projects ct su.Symbol) |> formatTitle })
     |> Array.toList
 
-/// Count uses of `symbol` in the declaring project (fresh) plus in-memory readers
-/// queried via cached background key stores (`canInvalidateProject = false`, #314).
-let private referenceCountWithReaders
-    (state: FSharpWorkspace.FSharpWorkspaceState)
-    (ownProjects: FSharpCheckProjectResults list)
-    (readers: FSharpProjectOptions list)
-    (ct: CancellationToken)
-    (symbol: FSharpSymbol)
-    =
-    task {
-        ct.ThrowIfCancellationRequested()
-        let ownUses = ownProjects |> List.collect (fun p -> p.GetUsesOfSymbol(symbol, cancellationToken = ct) |> List.ofArray)
-        let ownKeys = ownUses |> Seq.map (fun u -> FSharpReferences.sourceRangeKey u.Range) |> Set.ofSeq
-        let ownCount = ownUses |> List.filter (fun u -> not u.IsFromDefinition) |> List.length
-        let! readerRanges = FSharpReferences.findReaderRanges state readers symbol ct
-        let readerCount = readerRanges |> Array.filter (FSharpReferences.sourceRangeKey >> ownKeys.Contains >> not) |> Array.length
-        return ownCount + readerCount
-    }
-
-let private lensesWithReaders state ownProjects readers ct definitions =
-    task {
-        let entries = ResizeArray<CodeLensEntry>()
-        for (line, column), group in groupDefinitions definitions do
-            let mutable total = 0
-            for su in group do
-                let! count = referenceCountWithReaders state ownProjects readers ct su.Symbol
-                total <- total + count
-            entries.Add { Line = line - 1; Character = column; Title = formatTitle total }
-        return List.ofSeq entries
-    }
-
 /// Compiler checks retain the editor request's lifetime across the entire query scope.
-/// Declaring project checks fresh; readers answer via background references (#314).
+/// A lens counts every definition of the file at once, so it counts from the scope's
+/// whole-project checks, which the compiler answers per project. The background
+/// references one symbol's query reads ([REFERENCES-FSHARP-FIND]) ask the compiler once
+/// per reader file, which here is once per definition and reader file: twenty times
+/// slower on eighty definitions read by 135 files (GitHub #314).
 let private checkLenses state filePath ct =
     task {
         let! fileCheck = FSharpWorkspace.checkFileWithCancellation state filePath ct
         match fileCheck with
         | None -> return []
         | Some(checkResults, _source) ->
-            let declaring, readers =
-                match FSharpWorkspace.queryScope state filePath with
-                | head :: tail -> [ head ], tail
-                | [] -> [], []
-            let! ownProjects = FSharpWorkspace.checkAllWithCancellation state declaring ct
+            let! projects = FSharpWorkspace.checkAllWithCancellation state (FSharpWorkspace.queryScope state filePath) ct
             ct.ThrowIfCancellationRequested()
-            let definitions =
+            return
                 checkResults.GetAllUsesOfAllSymbolsInFile(ct)
                 |> Seq.filter isLensable
                 |> Seq.toArray
-            return! lensesWithReaders state ownProjects readers ct definitions
+                |> lensesByAnchor projects ct
     }
 
 /// Cancellation remains a failed request, never a successful empty lens list.
