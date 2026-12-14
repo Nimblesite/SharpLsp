@@ -1,9 +1,5 @@
 using MessagePack;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -13,11 +9,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// through the real sidecar socket. Positions index into the appended
 /// <c>TestSource</c> constructs.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class NavigationEndToEndTests(CSharpSidecarFixture fixture)
     : IClassFixture<CSharpSidecarFixture>
 {
@@ -32,8 +23,8 @@ public sealed class NavigationEndToEndTests(CSharpSidecarFixture fixture)
             fixture.PosPayload(128, 23)
         );
         Assert.NotEmpty(loc.Locations);
-        Assert.EndsWith(".cs", loc.Locations[0].FilePath);
-        Assert.Contains("decompiled", loc.Locations[0].FilePath);
+        Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
+        Assert.Contains("decompiled", loc.Locations[0].FilePath, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -47,7 +38,7 @@ public sealed class NavigationEndToEndTests(CSharpSidecarFixture fixture)
             fixture.PosPayload(125, 8)
         );
         Assert.NotEmpty(loc.Locations);
-        Assert.EndsWith(".cs", loc.Locations[0].FilePath);
+        Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -168,7 +159,7 @@ public sealed class NavigationEndToEndTests(CSharpSidecarFixture fixture)
             fixture.PosPayload(17, 0)
         );
         Assert.NotEmpty(lenses);
-        Assert.Contains(lenses, l => l.Title.Contains("implementation"));
+        Assert.Contains(lenses, l => l.Title.Contains("implementation", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -179,7 +170,7 @@ public sealed class NavigationEndToEndTests(CSharpSidecarFixture fixture)
             fixture.PosPayload(100, 0)
         );
         Assert.NotEmpty(lenses);
-        Assert.Contains(lenses, l => l.Title.Contains("implementation"));
+        Assert.Contains(lenses, l => l.Title.Contains("implementation", StringComparison.Ordinal));
     }
 
     [Fact]

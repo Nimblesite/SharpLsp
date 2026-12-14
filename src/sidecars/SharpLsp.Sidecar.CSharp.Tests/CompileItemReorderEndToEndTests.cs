@@ -6,13 +6,9 @@ using System.Text;
 using static SharpLsp.Sidecar.CSharp.Tests.CompileItemKit;
 
 // xunit test classes must be public, so CA1515 (types can be internal) cannot apply.
-#pragma warning disable CA1515
 // Assert.Contains(string, string) is an ordinal substring check.
-#pragma warning disable CA1307
 // RS1035 bans File/Directory for *analyzers*; this test reads project files on disk.
-#pragma warning disable RS1035
 // xunit Assert.* return values are intentionally unused.
-#pragma warning disable IDE0058
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
@@ -60,28 +56,38 @@ public sealed class CompileItemReorderEndToEndTests(CSharpSidecarFixture fixture
         var moved = await MoveAsync(path, "../Shared/Domain.fs", "Program.fs");
 
         Assert.True(moved.Modified);
-        Assert.Contains("../Shared/Domain.fs", moved.Message);
+        Assert.Contains("../Shared/Domain.fs", moved.Message, StringComparison.Ordinal);
         Assert.Equal(["../Shared/Domain.fs", "Program.fs", "Platform.fs"], CompileOrder(path));
         var bytes = await File.ReadAllBytesAsync(path);
         Assert.True(bytes is [0xEF, 0xBB, 0xBF, ..], "the BOM survives the move");
         var text = Encoding.UTF8.GetString(bytes);
         // The <Link> child travelled inside its item, exactly once.
-        Assert.Single(text.Split("<Link>Domain.fs</Link>"), part => part.Contains("Program.fs"));
+        _ = Assert.Single(text.Split("<Link>Domain.fs</Link>"), part =>
+            part.Contains("Program.fs", StringComparison.Ordinal)
+        );
         Assert.True(
             text.IndexOf("<Link>Domain.fs</Link>", StringComparison.Ordinal)
                 < text.IndexOf("Include=\"Program.fs\"", StringComparison.Ordinal),
             text
         );
         // Comments, the condition and CRLF are untouched.
-        Assert.Contains("<!-- Program uses Domain: Domain must come first -->", text);
-        Assert.Contains("<!-- platform glue -->", text);
-        Assert.Contains("Condition=\"'$(OS)' == 'Windows_NT'\"", text);
-        Assert.DoesNotContain("\n", text.Replace("\r\n", ""));
+        Assert.Contains(
+            "<!-- Program uses Domain: Domain must come first -->",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("<!-- platform glue -->", text, StringComparison.Ordinal);
+        Assert.Contains("Condition=\"'$(OS)' == 'Windows_NT'\"", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "\n",
+            text.Replace("\r\n", "", StringComparison.Ordinal),
+            StringComparison.Ordinal
+        );
 
         // Second interaction: the same move again is a no-op, byte for byte.
         var again = await MoveAsync(path, "../Shared/Domain.fs", "Program.fs");
         Assert.False(again.Modified);
-        Assert.Contains("already in place", again.Message);
+        Assert.Contains("already in place", again.Message, StringComparison.Ordinal);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
     }
 
@@ -97,17 +103,26 @@ public sealed class CompileItemReorderEndToEndTests(CSharpSidecarFixture fixture
         var text = await File.ReadAllTextAsync(path);
         Assert.Contains(
             "<Compile Include=\"Platform.fs\" Condition=\"'$(OS)' == 'Windows_NT'\" />",
-            text
+            text,
+            StringComparison.Ordinal
         );
-        Assert.Contains("<!-- platform glue -->", text);
-        Assert.Contains("<Link>Domain.fs</Link>", text);
-        Assert.DoesNotContain("\n", text.Replace("\r\n", ""));
+        Assert.Contains("<!-- platform glue -->", text, StringComparison.Ordinal);
+        Assert.Contains("<Link>Domain.fs</Link>", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "\n",
+            text.Replace("\r\n", "", StringComparison.Ordinal),
+            StringComparison.Ordinal
+        );
 
         // Moving it back before the first item restores a valid order too.
         var back = await MoveAsync(path, "Platform.fs", "Program.fs");
         Assert.True(back.Modified);
         Assert.Equal(["Platform.fs", "Program.fs", "../Shared/Domain.fs"], CompileOrder(path));
-        Assert.Contains("Condition=\"'$(OS)' == 'Windows_NT'\"", await File.ReadAllTextAsync(path));
+        Assert.Contains(
+            "Condition=\"'$(OS)' == 'Windows_NT'\"",
+            await File.ReadAllTextAsync(path),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -154,7 +169,7 @@ public sealed class CompileItemReorderEndToEndTests(CSharpSidecarFixture fixture
             CompileRequest(path, "Nope.fs", "Program.fs")
         );
         Assert.NotNull(noItem.Error);
-        Assert.Contains("Nope.fs", noItem.Error);
+        Assert.Contains("Nope.fs", noItem.Error, StringComparison.Ordinal);
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
 
         var noAnchor = await fixture.SendAsync(
@@ -162,7 +177,7 @@ public sealed class CompileItemReorderEndToEndTests(CSharpSidecarFixture fixture
             CompileRequest(path, "Program.fs", "Gone.fs", "after")
         );
         Assert.NotNull(noAnchor.Error);
-        Assert.Contains("Gone.fs", noAnchor.Error);
+        Assert.Contains("Gone.fs", noAnchor.Error, StringComparison.Ordinal);
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
 
         // An item anchored to itself has nowhere to go.

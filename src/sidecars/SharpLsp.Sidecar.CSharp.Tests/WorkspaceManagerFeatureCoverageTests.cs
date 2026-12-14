@@ -3,11 +3,6 @@ using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 using static SharpLsp.Sidecar.CSharp.Tests.TextEditing;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -66,7 +61,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
 
     public WorkspaceManagerFeatureCoverageTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         const string csproj = """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
@@ -152,7 +147,11 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         var result = await manager.PrepareRenameAsync(bogus, 0, 0);
 
         Assert.True(result.IsError, "missing document must surface an error");
-        Assert.Contains("Document not found", result.Match(_ => string.Empty, err => err));
+        Assert.Contains(
+            "Document not found",
+            result.Match(_ => string.Empty, err => err),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -171,8 +170,8 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         Assert.All(doc.Edits, edit => Assert.Equal("_counter", ReplacedText(Source, edit)));
         Assert.All(doc.Edits, edit => Assert.Equal("_count", edit.NewText));
         var rewritten = ApplyEdits(Source, doc.Edits);
-        Assert.Equal(Source.Replace("_counter", "_count"), rewritten);
-        Assert.DoesNotContain("_counter", rewritten);
+        Assert.Equal(Source.Replace("_counter", "_count", StringComparison.Ordinal), rewritten);
+        Assert.DoesNotContain("_counter", rewritten, StringComparison.Ordinal);
         Assert.Equal(3, rewritten.Split("_count").Length - 1);
     }
 
@@ -191,8 +190,8 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         Assert.All(document.Edits, edit => Assert.Equal("Compute", ReplacedText(Source, edit)));
         Assert.All(document.Edits, edit => Assert.Equal("Evaluate", edit.NewText));
         var rewritten = ApplyEdits(Source, document.Edits);
-        Assert.Equal(Source.Replace("Compute", "Evaluate"), rewritten);
-        Assert.DoesNotContain("Compute", rewritten);
+        Assert.Equal(Source.Replace("Compute", "Evaluate", StringComparison.Ordinal), rewritten);
+        Assert.DoesNotContain("Compute", rewritten, StringComparison.Ordinal);
         Assert.Equal(3, rewritten.Split("Evaluate").Length - 1);
     }
 
@@ -255,9 +254,14 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         Assert.True(unknown.IsError, "unknown action id must error");
         Assert.Contains(
             "the code action is no longer available",
-            unknown.Match(_ => string.Empty, err => err)
+            unknown.Match(_ => string.Empty, err => err),
+            StringComparison.Ordinal
         );
-        Assert.Contains("invoke the quick fix again", unknown.Match(_ => string.Empty, err => err));
+        Assert.Contains(
+            "invoke the quick fix again",
+            unknown.Match(_ => string.Empty, err => err),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -309,8 +313,12 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         using var manager = await OpenAsync();
 
         // Add a dot to trigger completion on an empty span.
-        var newSource = Source.Replace("Total = result;", "Total = result.;");
-        await manager.UpdateDocumentTextAsync(_sourcePath, newSource);
+        var newSource = Source.Replace(
+            "Total = result;",
+            "Total = result.;",
+            StringComparison.Ordinal
+        );
+        _ = await manager.UpdateDocumentTextAsync(_sourcePath, newSource);
 
         // Position: line 19, char 23 (immediately after `result.`)
         var completions = await manager.GetCompletionsAsync(_sourcePath, 19, 23);
@@ -467,7 +475,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         var item = Unwrap(result);
         Assert.NotNull(item);
         Assert.Equal("Method", item!.Kind);
-        Assert.Contains("Run", item.Name);
+        Assert.Contains("Run", item.Name, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -491,7 +499,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
 
         var calls = Unwrap(result);
         Assert.NotEmpty(calls);
-        Assert.Contains(calls, c => c.Name.Contains("Compute"));
+        Assert.Contains(calls, c => c.Name.Contains("Compute", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -530,7 +538,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         var item = Unwrap(result);
         Assert.NotNull(item);
         Assert.Equal("Class", item!.Kind);
-        Assert.Contains("Calculator", item.Name);
+        Assert.Contains("Calculator", item.Name, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -553,7 +561,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         var result = await manager.GetSupertypesAsync(_sourcePath, 7, 13);
 
         var items = Unwrap(result);
-        Assert.Contains(items, i => i.Name.Contains("Base"));
+        Assert.Contains(items, i => i.Name.Contains("Base", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -576,7 +584,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         var result = await manager.GetSubtypesAsync(_sourcePath, 2, 13);
 
         var items = Unwrap(result);
-        Assert.Contains(items, i => i.Name.Contains("Calculator"));
+        Assert.Contains(items, i => i.Name.Contains("Calculator", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -600,7 +608,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
 
         var hover = Unwrap(result);
         Assert.NotNull(hover);
-        Assert.Contains("Total", hover!.Contents);
+        Assert.Contains("Total", hover!.Contents, StringComparison.Ordinal);
     }
 
     [Fact]

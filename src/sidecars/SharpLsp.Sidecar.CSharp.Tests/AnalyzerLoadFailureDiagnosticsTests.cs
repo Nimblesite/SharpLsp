@@ -3,7 +3,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 
 // CA1515: xunit requires public test classes. RS1035: real filesystem and real
 // dotnet restore are intentional — the repo mandates real files, not mocks.
-#pragma warning disable CA1515, RS1035
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 

@@ -1,9 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath / Process banned for analyzers — we're tests
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -16,11 +13,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// Windows <c>netfx-language</c>). The fixture's <c>Directory.Build.targets</c> records every
 /// F# design-time build, so any the C# sidecar runs is caught by name.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class WorkspaceManagerFSharpOwnershipTests : IDisposable
 {
     private readonly string _root = NativePaths.Temp($"sharplsp-wm-fsown-{Guid.NewGuid():N}");

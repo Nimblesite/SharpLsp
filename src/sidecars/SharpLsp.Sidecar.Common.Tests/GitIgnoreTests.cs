@@ -1,9 +1,5 @@
 using System.Diagnostics;
 
-#pragma warning disable CA1515 // xunit test classes must be public
-#pragma warning disable RS1035 // File IO is banned for analyzers — these are tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>
@@ -51,7 +47,7 @@ public sealed class GitIgnoreTests : IDisposable
     private void Write(string relative, string text)
     {
         var path = NativePaths.Resolve(_root, relative);
-        Directory.CreateDirectory(NativePaths.DirectoryOf(path));
+        _ = Directory.CreateDirectory(NativePaths.DirectoryOf(path));
         File.WriteAllText(path, text);
     }
 
@@ -138,7 +134,7 @@ public sealed class GitIgnoreTests : IDisposable
     {
         // Outside any repository git refuses to answer: nothing is ignored.
         var outside = NativePaths.Temp($"sharplsp-nogit-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(outside);
+        _ = Directory.CreateDirectory(outside);
         try
         {
             var file = NativePaths.Join(outside, "Only.fsproj");

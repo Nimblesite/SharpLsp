@@ -3,9 +3,6 @@ using System.Xml.Linq;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // xUnit requires public test classes
-#pragma warning disable RS1035 // Path.GetTempPath / Process are what these tests exercise
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -15,11 +12,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// every framework's copy. The project is real: written, restored, and loaded through
 /// <see cref="WorkspaceManager"/>. Implements [NETFX-PROJECTS-CSHARP] and [NETFX-CONTEXT].
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class WorkspaceManagerTargetFrameworkTests : IDisposable
 {
     private const string ProbeSource = """

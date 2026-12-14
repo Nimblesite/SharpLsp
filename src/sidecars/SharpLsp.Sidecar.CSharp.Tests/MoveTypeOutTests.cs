@@ -1,9 +1,5 @@
 using static SharpLsp.Sidecar.CSharp.Tests.RefactoringProject;
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -137,25 +133,34 @@ public sealed class MoveTypeOutTests : IDisposable
         Assert.Equal(_project.PathOf("Inner.cs"), created.FilePath);
 
         var newFile = _project.After(edit, "Inner.cs");
-        Assert.Contains("using System;", newFile);
-        Assert.Contains("using System.Collections.Generic;", newFile);
-        Assert.Contains("namespace Geo;", newFile);
+        Assert.Contains("using System;", newFile, StringComparison.Ordinal);
+        Assert.Contains("using System.Collections.Generic;", newFile, StringComparison.Ordinal);
+        Assert.Contains("namespace Geo;", newFile, StringComparison.Ordinal);
         Assert.Contains(
             "/// <summary>A private nested type that borrows from its container.</summary>",
-            newFile
+            newFile,
+            StringComparison.Ordinal
         );
-        Assert.Contains("internal class Inner", newFile);
-        Assert.DoesNotContain("private class Inner", newFile);
-        Assert.Contains("Outer.Helper() + Outer.Other.Size", newFile);
-        Assert.Contains("public List<int> Items { get; } = new();", newFile);
+        Assert.Contains("internal class Inner", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("private class Inner", newFile, StringComparison.Ordinal);
+        Assert.Contains("Outer.Helper() + Outer.Other.Size", newFile, StringComparison.Ordinal);
+        Assert.Contains(
+            "public List<int> Items { get; } = new();",
+            newFile,
+            StringComparison.Ordinal
+        );
         Assert.Empty(ParseErrors(newFile));
 
         var source = _project.After(edit, Shapes);
-        Assert.DoesNotContain("class Inner", source);
-        Assert.DoesNotContain("borrows from its container", source);
-        Assert.Contains("internal class Other", source);
-        Assert.Contains("private Inner Make() => new Inner();", source);
-        Assert.Contains("private Inner MakeQualified() => new Inner();", source);
+        Assert.DoesNotContain("class Inner", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("borrows from its container", source, StringComparison.Ordinal);
+        Assert.Contains("internal class Other", source, StringComparison.Ordinal);
+        Assert.Contains("private Inner Make() => new Inner();", source, StringComparison.Ordinal);
+        Assert.Contains(
+            "private Inner MakeQualified() => new Inner();",
+            source,
+            StringComparison.Ordinal
+        );
         Assert.Empty(ParseErrors(source));
     }
 
@@ -172,17 +177,25 @@ public sealed class MoveTypeOutTests : IDisposable
         );
 
         var consumers = _project.After(edit, Consumers);
-        Assert.Contains("using Alias = Geo.Exposed;", consumers);
-        Assert.Contains("public Exposed Field = new Exposed();", consumers);
-        Assert.Contains("public global::Geo.Exposed Full = new();", consumers);
-        Assert.Contains("typeof(Geo.Exposed)", consumers);
-        Assert.Contains("nameof(Exposed)", consumers);
-        Assert.Contains("List<Exposed> Many", consumers);
-        Assert.DoesNotContain("Outer.Exposed", consumers);
+        Assert.Contains("using Alias = Geo.Exposed;", consumers, StringComparison.Ordinal);
+        Assert.Contains(
+            "public Exposed Field = new Exposed();",
+            consumers,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "public global::Geo.Exposed Full = new();",
+            consumers,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("typeof(Geo.Exposed)", consumers, StringComparison.Ordinal);
+        Assert.Contains("nameof(Exposed)", consumers, StringComparison.Ordinal);
+        Assert.Contains("List<Exposed> Many", consumers, StringComparison.Ordinal);
+        Assert.DoesNotContain("Outer.Exposed", consumers, StringComparison.Ordinal);
         Assert.Empty(ParseErrors(consumers));
 
         var newFile = _project.After(edit, "Exposed.cs");
-        Assert.Contains("public class Exposed { }", newFile);
+        Assert.Contains("public class Exposed { }", newFile, StringComparison.Ordinal);
         Assert.Equal(3, edit.DocumentChanges.Count);
     }
 
@@ -198,7 +211,11 @@ public sealed class MoveTypeOutTests : IDisposable
             "Move 'Shielded' out of 'Outer' to Shielded.cs"
         );
 
-        Assert.Contains("internal class Shielded { }", _project.After(edit, "Shielded.cs"));
+        Assert.Contains(
+            "internal class Shielded { }",
+            _project.After(edit, "Shielded.cs"),
+            StringComparison.Ordinal
+        );
         // The derived class named it bare; nothing there needed to change.
         Assert.DoesNotContain(edit.DocumentChanges, change =>
             NativePathsEqual(change.FilePath, _project.PathOf(Consumers))
@@ -225,7 +242,7 @@ public sealed class MoveTypeOutTests : IDisposable
 
         Assert.DoesNotContain(actions, action =>
             action.Title.StartsWith("Move '", StringComparison.Ordinal)
-            && action.Title.Contains(" out of ")
+            && action.Title.Contains(" out of ", StringComparison.Ordinal)
         );
     }
 
@@ -240,7 +257,9 @@ public sealed class MoveTypeOutTests : IDisposable
             "Existing"
         );
 
-        Assert.DoesNotContain(actions, action => action.Title.Contains(" out of "));
+        Assert.DoesNotContain(actions, action =>
+            action.Title.Contains(" out of ", StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -265,7 +284,9 @@ public sealed class MoveTypeOutTests : IDisposable
         using var manager = await _project.OpenAsync();
         var actions = await _project.ActionsAtAsync(manager, Shapes, "public class Outer", "Outer");
 
-        Assert.DoesNotContain(actions, action => action.Title.Contains(" out of "));
+        Assert.DoesNotContain(actions, action =>
+            action.Title.Contains(" out of ", StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -293,7 +314,7 @@ public sealed class MoveTypeOutTests : IDisposable
             reason,
             StringComparison.Ordinal
         );
-        Assert.Contains("Far.cs:", reason);
+        Assert.Contains("Far.cs:", reason, StringComparison.Ordinal);
     }
 
     private static bool NativePathsEqual(string left, string right)

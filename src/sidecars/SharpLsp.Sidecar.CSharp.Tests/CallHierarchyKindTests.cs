@@ -3,8 +3,6 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

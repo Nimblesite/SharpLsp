@@ -1,11 +1,6 @@
 using SharpLsp.Sidecar.Common.Messages;
 using static SharpLsp.Sidecar.CSharp.Tests.TextEditing;
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0058 // Assert.Single's returned element is not always needed
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -148,7 +143,11 @@ public sealed class ImportQuickFixTests(ImportSolutionFixture fixture)
 
         var qualified = await ApplyAsync(BuilderProbe, "StringBuilder()", QualifyBuilder);
         Assert.Equal(
-            BuilderProbe.Replace("new StringBuilder()", "new System.Text.StringBuilder()"),
+            BuilderProbe.Replace(
+                "new StringBuilder()",
+                "new System.Text.StringBuilder()",
+                StringComparison.Ordinal
+            ),
             qualified
         );
         Assert.Empty(await ErrorsAsync(qualified, "CS0246"));
@@ -163,8 +162,8 @@ public sealed class ImportQuickFixTests(ImportSolutionFixture fixture)
         const string qualify =
             "Change 'List<int>' to 'System.Collections.Generic.List<int>' — qualifies this one use; no using added";
         var fixes = await QuickFixesAtAsync(ListProbe, "List<int>()");
-        Assert.Single(fixes, fix => fix.Title == import);
-        Assert.Single(fixes, fix => fix.Title == qualify);
+        _ = Assert.Single(fixes, fix => fix.Title == import);
+        _ = Assert.Single(fixes, fix => fix.Title == qualify);
         Assert.DoesNotContain(fixes, fix =>
             fix.Title.StartsWith("Add 'using List", StringComparison.Ordinal)
         );
@@ -174,8 +173,12 @@ public sealed class ImportQuickFixTests(ImportSolutionFixture fixture)
         Assert.Empty(await ErrorsAsync(imported, "CS0246"));
 
         var qualified = await ApplyAsync(ListProbe, "List<int>()", qualify);
-        Assert.Contains("new System.Collections.Generic.List<int>()", qualified);
-        Assert.DoesNotContain("using", qualified);
+        Assert.Contains(
+            "new System.Collections.Generic.List<int>()",
+            qualified,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("using", qualified, StringComparison.Ordinal);
         Assert.Empty(await ErrorsAsync(qualified, "CS0246"));
     }
 
@@ -186,7 +189,7 @@ public sealed class ImportQuickFixTests(ImportSolutionFixture fixture)
         const string import =
             "Add 'using System.Linq;' — imports every type in namespace System.Linq";
         var fixes = await QuickFixesAtAsync(SelectProbe, "Select(");
-        Assert.Single(fixes, fix => fix.Title == import);
+        _ = Assert.Single(fixes, fix => fix.Title == import);
         Assert.DoesNotContain(fixes, fix => fix.Title == "using System.Linq;");
         Assert.DoesNotContain(fixes, fix =>
             fix.Title.StartsWith("Add 'using Select", StringComparison.Ordinal)
@@ -252,7 +255,7 @@ public sealed class ImportQuickFixTests(ImportSolutionFixture fixture)
     public async Task An_unresolved_nested_type_offers_using_static_on_the_type_that_contains_it()
     {
         var fixes = await QuickFixesAtAsync(FolderProbe, "SpecialFolder.");
-        Assert.Single(fixes, fix => fix.Title == StaticRow("System.Environment"));
+        _ = Assert.Single(fixes, fix => fix.Title == StaticRow("System.Environment"));
         Assert.DoesNotContain(fixes, fix => fix.Reference is not null);
 
         var opened = await ApplyAsync(
@@ -273,7 +276,7 @@ public sealed class ImportQuickFixTests(ImportSolutionFixture fixture)
         var fixes = await QuickFixesAtAsync(PolygonProbe, "Polygon()");
         var fix = Assert.Single(fixes, fix => fix.Title == title);
         AssertReference(fix.Reference, ReferenceImport.ProjectKind, fixture.LibProject, "");
-        Assert.Single(fixes, fix => fix.Reference is not null);
+        _ = Assert.Single(fixes, fix => fix.Reference is not null);
 
         var imported = await ApplyAsync(PolygonProbe, "Polygon()", title);
         Assert.Equal("using Shapes.Geometry;\n\n" + PolygonProbe, imported);
@@ -348,7 +351,7 @@ public sealed class ImportQuickFixTests(ImportSolutionFixture fixture)
     /// <summary>The quick fixes at the start of <paramref name="token"/> once the probe holds <paramref name="source"/>.</summary>
     private async Task<List<CodeActionItem>> QuickFixesAtAsync(string source, string token)
     {
-        Unwrap(await fixture.Manager.UpdateDocumentTextAsync(fixture.ProbeFile, source));
+        _ = Unwrap(await fixture.Manager.UpdateDocumentTextAsync(fixture.ProbeFile, source));
         var (line, character) = Locate(source, token);
         var actions = Unwrap(
             await fixture.Manager.GetCodeActionsAsync(
@@ -375,7 +378,7 @@ public sealed class ImportQuickFixTests(ImportSolutionFixture fixture)
     /// <summary>The <paramref name="code"/> diagnostics once the probe holds <paramref name="text"/>.</summary>
     private async Task<List<DiagnosticResult>> ErrorsAsync(string text, string code)
     {
-        Unwrap(await fixture.Manager.UpdateDocumentTextAsync(fixture.ProbeFile, text));
+        _ = Unwrap(await fixture.Manager.UpdateDocumentTextAsync(fixture.ProbeFile, text));
         var diagnostics = Unwrap(await fixture.Manager.GetDiagnosticsAsync(fixture.ProbeFile));
         return [.. diagnostics.Where(diagnostic => diagnostic.Code == code)];
     }

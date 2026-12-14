@@ -1,6 +1,3 @@
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-
 using SharpLsp.Sidecar.CSharp.Razor;
 
 namespace SharpLsp.Sidecar.CSharp.Tests;

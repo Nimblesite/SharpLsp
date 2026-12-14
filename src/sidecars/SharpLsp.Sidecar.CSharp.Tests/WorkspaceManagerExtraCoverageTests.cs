@@ -1,11 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -100,7 +95,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
 
     public WorkspaceManagerExtraCoverageTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         File.WriteAllText(
             NativePaths.Join(_root, "Extra.csproj"),
             """
@@ -216,7 +211,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var hover = Unwrap(await manager.GetHoverAsync(_sourcePath, line, character));
 
         Assert.NotNull(hover);
-        Assert.Contains("made", hover!.Contents);
+        Assert.Contains("made", hover!.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -404,7 +399,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
 
         var items = await Unwrapped(manager.GetSubtypesAsync(_sourcePath, line, character));
 
-        Assert.Contains(items, i => i.Name.Contains("Greeter"));
+        Assert.Contains(items, i => i.Name.Contains("Greeter", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -415,7 +410,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
 
         var items = await Unwrapped(manager.GetSupertypesAsync(_sourcePath, line, character));
 
-        Assert.Contains(items, i => i.Name.Contains("Animal"));
+        Assert.Contains(items, i => i.Name.Contains("Animal", StringComparison.Ordinal));
     }
 
     [Fact]

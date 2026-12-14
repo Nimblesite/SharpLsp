@@ -7,7 +7,6 @@
     <IsPackable>false</IsPackable>
     <DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference>
     <WarningLevel>5</WarningLevel>
-    <EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
   </PropertyGroup>

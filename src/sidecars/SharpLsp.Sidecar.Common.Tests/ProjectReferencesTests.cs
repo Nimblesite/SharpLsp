@@ -1,8 +1,4 @@
-#pragma warning disable RS1035 // File IO banned for analyzers - tests own temp fixtures
 using SharpLsp.Sidecar.Common.Solutions;
-
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
 
 namespace SharpLsp.Sidecar.Common.Tests;
 
@@ -17,7 +13,7 @@ public sealed class ProjectReferencesTests : IDisposable
 
     public ProjectReferencesTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
     }
 
     public void Dispose()
@@ -33,7 +29,7 @@ public sealed class ProjectReferencesTests : IDisposable
     public void ReadReferencedProjects_returns_absolute_paths_normalizing_both_separators()
     {
         var appDir = NativePaths.Resolve(_root, "App");
-        Directory.CreateDirectory(appDir);
+        _ = Directory.CreateDirectory(appDir);
         var csproj = NativePaths.Resolve(appDir, "App.csproj");
         File.WriteAllText(
             csproj,
@@ -87,7 +83,7 @@ public sealed class ProjectReferencesTests : IDisposable
         var csproj = NativePaths.Resolve(_root, "Widget.csproj");
         File.WriteAllText(csproj, "<Project Sdk=\"Microsoft.NET.Sdk\" />");
         var outDir = NativePaths.Resolve(_root, "bin", "Debug", "net10.0");
-        Directory.CreateDirectory(outDir);
+        _ = Directory.CreateDirectory(outDir);
         var dll = NativePaths.Resolve(outDir, "Widget.dll");
         File.WriteAllText(dll, "stub");
 
@@ -112,7 +108,7 @@ public sealed class ProjectReferencesTests : IDisposable
             """
         );
         var outDir = NativePaths.Resolve(_root, "bin", "Release", "net10.0");
-        Directory.CreateDirectory(outDir);
+        _ = Directory.CreateDirectory(outDir);
         File.WriteAllText(NativePaths.Resolve(outDir, "Custom.Name.dll"), "stub");
 
         var found = ProjectReferences.FindOutputAssembly(csproj);
@@ -127,7 +123,7 @@ public sealed class ProjectReferencesTests : IDisposable
         var csproj = NativePaths.Resolve(_root, "Malformed.csproj");
         File.WriteAllText(csproj, "<Project> not valid xml");
         var outDir = NativePaths.Resolve(_root, "bin", "Debug", "net10.0");
-        Directory.CreateDirectory(outDir);
+        _ = Directory.CreateDirectory(outDir);
         File.WriteAllText(NativePaths.Resolve(outDir, "Malformed.dll"), "stub");
 
         var found = ProjectReferences.FindOutputAssembly(csproj);

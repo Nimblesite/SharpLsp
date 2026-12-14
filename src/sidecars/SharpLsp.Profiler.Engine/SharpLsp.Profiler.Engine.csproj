@@ -5,8 +5,6 @@
         <OutputType>Exe</OutputType>
         <TargetFramework>net8.0</TargetFramework>
         <RollForward>LatestMajor</RollForward>
-        <!-- A program, not an analyzer: file and process APIs are its job. -->
-        <EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>
         <AssemblyName>lsp-profiler-dotnet-engine</AssemblyName>
         <RootNamespace>SharpLsp.Profiler.Engine</RootNamespace>
         <!-- IDE0005 runs on build only with documentation generation on. -->

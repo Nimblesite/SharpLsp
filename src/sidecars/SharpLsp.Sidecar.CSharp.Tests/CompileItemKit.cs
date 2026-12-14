@@ -8,7 +8,6 @@ using SharpLsp.Sidecar.Common;
 
 // RS1035 bans File/Directory for *analyzers*; these tests legitimately
 // read/write project files on disk.
-#pragma warning disable RS1035
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 

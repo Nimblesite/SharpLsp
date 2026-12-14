@@ -3,7 +3,6 @@ using System.Xml.Linq;
 using static SharpLsp.Sidecar.Common.Tests.SdkRestoreAssertions;
 
 // RS1035: this end-to-end test deliberately writes real project files for the real SDK.
-#pragma warning disable RS1035
 
 namespace SharpLsp.Sidecar.Common.Tests;
 

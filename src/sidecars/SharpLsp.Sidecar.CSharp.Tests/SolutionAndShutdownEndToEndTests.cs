@@ -5,11 +5,6 @@ using SharpLsp.Sidecar.Common.Ipc;
 using SharpLsp.Sidecar.Common.Messages;
 using SharpLsp.Sidecar.Common.Solutions;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -20,11 +15,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// fixture. Everything flows through the real socket and
 /// <c>FramedTransport</c>.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Reliability",
     "CA2000:Dispose objects before losing scope",
@@ -111,7 +101,7 @@ public sealed class SolutionAndShutdownEndToEndTests(CSharpSidecarFixture fixtur
             "solution/read",
             MessagePackSerializer.Serialize(slnxPath)
         );
-        Assert.Single(model.Projects);
+        _ = Assert.Single(model.Projects);
         var item = Assert.Single(model.Files);
         Assert.Equal("README.md", item.RelativePath);
         Assert.Equal("Solution Items", item.ParentFolder);
@@ -123,7 +113,7 @@ public sealed class SolutionAndShutdownEndToEndTests(CSharpSidecarFixture fixtur
         var missing = NativePaths.Join(fixture.TempDir, "DoesNotExist.sln");
         var r = await fixture.SendAsync("solution/read", MessagePackSerializer.Serialize(missing));
         Assert.NotNull(r.Error);
-        Assert.Contains("does not exist", r.Error);
+        Assert.Contains("does not exist", r.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -132,7 +122,7 @@ public sealed class SolutionAndShutdownEndToEndTests(CSharpSidecarFixture fixtur
         var bogus = NativePaths.Join(fixture.TempDir, "TestProject.csproj");
         var r = await fixture.SendAsync("solution/read", MessagePackSerializer.Serialize(bogus));
         Assert.NotNull(r.Error);
-        Assert.Contains("Unsupported", r.Error);
+        Assert.Contains("Unsupported", r.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -180,7 +170,7 @@ public sealed class SolutionAndShutdownEndToEndTests(CSharpSidecarFixture fixtur
 
     private static void WriteCsproj(string path)
     {
-        Directory.CreateDirectory(NativePaths.DirectoryOf(path));
+        _ = Directory.CreateDirectory(NativePaths.DirectoryOf(path));
         File.WriteAllText(
             path,
             """
@@ -198,11 +188,6 @@ public sealed class SolutionAndShutdownEndToEndTests(CSharpSidecarFixture fixtur
 /// A throwaway C# sidecar bound to its own Unix socket, used by the shutdown
 /// test so cancelling the host does not disturb the shared class fixture.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test pool has no synchronization context"
-)]
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Reliability",
     "CA2000:Dispose objects before losing scope",
@@ -339,7 +324,7 @@ internal sealed class StandaloneSidecar : IAsyncDisposable
         {
             if (!MSBuildLocator.IsRegistered)
             {
-                MSBuildLocator.RegisterDefaults();
+                _ = MSBuildLocator.RegisterDefaults();
             }
         }
     }

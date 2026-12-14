@@ -2,9 +2,6 @@ using System.Text.Json;
 using Microsoft.Build.Locator;
 using SharpLsp.Sidecar.Common;
 
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 // Implements the regression guard for the Roslyn ref/def mismatch
@@ -149,7 +146,7 @@ public class MSBuildInstanceSelectorTests
         // must swallow and report as an unknown version.
         var root = NativePaths.Temp($"slsp-msb-{Guid.NewGuid():N}");
         var bincore = NativePaths.Join(root, "Roslyn", "bincore");
-        Directory.CreateDirectory(bincore);
+        _ = Directory.CreateDirectory(bincore);
         File.WriteAllText(
             NativePaths.Join(bincore, "Microsoft.CodeAnalysis.dll"),
             "this is not a portable executable"
@@ -248,7 +245,7 @@ public class MSBuildInstanceSelectorTests
         var root = NativePaths.Temp($"slsp-root-{Guid.NewGuid():N}");
         foreach (var version in sdkVersions)
         {
-            Directory.CreateDirectory(NativePaths.Join(root, "sdk", version));
+            _ = Directory.CreateDirectory(NativePaths.Join(root, "sdk", version));
         }
         return root;
     }

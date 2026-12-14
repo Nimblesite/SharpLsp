@@ -2,11 +2,6 @@ using MessagePack;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.Common.Solutions;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-#pragma warning disable RS1035 // Test fixtures write real solution files to disk
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -17,11 +12,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// legacy <c>.sln</c> with a project and a solution folder, plus the
 /// invalid-extension fault path.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class CommonStackEndToEndTests(CSharpSidecarFixture fixture)
     : IClassFixture<CSharpSidecarFixture>
 {
@@ -38,7 +28,7 @@ public sealed class CommonStackEndToEndTests(CSharpSidecarFixture fixture)
             "textDocument/hover",
             CSharpSidecarFixture.PosFor(fixture.MetaProbeFile, 55, 15)
         );
-        Assert.Contains("doubled", hover.Contents);
+        Assert.Contains("doubled", hover.Contents, StringComparison.Ordinal);
     }
 
     // ── SolutionFileReader: legacy .sln with project + solution folder ──
@@ -81,7 +71,7 @@ public sealed class CommonStackEndToEndTests(CSharpSidecarFixture fixture)
         var slnxPath = NativePaths.Join(fixture.TempDir, "Broken.slnx");
         await File.WriteAllTextAsync(slnxPath, "<Solution><Project Path=");
 
-        await fixture.SendAsync("solution/read", MessagePackSerializer.Serialize(slnxPath));
+        _ = await fixture.SendAsync("solution/read", MessagePackSerializer.Serialize(slnxPath));
         var ping = await fixture.SendAsync("ping", []);
         Assert.Null(ping.Error);
         Assert.Equal("pong", MessagePackSerializer.Deserialize<string>(ping.Payload));
@@ -93,7 +83,7 @@ public sealed class CommonStackEndToEndTests(CSharpSidecarFixture fixture)
         var badPath = NativePaths.Join(fixture.TempDir, "not-a-solution.txt");
         await File.WriteAllTextAsync(badPath, "irrelevant");
 
-        await fixture.SendAsync("solution/read", MessagePackSerializer.Serialize(badPath));
+        _ = await fixture.SendAsync("solution/read", MessagePackSerializer.Serialize(badPath));
         // The reader rejects the extension before parsing; the sidecar must reply
         // (with an error or empty model) and stay alive — never crash.
         var ping = await fixture.SendAsync("ping", []);

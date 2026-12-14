@@ -13,15 +13,11 @@ using System.Text;
 using static SharpLsp.Sidecar.CSharp.Tests.CompileItemKit;
 
 // xunit test classes must be public, so CA1515 (types can be internal) cannot apply.
-#pragma warning disable CA1515
 // Assert.Contains(string, string) is an ordinal substring check; CA1307's
 // StringComparison guidance does not apply to test assertions.
-#pragma warning disable CA1307
 // RS1035 bans File/Directory for *analyzers*; this is a test that legitimately
 // reads/writes project files on disk, matching PackageEditorEndToEndTests.cs.
-#pragma warning disable RS1035
 // xunit Assert.* return values are intentionally unused.
-#pragma warning disable IDE0058
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
@@ -75,7 +71,7 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "NewModule.fs");
 
         Assert.True(result.Modified);
-        Assert.Contains("NewModule.fs", result.Message);
+        Assert.Contains("NewModule.fs", result.Message, StringComparison.Ordinal);
         // [SE-ADD-FILE-ORDER]: the default position is immediately before the
         // LAST Compile item so an F# entry point stays last.
         Assert.Equal(["Domain.fs", "Library.fs", "NewModule.fs", "Program.fs"], CompileOrder(path));
@@ -84,7 +80,8 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
             OrderedFsproj()
                 .Replace(
                     "    <Compile Include=\"Program.fs\" />",
-                    "    <Compile Include=\"NewModule.fs\" />\r\n    <Compile Include=\"Program.fs\" />"
+                    "    <Compile Include=\"NewModule.fs\" />\r\n    <Compile Include=\"Program.fs\" />",
+                    StringComparison.Ordinal
                 ),
             await File.ReadAllTextAsync(path)
         );
@@ -168,7 +165,7 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "Library.fs");
 
         Assert.False(result.Modified);
-        Assert.Contains("already", result.Message);
+        Assert.Contains("already", result.Message, StringComparison.Ordinal);
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
     }
 
@@ -188,9 +185,13 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
         );
         var text = Encoding.UTF8.GetString(bytes);
         // Comment preserved verbatim.
-        Assert.Contains("Compile order matters in F#", text);
+        Assert.Contains("Compile order matters in F#", text, StringComparison.Ordinal);
         // Every newline is CRLF — none degraded to a bare LF.
-        Assert.DoesNotContain("\n", text.Replace("\r\n", ""));
+        Assert.DoesNotContain(
+            "\n",
+            text.Replace("\r\n", "", StringComparison.Ordinal),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -205,7 +206,7 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
         );
 
         Assert.NotNull(envelope.Error);
-        Assert.Contains("Nope.fs", envelope.Error);
+        Assert.Contains("Nope.fs", envelope.Error, StringComparison.Ordinal);
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
     }
 
@@ -229,8 +230,12 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "NewThing.cs");
 
         Assert.False(result.Modified);
-        Assert.Contains("glob", result.Message);
-        Assert.DoesNotContain("<Compile Include", await File.ReadAllTextAsync(path));
+        Assert.Contains("glob", result.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "<Compile Include",
+            await File.ReadAllTextAsync(path),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -256,10 +261,10 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "NewThing.cs");
 
         Assert.False(result.Modified);
-        Assert.Contains("glob", result.Message);
+        Assert.Contains("glob", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.DoesNotContain("<Compile Include", xml);
-        Assert.Contains("<Compile Remove=\"**/bin/**/*.cs\" />", xml);
+        Assert.DoesNotContain("<Compile Include", xml, StringComparison.Ordinal);
+        Assert.Contains("<Compile Remove=\"**/bin/**/*.cs\" />", xml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -288,7 +293,9 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
             "<!-- generated: do not hand-edit; the real </ItemGroup> follows the items -->",
             (await File.ReadAllTextAsync(path))
                 .Split('\n')
-                .FirstOrDefault(line => line.Contains("generated: do not hand-edit"))
+                .FirstOrDefault(line =>
+                    line.Contains("generated: do not hand-edit", StringComparison.Ordinal)
+                )
                 ?.Trim()
         );
         // The default position inserts BEFORE the last item ([SE-ADD-FILE-ORDER]).
@@ -341,10 +348,15 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await RemoveAsync(path, "../Source/Mod/Patches.fs");
 
         Assert.True(result.Modified);
-        Assert.Contains("../Source/Mod/Patches.fs", result.Message);
+        Assert.Contains("../Source/Mod/Patches.fs", result.Message, StringComparison.Ordinal);
         Assert.Equal(["../Source/Mod/Domain.fs", "../Source/Mod/Main.fs"], CompileOrder(path));
         Assert.Equal(
-            LinkedFsproj().Replace("    <Compile Include=\"../Source/Mod/Patches.fs\" />\r\n", ""),
+            LinkedFsproj()
+                .Replace(
+                    "    <Compile Include=\"../Source/Mod/Patches.fs\" />\r\n",
+                    "",
+                    StringComparison.Ordinal
+                ),
             await File.ReadAllTextAsync(path)
         );
         var bytes = await File.ReadAllBytesAsync(path);
@@ -371,7 +383,7 @@ public sealed class CompileItemEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await RemoveAsync(path, "../Source/Mod/Missing.fs");
 
         Assert.False(result.Modified);
-        Assert.Contains("../Source/Mod/Missing.fs", result.Message);
+        Assert.Contains("../Source/Mod/Missing.fs", result.Message, StringComparison.Ordinal);
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
     }
 }

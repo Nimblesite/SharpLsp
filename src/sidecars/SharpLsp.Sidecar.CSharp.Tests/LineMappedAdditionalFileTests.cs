@@ -4,10 +4,6 @@ using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Razor;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable RS1035 // Real-file writes are intentional for real .slnx/.csproj E2E tests
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

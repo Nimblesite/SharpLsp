@@ -2,8 +2,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.CSharp.Razor;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>Additional edits through real SDK projections; [RAZOR-ARCHITECTURE-PROJECTION], [RAZOR-FEATURES-COMPLETION], [RAZOR-TESTING].</summary>

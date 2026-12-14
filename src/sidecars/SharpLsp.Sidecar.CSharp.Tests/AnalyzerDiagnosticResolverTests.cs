@@ -3,12 +3,6 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0058 // Setup calls intentionally ignore their return values
-#pragma warning disable RS1035 // Real temp-path use is intentional in this coarse E2E
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -52,7 +46,7 @@ public sealed class AnalyzerDiagnosticResolverTests : IDisposable
 
     public AnalyzerDiagnosticResolverTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         const string csproj = """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
@@ -274,7 +268,7 @@ public sealed class AnalyzerDiagnosticResolverTests : IDisposable
     {
         var fixtureDir = LocateCooperativeAnalyzerFixture();
         var analyzerDir = NativePaths.Join(_root, "analyzer");
-        Directory.CreateDirectory(analyzerDir);
+        _ = Directory.CreateDirectory(analyzerDir);
         File.WriteAllText(NativePaths.Join(analyzerDir, "Directory.Build.props"), "<Project />\n");
         File.Copy(
             NativePaths.Join(fixtureDir, "CooperativeAnalyzer.cs"),
@@ -293,7 +287,7 @@ public sealed class AnalyzerDiagnosticResolverTests : IDisposable
             "CooperativeAnalyzer.dll"
         );
         var appDir = NativePaths.Join(_root, "app");
-        Directory.CreateDirectory(appDir);
+        _ = Directory.CreateDirectory(appDir);
         var marker = NativePaths.Join(appDir, "cancel-probe");
         var csproj = NativePaths.Join(appDir, "App.csproj");
         var source = NativePaths.Join(appDir, "Styled.cs");

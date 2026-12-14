@@ -6,10 +6,6 @@ using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable RS1016 // Test providers are never exported
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

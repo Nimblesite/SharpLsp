@@ -6,7 +6,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 
 // CA1515: xUnit requires public test classes.
 // RS1035: these end-to-end tests deliberately exercise real files and real MSBuild state.
-#pragma warning disable CA1515, RS1035
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 

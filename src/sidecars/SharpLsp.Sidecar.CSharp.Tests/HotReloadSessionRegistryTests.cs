@@ -2,8 +2,6 @@ using System.Diagnostics;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Debugging;
 
-#pragma warning disable RS1035 // This end-to-end test deliberately creates and builds a real project.
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 public sealed class HotReloadSessionRegistryTests : IDisposable

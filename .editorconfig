@@ -403,3 +403,24 @@ dotnet_diagnostic.AvoidAsyncVoid.severity = error
 dotnet_diagnostic.ConfigureAwaitFalse.severity = error
 # DoNotUseConfigureAwait: Do not use ConfigureAwait
 dotnet_diagnostic.DoNotUseConfigureAwait.severity = error
+
+###############################################################################
+# xUnit test projects
+###############################################################################
+
+[src/sidecars/*.Tests/**.cs]
+
+# CA1707: a test's name is a sentence, with underscores for its spaces.
+dotnet_diagnostic.CA1707.severity = none
+# CS1591: a test's name is its documentation.
+dotnet_diagnostic.CS1591.severity = none
+# IDE0042: a test holds several source positions at once, each named for what
+# it points at (`field`, `button`); deconstructing them all into `line` and
+# `character` would lose those names.
+dotnet_diagnostic.IDE0042.severity = none
+# CA1515: xUnit discovers only PUBLIC test classes, and a public test class can
+# take only a public fixture or collection definition.
+dotnet_diagnostic.CA1515.severity = none
+# CA2007: xUnit runs tests without a synchronization context, and its own
+# analyzer (xUnit1030) forbids ConfigureAwait(false) in a test.
+dotnet_diagnostic.CA2007.severity = none

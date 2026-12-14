@@ -9,12 +9,6 @@ using static SharpLsp.Sidecar.CSharp.Tests.TextEditing;
 // change or tells the user it did not, why, and that the details are in the log.
 // No resolve may return an empty or partial edit.
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0058 // Setup calls intentionally ignore their return values
-#pragma warning disable RS1035 // Real temp-path use is intentional in this coarse E2E
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -57,7 +51,7 @@ public sealed class CodeActionNeverSilentTests : IDisposable
 
     public CodeActionNeverSilentTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         const string csproj = """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
@@ -135,7 +129,7 @@ public sealed class CodeActionNeverSilentTests : IDisposable
         Assert.Equal(NativePaths.Join(_root, "Widget.cs"), created.FilePath);
 
         var text = ApplyEdits(string.Empty, created.Edits);
-        Assert.Contains("class Widget", text);
+        Assert.Contains("class Widget", text, StringComparison.Ordinal);
 
         await AssertCs0246DisappearsOnceTheFileExistsAsync(text);
     }
@@ -165,7 +159,7 @@ public sealed class CodeActionNeverSilentTests : IDisposable
     public async Task Resolving_survives_concurrent_project_adoption_and_peer_edits_and_rejects_stale_target_edits()
     {
         var siblingDir = NativePaths.Temp($"sharplsp-never-silent-sibling-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(siblingDir);
+        _ = Directory.CreateDirectory(siblingDir);
         try
         {
             var siblingProj = NativePaths.Join(siblingDir, "Sibling.csproj");

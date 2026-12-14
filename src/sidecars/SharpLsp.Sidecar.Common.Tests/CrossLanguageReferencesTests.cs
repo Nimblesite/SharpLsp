@@ -1,7 +1,4 @@
-#pragma warning disable RS1035 // File IO banned for analyzers - tests own temp fixtures
 using SharpLsp.Sidecar.Common.Solutions;
-
-#pragma warning disable CA1515 // Types can be internal
 
 namespace SharpLsp.Sidecar.Common.Tests;
 

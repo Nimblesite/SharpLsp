@@ -1,8 +1,5 @@
 using SharpLsp.Sidecar.CSharp.Razor;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>Real workspace coverage of [RAZOR-ARCHITECTURE-HTML] and [RAZOR-TESTING].</summary>

@@ -1,9 +1,5 @@
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -110,7 +106,7 @@ public sealed class MergeDeclarationAssignmentTests : IDisposable
         using var manager = await _project.OpenAsync();
         var merged = await ApplyAtAsync(manager, "        int total;", "int");
 
-        Assert.Contains("int total = 41 + 1;", merged);
+        Assert.Contains("int total = 41 + 1;", merged, StringComparison.Ordinal);
         // The standalone assignment statement must be gone, not merely duplicated
         // into the initializer — a substring check would pass either way.
         Assert.DoesNotContain(Statements(merged), statement => statement == "total = 41 + 1;");
@@ -123,7 +119,7 @@ public sealed class MergeDeclarationAssignmentTests : IDisposable
         using var manager = await _project.OpenAsync();
         var merged = await ApplyAtAsync(manager, "        value = 7;", "value");
 
-        Assert.Contains("int value = 7;", merged);
+        Assert.Contains("int value = 7;", merged, StringComparison.Ordinal);
         Assert.Empty(RefactoringProject.ParseErrors(merged));
     }
 
@@ -133,7 +129,7 @@ public sealed class MergeDeclarationAssignmentTests : IDisposable
         using var manager = await _project.OpenAsync();
         var merged = await ApplyAtAsync(manager, "                int inner;", "int");
 
-        Assert.Contains("int inner = 2;", merged);
+        Assert.Contains("int inner = 2;", merged, StringComparison.Ordinal);
         Assert.Empty(RefactoringProject.ParseErrors(merged));
     }
 

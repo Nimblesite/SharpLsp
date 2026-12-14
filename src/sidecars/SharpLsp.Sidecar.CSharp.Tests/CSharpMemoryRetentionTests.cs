@@ -10,12 +10,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 // Implements [SIDECAR-PROCESS-MEMORY]: the C# sidecar bounds its retained
 // Roslyn workspaces, pending code-action closures, and GC heap slack.
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0058 // Setup calls intentionally ignore their return values
-#pragma warning disable RS1035 // Real temp-path use is intentional in this coarse E2E
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -42,7 +36,7 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
 
     public CSharpMemoryRetentionTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         const string csproj = """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
@@ -75,9 +69,11 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
         // Interaction 1 — an offer survives a later listing: the editor lists quick fixes,
         // refactorings and source actions at once and resolves whichever the user picks.
         var first = OkOf(await manager.GetCodeActionsAsync(_sourcePath, 4, 32, 4, 38));
-        var firstGenerate = first.First(a => a.Title.Contains("Generate class"));
+        var firstGenerate = first.First(a =>
+            a.Title.Contains("Generate class", StringComparison.Ordinal)
+        );
         var second = OkOf(await manager.GetCodeActionsAsync(_sourcePath, 4, 32, 4, 38));
-        var kept = first.Last(a => a.Title.Contains("Generate"));
+        var kept = first.Last(a => a.Title.Contains("Generate", StringComparison.Ordinal));
         Assert.NotEqual(firstGenerate.Id, kept.Id);
         var resolved = await manager.ResolveCodeActionAsync(kept.Id);
         Assert.True(resolved.IsOk, resolved.IsError ? !resolved : string.Empty);
@@ -106,7 +102,7 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
 
         // Interaction 4 — the newest listing still resolves cleanly.
         var current = await manager.ResolveCodeActionAsync(
-            newest.First(a => a.Title.Contains("Generate class")).Id
+            newest.First(a => a.Title.Contains("Generate class", StringComparison.Ordinal)).Id
         );
         Assert.True(current.IsOk, current.IsError ? !current : string.Empty);
         Assert.NotEmpty((+current).DocumentChanges);
@@ -123,7 +119,9 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
         Assert.True(firstSolutionRef.IsAlive, "First Solution is live");
         var offered = OkOf(await manager.GetCodeActionsAsync(_sourcePath, 4, 32, 4, 38));
         Assert.NotEmpty(offered);
-        var firstAction = offered.First(a => a.Title.Contains("Generate class"));
+        var firstAction = offered.First(a =>
+            a.Title.Contains("Generate class", StringComparison.Ordinal)
+        );
 
         // Interaction 2 — reload the workspace; the previous MSBuildWorkspace must be disposed
         // and stale pending actions must be dropped.

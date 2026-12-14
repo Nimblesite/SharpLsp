@@ -3,12 +3,6 @@ using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 using static SharpLsp.Sidecar.CSharp.Tests.TextEditing;
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0058 // Setup calls intentionally ignore their return values
-#pragma warning disable RS1035 // Real-process/temp-path use is intentional in this coarse E2E
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 public sealed class WorkspaceManagerForeignRenameTests : IClassFixture<ForeignRenameFixture>
@@ -113,9 +107,9 @@ public sealed class WorkspaceManagerForeignRenameTests : IClassFixture<ForeignRe
             await manager.RenameForeignAsync("Lib", "T:FsLib.RenamedWidget", "Widget")
         );
         Assert.Empty(result.DocumentChanges);
-        Assert.Contains("public sealed class RenamedWidget", stale);
-        Assert.Contains("new RenamedWidget()", stale);
-        Assert.Contains("nameof(RenamedWidget)", stale);
+        Assert.Contains("public sealed class RenamedWidget", stale, StringComparison.Ordinal);
+        Assert.Contains("new RenamedWidget()", stale, StringComparison.Ordinal);
+        Assert.Contains("nameof(RenamedWidget)", stale, StringComparison.Ordinal);
     }
 
     private static string TamperForeignReferences(string renamed)
@@ -253,7 +247,7 @@ public sealed class WorkspaceManagerForeignRenameTests : IClassFixture<ForeignRe
         }
         finally
         {
-            FixtureBuildGate.Release();
+            _ = FixtureBuildGate.Release();
         }
     }
 
@@ -305,8 +299,8 @@ public sealed class ForeignRenameFixture : IDisposable
     {
         var libDirectory = NativePaths.Join(_root, "Lib");
         var appDirectory = NativePaths.Join(_root, "App");
-        Directory.CreateDirectory(libDirectory);
-        Directory.CreateDirectory(appDirectory);
+        _ = Directory.CreateDirectory(libDirectory);
+        _ = Directory.CreateDirectory(appDirectory);
         WriteFSharpLibrary(libDirectory);
         ProjectPath = WriteCSharpConsumer(appDirectory, libDirectory);
         SourcePath = NativePaths.Join(appDirectory, "Program.cs");
@@ -372,7 +366,10 @@ public sealed class ForeignRenameFixture : IDisposable
             directory,
             NativePaths.Join(libDirectory, "Lib.fsproj")
         );
-        File.WriteAllText(projectPath, CSharpProject.Replace("$REFERENCE$", relativeReference));
+        File.WriteAllText(
+            projectPath,
+            CSharpProject.Replace("$REFERENCE$", relativeReference, StringComparison.Ordinal)
+        );
         return projectPath;
     }
 

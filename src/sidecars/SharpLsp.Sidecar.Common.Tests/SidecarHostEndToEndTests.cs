@@ -1,4 +1,3 @@
-#pragma warning disable RS1035 // File IO banned for analyzers — tests own temp fixtures
 using System.Net.Sockets;
 using MessagePack;
 using SharpLsp.Sidecar.Common.Ipc;

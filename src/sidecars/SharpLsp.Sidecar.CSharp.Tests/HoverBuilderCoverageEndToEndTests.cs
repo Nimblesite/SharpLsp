@@ -1,9 +1,5 @@
 using MessagePack;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -14,11 +10,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// declaration. Positions index into the shared <c>TestSource</c> (see the line
 /// map in <see cref="CSharpSidecarFixture"/>).
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class HoverBuilderCoverageEndToEndTests(CSharpSidecarFixture fixture)
     : IClassFixture<CSharpSidecarFixture>
 {
@@ -59,9 +50,9 @@ public sealed class HoverBuilderCoverageEndToEndTests(CSharpSidecarFixture fixtu
             "textDocument/hover",
             fixture.PosPayload(134, 20)
         );
-        Assert.Contains("int", h.Contents);
-        Assert.Contains("string", h.Contents);
-        Assert.NotNull(h.StartLine);
+        Assert.Contains("int", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("string", h.Contents, StringComparison.Ordinal);
+        _ = Assert.NotNull(h.StartLine);
     }
 
     // Hovering the contextual 'var' identifier of a concrete-typed local drives
@@ -74,9 +65,9 @@ public sealed class HoverBuilderCoverageEndToEndTests(CSharpSidecarFixture fixtu
             fixture.PosPayload(126, 8)
         );
         // [HOVER-CSHARP-CASES] `var` must identify the result as an inferred type.
-        Assert.Contains("(inferred)", h.Contents);
-        Assert.Contains("LegacyCalculator", h.Contents);
-        Assert.NotNull(h.StartLine);
+        Assert.Contains("(inferred)", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("LegacyCalculator", h.Contents, StringComparison.Ordinal);
+        _ = Assert.NotNull(h.StartLine);
     }
 
     // Hovering the 'var' keyword of a generic-typed local, exercising the same
@@ -88,8 +79,8 @@ public sealed class HoverBuilderCoverageEndToEndTests(CSharpSidecarFixture fixtu
             "textDocument/hover",
             fixture.PosPayload(123, 8)
         );
-        Assert.Contains("(inferred)", h.Contents);
-        Assert.Contains("IEnumerable", h.Contents);
-        Assert.NotNull(h.StartLine);
+        Assert.Contains("(inferred)", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("IEnumerable", h.Contents, StringComparison.Ordinal);
+        _ = Assert.NotNull(h.StartLine);
     }
 }

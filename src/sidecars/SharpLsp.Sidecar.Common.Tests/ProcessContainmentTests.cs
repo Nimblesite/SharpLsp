@@ -2,8 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using SharpLsp.Sidecar.Common.Supervision;
 
-#pragma warning disable RS1035 // Real-process use is intentional: supervision is proven against real processes
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>

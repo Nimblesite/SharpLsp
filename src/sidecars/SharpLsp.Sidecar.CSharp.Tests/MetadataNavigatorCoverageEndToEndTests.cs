@@ -1,9 +1,5 @@
 using MessagePack;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -29,11 +25,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// All requests flow through socket → FramedTransport → MessageRouter →
 /// CSharpSidecar → DefinitionResolver → MetadataNavigator.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture fixture)
     : IClassFixture<CSharpSidecarFixture>
 {
@@ -91,7 +82,7 @@ public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture 
             Pos(35, 8)
         );
         Assert.NotEmpty(loc.Locations);
-        Assert.EndsWith(".cs", loc.Locations[0].FilePath);
+        Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -105,7 +96,7 @@ public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture 
             Pos(45, 9)
         );
         Assert.NotEmpty(loc.Locations);
-        Assert.EndsWith(".cs", loc.Locations[0].FilePath);
+        Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -118,6 +109,6 @@ public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture 
             Pos(38, 8)
         );
         Assert.NotEmpty(loc.Locations);
-        Assert.EndsWith(".cs", loc.Locations[0].FilePath);
+        Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
     }
 }

@@ -5,8 +5,6 @@ using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Razor;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>Configuration and failure contracts for [RAZOR-ARCHITECTURE-ENGINE] and [RAZOR-ERRORS].</summary>

@@ -1,7 +1,3 @@
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-#pragma warning disable RS1035 // File IO banned for analyzers - tests own temp fixtures
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>
@@ -156,7 +152,7 @@ public sealed class MetadataDecompilerTests
         // finds the first one's published file. It must keep that file, succeed,
         // and leave no staging file behind (GitHub #173).
         var directory = NativePaths.Temp($"sharplsp-publish-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
+        _ = Directory.CreateDirectory(directory);
         try
         {
             var target = NativePaths.Resolve(directory, "Winner.cs");

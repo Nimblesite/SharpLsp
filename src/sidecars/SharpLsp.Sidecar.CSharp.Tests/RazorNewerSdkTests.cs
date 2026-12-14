@@ -5,11 +5,6 @@ using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Razor;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0042 // Positions read better as (Line, Character) pairs
-#pragma warning disable RS1035 // Real-file writes are intentional: a compiler that cannot be read
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

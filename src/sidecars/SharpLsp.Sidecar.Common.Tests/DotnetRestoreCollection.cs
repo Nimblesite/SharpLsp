@@ -1,7 +1,6 @@
 // xUnit requires a collection-definition class to be public so the runner can
 // discover it; CA1515 (make internal) does not apply. Matches the suppression
 // convention used across the sidecar test suites.
-#pragma warning disable CA1515 // Types can be internal
 
 namespace SharpLsp.Sidecar.Common.Tests;
 

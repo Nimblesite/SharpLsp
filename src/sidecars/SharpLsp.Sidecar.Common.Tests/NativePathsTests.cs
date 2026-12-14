@@ -1,7 +1,3 @@
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers - tests own temp fixtures
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>
@@ -120,14 +116,14 @@ public sealed class NativePathsTests
         {
             foreach (var path in kept.Concat(skipped))
             {
-                Directory.CreateDirectory(NativePaths.DirectoryOf(path));
+                _ = Directory.CreateDirectory(NativePaths.DirectoryOf(path));
                 File.WriteAllText(path, "");
             }
 
             var found = NativePaths.WorkspaceFiles(root, ".sln");
 
             Assert.Equal(kept.Order(NativePaths.Comparer), found.Order(NativePaths.Comparer));
-            Assert.Single(NativePaths.WorkspaceFiles(root, ".slnx"));
+            _ = Assert.Single(NativePaths.WorkspaceFiles(root, ".slnx"));
             Assert.Empty(NativePaths.WorkspaceFiles(root, ".csproj"));
         }
         finally

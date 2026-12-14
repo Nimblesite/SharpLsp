@@ -1,8 +1,4 @@
-#pragma warning disable RS1035 // File IO banned for analyzers - tests own temp fixtures
 using SharpLsp.Sidecar.Common.Solutions;
-
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
 
 namespace SharpLsp.Sidecar.Common.Tests;
 
@@ -14,7 +10,7 @@ public sealed class SolutionFileReaderTests : IDisposable
 
     public SolutionFileReaderTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
     }
 
     public void Dispose()
@@ -127,7 +123,7 @@ public sealed class SolutionFileReaderTests : IDisposable
 
         var model = AssertOk(await SolutionFileReader.ReadAsync(slnxPath));
 
-        Assert.Single(model.Projects);
+        _ = Assert.Single(model.Projects);
         var item = Assert.Single(model.Files);
         Assert.Equal("README.md", item.RelativePath);
         Assert.Equal("Solution Items", item.ParentFolder);
@@ -150,7 +146,7 @@ public sealed class SolutionFileReaderTests : IDisposable
 
         var model = AssertOk(await SolutionFileReader.ReadAsync(slnxPath));
 
-        Assert.Single(model.Projects);
+        _ = Assert.Single(model.Projects);
     }
 
     [Fact]
@@ -241,7 +237,7 @@ public sealed class SolutionFileReaderTests : IDisposable
     private void WriteProject(string relativePath)
     {
         var path = NativePaths.Resolve(_root, relativePath);
-        Directory.CreateDirectory(NativePaths.DirectoryOf(path));
+        _ = Directory.CreateDirectory(NativePaths.DirectoryOf(path));
         File.WriteAllText(
             path,
             """

@@ -19,7 +19,6 @@
     <!-- Override Directory.Build.props: F# compiler doesn't support WarningLevel 9999 -->
     <WarningLevel>5</WarningLevel>
     <!-- Override C#-specific analyzers that don't apply to F# -->
-    <EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
   </PropertyGroup>

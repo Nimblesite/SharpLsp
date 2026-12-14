@@ -3,9 +3,6 @@ using Microsoft.CodeAnalysis.CSharp;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable RS1035 // Real temp-path use is intentional in this coarse E2E
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

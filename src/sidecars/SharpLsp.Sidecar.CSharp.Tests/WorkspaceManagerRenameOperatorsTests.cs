@@ -2,11 +2,6 @@ using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // File IO is banned for analyzers — these are tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -58,7 +53,7 @@ public sealed class WorkspaceManagerRenameOperatorsTests : IAsyncLifetime, IDisp
 
     public async Task InitializeAsync()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         var project = NativePaths.Join(_root, "Ops.csproj");
         await File.WriteAllTextAsync(
                 project,
@@ -149,8 +144,15 @@ public sealed class WorkspaceManagerRenameOperatorsTests : IAsyncLifetime, IDisp
 
         var (declarations, uses, edits) = await RenameAsync(DeclarationsPath, declared, "*");
         Assert.Equal(3, edits);
-        Assert.Equal(Declarations.Replace("operator +(Money", "operator *(Money"), declarations);
-        Assert.Equal(Uses.Replace("=> a + b;", "=> a * b;").Replace("a += b;", "a *= b;"), uses);
+        Assert.Equal(
+            Declarations.Replace("operator +(Money", "operator *(Money", StringComparison.Ordinal),
+            declarations
+        );
+        Assert.Equal(
+            Uses.Replace("=> a + b;", "=> a * b;", StringComparison.Ordinal)
+                .Replace("a += b;", "a *= b;", StringComparison.Ordinal),
+            uses
+        );
 
         // From a use, and from the compound assignment, the same rename results.
         var used = At(Uses, "=> a + b;", "+");
@@ -171,20 +173,31 @@ public sealed class WorkspaceManagerRenameOperatorsTests : IAsyncLifetime, IDisp
         var (declarations, uses, edits) = await RenameAsync(DeclarationsPath, negate, "~");
         Assert.Equal(2, edits);
         Assert.Equal(
-            Declarations.Replace("operator -(Money a)", "operator ~(Money a)"),
+            Declarations.Replace(
+                "operator -(Money a)",
+                "operator ~(Money a)",
+                StringComparison.Ordinal
+            ),
             declarations
         );
-        Assert.Equal(Uses.Replace("=> -a;", "=> ~a;"), uses);
+        Assert.Equal(Uses.Replace("=> -a;", "=> ~a;", StringComparison.Ordinal), uses);
 
         var increment = At(Uses, "a++;", "++");
         await AssertPreparesAsync(UsesPath, increment, "++");
         var (decremented, decrementedUses, count) = await RenameAsync(UsesPath, increment, "--");
         Assert.Equal(3, count);
         Assert.Equal(
-            Declarations.Replace("operator ++(Money a)", "operator --(Money a)"),
+            Declarations.Replace(
+                "operator ++(Money a)",
+                "operator --(Money a)",
+                StringComparison.Ordinal
+            ),
             decremented
         );
-        Assert.Equal(Uses.Replace("a++; ++a;", "a--; --a;"), decrementedUses);
+        Assert.Equal(
+            Uses.Replace("a++; ++a;", "a--; --a;", StringComparison.Ordinal),
+            decrementedUses
+        );
     }
 
     [Fact]
@@ -194,12 +207,21 @@ public sealed class WorkspaceManagerRenameOperatorsTests : IAsyncLifetime, IDisp
         // `==` must return bool and needs `!=`: the compiler says so.
         Assert.Contains(
             "Invalid C# operator rename: CS",
-            await RefusalAsync(DeclarationsPath, plus, "==")
+            await RefusalAsync(DeclarationsPath, plus, "=="),
+            StringComparison.Ordinal
         );
         // `<` leaves `>` without its pair; as `+` it would duplicate the existing signature.
         var less = At(Declarations, "operator <(Money", "<");
-        Assert.Contains("CS0216", await RefusalAsync(DeclarationsPath, less, "-"));
-        Assert.Contains("CS0111", await RefusalAsync(DeclarationsPath, less, "+"));
+        Assert.Contains(
+            "CS0216",
+            await RefusalAsync(DeclarationsPath, less, "-"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "CS0111",
+            await RefusalAsync(DeclarationsPath, less, "+"),
+            StringComparison.Ordinal
+        );
         // A unary operator cannot take a binary-only spelling, nor a word.
         var negate = At(Declarations, "operator -(Money a)", "-");
         Assert.Equal(
@@ -231,12 +253,20 @@ public sealed class WorkspaceManagerRenameOperatorsTests : IAsyncLifetime, IDisp
         var (declarations, uses, edits) = await RenameAsync(DeclarationsPath, keyword, "explicit");
         Assert.Equal(3, edits);
         Assert.Equal(
-            Declarations.Replace("implicit operator int", "explicit operator int"),
+            Declarations.Replace(
+                "implicit operator int",
+                "explicit operator int",
+                StringComparison.Ordinal
+            ),
             declarations
         );
         Assert.Equal(
-            Uses.Replace("Cents(Money a) => a;", "Cents(Money a) => (int)(a);")
-                .Replace("int cents = a;", "int cents = (int)(a);"),
+            Uses.Replace(
+                    "Cents(Money a) => a;",
+                    "Cents(Money a) => (int)(a);",
+                    StringComparison.Ordinal
+                )
+                .Replace("int cents = a;", "int cents = (int)(a);", StringComparison.Ordinal),
             uses
         );
 
@@ -250,7 +280,11 @@ public sealed class WorkspaceManagerRenameOperatorsTests : IAsyncLifetime, IDisp
         );
         Assert.Equal(1, count);
         Assert.Equal(
-            Declarations.Replace("explicit operator Money", "implicit operator Money"),
+            Declarations.Replace(
+                "explicit operator Money",
+                "implicit operator Money",
+                StringComparison.Ordinal
+            ),
             relaxed
         );
         Assert.Equal(Uses, relaxedUses);

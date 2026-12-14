@@ -5,11 +5,6 @@ using SharpLsp.Sidecar.Common.Ipc;
 using SharpLsp.Sidecar.Common.Messages;
 using SharpLsp.Sidecar.Common.Solutions;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath / Process banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -28,11 +23,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
     "CA2000:Dispose objects before losing scope",
     Justification = "Socket ownership transfers to FramedTransport / disposed via helper"
 )]
@@ -42,7 +32,7 @@ public sealed class GlobalJsonSdkPinEndToEndTests
     public async Task Sidecar_reaches_ready_and_serves_solution_read_when_global_json_pins_an_uninstalled_sdk()
     {
         var workspace = NativePaths.Temp($"slsp-gj-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(workspace);
+        _ = Directory.CreateDirectory(workspace);
         try
         {
             // Pin an SDK that cannot possibly be installed. rollForward:latestPatch
@@ -56,7 +46,7 @@ public sealed class GlobalJsonSdkPinEndToEndTests
                 """
             );
             var projectPath = NativePaths.Join(workspace, "src", "App", "App.fsproj");
-            Directory.CreateDirectory(NativePaths.DirectoryOf(projectPath));
+            _ = Directory.CreateDirectory(NativePaths.DirectoryOf(projectPath));
             await File.WriteAllTextAsync(
                 projectPath,
                 """
@@ -108,11 +98,6 @@ public sealed class GlobalJsonSdkPinEndToEndTests
 /// working directory, mirrors the Rust host's <c>READY:</c> handshake over stdout,
 /// then drives it over the IPC socket.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test pool has no synchronization context"
-)]
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Reliability",
     "CA2000:Dispose objects before losing scope",

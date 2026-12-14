@@ -1,9 +1,5 @@
 using MessagePack;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -15,11 +11,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// type), CSharpHoverBuilder across symbol kinds, and CodeActionResolver
 /// quick-fix resolution. All requests flow through the real IPC stack.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class MetaProbeEndToEndTests(CSharpSidecarFixture fixture)
     : IClassFixture<CSharpSidecarFixture>
 {
@@ -101,7 +92,7 @@ public sealed class MetaProbeEndToEndTests(CSharpSidecarFixture fixture)
         // symbol legitimately resolves nowhere — never an error.
         if (loc.Locations.Count > 0)
         {
-            Assert.EndsWith(".cs", loc.Locations[0].FilePath);
+            Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
         }
     }
 
@@ -181,7 +172,7 @@ public sealed class MetaProbeEndToEndTests(CSharpSidecarFixture fixture)
             )
         );
 
-        var move = actions.FirstOrDefault(a => a.Title.Contains("Move"));
+        var move = actions.FirstOrDefault(a => a.Title.Contains("Move", StringComparison.Ordinal));
         if (move is not null)
         {
             var edit = await fixture.SendAndDeserializeAsync<WorkspaceEditResult>(

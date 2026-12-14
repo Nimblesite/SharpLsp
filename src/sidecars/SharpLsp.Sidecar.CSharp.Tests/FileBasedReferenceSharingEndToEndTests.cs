@@ -3,7 +3,6 @@ using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
 // CA1515: xunit requires public test classes.
-#pragma warning disable CA1515
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 

@@ -1,11 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.DoesNotContain
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -53,7 +48,7 @@ public sealed class WorkspaceManagerRenameShadowingTests : IDisposable
 
     public WorkspaceManagerRenameShadowingTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         const string csproj = """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
@@ -110,7 +105,11 @@ public sealed class WorkspaceManagerRenameShadowingTests : IDisposable
         var newText = edit.DocumentChanges[0].Edits;
         Assert.NotEmpty(newText);
         Assert.All(newText, e => Assert.Equal("_counter", e.NewText));
-        Assert.DoesNotContain(original, string.Join(" ", newText.Select(e => e.NewText)));
+        Assert.DoesNotContain(
+            original,
+            string.Join(" ", newText.Select(e => e.NewText)),
+            StringComparison.Ordinal
+        );
     }
 
     /// <summary>A genuine same-kind collision (member vs member) must still be rejected.</summary>

@@ -2,9 +2,6 @@ using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // File IO is banned for analyzers — these are tests
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

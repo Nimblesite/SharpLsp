@@ -3,7 +3,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 
 // RS1035: these tests deliberately touch the real filesystem — the repo mandates testing
 // against real files, not mocks.
-#pragma warning disable RS1035
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 

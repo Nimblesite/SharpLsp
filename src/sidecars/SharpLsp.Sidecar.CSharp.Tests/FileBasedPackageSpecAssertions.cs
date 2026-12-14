@@ -5,7 +5,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 
 // CA1515: xUnit requires the public partial test class.
 // RS1035: these end-to-end helpers deliberately exercise real files and real MSBuild state.
-#pragma warning disable CA1515, RS1035
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 

@@ -2,16 +2,12 @@ using MessagePack;
 using SharpLsp.Sidecar.Common;
 
 // xunit test classes must be public, so CA1515 (types can be internal) cannot apply.
-#pragma warning disable CA1515
 // Assert.Contains(string, string) is an ordinal substring check; CA1307's
 // StringComparison guidance does not apply to test assertions.
-#pragma warning disable CA1307
 // RS1035 bans File/Directory for *analyzers* (no IO in an analyzer); this is a
 // test, not an analyzer, and legitimately reads/writes project files on disk.
-#pragma warning disable RS1035
 // xunit Assert.* / Directory.CreateDirectory return values that are
 // intentionally unused; matches SidecarEndToEndTests.cs.
-#pragma warning disable IDE0058
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
@@ -37,7 +33,7 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
     private async Task<string> CreateProjectAsync(string fileName, string content)
     {
         var dir = NativePaths.Join(fixture.TempDir, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        _ = Directory.CreateDirectory(dir);
         var path = NativePaths.Join(dir, fileName);
         await File.WriteAllTextAsync(path, content).ConfigureAwait(false);
         return path;
@@ -88,12 +84,12 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "New.Pkg", "2.3.4", "reference");
 
         Assert.True(result.Modified);
-        Assert.Contains("Added New.Pkg", result.Message);
+        Assert.Contains("Added New.Pkg", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("Include=\"New.Pkg\"", xml);
-        Assert.Contains("Version=\"2.3.4\"", xml);
+        Assert.Contains("Include=\"New.Pkg\"", xml, StringComparison.Ordinal);
+        Assert.Contains("Version=\"2.3.4\"", xml, StringComparison.Ordinal);
         // The untouched sibling and its group are preserved (no second ItemGroup).
-        Assert.Contains("Include=\"Existing.Pkg\"", xml);
+        Assert.Contains("Include=\"Existing.Pkg\"", xml, StringComparison.Ordinal);
         Assert.Equal(1, xml.Split("<ItemGroup").Length - 1);
     }
 
@@ -115,9 +111,9 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
 
         Assert.True(result.Modified);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("<ItemGroup", xml);
-        Assert.Contains("Include=\"Fresh.Pkg\"", xml);
-        Assert.Contains("Version=\"9.9.9\"", xml);
+        Assert.Contains("<ItemGroup", xml, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Fresh.Pkg\"", xml, StringComparison.Ordinal);
+        Assert.Contains("Version=\"9.9.9\"", xml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -128,10 +124,10 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "Foo", "2.0.0", "reference");
 
         Assert.True(result.Modified);
-        Assert.Contains("Updated Foo", result.Message);
+        Assert.Contains("Updated Foo", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("Version=\"2.0.0\"", xml);
-        Assert.DoesNotContain("Version=\"1.0.0\"", xml);
+        Assert.Contains("Version=\"2.0.0\"", xml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Version=\"1.0.0\"", xml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -142,7 +138,7 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "Foo", "1.0.0", "reference");
 
         Assert.False(result.Modified);
-        Assert.Contains("already at 1.0.0", result.Message);
+        Assert.Contains("already at 1.0.0", result.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -153,10 +149,10 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "Foo", "ignored", "referenceNoVersion");
 
         Assert.True(result.Modified);
-        Assert.Contains("Updated Foo", result.Message);
+        Assert.Contains("Updated Foo", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("Include=\"Foo\"", xml);
-        Assert.DoesNotContain("Version=", xml);
+        Assert.Contains("Include=\"Foo\"", xml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Version=", xml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -167,7 +163,7 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "Foo", "ignored", "referenceNoVersion");
 
         Assert.False(result.Modified);
-        Assert.Contains("already at", result.Message);
+        Assert.Contains("already at", result.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -178,9 +174,9 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "Foo", "3.1.4", "reference");
 
         Assert.True(result.Modified);
-        Assert.Contains("Updated Foo", result.Message);
+        Assert.Contains("Updated Foo", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("Version=\"3.1.4\"", xml);
+        Assert.Contains("Version=\"3.1.4\"", xml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -191,10 +187,10 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "Bar", "ignored", "referenceNoVersion");
 
         Assert.True(result.Modified);
-        Assert.Contains("Added Bar", result.Message);
+        Assert.Contains("Added Bar", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("Include=\"Bar\"", xml);
-        Assert.DoesNotContain("Version=", xml);
+        Assert.Contains("Include=\"Bar\"", xml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Version=", xml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -214,10 +210,10 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await AddAsync(path, "Bar", "2.0.0", "version");
 
         Assert.True(result.Modified);
-        Assert.Contains("Added Bar", result.Message);
+        Assert.Contains("Added Bar", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("<PackageVersion Include=\"Bar\"", xml);
-        Assert.Contains("Version=\"2.0.0\"", xml);
+        Assert.Contains("<PackageVersion Include=\"Bar\"", xml, StringComparison.Ordinal);
+        Assert.Contains("Version=\"2.0.0\"", xml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -231,9 +227,9 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         );
 
         Assert.True(result.Modified);
-        Assert.Contains("Removed Foo", result.Message);
+        Assert.Contains("Removed Foo", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.DoesNotContain("Include=\"Foo\"", xml);
+        Assert.DoesNotContain("Include=\"Foo\"", xml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -250,9 +246,9 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         );
 
         Assert.False(result.Modified);
-        Assert.Contains("not present", result.Message);
+        Assert.Contains("not present", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("Include=\"Foo\"", xml);
+        Assert.Contains("Include=\"Foo\"", xml, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -278,10 +274,10 @@ public sealed class PackageEditorEndToEndTests(CSharpSidecarFixture fixture)
         var result = await edit.ConfigureAwait(true);
 
         Assert.True(result.Modified);
-        Assert.Contains("Updated Foo", result.Message);
+        Assert.Contains("Updated Foo", result.Message, StringComparison.Ordinal);
         var xml = await File.ReadAllTextAsync(path);
-        Assert.Contains("Version=\"1.2.0\"", xml);
-        Assert.DoesNotContain("Version=\"1.0.0\"", xml);
+        Assert.Contains("Version=\"1.2.0\"", xml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Version=\"1.0.0\"", xml, StringComparison.Ordinal);
     }
 
     [Fact]

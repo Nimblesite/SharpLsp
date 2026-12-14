@@ -1,10 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -16,7 +12,7 @@ public sealed class SolutionLoaderTests : IDisposable
 
     public SolutionLoaderTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
     }
 
     public void Dispose()
@@ -76,8 +72,8 @@ public sealed class SolutionLoaderTests : IDisposable
         // Create two .sln files in different subdirectories.
         var subA = NativePaths.Join(_root, "examples");
         var subB = NativePaths.Join(_root, "sidecars");
-        Directory.CreateDirectory(subA);
-        Directory.CreateDirectory(subB);
+        _ = Directory.CreateDirectory(subA);
+        _ = Directory.CreateDirectory(subB);
         File.WriteAllText(NativePaths.Join(subA, "Test.sln"), "");
         File.WriteAllText(NativePaths.Join(subB, "Real.sln"), "");
 
@@ -106,8 +102,8 @@ public sealed class SolutionLoaderTests : IDisposable
         // Create two .sln files — one the user wants, one they don't.
         var wanted = NativePaths.Join(_root, "sidecars", "Wanted.sln");
         var unwanted = NativePaths.Join(_root, "examples", "Unwanted.sln");
-        Directory.CreateDirectory(NativePaths.DirectoryOf(wanted));
-        Directory.CreateDirectory(NativePaths.DirectoryOf(unwanted));
+        _ = Directory.CreateDirectory(NativePaths.DirectoryOf(wanted));
+        _ = Directory.CreateDirectory(NativePaths.DirectoryOf(unwanted));
         File.WriteAllText(wanted, "");
         File.WriteAllText(unwanted, "");
 
@@ -142,7 +138,7 @@ public sealed class SolutionLoaderTests : IDisposable
     {
         // Workspace dir "MyApp" with "Other.sln" and "MyApp.sln" — must pick MyApp.sln.
         var app = NativePaths.Join(_root, "MyApp");
-        Directory.CreateDirectory(app);
+        _ = Directory.CreateDirectory(app);
         var wanted = NativePaths.Join(app, "MyApp.sln");
         var other = NativePaths.Join(app, "Other.sln");
         File.WriteAllText(wanted, "");
@@ -170,7 +166,7 @@ public sealed class SolutionLoaderTests : IDisposable
     {
         // No .sln, one .csproj nested — recursive search should find it.
         var sub = NativePaths.Join(_root, "nested", "Project");
-        Directory.CreateDirectory(sub);
+        _ = Directory.CreateDirectory(sub);
         var csproj = NativePaths.Join(sub, "Deep.csproj");
         File.WriteAllText(csproj, "");
 
@@ -182,7 +178,7 @@ public sealed class SolutionLoaderTests : IDisposable
     public void Single_sln_in_subdir_is_found_recursively()
     {
         var sub = NativePaths.Join(_root, "nested", "Solution");
-        Directory.CreateDirectory(sub);
+        _ = Directory.CreateDirectory(sub);
         var sln = NativePaths.Join(sub, "Nested.sln");
         File.WriteAllText(sln, "");
 
@@ -206,7 +202,7 @@ public sealed class SolutionLoaderTests : IDisposable
         // Mirrors the user-reported case: TradiSite/backend/AiCms.slnx where
         // the workspace root is one level above the .slnx.
         var sub = NativePaths.Join(_root, "backend");
-        Directory.CreateDirectory(sub);
+        _ = Directory.CreateDirectory(sub);
         var slnx = NativePaths.Join(sub, "AiCms.slnx");
         File.WriteAllText(slnx, "");
 
@@ -230,7 +226,7 @@ public sealed class SolutionLoaderTests : IDisposable
         var slnx = NativePaths.Join(_root, "App.slnx");
         File.WriteAllText(slnx, "");
         var sub = NativePaths.Join(_root, "nested");
-        Directory.CreateDirectory(sub);
+        _ = Directory.CreateDirectory(sub);
         File.WriteAllText(NativePaths.Join(sub, "Other.csproj"), "");
 
         var value = Resolve(_root);
@@ -242,7 +238,7 @@ public sealed class SolutionLoaderTests : IDisposable
     {
         foreach (var path in paths)
         {
-            Directory.CreateDirectory(NativePaths.DirectoryOf(path));
+            _ = Directory.CreateDirectory(NativePaths.DirectoryOf(path));
             File.WriteAllText(path, "");
         }
     }
@@ -315,7 +311,7 @@ public sealed class SolutionLoaderTests : IDisposable
     {
         // Coexisting .sln and .slnx — name-based tiebreak still applies.
         var app = NativePaths.Join(_root, "MyApp");
-        Directory.CreateDirectory(app);
+        _ = Directory.CreateDirectory(app);
         var wanted = NativePaths.Join(app, "MyApp.slnx");
         var other = NativePaths.Join(app, "Other.sln");
         File.WriteAllText(wanted, "");

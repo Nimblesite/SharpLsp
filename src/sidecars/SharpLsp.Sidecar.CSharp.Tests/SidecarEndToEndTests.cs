@@ -5,11 +5,6 @@ using SharpLsp.Sidecar.Common.Ipc;
 using SharpLsp.Sidecar.Common.Messages;
 using SharpLsp.Sidecar.Common.Solutions;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers (we're tests, not analyzers)
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -457,7 +452,7 @@ public sealed class CSharpSidecarFixture : IAsyncLifetime
     private static string CreateTestProject()
     {
         var dir = NativePaths.Temp($"slsp-cs-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(dir);
+        _ = Directory.CreateDirectory(dir);
         File.WriteAllText(
             NativePaths.Join(dir, "TestProject.csproj"),
             """
@@ -481,7 +476,7 @@ public sealed class CSharpSidecarFixture : IAsyncLifetime
         {
             if (!MSBuildLocator.IsRegistered)
             {
-                MSBuildLocator.RegisterDefaults();
+                _ = MSBuildLocator.RegisterDefaults();
             }
         }
     }
@@ -536,9 +531,9 @@ public sealed class SidecarEndToEndTests(CSharpSidecarFixture fixture)
             "textDocument/hover",
             fixture.PosPayload(9, 15)
         );
-        Assert.Contains("Add", h.Contents);
-        Assert.Contains("Adds two numbers", h.Contents);
-        Assert.NotNull(h.StartLine);
+        Assert.Contains("Add", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("Adds two numbers", h.Contents, StringComparison.Ordinal);
+        _ = Assert.NotNull(h.StartLine);
     }
 
     [Fact]
@@ -548,7 +543,7 @@ public sealed class SidecarEndToEndTests(CSharpSidecarFixture fixture)
             "textDocument/hover",
             fixture.PosPayload(3, 13)
         );
-        Assert.Contains("Calculator", h.Contents);
+        Assert.Contains("Calculator", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -558,7 +553,7 @@ public sealed class SidecarEndToEndTests(CSharpSidecarFixture fixture)
             "textDocument/hover",
             fixture.PosPayload(31, 8)
         );
-        Assert.Contains("Calculator", h.Contents);
+        Assert.Contains("Calculator", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -568,7 +563,7 @@ public sealed class SidecarEndToEndTests(CSharpSidecarFixture fixture)
             "textDocument/hover",
             fixture.PosPayload(11, 18)
         );
-        Assert.Contains("Name", h.Contents);
+        Assert.Contains("Name", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -720,7 +715,7 @@ public sealed class SidecarEndToEndTests(CSharpSidecarFixture fixture)
     {
         var r = await fixture.SendAsync("bogus/method", []);
         Assert.NotNull(r.Error);
-        Assert.Contains("Unknown method", r.Error);
+        Assert.Contains("Unknown method", r.Error, StringComparison.Ordinal);
     }
 
     /// <summary>
