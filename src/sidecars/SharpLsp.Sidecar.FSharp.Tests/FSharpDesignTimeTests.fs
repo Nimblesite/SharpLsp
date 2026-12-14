@@ -124,6 +124,56 @@ let ``single-target projects use the SDK compile items and framework references`
         cleanup dir
 }
 
+/// `text` may be null where `length` requires a `string`: FS3261 once nullness is checked.
+let private nullnessSource =
+    "module Fx.Probe\nlet text: string | null = null\nlet length (value: string) = value.Length\nlet broken = length text\n"
+
+let private optional (name: string) (value: string) : obj list =
+    if value = "" then [] else [ element name [ value ] ]
+
+/// The severity FS3261 has under a project's own warning properties, as the build decides it:
+/// an error under `TreatWarningsAsErrors` or `WarningsAsErrors`, a warning otherwise.
+/// [DIAG-CATEGORIES-COMPILER]
+[<Theory>]
+[<InlineData("true", "", "5", "Error")>]
+[<InlineData("true", "", "", "Error")>]
+[<InlineData("true", "FS3261", "3", "Error")>]
+[<InlineData("false", "FS3261", "5", "Error")>]
+[<InlineData("", "FS3261", "", "Error")>]
+[<InlineData("", "3261", "4", "Error")>]
+[<InlineData("true", "", "9999", "Warning")>]
+[<InlineData("false", "", "5", "Warning")>]
+[<InlineData("", "", "", "Warning")>]
+[<InlineData("", "FS0025", "5", "Warning")>]
+let ``a nullness violation is the severity the project's warning properties give it`` treat asErrors level expected = task {
+    let properties =
+        [ element "TargetFramework" [ "net10.0" ] :> obj; element "Nullable" [ "enable" ] ]
+        @ optional "TreatWarningsAsErrors" treat
+        @ optional "WarningsAsErrors" asErrors
+        @ optional "WarningLevel" level
+
+    let dir, fsproj, probe = restoredProbeFor properties nullnessSource
+    try
+        let state = FSharpWorkspace.create ()
+        let! entry = FSharpDesignTime.loadEntry state.Checker (FSharpWorkspace.buildProjectOptions state) fsproj CancellationToken.None
+        let! results = state.Checker.ParseAndCheckProject(entry.Options) |> Async.StartAsTask
+        let nullness = results.Diagnostics |> Array.filter (fun diagnostic -> diagnostic.ErrorNumber = 3261)
+        Assert.Contains("--checknulls+", entry.Options.OtherOptions)
+        Assert.Equal(1, nullness.Length)
+        Assert.Equal(expected, string nullness[0].Severity)
+        let range = nullness[0].Range
+        Assert.Equal(probe, range.FileName)
+        Assert.Equal(4, range.StartLine)
+        Assert.Contains("Nullness warning", nullness[0].Message)
+        Assert.Equal((treat = "true"), entry.Options.OtherOptions |> Array.contains "--warnaserror")
+        // A level the compiler refuses is its own error, and no option after it applies.
+        let refused = results.Diagnostics |> Array.filter (fun diagnostic -> diagnostic.ErrorNumber = 1050)
+        Assert.Equal((if level = "9999" then 1 else 0), refused.Length)
+        Assert.All(refused, fun diagnostic -> Assert.Equal(FSharp.Compiler.Diagnostics.FSharpDiagnosticSeverity.Error, diagnostic.Severity))
+    finally
+        cleanup dir
+}
+
 [<Fact>]
 let ``only a project file that declares TargetFrameworks is evaluated`` () =
     let dir = NativePaths.Temp($"sharplsp-fx-decl-{Guid.NewGuid():N}")
