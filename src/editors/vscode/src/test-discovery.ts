@@ -30,7 +30,12 @@ import { testConfigurationArgs } from './test-configuration';
 import { directoryOf, extensionOf, fileNameOf, joinPath } from './paths';
 import { DOTNET_TIMEOUT_MS, runDotnet, type DotnetRun } from './dotnet-process.js';
 import { batchByWidth, MAX_ARG_CHARS } from './test-batching.js';
-import { parseListingDiagnostics, parseTestList } from './test-listing.js';
+import {
+  ASSEMBLY_BANNER,
+  FRAMEWORK_VERSION,
+  parseListingDiagnostics,
+  parseTestList,
+} from './test-listing.js';
 import { HEX_DIGITS, parseFullyQualifiedTestList } from './test-names.js';
 import {
   mergeMultiTargeted,
@@ -52,9 +57,6 @@ export { isDiscoveredTestLine, parseTestList } from './test-listing.js';
 export { mergeMultiTargeted } from './test-listing-model.js';
 export type { TestAssemblyListing, TestListing } from './test-listing-model.js';
 
-/** VSTest prints one of these per test assembly it was handed. */
-const ASSEMBLY_BANNER = 'Test run for ';
-
 /**
  * Keep VSTest on its parseable console-listing path.
  *
@@ -71,9 +73,6 @@ const VSTEST_LISTING_OUTPUT = '-p:VsTestUseMSBuildOutput=false';
  * which point the spawn fails outright instead of enumerating.
  */
 const MAX_ASSEMBLY_ARG_CHARS = MAX_ARG_CHARS;
-
-/** Every FrameworkName a banner closes with carries this: `.NETCoreApp,Version=v10.0`. */
-const FRAMEWORK_VERSION = ',Version=';
 
 /** One `Test run for <path> (<framework>)` banner, as announced. */
 interface Banner {

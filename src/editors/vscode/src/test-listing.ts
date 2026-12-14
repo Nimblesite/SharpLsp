@@ -5,13 +5,29 @@
  * fully-qualified names VSTest writes to a file ([TEST-DISCOVERY-FQN]), and
  * this one salvages a run whose file never arrived. Every line is classified
  * INDEPENDENTLY — a banner-index slice is not admissible, because parallel
- * project builds interleave two projects' banners and names.
+ * project builds interleave two projects' banners and names — and so is every
+ * piece of a line two passes wrote at once.
  *
  * It lives apart from `test-discovery.ts` because it is pure: no process, no
  * filesystem, no VS Code. Implements the listing half of [TEST-DISCOVERY-FQN].
  */
 
 import { dedupeLines } from './test-names.js';
+
+/** VSTest prints one of these per test assembly it was handed. */
+export const ASSEMBLY_BANNER = 'Test run for ';
+
+/** Every FrameworkName a banner closes with carries this: `.NETCoreApp,Version=v10.0`. */
+export const FRAMEWORK_VERSION = ',Version=';
+
+/** VSTest opens each assembly's names with this line. */
+const LISTING_HEADER = 'The following Tests are available:';
+
+/** VSTest indents every name it lists by this. */
+const NAME_INDENT = '    ';
+
+/** What a line written by the listing itself, not by the build, starts with. */
+const LISTING_OPENERS = [NAME_INDENT, LISTING_HEADER, ASSEMBLY_BANNER];
 
 /** Lower-cased prefixes of VSTest/MSBuild output lines that are never tests. */
 const NOISE_PREFIXES = [
@@ -93,9 +109,42 @@ function withoutCaseArguments(line: string): string | undefined {
   return admissible ? line.slice(0, open) : undefined;
 }
 
+/**
+ * `piece` without the banners another pass glued after it. One glued after
+ * other text counts only when its framework closes it — the banner rule of
+ * [TEST-DISCOVERY-FQN] — so a name that carries the words keeps them.
+ */
+function withoutGluedBanners(piece: string): string {
+  const banner = piece.lastIndexOf(ASSEMBLY_BANNER);
+  return banner > 0 && piece.includes(FRAMEWORK_VERSION, banner)
+    ? withoutGluedBanners(piece.slice(0, banner))
+    : piece;
+}
+
+/**
+ * What each pass wrote on one stdout line.
+ *
+ * A solution's VSTest passes share ONE stdout and write to it unsynchronised,
+ * so a name can arrive glued to another pass's name, header or banner: a
+ * Windows listing printed `    Cs.….Fails_OnPurpose    Fs.….fails on purpose`
+ * on one line, which read whole is a single test nobody wrote. Only a line the
+ * listing itself opens is taken apart; build chatter stays whole, so no part
+ * of a diagnostic or a help line is ever promoted to a name.
+ */
+function listedPieces(raw: string): string[] {
+  const line = raw.trimEnd();
+  return LISTING_OPENERS.some((opener) => line.startsWith(opener))
+    ? line
+        .split(LISTING_HEADER)
+        .flatMap((part) => part.split(NAME_INDENT))
+        .map(withoutGluedBanners)
+    : [line];
+}
+
 /** Parse `dotnet test --list-tests` output into a de-duplicated list of names. */
 export function parseTestList(output: string): string[] {
-  return dedupeLines(output, isDiscoveredTestLine);
+  const pieces = output.split('\n').flatMap(listedPieces);
+  return dedupeLines(pieces.join('\n'), isDiscoveredTestLine);
 }
 
 /**
