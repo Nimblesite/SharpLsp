@@ -185,6 +185,16 @@ impl CSharpConfig {
         );
         workspace_root.to_path_buf()
     }
+
+    /// `open_target`, preferring the solution the editor `remembered` to a root
+    /// that may hold several: settings naming none never unseat it. [DIAG-LSP-REFRESH]
+    pub fn open_target_or(&self, root: &Path, remembered: Option<&Path>) -> PathBuf {
+        let configured = self.open_target(root);
+        let named = configured != root;
+        remembered
+            .filter(|_| !named)
+            .map_or(configured, Path::to_path_buf)
+    }
 }
 
 impl Default for FSharpConfig {

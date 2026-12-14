@@ -358,6 +358,8 @@ pub(crate) fn show_message(
 pub(crate) struct SolutionChoice {
     /// The workspace root; `None` in single-file mode, which opens per file.
     root: Option<PathBuf>,
+    /// The solution the editor remembered, opened while configuration names none.
+    selected: Option<PathBuf>,
     /// The path the C# sidecar last opened from configuration.
     target: Option<PathBuf>,
     /// The client connection, where diagnostics publish.
@@ -376,14 +378,10 @@ impl SolutionChoice {
         client: &Sender<Message>,
         shows_failures: bool,
     ) -> Self {
-        let configured = root.map(|root| config.csharp.open_target(root));
-        let target = if configured.as_deref() == root {
-            selected.or(configured)
-        } else {
-            configured
-        };
+        let target = root.map(|root| config.csharp.open_target_or(root, selected.as_deref()));
         Self {
             root: root.map(Path::to_path_buf),
+            selected,
             target,
             client: client.clone(),
             shows_failures,
@@ -483,7 +481,7 @@ impl SolutionChoice {
             .config()
             .map_err(|err| warn!("Configuration not applied: {err:#}"))
             .ok()?;
-        let target = config.csharp.open_target(root);
+        let target = config.csharp.open_target_or(root, self.selected.as_deref());
         let opened = self.target.as_deref().map(Path::to_string_lossy);
         if opened.is_some_and(|opened| native_paths_equal(&opened, &target.to_string_lossy())) {
             return None;
