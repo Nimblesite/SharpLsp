@@ -53,9 +53,7 @@ impl SidecarManager {
             warn!(sidecar = %self.name, "Sidecar request did not settle before shutdown");
             return false;
         };
-        let id = self
-            .next_id
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = self.next_request_id();
         let acknowledged = match connection.as_mut() {
             Some(transport) => request_ack(transport, id).await.map_or_else(
                 |error| {

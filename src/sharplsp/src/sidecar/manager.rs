@@ -16,6 +16,7 @@ use super::transport::{FramedTransport, ProgressOutput};
 
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
+mod health;
 mod launch;
 use launch::{LOG_LEVEL_VAR, connect_transport, ipc_path, sidecar_launch, sidecar_log_level};
 #[cfg(test)]
@@ -75,9 +76,10 @@ pub struct SidecarManager {
     /// so a watched-file reload and a solution switch cannot interleave their
     /// opens and a reload reopens the last one ([DIAG-LSP-REFRESH], #494).
     workspace: Mutex<crate::workspace_open::OpenedWorkspace>,
-    /// Monotonic request ID.
-    // TODO [SIDECAR-IPC-CORRELATION]: validate every response ID before accepting it.
+    /// Monotonic non-zero request ID (`[SIDECAR-IPC-CORRELATION]`).
     next_id: AtomicU32,
+    /// Last successful connection or frame exchange (`[SIDECAR-HEALTH-ACTIVITY]`).
+    activity: health::ActivityTracker,
     /// Current backoff duration for crash recovery.
     backoff: Mutex<Duration>,
     /// Earliest instant a respawn may be attempted after a spawn-time failure.
@@ -159,6 +161,7 @@ impl SidecarManager {
             transport: Mutex::new(None),
             workspace: Mutex::default(),
             next_id: AtomicU32::new(1),
+            activity: health::ActivityTracker::default(),
             backoff: Mutex::new(INITIAL_BACKOFF),
             spawn_retry_after: Mutex::new(None),
             shutting_down: AtomicBool::new(false),
@@ -360,6 +363,7 @@ impl SidecarManager {
                 let _previous = self.connections.fetch_add(1, Ordering::AcqRel);
                 *self.backoff.lock().await = INITIAL_BACKOFF;
                 *self.spawn_retry_after.lock().await = None;
+                self.activity.note();
                 info!(sidecar = %self.name, "Sidecar connected");
                 // A new compiler generation: an answer its predecessor gave, or
                 // one given while it was down, is not this one's. [REFERENCES-SALSA]
@@ -619,24 +623,12 @@ impl SidecarManager {
         .context("timeout waiting for sidecar READY")?
     }
 
-    /// Send a ping and verify the response.
-    ///
-    /// Routed through [`SidecarManager::request_with_budget`] so a timed-out
-    /// ping poisons the transport instead of abandoning a pending response
-    /// mid-stream — an outer timeout that merely drops the read future leaves
-    /// a stale frame for the next caller. `[SIDECAR-IPC-TIMEOUT]`
+    /// Send a single ping over the live transport (test seam exercising
+    /// [`Self::ping_locked`] without waiting for [`PING_INTERVAL`]).
+    #[cfg(test)]
     pub async fn health_check(&self) -> Result<()> {
-        let ping_payload = rmp_serde::to_vec("ping")?;
-        match self
-            .request_with_budget("ping", ping_payload, PING_TIMEOUT)
-            .await
-        {
-            Ok(_) => Ok(()),
-            Err(err) => {
-                warn!(sidecar = %self.name, "Health check failed: {err:#}");
-                Err(err)
-            }
-        }
+        let mut guard = self.transport.lock().await;
+        self.ping_locked(&mut guard).await
     }
 
     /// The connection a health check is about to judge.
@@ -678,7 +670,7 @@ impl SidecarManager {
         if self.monitored.swap(true, Ordering::AcqRel) {
             return;
         }
-        health_loop(self).await;
+        health::health_loop(self).await;
     }
 }
 
@@ -740,36 +732,6 @@ fn request_budget(method: &str) -> Duration {
         WORKSPACE_OPEN_TIMEOUT
     } else {
         REQUEST_TIMEOUT
-    }
-}
-
-/// Background health monitoring loop — pings the sidecar periodically.
-///
-/// Skips health checks when the transport lock is held by an in-flight
-/// request. A busy lock proves the sidecar is alive (we are actively
-/// communicating with it). Waiting for the lock would cause false
-/// timeouts that kill the sidecar during slow operations like
-/// workspace/open.
-async fn health_loop(sidecar: Arc<SidecarManager>) -> ! {
-    loop {
-        tokio::time::sleep(PING_INTERVAL).await;
-
-        // If the transport lock is held, a request is in-flight — skip.
-        let Ok(guard) = sidecar.transport.try_lock() else {
-            continue;
-        };
-
-        // No connection yet — nothing to check.
-        if guard.is_none() {
-            drop(guard);
-            continue;
-        }
-        drop(guard);
-
-        let checked = sidecar.connection();
-        if sidecar.health_check().await.is_err() {
-            sidecar.handle_crash(checked).await;
-        }
     }
 }
 

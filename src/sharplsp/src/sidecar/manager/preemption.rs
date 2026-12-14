@@ -63,7 +63,7 @@ const PREEMPTS_DIAGNOSTICS: &[&str] = &[
 
 /// Requests the host sends on its own schedule: they never preempt a warm-up,
 /// which would otherwise never finish.
-const POLLING: &[&str] = &["workspace/diagnostics/documents"];
+const POLLING: &[&str] = &["workspace/diagnostics/documents", "ping"];
 
 /// Whether `method` preempts the background request `background`.
 pub(super) fn preempts(method: &str, background: &str) -> bool {

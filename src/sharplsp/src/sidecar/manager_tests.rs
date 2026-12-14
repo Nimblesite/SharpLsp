@@ -407,3 +407,84 @@ async fn crash_handling_after_a_missed_ping_spares_the_replacement_connection() 
         "and backed off before the next spawn"
     );
 }
+
+/// `[SIDECAR-IPC-CORRELATION]` (#164): a response carrying a wrong or missing
+/// request ID — or a closed/broken stream — must poison and disconnect the
+/// transport so no desynced frame can reach a later caller, whereas a compiler
+/// refusal carrying the matching ID leaves the transport open.
+#[tokio::test]
+async fn response_id_mismatch_and_transport_fault_disconnect_while_refusal_stays_open() -> Result<()>
+{
+    enum ReplyKind {
+        Eof,
+        MissingId,
+        Delta(u32),
+    }
+
+    async fn run_case(reply: ReplyKind, error: Option<&str>) -> (bool, bool) {
+        let manager = SidecarManager::new("test", "unused", vec![], "unused");
+        let (host_side, peer_side) = tokio::io::duplex(4096);
+        *manager.transport.lock().await = Some(FramedTransport::from_stream(host_side));
+        let peer_error = error.map(str::to_owned);
+        let peer = tokio::spawn(async move {
+            let mut peer_tx = FramedTransport::from_stream(peer_side);
+            let Ok(Some(req)) = peer_tx.read_envelope().await else {
+                return;
+            };
+            let id = match reply {
+                ReplyKind::Eof => return,
+                ReplyKind::MissingId => None,
+                ReplyKind::Delta(delta) => Some(req.id.unwrap_or(0).wrapping_add(delta)),
+            };
+            let env = Envelope {
+                id,
+                method: None,
+                payload: Vec::new(),
+                error: peer_error,
+            };
+            drop(peer_tx.write_envelope(&env).await);
+        });
+        let result = manager.request("textDocument/hover", Vec::new()).await;
+        drop(peer.await);
+        let disconnected = manager.transport.lock().await.is_none();
+        (result.is_err(), disconnected)
+    }
+
+    assert_eq!(
+        run_case(ReplyKind::Delta(99), None).await,
+        (true, true),
+        "mismatched response ID must fail and disconnect transport"
+    );
+    assert_eq!(
+        run_case(ReplyKind::MissingId, None).await,
+        (true, true),
+        "missing response ID must fail and disconnect transport"
+    );
+    assert_eq!(
+        run_case(ReplyKind::Eof, None).await,
+        (true, true),
+        "EOF mid-exchange must fail and disconnect transport"
+    );
+    assert_eq!(
+        run_case(ReplyKind::Delta(0), Some("refused")).await,
+        (true, false),
+        "correlated compiler refusal keeps transport open"
+    );
+    Ok(())
+}
+
+/// `[SIDECAR-HEALTH-ACTIVITY]` (#164): background health pings must never
+/// preempt workspace warm-up.
+#[test]
+fn health_ping_never_preempts_workspace_warmup() {
+    let manager = SidecarManager::new("test", "unused", vec![], "unused");
+    let warmup = manager
+        .preemption
+        .begin(warm_up::WARM_UP, None)
+        .expect("WARM_UP is registered as background work");
+    manager.preemption.preempt_for("ping");
+    assert!(
+        !warmup.token.is_cancelled(),
+        "ping polling must not preempt workspace warm-up"
+    );
+}
