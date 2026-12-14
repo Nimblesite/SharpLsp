@@ -8,7 +8,6 @@
     <RootNamespace>LintSourceBuild</RootNamespace>
     <AssemblyName>lint-source-build</AssemblyName>
     <Nullable>enable</Nullable>
-    <WarningLevel>5</WarningLevel>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
