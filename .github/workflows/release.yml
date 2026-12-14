@@ -159,12 +159,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unzip -l "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/${{ matrix.platform }}/sharplsp${EXE}"
-          unzip -l "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/all/sharplsp-sidecar-csharp"
-          unzip -l "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/all/sharplsp-sidecar-fsharp"
+          node src/build/packaging/unzip.mjs list "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/${{ matrix.platform }}/sharplsp${EXE}"
+          node src/build/packaging/unzip.mjs list "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/all/sharplsp-sidecar-csharp"
+          node src/build/packaging/unzip.mjs list "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -F "bin/all/sharplsp-sidecar-fsharp"
           # Negative check: no foreign-platform binary dirs leaked into the VSIX.
           # [DIST-CI-SMOKE]
-          if unzip -l "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -Eo 'bin/[a-z0-9]+-[a-z0-9]+/sharplsp' | grep -v "bin/${{ matrix.platform }}/sharplsp"; then
+          if node src/build/packaging/unzip.mjs list "target/dist/sharplsp-${{ matrix.platform }}.vsix" | grep -Eo 'bin/[a-z0-9]+-[a-z0-9]+/sharplsp' | grep -v "bin/${{ matrix.platform }}/sharplsp"; then
             echo "::error::foreign-platform binary found in target/dist/sharplsp-${{ matrix.platform }}.vsix"
             exit 1
           fi
@@ -247,7 +247,7 @@ jobs:
           # buildPlugin names the zip from pluginVersion; _stamp-version writes the
           # tag into it. A stale 0.1.0 here means stamping silently stopped working.
           ls src/editors/rider/build/distributions/sharplsp-rider-${{ needs.version.outputs.version }}.zip
-          unzip -l target/dist/sharplsp-rider.zip | grep -F 'sharplsp-rider/lib/'
+          node src/build/packaging/unzip.mjs list target/dist/sharplsp-rider.zip | grep -F 'sharplsp-rider/lib/'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rider-plugin
