@@ -19,13 +19,13 @@ Most SharpLsp context-menu commands belong to the VS Code Solution Explorer. The
 
 | Node | Available actions |
 |---|---|
-| Solution | Build, Rebuild, Clean, Remove Unused Packages, Consolidate Packages, Copy Name |
-| Project | Open Project File, Build, Rebuild, Clean, Browse NuGet Packages, Remove Unused Packages, Copy Name |
+| Solution | Build, Rebuild, Clean, Add Project to Solution, Remove Unused Packages, Consolidate Packages, Copy Name |
+| Project | Open Project File, Build, Rebuild, Clean, Run Without Debugging, Debug Program, Add Project to Solution, Browse NuGet Packages, Remove Unused Packages, Copy Name; Add F# Source File on an F# project |
 | Dependency folder | Add Project Reference, Add NuGet Package |
 | NuGet package | Remove Package |
 | Project reference | Remove Project Reference |
-| Type symbol (C#) | Sort Members, Reveal in Explorer, Copy Qualified Name, Copy Name |
-| Other source symbol | Reveal in Explorer, Copy Qualified Name, Copy Name |
+| Type symbol (C#) | Sort Members, Reveal in File Explorer, Copy Qualified Name, Copy Name |
+| Other source symbol | Reveal in File Explorer, Copy Qualified Name, Copy Name; Add F# Source File and Remove F# Source File in an F# project |
 
 ### Build, Rebuild, and Clean
 
@@ -53,9 +53,9 @@ This action appears on a project's dependency-folder node. It shows a quick-pick
 
 - **Copy Qualified Name** copies a source symbol's fully qualified name.
 - **Copy Name** copies the short name; it is also available for project and solution nodes.
-- **Reveal in Explorer** reveals the symbol's source file.
+- **Reveal in File Explorer** reveals the symbol's source file.
 - **Sort Members** operates on C# class, struct, interface, enum, and record nodes. It follows the configured accessibility/category/alphabetical hierarchy rather than always sorting by name alone.
 
 ## Editor Menu
 
-For C# and F# editors, SharpLsp contributes **Debug Program**. Code actions, rename, navigation, and other language operations use VS Code's standard LSP menus and commands rather than SharpLsp-specific context entries.
+For C# and F# editors, SharpLsp contributes **Run Without Debugging** and **Debug Program**. Code actions, rename, navigation, and other language operations use VS Code's standard LSP menus and commands rather than SharpLsp-specific context entries.
