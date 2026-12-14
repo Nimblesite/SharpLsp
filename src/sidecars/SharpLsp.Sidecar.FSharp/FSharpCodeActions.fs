@@ -188,11 +188,11 @@ let private findRecordExpr
     (parseResults: FSharpParseFileResults)
     (line: int)
     (col: int)
-    : (SynExprRecordField list * Range) option =
+    : (SynExprRecordFieldOrSpread list * Range) option =
     try
         let pos = Position.mkPos (line + 1) col
         let visitor =
-            { new SyntaxVisitorBase<SynExprRecordField list * Range>() with
+            { new SyntaxVisitorBase<SynExprRecordFieldOrSpread list * Range>() with
                 member _.VisitExpr(_path, _traverse, defaultTraverse, expr) =
                     match expr with
                     // copyInfo = None excludes `{ record with Field = x }`: a
@@ -205,11 +205,13 @@ let private findRecordExpr
         SyntaxTraversal.Traverse(pos, parseResults.ParseTree, visitor)
     with _ -> None
 
-/// Extract existing field names from record expression fields.
-let private existingFieldNames (fields: SynExprRecordField list) : Set<string> =
+/// Extract existing field names from record expression fields (ignoring spreads, #602).
+let private existingFieldNames (fields: SynExprRecordFieldOrSpread list) : Set<string> =
     fields
-    |> List.choose (fun (SynExprRecordField(fieldName = (longId, _))) ->
-        longId.LongIdent |> List.tryLast |> Option.map (fun i -> i.idText))
+    |> List.choose (function
+        | SynExprRecordFieldOrSpread.Field(SynExprRecordField(fieldName = (longId, _)), _) ->
+            longId.LongIdent |> List.tryLast |> Option.map (fun i -> i.idText)
+        | SynExprRecordFieldOrSpread.Spread _ -> None)
     |> Set.ofList
 
 /// Generate a default value for a given F# type.

@@ -77,9 +77,21 @@ let validateEntryPath (destRoot: string) (entryName: string) : Result<string, Pr
 /// Filesystem operations are centralized for this independent build-tool tier.
 let resolve (root: string) (relative: string) = Path.GetFullPath(Path.Combine(root, relative))
 let fingerprintPath root = resolve root FingerprintName
+let private upstreamPath root rel = resolve root ("FSharpLint-" + PinnedRevision + "/" + rel)
 let sourceRelative () = "FSharpLint-" + PinnedRevision + "/" + RewriteTargetRelative
 let sourcePath root = resolve root (sourceRelative ())
-let ruleStatePath root = resolve root ("FSharpLint-" + PinnedRevision + "/src/FSharpLint.Core/Rules/Conventions/CyclomaticComplexity.fs")
+let ruleStatePath root = upstreamPath root "src/FSharpLint.Core/Rules/Conventions/CyclomaticComplexity.fs"
+let astPath root = upstreamPath root "src/FSharpLint.Core/Framework/Ast.fs"
+let abstractSyntaxArrayPath root = upstreamPath root "src/FSharpLint.Core/Framework/AbstractSyntaxArray.fs"
+let favourStaticEmptyFieldsPath root = upstreamPath root "src/FSharpLint.Core/Rules/Conventions/FavourStaticEmptyFields.fs"
+let recordFieldNamesPath root = upstreamPath root "src/FSharpLint.Core/Rules/Conventions/Naming/RecordFieldNames.fs"
+let indentationPath root = upstreamPath root "src/FSharpLint.Core/Rules/Formatting/Typography/Indentation.fs"
+let recordSpreadPaths root =
+    [ astPath root
+      abstractSyntaxArrayPath root
+      favourStaticEmptyFieldsPath root
+      recordFieldNamesPath root
+      indentationPath root ]
 let provenancePath root = resolve root ProvenanceName
 let archiveName (archive: string) = Path.GetFileName archive
 let entryRoot (entryName: string) = entryName.Replace('\\', '/').Split('/') |> Array.tryHead |> Option.defaultValue ""

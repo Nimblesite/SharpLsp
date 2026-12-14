@@ -53,6 +53,7 @@ test('the real pinned archive prepares compiler-compatible source and a verified
     assert.ok(prepared.filesExtracted > 100);
     assert.equal(prepared.wrappedPatterns, 2, 'the real AST rewrite verifies both compatibility patterns');
     assert.equal(prepared.resetRuleState, 1, 'the upstream rule cannot retain a previous run threshold');
+    assert.equal(prepared.recordSpreadEdits, 9, 'FCS 43.13 record-spread AST rewrites apply across all 5 files');
     const fingerprint = assertPrepared(destination);
     assert.equal(prepared.rewrittenFile, fingerprint.targetRelative);
     const files = preparedPaths(destination);
@@ -68,7 +69,15 @@ test('source or fingerprint corruption forces preparation and cannot authorize s
     success(destination);
     const expected = assertPrepared(destination);
     const files = preparedPaths(destination);
-    for (const file of [files.target, files.state]) {
+    for (const file of [
+        files.target,
+        files.state,
+        files.ast,
+        files.abstractSyntaxArray,
+        files.favourStaticEmptyFields,
+        files.recordFieldNames,
+        files.indentation,
+    ]) {
         writeFileSync(file, Buffer.from([0, 1, 2]));
         const repaired = success(destination);
         assert.ok(repaired.filesExtracted > 100);

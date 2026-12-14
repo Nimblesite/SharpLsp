@@ -46,7 +46,7 @@ let nameBeforeParen (parseResults: FSharpParseFileResults) (caret: pos) =
 /// Render a method-group parameter to a display label (name when available).
 let private paramLabel (p: MethodGroupItemParameter) : string =
     if System.String.IsNullOrEmpty p.ParameterName then
-        p.Display |> Array.map (fun t -> t.Text) |> String.concat ""
+        p.Display.Text
     else
         p.ParameterName
 

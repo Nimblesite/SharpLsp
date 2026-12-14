@@ -7,12 +7,6 @@ open FSharp.Compiler.Symbols
 open FSharp.Compiler.Text
 open SharpLsp.Sidecar.Common.Hover
 
-/// Convert a TaggedText layout to a plain string.
-let private layoutToString (layout: TaggedText seq) : string =
-    layout
-    |> Seq.map (fun t -> t.Text)
-    |> String.concat ""
-
 /// A symbol's XML documentation, rooted for the shared renderer. FCS hands a source
 /// symbol's `///` text without a wrapper element, so it is wrapped in `<doc>`; a .NET
 /// symbol's comes from its assembly's documentation file as a `<member>` element.
@@ -24,7 +18,7 @@ let private documentation (xmlDoc: FSharpXmlDoc) : string option =
 
 /// Render a single ToolTipElementData item to Markdown.
 let private renderGroupItem (item: ToolTipElementData) : string option =
-    let mainText = layoutToString item.MainDescription
+    let mainText = item.MainDescription.Text
     if System.String.IsNullOrWhiteSpace mainText then
         None
     else
@@ -40,7 +34,7 @@ let private renderGroupItem (item: ToolTipElementData) : string option =
         // Remarks (fully qualified name).
         match item.Remarks with
         | Some remarks ->
-            let text = layoutToString remarks
+            let text = remarks.Text
             if not (System.String.IsNullOrWhiteSpace text) then
                 sb.AppendLine() |> ignore
                 sb.Append("*") |> ignore

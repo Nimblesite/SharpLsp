@@ -108,13 +108,13 @@ let private wrapClauses (clauses: SynMatchClause list) : Result<SynMatchClause l
 
 open Microsoft.FSharp.Reflection
 
-type private WalkState =
+type internal WalkState =
     { mutable Targets: int
       mutable Edits: int
       mutable Failure: PrepError option }
 
 /// Hook invoked at every SynExpr node; Some e replaces the node wholesale.
-type private ExprHook = WalkState -> SynExpr -> SynExpr option
+type internal ExprHook = WalkState -> SynExpr -> SynExpr option
 
 let private rewritableNamespace (t: Type) =
     t.Namespace = "Fantomas.FCS.Syntax" || t.Namespace = "Fantomas.FCS.SyntaxTrivia"
@@ -144,6 +144,14 @@ and private walkUnion hook state t (x: obj) : objnull =
     let case, fields = FSharpValue.GetUnionFields(x, t, true)
     FSharpValue.MakeUnion(case, fields |> Array.map (walk hook state), true)
 
+and private walkRecord hook state t (x: obj) : objnull =
+    FSharpValue.MakeRecord(t, FSharpValue.GetRecordFields(x, true) |> Array.map (walk hook state), true)
+
+and private walkExpr hook state (expr: SynExpr) : SynExpr =
+    match walk hook state (box expr) with
+    | :? SynExpr as updated -> updated
+    | _ -> expr
+
 and [<TailCall>] private walk hook state (x: objnull) : objnull =
     // Fantomas.FCS union values expose their per-case nested class through
     // GetType(), so SynExpr nodes must be detected with a type test, not
@@ -153,7 +161,17 @@ and [<TailCall>] private walk hook state (x: objnull) : objnull =
     | :? SynExpr as e ->
         match hook state e with
         | Some rewritten -> box rewritten
-        | None -> walkUnion hook state (e.GetType()) e
+        | None ->
+            match e with
+            | SynExpr.Lambda(fromMethod, inLambdaSeq, args, body, Some(pats, parsedBody), range, trivia) ->
+                // Fantomas stores both the desugared `body` and the source-level `parsedData`.
+                // Count matches once on `parsedBody`, and mirror rewrites into `body` with a scratch state.
+                let newParsedBody = walkExpr hook state parsedBody
+                let scratch = { Targets = 0; Edits = 0; Failure = None }
+                let newBody = walkExpr hook scratch body
+                if state.Failure.IsNone && scratch.Failure.IsSome then state.Failure <- scratch.Failure
+                box (SynExpr.Lambda(fromMethod, inLambdaSeq, args, newBody, Some(pats, newParsedBody), range, trivia))
+            | _ -> walkUnion hook state (e.GetType()) e
     | value -> walkOther hook state value
 
 and private walkOther hook state (x: obj) : objnull =
@@ -164,6 +182,7 @@ and private walkOther hook state (x: obj) : objnull =
     elif hasGenericDefinition typedefof<obj option> t then walkOption hook state x
     elif t.IsArray then box (Array.map (walk hook state) (x :?> objnull[]))
     elif FSharpType.IsUnion(t, true) && rewritableNamespace t then walkUnion hook state t x
+    elif FSharpType.IsRecord(t, true) && t.Namespace = "Fantomas.FCS.Syntax" then walkRecord hook state t x
     else x
 
 // --- hooks -------------------------------------------------------------------
@@ -219,48 +238,66 @@ let private parse (source: string) : Result<ParsedInput, PrepError> =
     with e ->
         Error(err "parse-failed" ("failed to parse file: " + e.Message))
 
-let private format (ast: ParsedInput) (source: string) : Result<string, PrepError> =
+let private format fileName preserveSource (ast: ParsedInput) (source: string) : Result<string, PrepError> =
     try
         // The source builder is a console program: it formats one file and exits.
         // fsharplint:disable-next-line NoAsyncRunSynchronouslyInLibrary
-        Ok(CodeFormatter.FormatASTAsync(ast, source) |> Async.RunSynchronously)
+        let formatted =
+            if preserveSource then CodeFormatter.FormatASTAsync(ast, source)
+            else CodeFormatter.FormatASTAsync(ast)
+            |> Async.RunSynchronously
+        Ok formatted
     with e ->
-        Error(err "format-failed" ("AST formatting failed: " + e.Message))
+        Error(err "format-failed" (sprintf "%s: AST formatting failed: %s" fileName e.Message))
 
-let private transform hook expectedEdits (ast: ParsedInput) : Result<ParsedInput, PrepError> =
+let private transform fileName hook expectedTargets expectedEdits (ast: ParsedInput) : Result<ParsedInput, PrepError> =
     let state = { Targets = 0; Edits = 0; Failure = None }
     let result = walk hook state (box ast)
     match state.Failure with
     | Some failure -> Error failure
-    | None when state.Targets <> 1 ->
-        Error(err "target-count" (sprintf "expected exactly 1 target match, found %d" state.Targets))
+    | None when state.Targets <> expectedTargets ->
+        Error(err "target-count" (sprintf "%s: expected exactly %d target(s), found %d" fileName expectedTargets state.Targets))
     | None when state.Edits <> expectedEdits ->
-        Error(err "edit-count" (sprintf "expected %d AST edits, found %d" expectedEdits state.Edits))
+        Error(err "edit-count" (sprintf "%s: expected %d AST edits, found %d" fileName expectedEdits state.Edits))
     | None ->
         match result with
         | :? ParsedInput as parsed -> Ok parsed
         | _ -> Error(err "invalid-ast" "The rewritten tree is not a parsed F# input.")
 
-let private verify hook (formatted: string) : Result<unit, PrepError> =
+let private verify fileName hook expectedTargets (formatted: string) : Result<unit, PrepError> =
     parse formatted
     |> Result.bind (fun reAst ->
         let state = { Targets = 0; Edits = 0; Failure = None }
         walk hook state (box reAst) |> ignore
-        if state.Targets = 1 then Ok()
-        else Error(err "verify-failed" (sprintf "expected 1 verified target after rewrite, found %d" state.Targets)))
+        if state.Targets = expectedTargets then Ok()
+        else Error(err "verify-failed" (sprintf "%s: expected %d verified target(s) after rewrite, found %d" fileName expectedTargets state.Targets)))
+
+/// Parse a standalone F# expression snippet into a real Fantomas SynExpr node.
+let internal parseExpr (snippet: string) : Result<SynExpr, PrepError> =
+    let indented =
+        snippet.Replace("\r\n", "\n").Split('\n')
+        |> Array.map (fun line -> "    " + line)
+        |> String.concat "\n"
+    parse ("let _ =\n" + indented + "\n")
+    |> Result.bind (fun ast ->
+        match ast with
+        | ParsedInput.ImplFile(ParsedImplFileInput(contents = [ SynModuleOrNamespace(decls = [ SynModuleDecl.Let(_, [ SynBinding(expr = expr) ], _, _) ]) ])) ->
+            Ok expr
+        | _ -> Error(err "snippet-parse-failed" "snippet did not parse to a single expression"))
 
 /// Rewrite the file in place; fails closed on any deviation.
-let private rewriteWith hook verification expectedEdits path =
+let internal rewriteFileWith preserveSource hook verification expectedTargets expectedEdits (path: string) =
     try
+        let fileName = archiveName path
         let source = File.ReadAllText(path)
         parse source
-        |> Result.bind (transform hook expectedEdits)
-        |> Result.bind (fun rewritten -> format rewritten source)
-        |> Result.bind (fun formatted -> verify verification formatted |> Result.map (fun () -> formatted))
+        |> Result.bind (transform fileName hook expectedTargets expectedEdits)
+        |> Result.bind (fun rewritten -> format fileName preserveSource rewritten source)
+        |> Result.bind (fun formatted -> verify fileName verification expectedTargets formatted |> Result.map (fun () -> formatted))
         |> Result.map (fun formatted -> File.WriteAllText(path, formatted))
     with error -> Error(err "rewrite-failed" (error.GetType().Name))
 
-let rewriteFile path = rewriteWith rewriteHook verifyHook 2 path
+let rewriteFile path = rewriteFileWith true rewriteHook verifyHook 1 2 path
 
 /// Only the cleanup match calls Clear; the rule's other stack match returns the stack.
 let private clearsStack = function
@@ -290,4 +327,4 @@ let private resetVerified state = function
         None
     | _ -> None
 
-let rewriteRuleState path = rewriteWith resetHook resetVerified 1 path
+let rewriteRuleState path = rewriteFileWith true resetHook resetVerified 1 1 path

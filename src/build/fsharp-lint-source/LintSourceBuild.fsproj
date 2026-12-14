@@ -21,12 +21,13 @@
     <Compile Include="Archive.fs" />
     <Compile Include="Incremental.fs" />
     <Compile Include="AstRewrite.fs" />
+    <Compile Include="RecordSpreadRewrite.fs" />
     <Compile Include="Json.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="FSharp.Core" Version="10.1.403" />
+    <PackageReference Include="FSharp.Core" Version="10.1.405" />
     <PackageReference Include="Fantomas.Core" Version="8.1.1" />
   </ItemGroup>
 
