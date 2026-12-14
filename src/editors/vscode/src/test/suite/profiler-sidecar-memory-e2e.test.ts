@@ -90,7 +90,11 @@ async function running(stem: string): Promise<ProcessInfo[]> {
 }
 
 function assertAttachable(sidecar: ProcessInfo, stem: string): void {
-  assert.ok(sidecar.name.includes(stem), `listed under its own name: ${sidecar.name}`);
+  // Linux reports at most the first 15 bytes of a process name; Windows appends `.exe`.
+  assert.ok(
+    sidecar.name.length > 0 && (stem.startsWith(sidecar.name) || sidecar.name.startsWith(stem)),
+    `listed under its own name: ${sidecar.name}`,
+  );
   assert.equal(sidecar.runtime, 'dotnet', 'recognised as a .NET process');
   assert.equal(sidecar.attachable, true, 'its diagnostics endpoint is open');
   assert.equal(sidecar.requires_elevation, false, 'the same user owns it');
@@ -277,7 +281,7 @@ suite("Memory profiling of SharpLsp's own sidecars", () => {
       const row = rowOf(sidecar.pid);
       assert.ok(row, 'the processes panel has its row');
       const label = typeof row.label === 'string' ? row.label : (row.label?.label ?? '');
-      assert.ok(label.includes(stem), `the row names it: ${label}`);
+      assert.ok(label.includes(sidecar.name), `the row names it: ${label}`);
       assert.match(row.contextValue ?? '', /^process/u, 'the row offers the process actions');
 
       // ── Track Memory, then a snapshot: every chart of the dashboard is filled.
