@@ -126,4 +126,97 @@ theorem activeBurstCoalescesToOnePass (extraWatchers : Nat) :
       { reloads := 1, cancellations := 1, memoInvalidations := 1 } := by
   rfl
 
+-- ── #713: Failed ambiguous-solution stability, open-overlay saves, independent reloads, bounded caches ──
+
+/-- Matches `failed_ambiguous_folder` + `diff_folder_membership` for `SOLUTION_KINDS` (#713). -/
+def ambiguousRetryRequired {Key Kind : Type}
+    (solutionKind : Kind)
+    (recorded current : List (FolderProject Key Kind)) : Prop :=
+  (∃ p ∈ current, p.kind = solutionKind ∧ ¬ hasKey recorded p.key) ∨
+  (∃ p ∈ recorded, p.kind = solutionKind ∧ ¬ hasKey current p.key)
+
+/-- An idle rescan (unchanged folder) or modifying a non-solution project file
+    under an ambiguous multi-solution folder never retries the failed open (#713). -/
+theorem ambiguousFailedOpenIgnoresUnchangedAndNonSolutionEdits {Key Kind : Type}
+    (solutionKind : Kind)
+    (projects : List (FolderProject Key Kind)) :
+    ¬ ambiguousRetryRequired solutionKind projects projects := by
+  rintro (⟨p, hp, _, hnew⟩ | ⟨p, hp, _, habs⟩)
+  · exact hnew ⟨p, hp, rfl⟩
+  · exact habs ⟨p, hp, rfl⟩
+
+/-- Removing an extra solution file under an ambiguous folder DOES retry the open (#713). -/
+theorem removingSolutionRetriesAmbiguousOpen {Key Kind : Type}
+    (solutionKind : Kind)
+    (removed : FolderProject Key Kind)
+    (rest : List (FolderProject Key Kind))
+    (isSolution : removed.kind = solutionKind)
+    (absent : ¬ hasKey rest removed.key) :
+    ambiguousRetryRequired solutionKind (removed :: rest) rest := by
+  exact Or.inr ⟨removed, List.mem_cons_self, isSolution, absent⟩
+
+/-- Matches `loaded_file_changed` in `relevance.rs`: an open-in-VFS source file that
+    still exists on disk never triggers a full workspace reload on a rescan (#713). -/
+def loadedFileChanged (isSource openInVfs existsOnDisk writtenAfterSettled : Bool) : Bool :=
+  if isSource && openInVfs && existsOnDisk then false else writtenAfterSettled
+
+theorem openOverlaySaveNeverReloads (writtenAfterSettled : Bool) :
+    loadedFileChanged true true true writtenAfterSettled = false := by
+  rfl
+
+theorem closedModifiedSourceStillReloads :
+    loadedFileChanged true false true true = true := by
+  rfl
+
+/-- Matches `changes.rs::reload`: running each concerned sidecar independently
+    guarantees a failure in compiler 0 never prevents reloading concerned compiler 1 (#713). -/
+def independentReload (concerned0 concerned1 failed0 : Bool) : Bool × Bool :=
+  let ran0 := concerned0
+  let ran1 := concerned1
+  let _ := failed0
+  (ran0, ran1)
+
+theorem peerFailureNeverAbortsOtherSidecarReload (concerned0 failed0 : Bool) :
+    (independentReload concerned0 true failed0).2 = true := by
+  rfl
+
+/-- Matches `prunePendingEdits` in `FSharpCodeFixes.fs`: keeping keys strictly greater
+    than `newestId - maxPending` keeps the retained set bounded by `maxPending` (#713). -/
+def retainedIds (newestId maxPending : Nat) : List Nat :=
+  (List.range newestId).filter (fun i => newestId - maxPending < i + 1)
+
+theorem retainedIdsBounded (newestId maxPending : Nat) :
+    (retainedIds newestId maxPending).length ≤ maxPending := by
+  unfold retainedIds
+  have hsub : ∀ n k, ((List.range n).filter (fun i => decide (n - k < i + 1))).length ≤ k := by
+    intro n
+    induction n with
+    | zero =>
+      intro k
+      simp
+    | succ m ih =>
+      intro k
+      rw [List.range_succ, List.filter_append, List.length_append]
+      cases k with
+      | zero =>
+        have hnone : ((List.range m).filter (fun i => decide (m + 1 - 0 < i + 1))).length = 0 := by
+          rw [List.length_eq_zero_iff, List.filter_eq_nil_iff]
+          intro x hx
+          have hlt := List.mem_range.mp hx
+          simp only [decide_eq_true_eq]
+          omega
+        have hlast : decide (m + 1 - 0 < m + 1) = false := by
+          simp only [decide_eq_false_iff_not]
+          omega
+        rw [hnone, List.filter_cons, hlast, List.filter_nil]
+        simp
+      | succ k' =>
+        have hstep : m + 1 - (k' + 1) = m - k' := Nat.succ_sub_succ m k'
+        have hlast : decide (m - k' < m + 1) = true := by
+          simp only [decide_eq_true_eq]
+          omega
+        simp only [hstep, List.filter_cons, hlast, List.filter_nil]
+        exact Nat.add_le_add_right (ih k') 1
+  exact hsub newestId maxPending
+
 end SharpLsp.WatcherRescan

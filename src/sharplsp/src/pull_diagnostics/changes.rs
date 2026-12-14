@@ -136,7 +136,7 @@ async fn apply_batch(
         rescan = batch.rescan,
         "Diagnostic inputs changed"
     );
-    let concerned = super::relevance::concerned(batch.rescan, &batch.changes, sidecars).await?;
+    let concerned = super::relevance::concerned(batch.rescan, &batch.changes, sidecars, vfs).await?;
     let reloaded = concerned.contains(&true);
     if reloaded {
         if batch.rescan {
@@ -226,19 +226,24 @@ pub fn needs_rescan(params: &serde_json::Value) -> bool {
         == Some(true)
 }
 
-/// Reload the compilers a batch concerns: each reopens the workspace it last opened.
+/// Reload the compilers a batch concerns: each reopens independently so one
+/// compiler's failure (e.g. ambiguous solutions) never aborts the other (#713).
 async fn reload(
     sidecars: [Option<&Arc<SidecarManager>>; 2],
     concerned: [bool; 2],
     vfs: &Vfs,
     restore: bool,
 ) -> Result<()> {
+    let mut first_error = None;
     for (sidecar, concerned) in sidecars.into_iter().zip(concerned) {
-        if let Some(sidecar) = sidecar.filter(|_| concerned) {
-            reopen(sidecar, vfs, restore).await?;
+        if let Some(sidecar) = sidecar.filter(|_| concerned)
+            && let Err(error) = reopen(sidecar, vfs, restore).await
+        {
+            tracing::warn!(sidecar = %sidecar.name(), %error, "Compiler reload failed");
+            let _ = first_error.get_or_insert(error);
         }
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Reopen a compiler's workspace under the lock every open holds, so no

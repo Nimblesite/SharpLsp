@@ -25,6 +25,18 @@ let private activateWorkspace
     let files = String.Join(", ", options.SourceFiles |> Array.map NativePaths.NameOf)
     Log.Debug("F# {Kind} loaded from {Path} with files: [{Files}]", kind, path, files)
 
+/// Release all rebuildable caches (FCS builders, IL module readers, entity cache,
+/// Roslyn C# reference compilations, XML docs, read digests) and aggressively compact
+/// Gen2 + LOH back to the OS. Shared by workspace replacement and budget trim (#713).
+/// [SIDECAR-PROCESS-MEMORY]
+let internal releaseCaches (state: FSharpWorkspaceState) =
+    state.Entities.Clear()
+    state.Reads.Clear()
+    FSharpCSharpReferences.clearEmitted state.CSharpBuilds
+    Hover.FSharpXmlDocFiles.clear ()
+    state.Checker.ClearLanguageServiceRootCachesAndCollectAndFinalizeAllTransients()
+    Supervision.QuietCompaction.Compact()
+
 /// Drop the previous graph and its compiler caches before installing a replacement.
 /// [SIDECAR-PROCESS-MEMORY] [PERF-PROGRESSIVE-LOAD]
 let private clearWorkspace (state: FSharpWorkspaceState) =
@@ -37,8 +49,9 @@ let private clearWorkspace (state: FSharpWorkspaceState) =
     state.CSharpBuilds.Clear()
     state.CompileSources.Clear()
     state.Entities.Clear()
+    state.Reads.Clear()
     if hadGraph then
-        state.Checker.InvalidateAll()
+        releaseCaches state
 
 /// Bound concurrent SDK processes on large solutions. [PERF-PROGRESSIVE-LOAD]
 let private evaluateProjects (state: FSharpWorkspaceState) (files: string array) autoRestore ct =

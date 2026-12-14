@@ -97,8 +97,17 @@ let private toEntry
 [<NoComparison; NoEquality>]
 type private PendingOpens = { Line: int; Namespaces: Map<int, string> }
 
+/// Maximum files whose pending completion opens stay cached (#713).
+[<Literal>]
+let private MaxPendingOpenFiles = 64
+
 /// The last completion's pending opens, by file.
 let private pendingOpens = ConcurrentDictionary<string, PendingOpens>(NativePaths.Comparer)
+
+let private recordPendingOpens (filePath: string) (entry: PendingOpens) =
+    if pendingOpens.Count >= MaxPendingOpenFiles && not (pendingOpens.ContainsKey filePath) then
+        pendingOpens.Clear()
+    pendingOpens[filePath] <- entry
 
 /// The namespace each listed item from an unopened namespace needs, by its index.
 let private namespacesToOpen (listed: (int * DeclarationListItem) array) : Map<int, string> =
@@ -160,7 +169,7 @@ let getCompletions
                     checkedAt.TotalMilliseconds,
                     (System.Diagnostics.Stopwatch.GetElapsedTime started - checkedAt).TotalMilliseconds
                 )
-                pendingOpens[filePath] <- { Line = line; Namespaces = namespaces }
+                recordPendingOpens filePath { Line = line; Namespaces = namespaces }
                 return entries
         with ex ->
             Log.Debug(ex, "[F# Completion] failed")

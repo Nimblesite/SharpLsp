@@ -13,9 +13,13 @@ use lsp_types::{FileChangeType, FileEvent};
 
 use crate::paths;
 use crate::sidecar::manager::SidecarManager;
+use crate::vfs::Vfs;
 
 /// The project-file kinds each compiler loads, in sidecar order: C#, then F#.
 const KINDS: [&[&str]; 2] = [&["csproj", "sln", "slnx"], &["fsproj", "sln", "slnx"]];
+
+/// Solution file extensions that determine multi-solution folder ambiguity (#713).
+const SOLUTION_KINDS: &[&str] = &["sln", "slnx"];
 
 /// How a touched path can concern a compiler.
 enum Touched {
@@ -38,9 +42,10 @@ pub(super) async fn concerned(
     rescan: bool,
     changes: &[FileEvent],
     sidecars: [Option<&Arc<SidecarManager>>; 2],
+    vfs: &Vfs,
 ) -> Result<[bool; 2]> {
     if rescan {
-        return rescanned(sidecars).await;
+        return rescanned(sidecars, vfs).await;
     }
     let touched = classify(changes)?;
     let mut concerned = [false; 2];
@@ -57,12 +62,13 @@ pub(super) async fn concerned(
 /// `target/` raises one constantly. A compiler reloads only when what it loaded
 /// changed on disk after its last open, so a reload never re-restores an
 /// unchanged workspace. [DIAG-LSP-REFRESH] [SIDECAR-PROCESS-MEMORY] (#566)
-async fn rescanned(sidecars: [Option<&Arc<SidecarManager>>; 2]) -> Result<[bool; 2]> {
+async fn rescanned(sidecars: [Option<&Arc<SidecarManager>>; 2], vfs: &Vfs) -> Result<[bool; 2]> {
     let mut concerned = [false; 2];
     for ((flag, sidecar), kinds) in concerned.iter_mut().zip(sidecars).zip(KINDS) {
         if let Some(sidecar) = sidecar
-            && let Some((trigger, path)) =
-                LoadedGraph::of(sidecar, kinds).await?.changed_since_open()
+            && let Some((trigger, path)) = LoadedGraph::of(sidecar, kinds)
+                .await?
+                .changed_since_open(vfs)
         {
             tracing::debug!(
                 sidecar = %sidecar.name(),
@@ -169,6 +175,9 @@ impl LoadedGraph {
     /// reload, since closed-file sync hands over its text. Restore outputs count
     /// from when the open completed, since its own restore wrote them.
     fn concerns(&self, touched: &Touched) -> bool {
+        if self.failed_ambiguous_folder() {
+            return self.resolves_ambiguous_solutions(touched);
+        }
         match touched {
             Touched::Output(path) => self.owns_output(path) && written_after(path, self.settled),
             Touched::Vanished(path) => self.files.iter().any(|file| paths::path_within(path, file)),
@@ -178,6 +187,41 @@ impl LoadedGraph {
                 self.contains(path) && !(self.knows(path) && paths::exists(path))
             }
             Touched::Edited(path) => self.contains(path) && !self.knows(path),
+        }
+    }
+
+    /// True when the last workspace open failed (`settled` is absent or predates `started`).
+    fn open_failed(&self) -> bool {
+        self.started
+            .is_some_and(|started| self.settled.is_none_or(|settled| settled < started))
+    }
+
+    /// True when the last open failed on a folder holding more than one solution (#713).
+    fn failed_ambiguous_folder(&self) -> bool {
+        self.open_failed()
+            && self.folder_projects.as_ref().is_some_and(|projects| {
+                projects
+                    .values()
+                    .filter(|path| paths::has_extension(path, SOLUTION_KINDS))
+                    .count()
+                    > 1
+            })
+    }
+
+    /// Only solution creation/removal (or a vanished folder holding one) can resolve
+    /// multi-solution ambiguity; `.csproj` edits can only repeat the same failure (#713).
+    fn resolves_ambiguous_solutions(&self, touched: &Touched) -> bool {
+        match touched {
+            Touched::Graph(path) => {
+                paths::has_extension(path, SOLUTION_KINDS) && self.loads_project_file(path)
+            }
+            Touched::Vanished(path) => self.folder_projects.as_ref().is_some_and(|projects| {
+                projects.values().any(|file| {
+                    paths::has_extension(file, SOLUTION_KINDS)
+                        && paths::path_within(path, &file.to_string_lossy())
+                })
+            }),
+            _ => false,
         }
     }
 
@@ -221,27 +265,52 @@ impl LoadedGraph {
     /// unchanged. Compares loaded files, their directories, deduped ambient
     /// config (one `stat` each), recorded inputs, and — for folder targets — the
     /// project-file set under the folder so projects created or removed inside an
-    /// already-existing subdirectory are never missed (#153, #694).
-    fn changed_since_open(&self) -> Option<(&'static str, PathBuf)> {
-        self.changed_loaded_file()
+    /// already-existing subdirectory are never missed (#153, #694, #713).
+    fn changed_since_open(&self, vfs: &Vfs) -> Option<(&'static str, PathBuf)> {
+        self.changed_loaded_file(vfs)
             .or_else(|| self.changed_ambient())
             .or_else(|| self.changed_recorded())
             .or_else(|| self.changed_opened_target())
     }
 
-    /// Any loaded source/project file or holding directory modified since open.
-    fn changed_loaded_file(&self) -> Option<(&'static str, PathBuf)> {
+    /// Any closed loaded source/project file modified, deleted, or directory gaining an untracked input.
+    fn changed_loaded_file(&self, vfs: &Vfs) -> Option<(&'static str, PathBuf)> {
         if let Some(file) = self
             .files
             .iter()
-            .find(|file| written_after(file, self.settled))
+            .find(|file| self.loaded_file_changed(file, vfs))
         {
             return Some(("file", PathBuf::from(file)));
         }
         let dirs: BTreeSet<_> = self.files.iter().filter_map(paths::directory_of).collect();
         dirs.into_iter()
-            .find(|dir| written_after(dir, self.settled))
+            .find(|dir| written_after(dir, self.settled) && self.has_untracked_input(dir))
             .map(|dir| ("directory", dir))
+    }
+
+    /// Open-in-VFS sources already live in the compiler via `didChange`; saving one
+    /// on disk needs no workspace reload unless it was deleted (#713).
+    fn loaded_file_changed(&self, file: &str, vfs: &Vfs) -> bool {
+        if paths::is_diagnostic_source(file)
+            && vfs.get_content_for_path_canonical(file).is_some()
+            && paths::exists(file)
+        {
+            return false;
+        }
+        written_after(file, self.settled)
+    }
+
+    /// True when `dir` holds a new diagnostic input not in `self.inputs`, or cannot be read (#713).
+    fn has_untracked_input(&self, dir: &Path) -> bool {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return true;
+        };
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            path.is_file()
+                && paths::is_diagnostic_input(&path)
+                && !self.knows(&path.to_string_lossy())
+        })
     }
 
     /// Deduped inherited configuration / restore assets modified since open (1 `stat` each).
@@ -265,16 +334,20 @@ impl LoadedGraph {
             .map(|(path, _)| ("recorded", path.clone()))
     }
 
-    /// Opened file edited, or folder's project-file set added/removed/edited (#694).
+    /// Opened file edited, or folder's project-file set added/removed/edited (#694, #713).
     fn changed_opened_target(&self) -> Option<(&'static str, PathBuf)> {
         let target = self.target.as_deref()?;
+        let since = self.settled.or(self.started);
         let Some(recorded) = &self.folder_projects else {
-            return written_after(target, self.settled).then(|| ("opened", PathBuf::from(target)));
+            return written_after(target, since).then(|| ("opened", PathBuf::from(target)));
         };
         let Some(current) = paths::folder_project_files(target) else {
             return Some(("folder_missing", PathBuf::from(target)));
         };
-        diff_folder_projects(recorded, &current, self.kinds, self.settled)
+        if self.failed_ambiguous_folder() {
+            return diff_folder_membership(recorded, &current, SOLUTION_KINDS);
+        }
+        diff_folder_projects(recorded, &current, self.kinds, since)
     }
 
     /// A project file of its language it loaded, its target, or one its folder discovers.
@@ -305,13 +378,11 @@ fn project_directories(documents: &[super::DiagnosticDocument]) -> Vec<String> {
     directories
 }
 
-/// Compare folder project snapshots for `kinds`: detects added, removed, or edited
-/// project/solution files anywhere under the opened folder (#694).
-fn diff_folder_projects(
+/// Detect added or removed project/solution files matching `kinds` under a folder (#694, #713).
+fn diff_folder_membership(
     recorded: &BTreeMap<String, PathBuf>,
     current: &BTreeMap<String, PathBuf>,
     kinds: &[&str],
-    settled: Option<SystemTime>,
 ) -> Option<(&'static str, PathBuf)> {
     let matches = |(_, path): &(&String, &PathBuf)| paths::has_extension(path, kinds);
     if let Some((_, path)) = current
@@ -321,18 +392,28 @@ fn diff_folder_projects(
     {
         return Some(("project_added", path.clone()));
     }
-    if let Some((_, path)) = recorded
+    recorded
         .iter()
         .filter(matches)
         .find(|(key, _)| !current.contains_key(*key))
-    {
-        return Some(("project_removed", path.clone()));
-    }
-    current
-        .iter()
-        .filter(matches)
-        .find(|(_, path)| written_after(path, settled))
-        .map(|(_, path)| ("project_modified", path.clone()))
+        .map(|(_, path)| ("project_removed", path.clone()))
+}
+
+/// Compare folder project snapshots for `kinds`: detects added, removed, or edited
+/// project/solution files anywhere under the opened folder (#694).
+fn diff_folder_projects(
+    recorded: &BTreeMap<String, PathBuf>,
+    current: &BTreeMap<String, PathBuf>,
+    kinds: &[&str],
+    settled: Option<SystemTime>,
+) -> Option<(&'static str, PathBuf)> {
+    diff_folder_membership(recorded, current, kinds).or_else(|| {
+        current
+            .values()
+            .filter(|path| paths::has_extension(path, kinds))
+            .find(|path| written_after(path, settled))
+            .map(|path| ("project_modified", path.clone()))
+    })
 }
 
 /// Whether `path` changed after `settled`: restore outputs written before the

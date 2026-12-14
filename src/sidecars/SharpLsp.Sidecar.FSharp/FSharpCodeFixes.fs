@@ -95,8 +95,20 @@ let ofRawEdit (e: FSharpCodeActions.RawEdit) : TextEdit =
       EndCharacter = e.EndCharacter
       NewText = e.NewText }
 
+/// Maximum unresolved code-action edits retained in memory (#713).
+[<Literal>]
+let internal MaxPendingEdits = 256
+
+/// Evict the oldest cached edits so `PendingEdits` stays bounded over long sessions (#713).
+let private prunePendingEdits (state: CodeFixState) (newestId: int) =
+    let cutoff = newestId - MaxPendingEdits
+    if cutoff > 0 && state.PendingEdits.Count > MaxPendingEdits then
+        for key in state.PendingEdits.Keys do
+            if key <= cutoff then
+                state.PendingEdits.TryRemove(key) |> ignore
+
 /// Cache a workspace edit and return a CodeActionItem.
-let private cacheAction
+let internal cacheAction
     (state: CodeFixState)
     (title: string)
     (kind: string)
@@ -105,6 +117,7 @@ let private cacheAction
     : CodeActionItem =
     let id = nextId state
     state.PendingEdits[id] <- edit
+    prunePendingEdits state id
     { Id = id
       Title = title
       Kind = kind

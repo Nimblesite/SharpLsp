@@ -17,7 +17,7 @@ use crate::tree_sitter_parse::LangId;
 use crate::vfs::Vfs;
 
 /// A fixture workspace of `files` under a fresh directory.
-fn workspace(files: &[(&str, &str)]) -> Result<tempfile::TempDir> {
+pub(super) fn workspace(files: &[(&str, &str)]) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
     for (relative, text) in files {
         let path = dir.path().join(relative);
@@ -31,7 +31,7 @@ fn workspace(files: &[(&str, &str)]) -> Result<tempfile::TempDir> {
 
 /// A real edit lands well after the open it follows; Linux stamps files from
 /// a coarse clock, so writing within its tick would predate the open.
-fn write_later(path: &std::path::Path, text: &str) -> Result<()> {
+pub(super) fn write_later(path: &std::path::Path, text: &str) -> Result<()> {
     std::thread::sleep(Duration::from_millis(50));
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

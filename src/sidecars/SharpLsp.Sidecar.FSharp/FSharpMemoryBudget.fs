@@ -48,11 +48,10 @@ let heldBytes () =
     use self = Process.GetCurrentProcess()
     max self.WorkingSet64 (GC.GetGCMemoryInfo().TotalCommittedBytes)
 
-/// Drop every cached builder, check result and referenced entity, then hand the memory back.
+/// Drop every cached builder, check result, referenced entity, XML doc and Roslyn
+/// compilation, then compact Gen2 + LOH so memory actually returns to the OS (#713).
 let private trim (state: FSharpWorkspace.FSharpWorkspaceState) =
-    state.Entities.Clear()
-    state.Checker.InvalidateAll()
-    state.Checker.ClearLanguageServiceRootCachesAndCollectAndFinalizeAllTransients()
+    FSharpWorkspaceLoading.releaseCaches state
 
 /// The readings either side of a trim, when `measure` reads over the soft limit.
 let private trimmed (state: FSharpWorkspace.FSharpWorkspaceState) (budget: Budget) (measure: unit -> int64) =

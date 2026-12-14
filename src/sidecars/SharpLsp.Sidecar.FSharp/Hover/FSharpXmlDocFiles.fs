@@ -129,3 +129,11 @@ let tryMember (assembly: string) (memberId: string) : string option =
     with ex ->
         Log.Debug(ex, "[F# Hover] documentation unreadable for {Assembly}", assembly)
         None
+
+/// Drop parsed XML documentation caches on memory trim or workspace replacement (#713).
+let internal clear () =
+    files.Clear()
+    indexes.Clear()
+
+/// Number of cached XML documentation files and pack indexes (diagnostics/tests).
+let internal cachedCount () = files.Count + indexes.Count
