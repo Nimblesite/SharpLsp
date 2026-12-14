@@ -78,6 +78,39 @@ The markup comes from the compiler's public [intermediate representation](https:
 - **net8.0 and net9.0:** these projects compile Razor through the same source generator, so they should work, but they are not verified yet.
 - **Not supported:** projects older than .NET 6, which compile Razor without a source generator, and ASP.NET MVC 5, Web Pages and Web Forms on .NET Framework.
 
+## Launch a Blazor WebAssembly App
+
+A Blazor WebAssembly app runs in the browser, so the .NET debugger cannot attach to it. The `sharplsp-blazorwasm` launch type starts the app with `dotnet run`, waits for the address it announces, and opens it in VS Code's built-in JavaScript debugger through the app's [.NET debug proxy](https://learn.microsoft.com/en-us/aspnet/core/blazor/debug?view=aspnetcore-10.0). Closing the browser session stops the app.
+
+Add it to `.vscode/launch.json`, or pick **Blazor WebAssembly: Launch** from the configuration list:
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "sharplsp-blazorwasm",
+      "request": "launch",
+      "name": "Launch Blazor WebAssembly",
+      "browser": "chrome"
+    }
+  ]
+}
+```
+
+Every option can be left out:
+
+| Option | Default | What it sets |
+|---|---|---|
+| `project` | The active document's project | The Blazor WebAssembly `.csproj` or `.fsproj` to run |
+| `launchProfile` | The project's only `Project` profile | The `Properties/launchSettings.json` profile to run, by name |
+| `browser` | `chrome` | The browser to debug: `chrome` or `edge` |
+| `url` | The address the app announces | The page to open |
+| `webRoot` | The project's `wwwroot` | The directory served URLs map onto |
+| `timeout` | `30000` | Milliseconds the browser debugger waits for the page |
+
+The project must serve the debug proxy: a standalone app references `Microsoft.AspNetCore.Components.WebAssembly.DevServer`, as the `blazorwasm` template does, and a hosted app calls `app.UseWebAssemblyDebugging()`. SharpLsp's tests cover the launch, the announced address and the proxy on a real app. Breakpoints inside the browser are bound by VS Code's JavaScript debugger.
+
 ## SDK Versions
 
 The Razor generator comes from the SDK that builds your project. When no `global.json` pins one, that is the newest SDK you have installed.
@@ -94,7 +127,7 @@ Progress is tracked in [issue #397](https://github.com/Nimblesite/SharpLsp/issue
 - **F#:** Razor's code language is C#, because the Razor compiler generates only C#, but a Blazor app can reference F# libraries. Hover, completion and definition on F# types used from Razor, and F# renames that reach Razor usages, are planned.
 - **Editing:** formatting, selection ranges, code actions, inlay hints, code lens, and call and type hierarchy from Razor positions.
 - **Collocated files:** awareness of [CSS isolation](https://learn.microsoft.com/en-us/aspnet/core/blazor/components/css-isolation?view=aspnetcore-10.0) (`.razor.css`) and collocated `.razor.js` files.
-- **Runtime:** Blazor WebAssembly debugging and Hot Reload.
+- **Runtime:** Hot Reload for Blazor apps.
 
 ## Failure Behavior
 
