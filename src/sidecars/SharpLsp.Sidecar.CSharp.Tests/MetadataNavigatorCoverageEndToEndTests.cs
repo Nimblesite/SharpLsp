@@ -2,6 +2,7 @@ using MessagePack;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
@@ -170,5 +171,58 @@ public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture 
     {
         return body.Statements is [ThrowStatementSyntax { Expression: { } thrown }]
             && thrown.IsKind(SyntaxKind.NullLiteralExpression);
+    }
+
+    // ── (4) The declaration itself, overload and all ─────────────────────────
+
+    [Theory]
+    [InlineData(32, 16, "WriteLine", "string? value")] // Console.WriteLine("start")
+    [InlineData(34, 11, "Append", "string? value")] // sb.Append("x")
+    [InlineData(36, 13, "Add", "T item")] // list.Add(seed)
+    [InlineData(33, 20, "StringBuilder", "")] // new StringBuilder()
+    [InlineData(35, 22, "List", "")] // new List<int>()
+    [InlineData(38, 25, "Count", null)] // list.Count
+    [InlineData(39, 22, "MaxValue", null)] // int.MaxValue
+    [InlineData(32, 8, "Console", null)] // Console
+    [InlineData(45, 9, "Func", "T arg")] // Func<int, int>
+    public async Task Definition_on_framework_member_lands_on_its_own_declaration(
+        int line,
+        int character,
+        string name,
+        string? parameters
+    )
+    {
+        var loc = await fixture.SendAndDeserializeAsync<LocationListResult>(
+            "textDocument/definition",
+            Pos(line, character)
+        );
+
+        var location = Assert.Single(loc.Locations);
+        var source = SourceText.From(await File.ReadAllTextAsync(location.FilePath));
+        var start = source.Lines.GetPosition(new LinePosition(location.Line, location.Character));
+        var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
+        var token = root.FindToken(start);
+
+        // The range is the declared name, and the name is a declaration's own:
+        // never a call to the member from another member's body.
+        Assert.Equal(name, token.ValueText);
+        Assert.Equal(start, token.SpanStart);
+        Assert.Equal(location.Line, location.EndLine);
+        Assert.Equal(name.Length, location.EndCharacter - location.Character);
+        Assert.True(
+            token.Parent is MemberDeclarationSyntax or VariableDeclaratorSyntax,
+            $"{name} is named by a {token.Parent?.Kind()}"
+        );
+        Assert.Equal(parameters, ParametersOf(token.Parent));
+    }
+
+    /// <summary>The parameters a declaration lists, as written; null when it lists none.</summary>
+    private static string? ParametersOf(SyntaxNode? declaration)
+    {
+        return declaration
+            ?.ChildNodes()
+            .OfType<ParameterListSyntax>()
+            .Select(list => string.Join(", ", list.Parameters))
+            .FirstOrDefault();
     }
 }

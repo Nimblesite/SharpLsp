@@ -205,6 +205,13 @@ Before a symbol is decompiled, the sidecar resolves what it stands for:
   own second. The type-forwarder step then runs on that file. Only when no such runtime carries the
   file is the reference assembly decompiled. The mapping is the path module's
   (`NativePaths.ImplementationOf`).
+- **The declaration** `[DEFINITION-METADATA-DECLARATION]`. The C# sidecar lands on the symbol's own
+  declaration in the decompiled source, found through that source's syntax tree: the name token of
+  the declaration of the symbol's kind and name, in the type that holds it. An overload is the one
+  whose parameter types are the symbol's; failing that, the one whose parameter names are, then the
+  one with as many parameters. The range is the declared name — a constructor's is its type's name,
+  an indexer's is `this`. A member with no name of its own (an operator) lands on its type. A call
+  to the member in another member's body is never a landing.
 
 Both directions compare paths only through the tier's path module
 ([SHARPLSP-ARCHITECTURE-PATHS]). Requirement: navigating from a use site in one language onto a
