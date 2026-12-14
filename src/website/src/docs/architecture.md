@@ -61,6 +61,7 @@ SharpLsp starts only the compilers a workspace needs and keeps idle memory bound
 
 - **Language-gated sidecar startup:** no F# code means no F# sidecar, no C# code means no C# sidecar, and a workspace with no .NET code starts neither. A picked `.sln` or `.slnx` inspects its listed project extensions so cross-folder solutions start every required compiler, and opening a file of the missing language starts its sidecar lazily.
 - **Quiet-time heap compaction:** both the C# and F# sidecars share host-supervised idle compaction. Every 30 seconds a sidecar checks total allocated bytes; once idle (under 16 MB allocated over 30 seconds after at least 256 MB since the last compaction), it runs one compacting collection across all generations to reclaim stranded Gen 2 compiler data.
+- **Progressive background solution load:** the Solution Explorer lists every project at once and loads each project's symbols only when it is shown, while `sharplsp/loadProgress` reports each project as restoring, loaded or failed. Restores run one MSBuild node at a time, and one project's failed restore no longer fails the whole open.
 - **Shared references for file-based C# apps:** `SharedMetadataReferences` reuses one `PortableExecutableReference` per assembly path across file-based apps (invalidated by last-write time), and directive detection on unloaded `.cs` edits parses only leading trivia rather than the entire file.
 
 ## Request Routing
