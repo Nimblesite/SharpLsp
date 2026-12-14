@@ -123,7 +123,10 @@ public sealed class DecompiledDeclarationTests
 
         // Written as a field-like event, then with its own accessors.
         var fieldLike = Field + Property + "    event System.EventHandler CancelKeyPress;\n";
-        var custom = Field + Property + "    event System.EventHandler CancelKeyPress { add { } remove { } }\n";
+        var custom =
+            Field
+            + Property
+            + "    event System.EventHandler CancelKeyPress { add { } remove { } }\n";
         Assert.Equal(2, LineOf(fieldLike, cancel));
         Assert.Equal(2, LineOf(custom, cancel));
         Assert.Equal(Find(fieldLike, cancel), Find(custom, cancel));

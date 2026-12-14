@@ -211,14 +211,8 @@ public static class DecompiledDeclaration
                 property.Identifier,
                 DecompiledSymbolKind.Property
             ),
-            EventDeclarationSyntax declared => Of(
-                declared.Identifier,
-                DecompiledSymbolKind.Event
-            ),
-            EnumMemberDeclarationSyntax member => Of(
-                member.Identifier,
-                DecompiledSymbolKind.Field
-            ),
+            EventDeclarationSyntax declared => Of(declared.Identifier, DecompiledSymbolKind.Event),
+            EnumMemberDeclarationSyntax member => Of(member.Identifier, DecompiledSymbolKind.Field),
             VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax field } variable =>
                 Of(
                     variable.Identifier,

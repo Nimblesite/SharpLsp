@@ -207,23 +207,28 @@ Before a symbol is decompiled, the sidecar resolves what it stands for:
   resolves the type through the facade's type system and decompiles from the assembly that
   declares it (`System.Private.CoreLib.dll`), so the result is the type's source, not an empty
   forwarder.
-- **Reference assemblies** `[DEFINITION-METADATA-IMPLEMENTATION]`. A project compiles against its
-  targeting pack (`packs/Microsoft.NETCore.App.Ref/<version>/ref/<tfm>/`, or the same pack in the
-  NuGet cache), whose assemblies declare every member with the body `throw null`. Metadata as
-  source MUST show the implementation: `MetadataDecompiler` reads the same file from the shared
-  framework the pack describes (`shared/Microsoft.NETCore.App/<version>/`), at the newest installed
-  patch of the pack's own major and minor version, in the pack's .NET root first and the sidecar's
-  own second. A NuGet package that ships `ref/<tfm>/` beside `lib/<tfm>/` is read from its `lib`
-  for the same framework. The type-forwarder step then runs on that file. Only when no
-  implementation of the file is on disk is the reference assembly decompiled. The mapping is the path module's
-  (`NativePaths.ImplementationOf`).
-- **The declaration** `[DEFINITION-METADATA-DECLARATION]`. The C# sidecar lands on the symbol's own
-  declaration in the decompiled source, found through that source's syntax tree: the name token of
-  the declaration of the symbol's kind and name, in the type that holds it. An overload is the one
-  whose parameter types are the symbol's; failing that, the one whose parameter names are, then the
-  one with as many parameters. The range is the declared name — a constructor's is its type's name,
-  an indexer's is `this`. A member with no name of its own (an operator) lands on its type. A call
-  to the member in another member's body is never a landing.
+
+### Reference Assemblies `[DEFINITION-METADATA-IMPLEMENTATION]`
+
+A project compiles against its targeting pack (`packs/Microsoft.NETCore.App.Ref/<version>/ref/<tfm>/`,
+or the same pack in the NuGet cache), whose assemblies declare every member with the body
+`throw null`. Metadata as source MUST show the implementation: `MetadataDecompiler` reads the same
+file from the shared framework the pack describes (`shared/Microsoft.NETCore.App/<version>/`), at
+the newest installed patch of the pack's own major and minor version, in the pack's .NET root first
+and the sidecar's own second. A NuGet package that ships `ref/<tfm>/` beside `lib/<tfm>/` is read
+from its `lib` for the same framework. The type-forwarder step then runs on that file. Only when no
+implementation of the file is on disk is the reference assembly decompiled. The mapping is the path
+module's (`NativePaths.ImplementationOf`).
+
+### Decompiled Declaration Landing `[DEFINITION-METADATA-DECLARATION]`
+
+Both the C# and F# sidecars land on the symbol's own declaration in the decompiled source, found
+through that source's syntax tree (`SharpLsp.Sidecar.Common.DecompiledDeclaration`): the name token
+of the declaration of the symbol's kind and name, in the type that holds it. An overload is the one
+whose parameter types are the symbol's; failing that, the one whose parameter names are, then the
+one with as many parameters. The range is the declared name — a constructor's is its type's name,
+an indexer's is `this`. A member with no name of its own (an operator) lands on its type. A call
+to the member in another member's body is never a landing.
 
 Both directions compare paths only through the tier's path module
 ([SHARPLSP-ARCHITECTURE-PATHS]). Requirement: navigating from a use site in one language onto a
