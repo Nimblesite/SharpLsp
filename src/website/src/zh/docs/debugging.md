@@ -36,4 +36,24 @@ description: "使用 SharpLsp 在 VS Code 中联合调试 C# 与 F#：配置 lau
 3. 按 **F11** 进入 F#，按 **F10** 逐条执行语句。
 4. 按 **Shift+F11** 返回 C#，按 **F5** 继续运行。
 
+## 启动选项
+
+`"request": "launch"` 的 `sharplsp-coreclr` 配置支持以下选项。只有 `program` 是必填的。
+
+| 选项 | 默认值 | 作用 |
+|---|---|---|
+| `program` |  | 要调试的 .NET 程序集的路径 |
+| `args` | `[]` | 命令行参数 |
+| `cwd` |  | 工作目录 |
+| `env` |  | 环境变量 |
+| `stopAtEntry` | `false` | 在入口点处中断 |
+| `console` | `integratedTerminal` | 程序的控制台输出和输入的去向：`internalConsole`、`integratedTerminal` 或 `externalTerminal` |
+| `justMyCode` | `true` | 将单步执行和断点限制在你自己的代码内 |
+| `hotReload` | `false` | 无需重启即可将源代码编辑应用到正在运行的进程 |
+| `requireExactSource` | `true` | 仅当源代码与已加载的符号匹配时才绑定断点 |
+| `symbolOptions` |  | 查找调试符号的位置：`searchPaths` 和 `searchMicrosoftSymbolServer` |
+| `exceptionPolicy` | `sharplsp.toml` 中的 `[debug.exceptions]` | 本次会话中哪些异常会暂停。参见[配置](/zh/docs/configuration/) |
+
+要调试已在运行的进程，请使用 `"request": "attach"` 并指定其 `processId`。附加配置还支持 `justMyCode` 和 `exceptionPolicy`。
+
 如果断点未命中，请使用 Debug 配置重新构建，并将 `.pdb` 文件保留在程序集旁。将 `cwd` 设为两个项目的共同根目录。视频使用本地构建的 SharpLsp。

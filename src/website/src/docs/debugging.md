@@ -48,6 +48,26 @@ Add the configuration below to `.vscode/launch.json`. Adjust `program` to your a
 
 The sample calculates `3 * 20 - 5` and prints `Total: 55`. Function keys may require Fn on your keyboard. The Command Palette provides the same debugger actions.
 
+## Launch options
+
+A `sharplsp-coreclr` configuration with `"request": "launch"` takes these options. Only `program` is required.
+
+| Option | Default | What it sets |
+|---|---|---|
+| `program` |  | Path to the .NET assembly to debug |
+| `args` | `[]` | Command line arguments |
+| `cwd` |  | Working directory |
+| `env` |  | Environment variables |
+| `stopAtEntry` | `false` | Break at the entry point |
+| `console` | `integratedTerminal` | Where the program's console output and input go: `internalConsole`, `integratedTerminal` or `externalTerminal` |
+| `justMyCode` | `true` | Restrict stepping and breakpoints to your own code |
+| `hotReload` | `false` | Apply source edits to the running process without restarting it |
+| `requireExactSource` | `true` | Only bind breakpoints when the source matches the loaded symbols |
+| `symbolOptions` |  | Where to look for debug symbols: `searchPaths` and `searchMicrosoftSymbolServer` |
+| `exceptionPolicy` | `[debug.exceptions]` in `sharplsp.toml` | Which exceptions stop this session. See [Configuration](/docs/configuration/) |
+
+To debug a process that is already running, use `"request": "attach"` with its `processId`. An attach configuration also takes `justMyCode` and `exceptionPolicy`.
+
 ## If a breakpoint does not stop
 
 Rebuild in Debug and keep the `.pdb` files beside the assemblies. Open the real solution directory if a symbolic link changes source paths. Confirm the yellow execution line and paused call-stack status.

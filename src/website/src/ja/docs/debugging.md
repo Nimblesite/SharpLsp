@@ -36,4 +36,24 @@ C# の呼び出し元から F# ライブラリへ移動し、同じデバッグ�
 3. **F11** で F# に入り、**F10** で各文を実行します。
 4. **Shift+F11** で C# に戻り、**F5** で続行します。
 
+## 起動オプション
+
+`"request": "launch"` の `sharplsp-coreclr` 構成では、次のオプションを指定できます。必須なのは `program` だけです。
+
+| オプション | 既定値 | 設定する内容 |
+|---|---|---|
+| `program` |  | デバッグ対象の .NET アセンブリへのパス |
+| `args` | `[]` | コマンドライン引数 |
+| `cwd` |  | 作業ディレクトリ |
+| `env` |  | 環境変数 |
+| `stopAtEntry` | `false` | エントリポイントで停止する |
+| `console` | `integratedTerminal` | プログラムのコンソール出力と入力の送り先: `internalConsole`、`integratedTerminal`、`externalTerminal` |
+| `justMyCode` | `true` | ステップ実行とブレークポイントを自分のコードに限定する |
+| `hotReload` | `false` | 実行中のプロセスを再起動せずに、ソースの編集を適用する |
+| `requireExactSource` | `true` | ソースが読み込まれたシンボルと一致する場合にのみ、ブレークポイントをバインドする |
+| `symbolOptions` |  | デバッグ シンボルを探す場所: `searchPaths` と `searchMicrosoftSymbolServer` |
+| `exceptionPolicy` | `sharplsp.toml` の `[debug.exceptions]` | このセッションで停止する例外。[設定](/ja/docs/configuration/)を参照 |
+
+すでに実行中のプロセスをデバッグするには、`"request": "attach"` とその `processId` を使います。アタッチ構成では `justMyCode` と `exceptionPolicy` も指定できます。
+
 ブレークポイントで停止しない場合は Debug 構成で再ビルドし、アセンブリと `.pdb` を同じ場所に置いてください。`cwd` は両プロジェクトの共通ルートにします。映像にはローカルビルドの SharpLsp を使用しています。
