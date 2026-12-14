@@ -39,6 +39,8 @@ Cross-language Go to Definition lands on original source across C# and F#, and c
 
 When a symbol comes from the BCL or a referenced assembly, both sidecars can use the shared ICSharpCode.Decompiler integration to create a read-only source file and navigate to the relevant declaration. This covers many framework and NuGet symbols for which no source document is loaded.
 
+The source is the implementation. A framework type is decompiled from the installed runtime's assembly, not from the reference assembly the project compiles against, so method bodies are real code instead of `throw null`. A NuGet package that ships a reference assembly beside its implementation is read the same way. In C#, navigation lands on the overload the code calls.
+
 ## Failure Behavior
 
 Navigation returns no locations when the position does not resolve to a symbol or the required sidecar is unavailable. Comment and string pre-validation runs on the host's tree-sitter tree and currently recognizes C# comment and string nodes; F# positions go straight to FCS.
