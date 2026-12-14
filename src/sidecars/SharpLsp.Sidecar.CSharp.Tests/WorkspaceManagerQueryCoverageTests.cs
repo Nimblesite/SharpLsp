@@ -71,7 +71,7 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
         // `Add` starts at character 23.
         var hover = AssertOk(await Manager.GetHoverAsync(SourcePath, 12, 24));
         Assert.NotNull(hover);
-        Assert.Contains("Add", hover!.Contents, StringComparison.Ordinal);
+        Assert.Contains("Add", hover.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -288,7 +288,7 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
         // Line 12: `Add` declaration at char 23.
         var item = AssertOk(await Manager.PrepareCallHierarchyAsync(SourcePath, 12, 24));
         Assert.NotNull(item);
-        Assert.Equal("Add", item!.Name);
+        Assert.Equal("Add", item.Name);
         Assert.Contains("Source.cs", item.FilePath, StringComparison.Ordinal);
     }
 
@@ -317,7 +317,7 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
         // type name starts at char 20.
         var item = AssertOk(await Manager.PrepareTypeHierarchyAsync(SourcePath, 17, 21));
         Assert.NotNull(item);
-        Assert.Equal("AdvancedCalculator", item!.Name);
+        Assert.Equal("AdvancedCalculator", item.Name);
     }
 
     [Fact]

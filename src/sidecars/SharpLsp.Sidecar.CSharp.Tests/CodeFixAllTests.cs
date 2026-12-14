@@ -170,10 +170,10 @@ public sealed class CodeFixAllTests : IDisposable
         // Interaction 1 — the listing reports the key, quickfix kind (since
         // IDE0007 is promoted to warning in .editorconfig, GitHub #586), and every scope.
         // [FIXALL-SCOPES]: occurrences are found by the key, never the title.
-        Assert.Equal("quickfix", offered!.Kind);
-        Assert.Equal(["document", "project", "solution"], offered!.FixAllScopes);
+        Assert.Equal("quickfix", offered.Kind);
+        Assert.Equal(["document", "project", "solution"], offered.FixAllScopes);
         Assert.False(string.IsNullOrEmpty(offered.FixKey));
-        var fixKey = offered.FixKey!;
+        var fixKey = offered.FixKey;
 
         // Interaction 2 — document scope fixes the anchor file only.
         var document = Unwrap(await manager.FixAllAsync(_inventoryPath, fixKey, "document"));

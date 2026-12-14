@@ -86,7 +86,7 @@ public sealed class FramedTransportTests
         var read = await transport.ReadFrameAsync().ConfigureAwait(true);
 
         Assert.NotNull(read);
-        Assert.Empty(read!);
+        Assert.Empty(read);
     }
 
     [Fact]

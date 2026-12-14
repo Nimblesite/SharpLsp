@@ -276,8 +276,8 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         var items = Unwrap(await manager.GetCompletionsAsync(_sourcePath, 18, 21));
         var compute = items.Find(item => item.Label == "Compute");
         Assert.NotNull(compute);
-        Assert.NotNull(compute!.TextEdit);
-        Assert.Equal(18, compute.TextEdit!.StartLine);
+        Assert.NotNull(compute.TextEdit);
+        Assert.Equal(18, compute.TextEdit.StartLine);
         Assert.Equal(21, compute.TextEdit.StartCharacter);
         Assert.Equal(18, compute.TextEdit.EndLine);
         Assert.Equal(21 + "Compute".Length, compute.TextEdit.EndCharacter);
@@ -328,10 +328,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
         var toString = items.Find(item => item.Label == "ToString");
         Assert.NotNull(toString);
 
-        var resolved = await manager.ResolveCompletionAsync(
-            toString!.Index,
-            CancellationToken.None
-        );
+        var resolved = await manager.ResolveCompletionAsync(toString.Index, CancellationToken.None);
         Assert.NotNull(resolved);
 
         // The primary edit (inserting "ToString") MUST be skipped. AdditionalEdits
@@ -474,7 +471,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
 
         var item = Unwrap(result);
         Assert.NotNull(item);
-        Assert.Equal("Method", item!.Kind);
+        Assert.Equal("Method", item.Kind);
         Assert.Contains("Run", item.Name, StringComparison.Ordinal);
     }
 
@@ -537,7 +534,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
 
         var item = Unwrap(result);
         Assert.NotNull(item);
-        Assert.Equal("Class", item!.Kind);
+        Assert.Equal("Class", item.Kind);
         Assert.Contains("Calculator", item.Name, StringComparison.Ordinal);
     }
 
@@ -608,7 +605,7 @@ public sealed class WorkspaceManagerFeatureCoverageTests : IDisposable
 
         var hover = Unwrap(result);
         Assert.NotNull(hover);
-        Assert.Contains("Total", hover!.Contents, StringComparison.Ordinal);
+        Assert.Contains("Total", hover.Contents, StringComparison.Ordinal);
     }
 
     [Fact]

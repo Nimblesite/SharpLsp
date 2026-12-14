@@ -90,7 +90,7 @@ public sealed class ProjectReferencesTests : IDisposable
         var found = ProjectReferences.FindOutputAssembly(csproj);
 
         Assert.NotNull(found);
-        Assert.Equal(NativePaths.NormalizeFullPath(dll), NativePaths.NormalizeFullPath(found!));
+        Assert.Equal(NativePaths.NormalizeFullPath(dll), NativePaths.NormalizeFullPath(found));
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class ProjectReferencesTests : IDisposable
         var found = ProjectReferences.FindOutputAssembly(csproj);
 
         Assert.NotNull(found);
-        Assert.EndsWith("Custom.Name.dll", found!, StringComparison.Ordinal);
+        Assert.EndsWith("Custom.Name.dll", found, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -129,6 +129,6 @@ public sealed class ProjectReferencesTests : IDisposable
         var found = ProjectReferences.FindOutputAssembly(csproj);
 
         Assert.NotNull(found);
-        Assert.EndsWith("Malformed.dll", found!, StringComparison.Ordinal);
+        Assert.EndsWith("Malformed.dll", found, StringComparison.Ordinal);
     }
 }

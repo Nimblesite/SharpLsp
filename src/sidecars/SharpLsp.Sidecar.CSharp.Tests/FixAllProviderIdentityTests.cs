@@ -38,8 +38,8 @@ public sealed class FixAllProviderIdentityTests
 
         // Interaction 2 — each key resolves through its own provider.
         // The edit is a minimal diff of "class Sample { }" to the provider's mark.
-        Assert.Equal("// first", await FixedText(resolver, document, first.FixKey!));
-        Assert.Equal("// second", await FixedText(resolver, document, second.FixKey!));
+        Assert.Equal("// first", await FixedText(resolver, document, first.FixKey));
+        Assert.Equal("// second", await FixedText(resolver, document, second.FixKey));
 
         // Interaction 3 — the bare equivalence key routes nowhere.
         var bare = await resolver.FixAllAsync(document, SharedKey, "document", default);

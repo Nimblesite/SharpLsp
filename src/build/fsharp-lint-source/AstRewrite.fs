@@ -240,12 +240,12 @@ let private parse (source: string) : Result<ParsedInput, PrepError> =
 
 let private format fileName preserveSource (ast: ParsedInput) (source: string) : Result<string, PrepError> =
     try
-        // The source builder is a console program: it formats one file and exits.
-        // fsharplint:disable-next-line NoAsyncRunSynchronouslyInLibrary
-        let formatted =
+        let work =
             if preserveSource then CodeFormatter.FormatASTAsync(ast, source)
             else CodeFormatter.FormatASTAsync(ast)
-            |> Async.RunSynchronously
+        // The source builder is a console program: it formats one file and exits.
+        // fsharplint:disable-next-line NoAsyncRunSynchronouslyInLibrary
+        let formatted = work |> Async.RunSynchronously
         Ok formatted
     with e ->
         Error(err "format-failed" (sprintf "%s: AST formatting failed: %s" fileName e.Message))

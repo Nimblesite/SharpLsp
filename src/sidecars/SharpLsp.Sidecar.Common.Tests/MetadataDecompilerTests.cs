@@ -17,9 +17,9 @@ public sealed class MetadataDecompilerTests
         var path = MetadataDecompiler.DecompileTypeToFile(CoreLib, "System.String", "String");
 
         Assert.NotNull(path);
-        Assert.EndsWith(".cs", path!, StringComparison.Ordinal);
+        Assert.EndsWith(".cs", path, StringComparison.Ordinal);
         Assert.True(File.Exists(path));
-        Assert.Contains("String", File.ReadAllText(path!), StringComparison.Ordinal);
+        Assert.Contains("String", File.ReadAllText(path), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class MetadataDecompilerTests
         );
 
         Assert.NotNull(path);
-        var fileName = NativePaths.NameOf(path!);
+        var fileName = NativePaths.NameOf(path);
         Assert.False(fileName.Contains('<', StringComparison.Ordinal), fileName);
         Assert.False(fileName.Contains('>', StringComparison.Ordinal), fileName);
         Assert.False(fileName.Contains(',', StringComparison.Ordinal), fileName);
@@ -73,7 +73,7 @@ public sealed class MetadataDecompilerTests
         );
 
         Assert.NotNull(path);
-        var fileName = NativePaths.NameOf(path!);
+        var fileName = NativePaths.NameOf(path);
         Assert.False(fileName.Contains(':', StringComparison.Ordinal), fileName);
         Assert.Equal("global__System.Int32.cs", fileName);
     }
@@ -95,9 +95,9 @@ public sealed class MetadataDecompilerTests
         Assert.NotNull(guid);
         Assert.NotNull(version);
         Assert.NotEqual(guid, version);
-        Assert.Equal("Shared173.cs", NativePaths.NameOf(guid!));
-        Assert.Contains("struct Guid", File.ReadAllText(guid!), StringComparison.Ordinal);
-        Assert.Contains("class Version", File.ReadAllText(version!), StringComparison.Ordinal);
+        Assert.Equal("Shared173.cs", NativePaths.NameOf(guid));
+        Assert.Contains("struct Guid", File.ReadAllText(guid), StringComparison.Ordinal);
+        Assert.Contains("class Version", File.ReadAllText(version), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -108,13 +108,13 @@ public sealed class MetadataDecompilerTests
         // nowhere (GitHub #173).
         var first = MetadataDecompiler.DecompileTypeToFile(CoreLib, "System.TimeSpan", "TimeSpan");
         Assert.NotNull(first);
-        File.Delete(first!);
+        File.Delete(first);
 
         var second = MetadataDecompiler.DecompileTypeToFile(CoreLib, "System.TimeSpan", "TimeSpan");
 
         Assert.Equal(first, second);
         Assert.True(File.Exists(second), "the file is written again, not a dangling path");
-        Assert.Contains("struct TimeSpan", File.ReadAllText(second!), StringComparison.Ordinal);
+        Assert.Contains("struct TimeSpan", File.ReadAllText(second), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -129,9 +129,9 @@ public sealed class MetadataDecompilerTests
             "DateTimeOffset"
         );
         Assert.NotNull(path);
-        var complete = File.ReadAllText(path!);
+        var complete = File.ReadAllText(path);
 
-        using (new FileStream(path!, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             var again = MetadataDecompiler.DecompileTypeToFile(
                 CoreLib,
@@ -141,7 +141,7 @@ public sealed class MetadataDecompilerTests
             Assert.Equal(path, again);
         }
 
-        Assert.Equal(complete, File.ReadAllText(path!));
+        Assert.Equal(complete, File.ReadAllText(path));
         Assert.Contains("struct DateTimeOffset", complete, StringComparison.Ordinal);
     }
 

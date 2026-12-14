@@ -128,7 +128,7 @@ public sealed class DeadCodeAnalyzerTests : IDisposable
 
         var hidden = ByName(dead, "Hidden");
         Assert.NotNull(hidden);
-        Assert.Equal("Warning", hidden!.Severity);
+        Assert.Equal("Warning", hidden.Severity);
         Assert.Equal("SLSPC0101", hidden.Code);
         Assert.Equal("https://sharplsp.dev/docs/diagnostics/#dead-code", hidden.HelpLink);
         Assert.Contains("Dead code", hidden.Message, StringComparison.Ordinal);
@@ -136,7 +136,7 @@ public sealed class DeadCodeAnalyzerTests : IDisposable
 
         var secret = ByName(dead, "Secret");
         Assert.NotNull(secret);
-        Assert.Equal("Warning", secret!.Severity);
+        Assert.Equal("Warning", secret.Severity);
 
         // Public deadness is suppressed without the monorepo opt-in.
         Assert.Null(ByName(dead, "Orphan"));
@@ -375,7 +375,7 @@ public sealed class DeadCodeAnalyzerMemberReferenceTests : IDisposable
         var dead = await DeadCodeAnalyzerTests.DeadDiagnosticsAsync(manager, _abandonedPath);
         var type = dead.Find(d => d.Message.Contains("'Abandoned'", StringComparison.Ordinal));
         Assert.NotNull(type);
-        Assert.Equal("Warning", type!.Severity);
+        Assert.Equal("Warning", type.Severity);
         Assert.Equal("SLSPC0101", type.Code);
         // The member roll-up must not silence the dead member inside it either.
         Assert.Contains(dead, d => d.Message.Contains("'Nope'", StringComparison.Ordinal));

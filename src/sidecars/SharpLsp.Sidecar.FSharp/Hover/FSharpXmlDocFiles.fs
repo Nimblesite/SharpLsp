@@ -136,4 +136,4 @@ let internal clear () =
     indexes.Clear()
 
 /// Number of cached XML documentation files and pack indexes (diagnostics/tests).
-let internal cachedCount () = files.Count + indexes.Count
+let cachedCount () = files.Count + indexes.Count

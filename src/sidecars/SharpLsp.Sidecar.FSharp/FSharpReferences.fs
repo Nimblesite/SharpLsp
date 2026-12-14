@@ -214,7 +214,7 @@ let private combineScopeRanges includeDeclaration (ownUses: FSharpSymbolUse arra
         ownUses
         |> Array.filter (fun su -> includeDeclaration || not su.IsFromDefinition)
         |> Array.map _.Range
-    let extraRanges = readerRanges |> Array.filter (fun r -> not (ownKeys.Contains(sourceRangeKey r)))
+    let extraRanges = readerRanges |> Array.filter (sourceRangeKey >> ownKeys.Contains >> not)
     Array.append ownRanges extraRanges
 
 /// Scope uses of `symbol`: the declaring project is checked fresh, while in-memory

@@ -4,7 +4,6 @@ module SharpLsp.Sidecar.FSharp.Hover.FSharpHoverBuilder
 open System.Text
 open FSharp.Compiler.EditorServices
 open FSharp.Compiler.Symbols
-open FSharp.Compiler.Text
 open SharpLsp.Sidecar.Common.Hover
 
 /// A symbol's XML documentation, rooted for the shared renderer. FCS hands a source

@@ -57,7 +57,7 @@ let private referenceCount (projects: FSharpCheckProjectResults list) (ct: Cance
 /// "0 references | 1 reference" above a single declaration. Summing them is
 /// what Roslyn's count for a class already is: uses of the name and
 /// constructions of it, together.
-let internal lensesByAnchor (projects: FSharpCheckProjectResults list) (ct: CancellationToken) (definitions: FSharpSymbolUse[]) =
+let lensesByAnchor (projects: FSharpCheckProjectResults list) (ct: CancellationToken) (definitions: FSharpSymbolUse[]) =
     groupDefinitions definitions
     |> Array.map (fun ((line, column), group) ->
         { Line = line - 1
@@ -80,7 +80,7 @@ let private referenceCountWithReaders
         let ownKeys = ownUses |> Seq.map (fun u -> FSharpReferences.sourceRangeKey u.Range) |> Set.ofSeq
         let ownCount = ownUses |> List.filter (fun u -> not u.IsFromDefinition) |> List.length
         let! readerRanges = FSharpReferences.findReaderRanges state readers symbol ct
-        let readerCount = readerRanges |> Array.filter (fun r -> not (ownKeys.Contains(FSharpReferences.sourceRangeKey r))) |> Array.length
+        let readerCount = readerRanges |> Array.filter (FSharpReferences.sourceRangeKey >> ownKeys.Contains >> not) |> Array.length
         return ownCount + readerCount
     }
 

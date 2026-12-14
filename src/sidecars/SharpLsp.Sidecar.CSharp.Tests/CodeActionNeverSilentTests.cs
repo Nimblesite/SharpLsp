@@ -291,7 +291,7 @@ public sealed class CodeActionNeverSilentTests : IDisposable
                     filePath: NativePaths.Join(_root, "MultiPeer.cs")
                 )
             );
-        var originDocument = originSolution.GetDocument(originId)!;
+        var originDocument = originSolution.GetDocument(originId);
         var resolver = new CodeActionResolver();
         var editPeerAction = CodeAction.Create("Update peer", _ =>
             Task.FromResult(

@@ -211,7 +211,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var hover = Unwrap(await manager.GetHoverAsync(_sourcePath, line, character));
 
         Assert.NotNull(hover);
-        Assert.Contains("made", hover!.Contents, StringComparison.Ordinal);
+        Assert.Contains("made", hover.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var location = Unwrap(await manager.GetTypeDefinitionAsync(_sourcePath, line, character));
 
         Assert.NotNull(location);
-        Assert.False(string.IsNullOrEmpty(location!.FilePath));
+        Assert.False(string.IsNullOrEmpty(location.FilePath));
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var item = Unwrap(await manager.PrepareCallHierarchyAsync(_sourcePath, line, character));
 
         Assert.NotNull(item);
-        Assert.Equal("Class", item!.Kind);
+        Assert.Equal("Class", item.Kind);
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var item = Unwrap(await manager.PrepareCallHierarchyAsync(_sourcePath, line, character));
 
         Assert.NotNull(item);
-        Assert.Equal("Property", item!.Kind);
+        Assert.Equal("Property", item.Kind);
     }
 
     [Fact]
@@ -327,7 +327,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var item = Unwrap(await manager.PrepareCallHierarchyAsync(_sourcePath, line, character));
 
         Assert.NotNull(item);
-        Assert.Equal("Field", item!.Kind);
+        Assert.Equal("Field", item.Kind);
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var item = Unwrap(await manager.PrepareCallHierarchyAsync(_sourcePath, line, character));
 
         Assert.NotNull(item);
-        Assert.Equal("Event", item!.Kind);
+        Assert.Equal("Event", item.Kind);
     }
 
     [Fact]
@@ -351,7 +351,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var item = Unwrap(await manager.PrepareCallHierarchyAsync(_sourcePath, line, character));
 
         Assert.NotNull(item);
-        Assert.Equal("Variable", item!.Kind);
+        Assert.Equal("Variable", item.Kind);
     }
 
     [Fact]
@@ -363,7 +363,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var item = Unwrap(await manager.PrepareCallHierarchyAsync(_sourcePath, line, character));
 
         Assert.NotNull(item);
-        Assert.Equal("Parameter", item!.Kind);
+        Assert.Equal("Parameter", item.Kind);
     }
 
     [Fact]
@@ -375,7 +375,7 @@ public sealed class WorkspaceManagerExtraCoverageTests : IDisposable
         var item = Unwrap(await manager.PrepareTypeHierarchyAsync(_sourcePath, line, character));
 
         Assert.NotNull(item);
-        Assert.Equal("Interface", item!.Kind);
+        Assert.Equal("Interface", item.Kind);
     }
 
     [Fact]
