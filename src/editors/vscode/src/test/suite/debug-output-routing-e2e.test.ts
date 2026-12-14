@@ -347,7 +347,7 @@ suite('Debug output routing — internalConsole, integratedTerminal and stdin', 
       const session = await startDebuggee(debuggee(), { mode: MODE.plain });
       eq(session.type, DEBUG_TYPE_ID, 'the session is a SharpLsp session');
       eq(
-        session.configuration['request'],
+        session.configuration.request,
         'launch',
         'and a launch, which is the only request kind `console` applies to',
       );

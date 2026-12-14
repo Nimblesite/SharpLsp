@@ -59,7 +59,7 @@ suite('Debug attach — taking control of a process that is already running', ()
         'refusal here is a defect and not an accepted limitation',
       'an accepted attach must leave an active session',
     );
-    eq(session.configuration['request'], 'attach', 'the session must be an ATTACH, not a launch');
+    eq(session.configuration.request, 'attach', 'the session must be an ATTACH, not a launch');
     eq(Number(session.configuration['processId']), running.pid, 'aimed at the pid we named');
     eq(session.configuration['justMyCode'], true, 'the attach schema carries justMyCode');
 

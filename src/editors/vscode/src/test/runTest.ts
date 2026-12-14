@@ -13,7 +13,7 @@ async function main(): Promise<void> {
   });
 }
 
-main().catch((err) => {
+main().catch((err: unknown) => {
   console.error('Failed to run tests:', err);
   process.exit(1);
 });

@@ -280,9 +280,9 @@ suite('Run and Debug commands — the F5 / Ctrl+F5 gestures', () => {
     // carry a non-empty `type` and a `request` of exactly `launch`, or VS Code
     // discards it silently. The BARE `Object.create(null)` shape is observable
     // only by calling the provider directly; interaction 2b does that.
-    eq(debugCapture.config['type'], DEBUG_TYPE_ID, 'the chain must be handed a usable type'); // B08
-    eq(debugCapture.config['request'], 'launch', 'and a request of exactly "launch"'); // B08
-    neq(debugCapture.config['name'], '', 'and a name for the debug toolbar'); // B08
+    eq(debugCapture.config.type, DEBUG_TYPE_ID, 'the chain must be handed a usable type'); // B08
+    eq(debugCapture.config.request, 'launch', 'and a request of exactly "launch"'); // B08
+    neq(debugCapture.config.name, '', 'and a name for the debug toolbar'); // B08
     neq(debugCapture.config['noDebug'], true, 'plain F5 is a DEBUG request, not a run'); // B09
     samePath(debugCapture.folderPath, workspaceRoot, 'the chain gets the document’s folder');
     deepEq(
@@ -313,7 +313,7 @@ suite('Run and Debug commands — the F5 / Ctrl+F5 gestures', () => {
       true,
       'Ctrl+F5 is debug.start with noDebug stamped BEFORE the provider chain runs',
     ); // B09
-    eq(runCapture.config['type'], DEBUG_TYPE_ID, 'Ctrl+F5 is typed exactly as F5 is'); // B09
+    eq(runCapture.config.type, DEBUG_TYPE_ID, 'Ctrl+F5 is typed exactly as F5 is'); // B09
     neq(runCapture.config, debugCapture.config, 'each gesture builds its own config object');
     samePath(runCapture.folderPath, workspaceRoot, 'run resolves against the same folder as debug');
 

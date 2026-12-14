@@ -481,8 +481,6 @@ EndGlobal`,
     childNamed(iface, 'Add', vscode.SymbolKind.Method);
 
     await vscode.commands.executeCommand('sharplsp.refreshExplorer');
-
-    api.explorerProvider.getChildren; // keep reference
   });
 
   test('LSP parses multiple classes in the same file', async function () {

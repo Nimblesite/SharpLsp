@@ -46,14 +46,23 @@ export async function rebuildAndRestartRealLsp(): Promise<void> {
   await restartRealLsp();
 }
 
+/** What a failed process wrote to `stream`, when its rejection carries it. */
+function streamOf(error: unknown, stream: 'stdout' | 'stderr'): string {
+  const text: unknown =
+    typeof error === 'object' && error !== null ? Reflect.get(error, stream) : undefined;
+  return typeof text === 'string' ? text : '';
+}
+
 async function buildCrossLanguageFixtures(): Promise<void> {
   const result = await execFileAsync(
     'dotnet',
     ['build', FIXTURE_SOLUTION, '--configuration', 'Debug', '--nologo', '--verbosity', 'minimal'],
     { cwd: path.dirname(FIXTURE_SOLUTION), encoding: 'utf8', timeout: DOTNET_CLI_MS },
-  ).catch((error: { stdout?: string; stderr?: string }) => {
+  ).catch((error: unknown) => {
     // A failed build names its cause only in its own output; surface it.
-    throw new Error(`fixture build failed:\n${error.stdout ?? ''}\n${error.stderr ?? ''}`);
+    throw new Error(
+      `fixture build failed:\n${streamOf(error, 'stdout')}\n${streamOf(error, 'stderr')}`,
+    );
   });
   assert.strictEqual(typeof result.stdout, 'string');
   assert.strictEqual(typeof result.stderr, 'string');
