@@ -73,9 +73,6 @@ type FSharpSidecar() as this =
                     match result with
                     | Ok () ->
                         return Helpers.serializeOk "ok" ct
-                    | Error _ when workspace.LastLoadWasEmpty ->
-                        // An empty language slice is a successful server-workspace selection.
-                        return Helpers.serializeOk "ok" ct
                     | Error msg ->
                         return ByteResult.Failure(msg)
                 with ex ->

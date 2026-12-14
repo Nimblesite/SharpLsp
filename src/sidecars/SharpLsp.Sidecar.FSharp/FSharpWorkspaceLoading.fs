@@ -25,15 +25,23 @@ let private activateWorkspace
     let files = String.Join(", ", options.SourceFiles |> Array.map NativePaths.NameOf)
     Log.Debug("F# {Kind} loaded from {Path} with files: [{Files}]", kind, path, files)
 
-/// Release all rebuildable caches (FCS builders, IL module readers, entity cache,
-/// Roslyn C# reference compilations, XML docs, read digests) and aggressively compact
-/// Gen2 + LOH back to the OS. Shared by workspace replacement and budget trim (#713).
+/// Drop rebuildable caches without stalling the caller on a blocking Gen2/LOH GC.
+/// Used on every workspace replacement so reloads stay fast while still releasing
+/// stale builders, entities, XML docs, read digests and emitted C# references (#713).
 /// [SIDECAR-PROCESS-MEMORY]
-let internal releaseCaches (state: FSharpWorkspaceState) =
+let private clearCaches (state: FSharpWorkspaceState) =
     state.Entities.Clear()
     state.Reads.Clear()
     FSharpCSharpReferences.clearEmitted state.CSharpBuilds
     Hover.FSharpXmlDocFiles.clear ()
+    state.Checker.InvalidateAll()
+
+/// Release all rebuildable caches (FCS builders, IL module readers, entity cache,
+/// Roslyn C# reference compilations, XML docs, read digests) and aggressively compact
+/// Gen2 + LOH back to the OS. Used by budget trims when memory exceeds the soft limit (#713).
+/// [SIDECAR-PROCESS-MEMORY]
+let internal releaseCaches (state: FSharpWorkspaceState) =
+    clearCaches state
     state.Checker.ClearLanguageServiceRootCachesAndCollectAndFinalizeAllTransients()
     Supervision.QuietCompaction.Compact()
 
@@ -46,12 +54,14 @@ let private clearWorkspace (state: FSharpWorkspaceState) =
     state.IsLoaded <- false
     state.Projects.Clear()
     state.References.Clear()
-    state.CSharpBuilds.Clear()
     state.CompileSources.Clear()
-    state.Entities.Clear()
-    state.Reads.Clear()
     if hadGraph then
-        releaseCaches state
+        clearCaches state
+    else
+        FSharpCSharpReferences.clearEmitted state.CSharpBuilds
+        state.Entities.Clear()
+        state.Reads.Clear()
+    state.CSharpBuilds.Clear()
 
 /// Bound concurrent SDK processes on large solutions. [PERF-PROGRESSIVE-LOAD]
 let private evaluateProjects (state: FSharpWorkspaceState) (files: string array) autoRestore ct =
@@ -147,7 +157,6 @@ let loadProjectWithCancellation (state: FSharpWorkspaceState) (path: string) (ct
     task {
         try
             beginReplacement state
-            state.LastLoadWasEmpty <- false
             if File.Exists(path) && FSharpProjectLoading.isScriptPath path then
                 return! loadScript state (NativePaths.NormalizeFullPath path) ct
             else
@@ -174,7 +183,6 @@ let private restoreWorkspaceInputs projects autoRestore ct =
 let loadWorkspaceWithCancellation (state: FSharpWorkspaceState) path autoRestore ct =
     task {
         beginReplacement state
-        state.LastLoadWasEmpty <- false
         if FSharpProjectLoading.isScriptPath path then
             return! loadProjectWithCancellation state path ct
         else
