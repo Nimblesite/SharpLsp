@@ -81,7 +81,7 @@ SharpLsp 会添加 `| CheckedOut _ -> failwith "todo"`。把生成的函数体�
 
 ## 全部修复与规则强制
 
-支持批量修复的 F# 与 C# 快速修复还会提供 **Fix all: &lt;title&gt;…**（`sharplsp.fixAll`），可在所在成员／类型、文档、项目或整个解决方案范围内一键修复，并可选择通过 **Fix and enforce** 写入 `.editorconfig` 和 `Directory.Build.props`。也可以在保存时运行 `source.fixAll.sharplsp`。支持的规则与范围请参阅[全部修复与规则强制](/zh/docs/fix-all/)。
+支持批量修复的 F# 与 C# 快速修复还会提供 **Fix all: &lt;title&gt;…**（`sharplsp.fixAll`），可在文档、项目或整个解决方案范围内一键修复，并可选择通过 **Fix and enforce** 写入 `.editorconfig` 和 `Directory.Build.props`。也可以在保存时运行 `source.fixAll.sharplsp`。支持的规则与范围请参阅[全部修复与规则强制](/zh/docs/fix-all/)。
 
 ## 应用操作
 

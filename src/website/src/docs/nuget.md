@@ -17,7 +17,7 @@ The VS Code extension includes a NuGet browser and package-maintenance commands.
 
 ## Open the Browser
 
-Right-click a project and choose **Browse NuGet Packages**, or run **SharpLsp: Browse NuGet Packages**. If the workspace contains multiple targets, select the project or central package file to edit.
+Right-click a project in the Solution Explorer and choose **Browse NuGet Packages**. If the workspace contains multiple targets, select the project or central package file to edit.
 
 The browser supports:
 
