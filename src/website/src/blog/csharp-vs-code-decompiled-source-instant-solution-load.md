@@ -4,8 +4,8 @@ title: "C# in VS Code: Decompiled .NET Source and Instant Solution Load"
 description: "SharpLsp 0.40–0.41 opens big C# and F# solutions in VS Code in about a second, decompiles real .NET implementation source on Go to Definition, and fixes F# memory."
 date: 2026-12-14
 author: SharpLsp Team
-image: /assets/screenshots/docs/definition.webp
-imageAlt: "Go to Definition landed on CheckoutPipeline.Checkout in VS Code, with the breadcrumb showing its full type path"
+image: /assets/images/blog/csharp-vs-code-decompiled-source-instant-solution-load.webp
+imageAlt: "An F12 key lifts to reveal source code connected to three project tiles."
 tags:
   - posts
   - csharp
