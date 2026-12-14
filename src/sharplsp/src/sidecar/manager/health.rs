@@ -44,6 +44,18 @@ impl ActivityTracker {
         let last = self.last_ms.load(Ordering::Acquire);
         Duration::from_millis(now.saturating_sub(last))
     }
+
+    /// Remaining time until `idle_threshold` elapses since the last activity, or
+    /// `idle_threshold` itself once already idle (avoiding busy loops when skipped
+    /// for a disconnected or busy transport).
+    pub(super) fn next_probe_delay(&self, idle_threshold: Duration) -> Duration {
+        idle_threshold
+            .checked_sub(self.idle_for())
+            .filter(|remaining| !remaining.is_zero())
+            .map_or(idle_threshold, |remaining| {
+                remaining.saturating_add(Duration::from_millis(1))
+            })
+    }
 }
 
 impl SidecarManager {
@@ -96,9 +108,15 @@ impl SidecarManager {
 /// Background health monitoring loop — probes the sidecar when idle.
 /// Implements `[SIDECAR-HEALTH-ACTIVITY]` (#164).
 pub(super) async fn health_loop(sidecar: Arc<SidecarManager>) -> ! {
+    health_loop_with(sidecar, PING_INTERVAL).await
+}
+
+/// Parameterized health loop so tests can exercise real probe scheduling with short intervals.
+async fn health_loop_with(sidecar: Arc<SidecarManager>, interval: Duration) -> ! {
     loop {
-        tokio::time::sleep(PING_INTERVAL).await;
-        drop(sidecar.probe_idle_health(PING_INTERVAL).await);
+        let delay = sidecar.activity.next_probe_delay(interval);
+        tokio::time::sleep(delay).await;
+        drop(sidecar.probe_idle_health(interval).await);
     }
 }
 
@@ -214,5 +232,33 @@ mod tests {
         assert_eq!(manager.next_request_id(), u32::MAX);
         assert_eq!(manager.next_request_id(), 1, "wraparound skips 0");
         assert_eq!(manager.next_request_id(), 2);
+    }
+
+    /// `[SIDECAR-HEALTH-ACTIVITY]` (#164): activity just before a scheduled tick
+    /// must not defer crash detection by a second full interval; a killed peer is
+    /// still detected within one idle threshold plus a small scheduling margin.
+    #[tokio::test]
+    async fn recent_activity_does_not_double_crash_detection_latency() -> Result<()> {
+        let interval = Duration::from_millis(200);
+        let manager = Arc::new(SidecarManager::new("test", "unused", vec![], "unused"));
+        let (_pings, peer) = attach_ping_peer(&manager, 0).await;
+        let monitor = tokio::spawn(health_loop_with(Arc::clone(&manager), interval));
+
+        // Complete a normal request shortly after the loop starts, then kill the peer.
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        drop(manager.request("textDocument/hover", Vec::new()).await?);
+        peer.abort();
+        drop(peer.await);
+
+        // A blind fixed sleep wakes at 200ms (140ms idle -> skips) and sleeps until 400ms
+        // (340ms after crash); remaining-window scheduling detects the crash by ~260ms.
+        tokio::time::sleep(Duration::from_millis(260)).await;
+        let disconnected = manager.transport.lock().await.is_none();
+        monitor.abort();
+        assert!(
+            disconnected,
+            "crashed sidecar must be detected within one idle interval after last activity"
+        );
+        Ok(())
     }
 }
