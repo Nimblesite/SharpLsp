@@ -535,7 +535,7 @@ Tests: `SignatureHelpEndToEndTests` drives the real `WorkspaceManager` over a re
 | Supertypes | `typeHierarchy/supertypes` | Base type and interface symbols | `BaseType` + `DeclaredInterfaces` | P1 |
 | Subtypes | `typeHierarchy/subtypes` | FindDerivedClasses | Project entity scan | P1 |
 | Breadcrumbs | `textDocument/documentSymbol` | Hierarchical symbol tree | Hierarchical symbol tree | P1 |
-| Go to decompiled source | Custom: `sharplsp/decompileSource` | [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) | ICSharpCode.Decompiler | P1 |
+| Go to decompiled source | `textDocument/definition` ([DEFINITION-CSHARP-METADATA]) | [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) | ICSharpCode.Decompiler | P1 |
 | Go to source generator output | Custom: `sharplsp/generatorOutput` | GeneratorDriverRunResult | N/A | P2 |
 | Go to related files | Custom: `sharplsp/relatedFiles` | Host, by file name ([SHARPLSP-FEATURES-NAVIGATION-RELATED]) | Host, by file name | P2 |
 | Next / previous member | Custom: `sharplsp/adjacentMember` | Host, over the document symbol tree ([SHARPLSP-FEATURES-NAVIGATION-MEMBERS]) | Host, over the FCS symbol tree | P2 |

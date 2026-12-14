@@ -112,12 +112,23 @@ Implementations: [semantic.rs](../../src/sharplsp/src/semantic.rs), [semantic/na
 
 ### Metadata and Decompiled Source Navigation `[DEFINITION-CSHARP-METADATA]`
 
-When a symbol's definition is in metadata (referenced assembly, NuGet package) rather than source:
+When a symbol is declared in metadata (a framework assembly, a NuGet package, a referenced DLL)
+and has no source declaration:
 
-1. **Phase 2 (MVP):** Return `null` — no navigation for metadata symbols.
-2. **Phase 3 (P1):** Use [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) to decompile the containing type, write it to a temporary file, and return a `Location` pointing to the decompiled source. Use the custom `sharplsp/decompileSource` method to serve decompiled content on demand.
+1. `MetadataNavigator` finds the reference that declares the symbol and the symbol's outermost
+   containing type.
+2. The shared `MetadataDecompiler` decompiles that type with
+   [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) into a `.cs` file under the temp
+   directory's `sharplsp-decompiled`, from the implementation assembly
+   ([DEFINITION-METADATA-IMPLEMENTATION]). The file is an ordinary one the editor opens; there is
+   no custom request. A type already decompiled from the same assembly build is reused.
+3. The answer is a `Location` on the symbol's own declaration in that file
+   ([DEFINITION-METADATA-DECLARATION]).
 
-Implementation: [DefinitionResolver.cs](../../src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/DefinitionResolver.cs).
+A symbol with no containing assembly (a namespace) has no location, and the answer is empty.
+
+Implementation: [MetadataNavigator.cs](../../src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/MetadataNavigator.cs),
+[MetadataDecompiler.cs](../../src/sidecars/SharpLsp.Sidecar.Common/MetadataDecompiler.cs).
 
 ## F# Implementation (FCS) `[DEFINITION-FSHARP]`
 
@@ -128,7 +139,7 @@ Implementation: [DefinitionResolver.cs](../../src/sidecars/SharpLsp.Sidecar.CSha
 3. `GetDeclarationLocation` returns `FindDeclResult`:
    - `FindDeclResult.DeclFound(range)` — return the location.
    - `FindDeclResult.DeclNotFound(reason)` — return `null`.
-   - `FindDeclResult.ExternalDecl(assembly, fullName)` — decompilation target (Phase 3).
+   - `FindDeclResult.ExternalDecl(assembly, fullName)` — decompiled through the shared `MetadataDecompiler` ([DEFINITION-CROSSLANG]).
 
 ### `textDocument/typeDefinition` `[DEFINITION-FSHARP-TYPE]`
 
@@ -290,8 +301,7 @@ The workspace generation is the query's other input. It moves on any document's 
 | Position is whitespace or comment | Return `null` (no definition) |
 | Sidecar not ready / loading | Return `null` with `window/showMessage` notification |
 | Symbol resolution fails | Return `null` |
-| Symbol is in metadata (no source, Phase 2) | Return `null` |
-| Symbol is in metadata (Phase 3+) | Return decompiled source location |
+| Symbol is in metadata | Return decompiled source location |
 | Sidecar crashes during request | Return `null` and trigger [SIDECAR-RECOVERY](SIDECAR-LIFECYCLE-SPEC.md) |
 | Multiple partial definitions | Return `Location[]` with all partial sites |
 
