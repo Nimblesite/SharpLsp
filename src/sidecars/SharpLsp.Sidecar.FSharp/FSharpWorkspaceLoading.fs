@@ -25,28 +25,26 @@ let private activateWorkspace
     let files = String.Join(", ", options.SourceFiles |> Array.map NativePaths.NameOf)
     Log.Debug("F# {Kind} loaded from {Path} with files: [{Files}]", kind, path, files)
 
-/// Drop rebuildable caches without stalling the caller on a blocking Gen2/LOH GC.
-/// Used on every workspace replacement so reloads stay fast while still releasing
-/// stale builders, entities, XML docs, read digests and emitted C# references (#713).
-/// [SIDECAR-PROCESS-MEMORY]
-let private clearCaches (state: FSharpWorkspaceState) =
+/// Forget what the loaded graph cached outside the compiler: referenced entities, read
+/// digests and the C# reference builds it emitted. [SIDECAR-PROCESS-MEMORY]
+let private clearGraphCaches (state: FSharpWorkspaceState) =
     state.Entities.Clear()
     state.Reads.Clear()
     FSharpCSharpReferences.clearEmitted state.CSharpBuilds
-    Hover.FSharpXmlDocFiles.clear ()
-    state.Checker.InvalidateAll()
 
-/// Release all rebuildable caches (FCS builders, IL module readers, entity cache,
-/// Roslyn C# reference compilations, XML docs, read digests) and aggressively compact
-/// Gen2 + LOH back to the OS. Used by budget trims when memory exceeds the soft limit (#713).
+/// A budget trim: release every rebuildable cache (the graph's, the XML docs, the
+/// compiler's builders and module readers), then collect and compact every generation
+/// so the memory goes back to the OS (#713). The one place that pays for a collection.
 /// [SIDECAR-PROCESS-MEMORY]
 let internal releaseCaches (state: FSharpWorkspaceState) =
-    clearCaches state
+    clearGraphCaches state
+    Hover.FSharpXmlDocFiles.clear ()
     state.Checker.ClearLanguageServiceRootCachesAndCollectAndFinalizeAllTransients()
     Supervision.QuietCompaction.Compact()
 
 /// Drop the previous graph and its compiler caches before installing a replacement.
-/// [SIDECAR-PROCESS-MEMORY] [PERF-PROGRESSIVE-LOAD]
+/// It forces no collection: every reload waits here, and the collector and the quiet
+/// compaction reclaim what it drops. [SIDECAR-PROCESS-MEMORY] [PERF-PROGRESSIVE-LOAD]
 let private clearWorkspace (state: FSharpWorkspaceState) =
     let hadGraph = state.ProjectOptions.IsSome || not state.Projects.IsEmpty
     state.LastLoadWasEmpty <- true
@@ -55,13 +53,11 @@ let private clearWorkspace (state: FSharpWorkspaceState) =
     state.Projects.Clear()
     state.References.Clear()
     state.CompileSources.Clear()
-    if hadGraph then
-        clearCaches state
-    else
-        FSharpCSharpReferences.clearEmitted state.CSharpBuilds
-        state.Entities.Clear()
-        state.Reads.Clear()
+    clearGraphCaches state
     state.CSharpBuilds.Clear()
+    if hadGraph then
+        Hover.FSharpXmlDocFiles.clear ()
+        state.Checker.InvalidateAll()
 
 /// Bound concurrent SDK processes on large solutions. [PERF-PROGRESSIVE-LOAD]
 let private evaluateProjects (state: FSharpWorkspaceState) (files: string array) autoRestore ct =
