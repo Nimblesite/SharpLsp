@@ -49,7 +49,7 @@ SharpLsp 侧边栏中的 **Processes** 视图会发现本机上的 .NET 进程�
 
 会话停止后，结果会同时出现在两个地方。
 
-**编辑器中。** 每个热点行都会显示一个内联热力条及其样本占比。热力条按强度从橙色到琥珀色排列，概览标尺也会标记每个热点行，方便跳转。
+**编辑器中。** 每个热点行都会显示一个内联热力条及其样本占比。热力条按强度从浅绿色到深绿色排列，概览标尺也会标记每个热点行，方便跳转。
 
 <figure class="article-figure">
   <img src="/assets/screenshots/profiler/profiler-heatmap.webp" alt="带有内联热力条的 CheckoutPipeline.cs：ParseCatalog 66.8%，PriceBasket 25.1%，RenderInvoice 7.6%" width="2400" height="1500">
@@ -99,12 +99,13 @@ SharpLsp 侧边栏中的 **Processes** 视图会发现本机上的 .NET 进程�
 
 内存自动驾驶会替你拍摄并比较快照：
 
-- 每次调试器暂停时（`sharplsp.profiler.autoSnapshotOnPause`，默认开启）；
 - 程序运行期间每隔几秒（`sharplsp.profiler.autoSnapshot`）。
+
+调试器暂停进程时无法读取 .NET 堆，因此 `sharplsp.profiler.autoSnapshotOnPause` 不会为 .NET 进程拍摄快照；请使用定时器。
 
 你也可以使用 **Take Memory Snapshot**、**Compare Memory Snapshots** 和 **Force Garbage Collection** 手动操作快照。
 
-可疑泄漏按增长的持续程度排序。每一项都显示以字节和对象数计的增长量，以及连续增长的快照次数。在编辑器中，每个分配内存的类型都会在其声明处显示紫色热力条，可疑泄漏也会标注在同一行。仪表板上的 **Heat map mode** 可以在内存（紫色）和 CPU（橙色）之间切换编辑器的显示。
+可疑泄漏按增长的持续程度排序。每一项都显示以字节和对象数计的增长量，以及连续增长的快照次数。在编辑器中，每个分配内存的类型都会在其声明处显示青绿色热力条，可疑泄漏也会标注在同一行（达到 High 时为红色）。仪表板上的 **Heat map mode** 可以在内存（青绿色）和 CPU（绿色）之间切换编辑器的显示。
 
 <figure class="article-figure">
   <img src="/assets/screenshots/profiler/profiler-leaks.webp" alt="标为 HIGH 的可疑泄漏，显示以 MB 计的增长和对象数，SessionCache.cs 中 CustomerSession 声明处有内联 HIGH 泄漏标记" width="2400" height="1500">
@@ -147,7 +148,7 @@ F# 程序可以使用同一个性能分析器，它能读懂 F# 编译器生成�
 | `sharplsp.profiler.includeNative` | `false` | 在结果中包含本机帧 |
 | `sharplsp.profiler.profileOnLaunch` | `false` | 在每个 SharpLsp 调试会话启动时进行分析 |
 | `sharplsp.profiler.processRefreshMs` | `2000` | 进程视图的刷新间隔 |
-| `sharplsp.profiler.autoSnapshotOnPause` | `true` | 调试器每次暂停时拍摄并比较快照 |
+| `sharplsp.profiler.autoSnapshotOnPause` | `true` | 调试器每次暂停时拍摄并比较快照（不适用于 .NET 进程，它们使用定时器） |
 | `sharplsp.profiler.autoSnapshot` | `false` | 内存跟踪期间定时拍摄快照 |
 | `sharplsp.profiler.autoSnapshotInterval` | `30` | 定时快照的间隔秒数 |
 

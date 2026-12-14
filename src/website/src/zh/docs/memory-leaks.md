@@ -45,7 +45,7 @@ public static class SessionCache
 
 ### 托管还是本机？
 
-**Processes** 视图显示每个进程的常驻内存，也就是操作系统分配给它的全部内存。内存仪表板显示托管堆，也就是垃圾回收器跟踪的对象。如果常驻内存在攀升而堆保持平稳，泄漏就在本机内存中，例如本机库、从未释放的 `Marshal.AllocHGlobal` 缓冲区，或所有者从未被释放的[非托管资源](https://learn.microsoft.com/zh-cn/dotnet/standard/garbage-collection/unmanaged)。堆快照看不到本机内存。在 Windows 上，Visual Studio 的[内存使用率工具](https://learn.microsoft.com/zh-cn/visualstudio/profiling/memory-usage)可以拍摄本机堆的快照。本指南接下来的内容将查找并修复托管泄漏。
+**Processes** 视图显示每个进程的物理内存，也就是操作系统计入该进程的内存。内存仪表板显示托管堆，也就是垃圾回收器跟踪的对象。如果物理内存在攀升而堆保持平稳，泄漏就在本机内存中，例如本机库、从未释放的 `Marshal.AllocHGlobal` 缓冲区，或所有者从未被释放的[非托管资源](https://learn.microsoft.com/zh-cn/dotnet/standard/garbage-collection/unmanaged)。堆快照看不到本机内存。在 Windows 上，Visual Studio 的[内存使用率工具](https://learn.microsoft.com/zh-cn/visualstudio/profiling/memory-usage)可以拍摄本机堆的快照。本指南接下来的内容将查找并修复托管泄漏。
 
 ## 开始之前
 
@@ -89,7 +89,7 @@ public static class SessionCache
 | 连续增长两次，或单次增长超过 10 MiB | Medium |
 | 连续增长三次 | High |
 
-只要某个快照中该类型没有增长，它的连续计数就会清零，因此正常的分配波动很少会达到 High。每个可疑项都会显示以字节和对象数计的增长。点击可疑项即可打开其分配位置。在编辑器中，泄漏类型的声明处会出现紫色热力条和泄漏标记。当第一个可疑项达到 High 时，SharpLsp 会在通知中提供 **Show Reference Graph**。
+只要某个快照中该类型没有增长，它的连续计数就会清零，因此正常的分配波动很少会达到 High。每个可疑项都会显示以字节和对象数计的增长。点击可疑项即可打开其分配位置。在编辑器中，泄漏类型的声明处会出现热力条和泄漏标记，可疑项达到 High 时变为红色。当第一个可疑项达到 High 时，SharpLsp 会在通知中提供 **Show Reference Graph**。
 
 几个快照之后，Storefront 的 `CustomerSession` 就会达到 High，它持有的字节数组、订单和商品列表也一样。
 
