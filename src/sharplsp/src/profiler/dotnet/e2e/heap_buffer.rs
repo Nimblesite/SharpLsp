@@ -22,8 +22,10 @@ const FIXTURE_TYPE: &str = "HotLeakApp.LeakedPayload";
 /// its `Label`) at about 60 event bytes an object, so 20 000 payloads is a
 /// burst of roughly 3.6 MB before the rest of the heap is counted.
 const HEAP_BURST_PAYLOADS: i64 = 20_000;
-/// The first buffer when none is asked for, and the least a ceiling defaults to.
+/// The least first buffer when none is asked for, and the least a ceiling defaults to.
 const FLOOR_MB: u64 = 1024;
+/// The most a ceiling defaults to, whatever the machine holds.
+const CEILING_MB: u64 = 16 * 1024;
 
 /// A fixture whose heap already overflows a 2 MB buffer: it never stops
 /// growing, so watch it through the service until it holds enough payloads.
@@ -169,20 +171,21 @@ async fn a_buffer_the_heap_overflows_grows_until_the_snapshot_is_complete() {
     }
 }
 
-/// Asked for no buffer, the engine sizes it from the target and the machine:
-/// a small heap is captured once, in the floor buffer, whatever ceiling at or
-/// above it is allowed ([PROF-DOTNET-HEAP-CAPTURE]).
+/// A buffer that holds the heap captures it once. Asked for none, the engine
+/// takes the target's own memory, never below the floor nor above the ceiling:
+/// the fixture never stops growing, so its first buffer is a range, exact only
+/// where a flag pins it ([PROF-DOTNET-HEAP-CAPTURE]).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_small_heap_is_captured_once_in_the_default_buffer() {
+async fn a_heap_the_buffer_holds_is_captured_once() {
     let fixture = grown_fixture().await;
     let mut seen = HEAP_BURST_PAYLOADS;
-    let permutations: [&[&str]; 4] = [
-        &[],
-        &["--max-buffer-mb", "1024"],
-        &["--max-buffer-mb", "4096"],
-        &["--buffer-mb", "512"],
+    let permutations: [(&[&str], u64, u64); 4] = [
+        (&["--buffer-mb", "512"], 512, 512),
+        (&["--max-buffer-mb", "1024"], FLOOR_MB, FLOOR_MB),
+        (&[], FLOOR_MB, CEILING_MB),
+        (&["--max-buffer-mb", "4096"], FLOOR_MB, 4096),
     ];
-    for flags in permutations {
+    for (flags, least, most) in permutations {
         let whole = capture(fixture.pid, flags);
         let count = assert_complete(&whole, flags);
         assert!(
@@ -190,12 +193,13 @@ async fn a_small_heap_is_captured_once_in_the_default_buffer() {
             "{flags:?}: the heap only grows, {count} after {seen}"
         );
         seen = count;
-        let expected = if flags.first() == Some(&"--buffer-mb") {
-            512
-        } else {
-            FLOOR_MB
-        };
-        assert_eq!(whole.buffers, [expected], "{flags:?}: one capture");
+        let buffers = &whole.buffers;
+        assert_eq!(buffers.len(), 1, "{flags:?}: one capture: {buffers:?}");
+        assert!(
+            (least..=most).contains(&buffers[0]),
+            "{flags:?}: a {} MB buffer, within {least} to {most}",
+            buffers[0]
+        );
         assert_eq!(whole.lost, [0], "{flags:?}: nothing dropped");
     }
 }
