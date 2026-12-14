@@ -17,9 +17,6 @@ import { parseAnnouncedAssemblies } from '../../test-discovery.js';
 import { assertContainsAll, comparablePath, EXTENSION_ID, sleep } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
 
-/** Longer than the controller's 1 s reactive-discovery debounce. */
-export const DISCOVERY_SETTLE_MS = 1_800;
-
 /** Everything about a TestItem an assertion could care about. */
 export interface TestItemSnapshot {
   readonly id: string;
@@ -260,46 +257,46 @@ export async function pollUntilDiscovered(
 }
 
 /**
- * Apply a state change, then let reactive re-discovery settle.
- *
- * The controller debounces solution-change discovery rather than cancelling it,
- * so a mutation schedules a `dotnet test` that starts ~1 s later. Deleting the
- * fixture before that lands leaves `dotnet` pointed at a removed directory,
- * where it hangs and poisons every later run in the same host.
+ * Apply a state change, then let any scheduled or in-flight discovery settle
+ * deterministically without a fixed sleep ([DIST-CI-VSIX-SHARDS-TIMEOUTS], #693).
  */
 export async function drainDiscovery(
   mutate: () => void,
   controller: SharpLspTestController,
 ): Promise<void> {
   mutate();
-  await sleep(DISCOVERY_SETTLE_MS);
   await controller.whenIdle();
 }
 
-/** Unload every solution, then let re-discovery settle. */
+/** Cancel any pending debounced sweep and drain in-flight `dotnet` work. */
+async function cancelAndDrain(
+  mutate: () => void,
+  controller: SharpLspTestController,
+): Promise<void> {
+  mutate();
+  controller.cancelScheduledDiscovery();
+  await controller.whenIdle();
+}
+
+/** Unload every solution, then cancel pending discovery and drain in-flight work. */
 export async function unloadSolution(api: SharpLspExtensionApi): Promise<void> {
-  await drainDiscovery(() => {
+  await cancelAndDrain(() => {
     api.explorerProvider.clear();
   }, api.testController);
 }
 
-/** Unload every solution and empty the tree, then let re-discovery settle. */
+/** Unload every solution and empty the tree, then drain in-flight work. */
 export async function clearTestTree(api: SharpLspExtensionApi): Promise<void> {
-  await drainDiscovery(() => {
+  await cancelAndDrain(() => {
     api.explorerProvider.clear();
     api.testController.items.replace([]);
   }, api.testController);
 }
 
 /**
- * Tear one fixture solution down: unload it, empty the tree, let reactive
- * re-discovery settle, and only THEN delete the fixture from disk.
- *
- * The order is the whole point. Discovery is debounced, not cancelled, so a
- * teardown that deletes first leaves a `dotnet test` pointed at a removed
- * directory, where it hangs forever and poisons every later run in the same
- * extension host. Every Test Explorer suite needs exactly this, so it lives
- * here rather than being written out once per suite.
+ * Tear one fixture solution down: unload it, empty the tree, cancel pending
+ * discovery and drain any in-flight `dotnet` invocation, and only THEN delete
+ * the fixture from disk so no child process is left pointed at a removed folder.
  */
 export async function teardownFixtureSolution(
   api: SharpLspExtensionApi,
@@ -322,13 +319,13 @@ export async function discoverSolution(
   return pollUntilDiscovered(api.testController, expected, timeoutMs);
 }
 
-/** Load a solution over an EMPTY tree, letting the reactive sweep it starts settle. */
+/** Load a solution over an EMPTY tree, cancelling any duplicate debounced sweep. */
 export async function loadIntoEmptyTree(
   api: SharpLspExtensionApi,
   solutionPath: string,
 ): Promise<void> {
   await api.explorerProvider.loadSolution(solutionPath);
-  await drainDiscovery(() => {
+  await cancelAndDrain(() => {
     api.testController.items.replace([]);
   }, api.testController);
 }

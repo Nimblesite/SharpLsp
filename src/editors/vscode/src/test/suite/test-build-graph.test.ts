@@ -25,13 +25,12 @@ import {
 } from './dotnet-project-kit';
 import {
   activateWithScratch,
-  DISCOVERY_SETTLE_MS,
   discoverSolution,
   teardownFixtureSolution,
 } from './test-explorer-kit';
 import { assertFailed, assertPassed, cachedFor, runIds } from './test-explorer-outcome-assertions';
 import { COVERAGE_DIR_NAME, COVERLET_PACKAGE, MTP_CODE_COVERAGE } from './test-coverage-fixtures';
-import { removeDirRecursive, sleep } from './test-helpers';
+import { removeDirRecursive } from './test-helpers';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 
 const LIBRARY =
@@ -156,7 +155,6 @@ suite('Incremental test build graph', () => {
           // incremental. Its budget stays inside this test's: a test that times
           // out tears down inside the NEXT test and unloads its solution (#507).
           await discoverSolution(api, solution, [fixture.id, 'Other.Unselected'], DOTNET_CLI_MS);
-          await sleep(DISCOVERY_SETTLE_MS);
           await api.testController.whenIdle();
           const run = async () =>
             await runRouted(runners, [fixture.id], root, { target: solution });

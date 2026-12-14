@@ -50,6 +50,55 @@ export class NewestJob {
   }
 }
 
+/**
+ * A debounced callback whose pending timer can be cancelled or awaited until it
+ * fires and its spawned work settles. Replaces blind sleeps with the exact
+ * condition they stood for ([DIST-CI-VSIX-SHARDS-TIMEOUTS], #693).
+ */
+export class DebouncedTrigger {
+  private handle: ReturnType<typeof setTimeout> | undefined;
+  private resolveGate: (() => void) | undefined;
+  private readonly latest = new Latest();
+
+  /** Schedule `run` after `delayMs`, replacing any pending timer. */
+  public schedule(delayMs: number, run: () => Promise<void>): void {
+    if (this.handle !== undefined) clearTimeout(this.handle);
+    const finish = this.ensureGate();
+    this.handle = setTimeout(() => {
+      this.handle = undefined;
+      this.resolveGate = undefined;
+      void run().finally(finish);
+    }, delayMs);
+  }
+
+  /** Cancel any pending timer without running its callback, waking waiters. */
+  public cancel(): void {
+    if (this.handle !== undefined) clearTimeout(this.handle);
+    this.handle = undefined;
+    const finish = this.resolveGate;
+    this.resolveGate = undefined;
+    finish?.();
+  }
+
+  /** Resolve once every scheduled callback has either been cancelled or finished. */
+  public async whenSettled(): Promise<void> {
+    await this.latest.settled();
+  }
+
+  private ensureGate(): () => void {
+    if (this.resolveGate !== undefined) return this.resolveGate;
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    this.resolveGate = finish;
+    this.latest.current = this.latest.current.then(async () => {
+      await gate;
+    });
+    return finish;
+  }
+}
+
 /** A promise later work may replace; settling waits out every replacement too. */
 class Latest {
   public current: Promise<unknown> = Promise.resolve();
