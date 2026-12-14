@@ -37,7 +37,7 @@ internal static class MetadataNavigator
             return null;
         }
 
-        var name = symbol.MetadataName;
+        var name = DeclaredName(symbol);
         var position = MetadataDecompiler.FindDeclaration(
             filePath,
             name,
@@ -127,13 +127,23 @@ internal static class MetadataNavigator
             : $"{ns}.{metadataName}";
     }
 
+    /// <summary>
+    /// The name <paramref name="symbol"/> is declared under in source: a constructor
+    /// is written as its type's name, never as the metadata's <c>.ctor</c>.
+    /// </summary>
+    private static string DeclaredName(ISymbol symbol)
+    {
+        return symbol is IMethodSymbol { MethodKind: MethodKind.Constructor }
+            ? symbol.ContainingType.Name
+            : symbol.MetadataName;
+    }
+
     /// <summary>Build a search pattern based on the symbol kind.</summary>
     private static string? BuildSearchPattern(ISymbol symbol, string name)
     {
         var plainName = name.Split('`')[0];
         return symbol switch
         {
-            IMethodSymbol { MethodKind: MethodKind.Constructor } => $"{plainName}(",
             IMethodSymbol => $" {plainName}(",
             IPropertySymbol => $" {plainName} ",
             IFieldSymbol => $" {plainName}",

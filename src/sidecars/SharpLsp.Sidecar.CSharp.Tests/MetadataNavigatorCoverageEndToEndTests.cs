@@ -1,4 +1,7 @@
 using MessagePack;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
@@ -20,6 +23,13 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// type-definition and definition metadata fallbacks for framework type shapes
 /// (class, generic class, delegate, value type) that the existing navigation suites
 /// do not drive via those entry points.
+/// </para>
+///
+/// <para>
+/// (3) Metadata as source is the IMPLEMENTATION ([DEFINITION-METADATA-IMPLEMENTATION],
+/// GitHub #391): a project compiles against the targeting pack's reference
+/// assemblies, whose every member body is <c>throw null</c>, so the decompiled
+/// source must come from the shared framework's assembly instead.
 /// </para>
 ///
 /// All requests flow through socket → FramedTransport → MessageRouter →
@@ -110,5 +120,55 @@ public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture 
         );
         Assert.NotEmpty(loc.Locations);
         Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
+    }
+
+    // ── (3) The implementation, not the reference assembly's stubs ───────────
+
+    [Theory]
+    [InlineData(32, 8, "Console")] // System.Console.dll declares the type itself
+    [InlineData(33, 20, "StringBuilder")] // System.Runtime.dll forwards it to CoreLib
+    [InlineData(35, 22, "List")] // a generic type, forwarded from System.Collections.dll
+    public async Task Definition_on_framework_type_decompiles_its_implementation(
+        int line,
+        int character,
+        string type
+    )
+    {
+        var loc = await fixture.SendAndDeserializeAsync<LocationListResult>(
+            "textDocument/definition",
+            Pos(line, character)
+        );
+
+        var location = Assert.Single(loc.Locations);
+        var source = await File.ReadAllLinesAsync(location.FilePath);
+        Assert.Contains(type, source[location.Line], StringComparison.Ordinal);
+
+        // A reference assembly's members all decompile to `throw null;`. The
+        // implementation's do real work, so none of its bodies is that stub.
+        var bodies = MethodBodies(string.Join('\n', source));
+        Assert.True(bodies.Count > 10, $"{type}: {bodies.Count} method bodies");
+        Assert.Equal(0, bodies.Count(IsReferenceStub));
+        Assert.Contains(bodies, body => body.Statements.Count > 1);
+    }
+
+    private static List<BlockSyntax> MethodBodies(string source)
+    {
+        return
+        [
+            .. CSharpSyntaxTree
+                .ParseText(source)
+                .GetRoot()
+                .DescendantNodes()
+                .OfType<BaseMethodDeclarationSyntax>()
+                .Select(method => method.Body)
+                .OfType<BlockSyntax>(),
+        ];
+    }
+
+    /// <summary>Whether <paramref name="body"/> is a reference assembly's whole body: <c>throw null;</c>.</summary>
+    private static bool IsReferenceStub(BlockSyntax body)
+    {
+        return body.Statements is [ThrowStatementSyntax { Expression: { } thrown }]
+            && thrown.IsKind(SyntaxKind.NullLiteralExpression);
     }
 }

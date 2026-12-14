@@ -32,7 +32,9 @@ public static class MetadataDecompiler
     /// Decompile <paramref name="typeFullName"/> from <paramref name="assemblyPath"/>
     /// to a temp <c>.cs</c> file named after <paramref name="displayName"/>. Returns
     /// the file path, or <see langword="null"/> on failure. A type already on disk
-    /// is reused rather than decompiled again.
+    /// is reused rather than decompiled again. A targeting pack's reference assembly,
+    /// whose every member body is <c>throw null</c>, is read as the installed runtime's
+    /// implementation of it ([DEFINITION-METADATA-IMPLEMENTATION], GitHub #391).
     /// </summary>
     public static string? DecompileTypeToFile(
         string assemblyPath,
@@ -40,10 +42,11 @@ public static class MetadataDecompiler
         string displayName
     )
     {
-        var target = DecompiledPath(assemblyPath, typeFullName, displayName);
+        var implementation = NativePaths.ImplementationOf(assemblyPath);
+        var target = DecompiledPath(implementation, typeFullName, displayName);
         return
             target is not null
-            && (File.Exists(target) || Publish(assemblyPath, typeFullName, target))
+            && (File.Exists(target) || Publish(implementation, typeFullName, target))
             ? target
             : null;
     }
