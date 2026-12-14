@@ -101,7 +101,7 @@ FCS コンパイラー診断は SharpLsp のアナライザーと組み合わさ
 
 `[analyzers] dead_code = true` でデッドコード解析が有効になります（C# からの言語横断参照も考慮されるため、C# から使われているシンボルは誤検出されません）。`monorepo = false` の場合、到達不能な private／internal シンボルは警告となり、public シンボルは外部 API の可能性があるものとして扱われます。`monorepo = true` の場合、未使用の public シンボルも報告され、エラーへ引き上げられます。すべての `SLSPF01xx` ルールは `.editorconfig` の `dotnet_diagnostic.<id>.severity` に従います。
 
-FSharpLint は依存関係として存在しますが、まだ診断パイプラインに接続されていません。
+`diagnostics.analyzers_enabled` が有効な間、FSharpLint はチェック済みのすべての F# ファイルで実行されます。`FLxxxx` ルールはルールのドキュメントへのリンク付きの警告として届き、ファイルより上で最も近い `fsharplint.json` で設定します。lint の実行が失敗すると `SLSPF0104` がそれを伝え、コンパイラー診断はそのまま表示されます。
 
 ## フォーマット
 
@@ -135,7 +135,6 @@ SharpLsp は、補完、ホバー、ナビゲーション、シンボル、診�
 F# で残っている主な差は次のとおりです。
 
 - ホスト経由の Fantomas フォーマット
-- FSharpLint 診断
 - `.fsx` の完全なセマンティック同等性と FSAC のドキュメントエンドポイント
 - 言語をまたぐ階層
 - 標準クライアントへの型階層機能の通知

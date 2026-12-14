@@ -100,7 +100,7 @@ FCS compiler diagnostics are combined with SharpLsp's analyzers:
 
 `[analyzers] dead_code = true` enables dead-code analysis (accounting for cross-language C# references so symbols used from C# are not falsely flagged). With `monorepo = false`, unreachable private/internal symbols are warnings and public symbols are treated as possible external API. With `monorepo = true`, unused public symbols are also reported and escalated to errors. All `SLSPF01xx` rules respect `dotnet_diagnostic.<id>.severity` in `.editorconfig`.
 
-FSharpLint is present as a dependency but is not wired into the diagnostic pipeline yet.
+FSharpLint runs on every checked F# file while `diagnostics.analyzers_enabled` is on. Its `FLxxxx` rules arrive as warnings linked to the rule's documentation, configured by the nearest `fsharplint.json` above the file. If a lint run fails, `SLSPF0104` says so and the compiler diagnostics still show.
 
 ## Formatting
 
@@ -134,7 +134,6 @@ SharpLsp prefers standard LSP methods for completion, hover, navigation, symbols
 The main remaining F# gaps are:
 
 - host-routed Fantomas formatting;
-- FSharpLint diagnostics;
 - full `.fsx` semantic parity and FSAC documentation endpoints;
 - cross-language hierarchies;
 - standard client advertisement for type hierarchy.

@@ -16,9 +16,9 @@ eleventyNavigation:
 
 ## 先决条件
 
-- 通过 [rustup](https://rustup.rs) 安装的 Rust stable
-- .NET 10 SDK（代码库固定使用 10.0.203，并允许兼容的前向滚动）
-- Node.js 20 或更高版本
+- Rust 1.100.1（在 `rust-toolchain.toml` 中固定，首次构建时由 [rustup](https://rustup.rs) 安装）
+- .NET 10 SDK（代码库在 `src/global.json` 中固定使用 10.0.404，并前向滚动到最新补丁）
+- Node.js 24
 - Git
 
 部分性能分析器测试还需要全局工具 `dotnet-trace`、`dotnet-counters` 和 `dotnet-dump`。
@@ -36,7 +36,7 @@ flowchart LR
     SRC --> EDITORS["editors/"]
     ROOT --> CARGO["Cargo.toml<br/>根 Rust 工作区清单"]
     ROOT --> DOCS["docs/<br/>技术规范和计划"]
-    ROOT --> TOOLS["tools/<br/>构建、打包、覆盖率和共享 make 辅助工具"]
+    SRC --> BUILD["build/<br/>构建、打包、覆盖率和发布辅助工具"]
     SRC --> HOST["sharplsp/<br/>Rust 宿主、构建脚本和 Rust 端到端测试"]
     SRC --> SIDECARS["sidecars/<br/>C#、F# 和共享的 .NET sidecar/测试"]
     SRC --> EXAMPLES["examples/<br/>示例解决方案和配置"]

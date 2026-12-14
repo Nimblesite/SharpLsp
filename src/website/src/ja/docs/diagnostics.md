@@ -33,7 +33,7 @@ VS Code を含む最新のクライアントは、LSP 3.17 のプル診断を使
 | C# | Roslyn コンパイラー診断、プロジェクトの SDK／NuGet Roslyn アナライザー、SharpLsp のデッドコード診断（`SLSPC0101`） |
 | NuGet パッケージ | `.fsproj`、`.csproj`、`Directory.Packages.props`、共有 `.props` ファイル上の脆弱なパッケージ勧告（`NU1901`–`NU1904`）。MSBuild の監査ポリシーに従って評価 |
 
-Roslyn アナライザーは評価済みのアナライザー参照、`.editorconfig`、`NoWarn`、ソース内の抑制に従い、F# の SharpLsp アナライザー（`SLSPF0101`–`SLSPF0103`）も `.editorconfig` の `dotnet_diagnostic.<id>.severity`（`root = true`、glob、`none` を含む）を読み取ります。`.editorconfig` の規則だけでは、プロジェクトが参照していないアナライザーを読み込みません。`diagnostics.analyzers_enabled` はアナライザー診断を切り替え、コンパイラーエラーは常に表示されます。プロジェクトやソリューション全体への修正とビルド強制には[一括修正とルール強制](/ja/docs/fix-all/)を参照してください。FSharpLint と FSharp.Analyzers.SDK の統合は現在利用できません。
+Roslyn アナライザーは評価済みのアナライザー参照、`.editorconfig`、`NoWarn`、ソース内の抑制に従い、F# の SharpLsp アナライザー（`SLSPF0101`–`SLSPF0103`）も `.editorconfig` の `dotnet_diagnostic.<id>.severity`（`root = true`、glob、`none` を含む）を読み取ります。`.editorconfig` の規則だけでは、プロジェクトが参照していないアナライザーを読み込みません。`diagnostics.analyzers_enabled` はアナライザー診断を切り替え、コンパイラーエラーは常に表示されます。プロジェクトやソリューション全体への修正とビルド強制には[一括修正とルール強制](/ja/docs/fix-all/)を参照してください。F# ファイルには [FSharpLint](/ja/docs/fsharp/) のルール（`FLxxxx`）も適用されます。FSharp.Analyzers.SDK の統合は現在利用できません。
 
 ## 設定
 

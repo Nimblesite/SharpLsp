@@ -101,7 +101,7 @@ FCS 编译器诊断会与 SharpLsp 自有分析器的结果合并：
 
 `[analyzers] dead_code = true` 会启用死代码分析（已考虑跨语言的 C# 引用，避免将 C# 使用的符号误报为死代码）。`monorepo = false` 时，不可达的私有／内部符号会报告为警告，公共符号则视为可能供外部调用的 API。`monorepo = true` 时，未使用的公共符号也会报告，并升级为错误。所有 `SLSPF01xx` 规则均遵循 `.editorconfig` 中的 `dotnet_diagnostic.<id>.severity`。
 
-FSharpLint 已作为依赖项存在，但尚未接入诊断管线。
+启用 `diagnostics.analyzers_enabled` 时，FSharpLint 会在每个已检查的 F# 文件上运行。其 `FLxxxx` 规则以警告形式出现，并链接到规则文档；配置来自文件上方最近的 `fsharplint.json`。lint 运行失败时，`SLSPF0104` 会报告失败，编译器诊断仍会显示。
 
 ## 格式化
 
@@ -135,7 +135,6 @@ SharpLsp 优先使用标准 LSP 方法来实现补全、悬停信息、导航、
 F# 目前的主要差距包括：
 
 - 由主机路由的 Fantomas 格式化；
-- FSharpLint 诊断；
 - 完整的 `.fsx` 语义一致性和 FSAC 文档端点；
 - 跨语言层次结构；
 - 面向标准客户端的类型层次结构能力公布。

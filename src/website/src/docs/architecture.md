@@ -42,7 +42,7 @@ A shared ICSharpCode.Decompiler component produces metadata-as-source locations 
 
 A separate .NET 10 process hosts `FSharpChecker`. It loads F# project information through SharpLsp's own project/options code and provides F# completion, hover, signature help, diagnostics, navigation, references, rename, symbols, code actions, semantic tokens, inlay hints, code lens, and hierarchy queries.
 
-Fantomas formatting code exists inside the sidecar but is intentionally not routed or advertised by the host. FSharpLint is a dependency but is not connected to the diagnostic pipeline.
+Fantomas formatting code exists inside the sidecar but is intentionally not routed or advertised by the host. FSharpLint runs on each checked file when analyzers are enabled and reports its `FLxxxx` rules as diagnostics.
 
 ## IPC
 

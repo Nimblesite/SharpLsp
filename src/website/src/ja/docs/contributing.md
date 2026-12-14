@@ -16,9 +16,9 @@ eleventyNavigation:
 
 ## 前提条件
 
-- [rustup](https://rustup.rs) でインストールした Rust stable
-- .NET 10 SDK（リポジトリでは 10.0.203 を固定し、互換性のあるロールフォワードを許可しています）
-- Node.js 20 以降
+- Rust 1.100.1（`rust-toolchain.toml` で固定され、初回ビルド時に [rustup](https://rustup.rs) がインストールします）
+- .NET 10 SDK（リポジトリでは `src/global.json` で 10.0.404 を固定し、最新のパッチへロールフォワードします）
+- Node.js 24
 - Git
 
 一部のプロファイラーテストには、グローバルツールの `dotnet-trace`、`dotnet-counters`、`dotnet-dump` も必要です。
@@ -36,7 +36,7 @@ flowchart LR
     SRC --> EDITORS["editors/"]
     ROOT --> CARGO["Cargo.toml<br/>ルートの Rust ワークスペースマニフェスト"]
     ROOT --> DOCS["docs/<br/>技術仕様と計画"]
-    ROOT --> TOOLS["tools/<br/>ビルド、パッケージング、カバレッジ、共有 make 用ヘルパー"]
+    SRC --> BUILD["build/<br/>ビルド、パッケージング、カバレッジ、リリース用ヘルパー"]
     SRC --> HOST["sharplsp/<br/>Rust ホスト、ビルドスクリプト、Rust E2E テスト"]
     SRC --> SIDECARS["sidecars/<br/>C#、F#、共有 .NET サイドカー／テスト"]
     SRC --> EXAMPLES["examples/<br/>サンプルソリューションと設定"]
