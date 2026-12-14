@@ -56,4 +56,21 @@ description: "使用 SharpLsp 在 VS Code 中联合调试 C# 与 F#：配置 lau
 
 要调试已在运行的进程，请使用 `"request": "attach"` 并指定其 `processId`。附加配置还支持 `justMyCode` 和 `exceptionPolicy`。
 
+## 生成任务
+
+SharpLsp 在 **Tasks: Run Task** 中添加 **Build**、**Rebuild** 和 **Clean**。它们都在终端中运行 `dotnet`，并在“问题”面板中列出编译错误。要在 `.vscode/tasks.json` 中引用其中一个（例如用作 `preLaunchTask`），请使用 `sharplsp-build` 类型，并将 `command` 设为 `build`、`rebuild` 或 `clean`：
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "sharplsp-build",
+      "command": "build",
+      "label": "build"
+    }
+  ]
+}
+```
+
 如果断点未命中，请使用 Debug 配置重新构建，并将 `.pdb` 文件保留在程序集旁。将 `cwd` 设为两个项目的共同根目录。视频使用本地构建的 SharpLsp。

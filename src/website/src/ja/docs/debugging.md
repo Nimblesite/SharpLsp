@@ -56,4 +56,21 @@ C# の呼び出し元から F# ライブラリへ移動し、同じデバッグ�
 
 すでに実行中のプロセスをデバッグするには、`"request": "attach"` とその `processId` を使います。アタッチ構成では `justMyCode` と `exceptionPolicy` も指定できます。
 
+## ビルド タスク
+
+SharpLsp は **Tasks: Run Task** に **Build**、**Rebuild**、**Clean** を追加します。いずれもターミナルで `dotnet` を実行し、コンパイル エラーを［問題］パネルに一覧表示します。`.vscode/tasks.json` で、たとえば `preLaunchTask` として指定するには、`sharplsp-build` タイプを使い、`command` を `build`、`rebuild`、`clean` のいずれかにします:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "sharplsp-build",
+      "command": "build",
+      "label": "build"
+    }
+  ]
+}
+```
+
 ブレークポイントで停止しない場合は Debug 構成で再ビルドし、アセンブリと `.pdb` を同じ場所に置いてください。`cwd` は両プロジェクトの共通ルートにします。映像にはローカルビルドの SharpLsp を使用しています。

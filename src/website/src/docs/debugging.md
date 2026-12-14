@@ -68,6 +68,23 @@ A `sharplsp-coreclr` configuration with `"request": "launch"` takes these option
 
 To debug a process that is already running, use `"request": "attach"` with its `processId`. An attach configuration also takes `justMyCode` and `exceptionPolicy`.
 
+## Build tasks
+
+SharpLsp adds **Build**, **Rebuild** and **Clean** to **Tasks: Run Task**. Each runs `dotnet` in the terminal and lists compiler errors in the Problems panel. To name one in `.vscode/tasks.json`, for example as a `preLaunchTask`, use the `sharplsp-build` type with `command` set to `build`, `rebuild` or `clean`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "sharplsp-build",
+      "command": "build",
+      "label": "build"
+    }
+  ]
+}
+```
+
 ## If a breakpoint does not stop
 
 Rebuild in Debug and keep the `.pdb` files beside the assemblies. Open the real solution directory if a symbolic link changes source paths. Confirm the yellow execution line and paused call-stack status.
