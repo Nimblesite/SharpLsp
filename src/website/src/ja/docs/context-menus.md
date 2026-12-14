@@ -20,9 +20,9 @@ SharpLsp のコンテキストメニューコマンドの大半は、VS Code の
 
 | ノード | 利用可能なアクション |
 |---|---|
-| ソリューション | Build、Rebuild、Clean、Add Project to Solution、Remove Unused Packages、Consolidate Packages、Copy Name |
+| ソリューション | Build、Rebuild、Clean、Add Project to Solution、Remove Unused Packages、Consolidate Packages to Directory.Build.props、Copy Name |
 | プロジェクト | Open Project File、Build、Rebuild、Clean、Run Without Debugging、Debug Program、Add Project to Solution、Browse NuGet Packages、Remove Unused Packages、Copy Name。F# プロジェクトでは Add F# Source File |
-| 依存関係フォルダー | Add Project Reference、Add NuGet Package |
+| 依存関係フォルダー | Add Project Reference、Add NuGet Package to Selected Project |
 | NuGet パッケージ | Remove Package |
 | プロジェクト参照 | Remove Project Reference |
 | 型シンボル（C#） | Sort Members、Reveal in File Explorer、Copy Qualified Name、Copy Name |

@@ -20,7 +20,7 @@ F# is a **first-class citizen** in SharpLsp. The Rust LSP host routes F# semanti
 | Hover | Supported | FCS signature and XML documentation from the live buffer |
 | Signature help | Supported | Overloads and active-parameter selection |
 | Definition, type definition, declaration | Supported | Source and metadata navigation |
-| Implementation | Partial | Currently falls back to the selected symbol's declaration rather than finding implementations or overrides |
+| Implementation | Supported | Overrides, interface implementations and derived types; falls back to the declaration when nothing implements the symbol |
 | Find references | Supported | Project-wide within the loaded F# project |
 | Document highlight | Supported | References in the current document |
 | Rename | Supported | Prepare + project-wide multi-document edit |
@@ -60,11 +60,11 @@ The VS Code settings `sharplsp.inlayHints.typeInference`, `sharplsp.inlayHints.p
 
 ## Navigation and Rename
 
-Definition, type definition, declaration, references, highlight, and rename resolve through FCS symbol uses. References and rename scan the loaded F# project and can return edits in multiple files. The implementation handler is currently only a declaration fallback; it does not yet search for concrete implementations or overrides. Metadata symbols from the BCL or NuGet packages can open generated read-only decompiled source.
+Definition, type definition, declaration, references, highlight, and rename resolve through FCS symbol uses. References and rename scan the loaded F# project and can return edits in multiple files. Go to Implementation finds overrides, interface implementations and derived types across the declaring project and the projects that reference it, and falls back to the declaration when nothing implements the symbol. Metadata symbols from the BCL or NuGet packages can open generated read-only decompiled source.
 
 Cross-language hierarchy edges still need a shared symbol index. A loaded F# solution can contain multiple `.fsproj` projects; project references are checked from source in memory.
 
-In VS Code, a workspace with one solution opens it automatically. When it contains several `.sln` or `.slnx` files, SharpLsp asks which one to open and loads that selection in both the F# and C# sidecars.
+In VS Code, a workspace with one solution opens it automatically. When it contains several `.sln` or `.slnx` files, SharpLsp asks which one to open and loads that selection in the compilers for the languages it contains, so an F#-only solution never starts the C# sidecar.
 
 ## Code Actions and Quick Fixes
 
@@ -86,7 +86,7 @@ The F# sidecar currently exposes these actions when their context is valid:
 | `SLSPF0103` | Simplify a redundant qualified name |
 | `FS0760` | Add `new` for an `IDisposable` construction |
 
-Compiler typo suggestions are not implemented yet. Batch fixes for `SLSPF0101`–`SLSPF0103`, `FS1182`, and `FS0760` support member, document, project, and solution scopes with optional build enforcement; see [Fix All & Rule Enforcement](/docs/fix-all/).
+`FS0039` also offers **Replace with '…'** for the closest names in scope. Batch fixes for `SLSPF0101`–`SLSPF0103`, `FS1182`, and `FS0760` support document, project, and solution scopes with optional build enforcement; see [Fix All & Rule Enforcement](/docs/fix-all/).
 
 ## Diagnostics and Analyzers
 

@@ -25,7 +25,7 @@ VSIX には `sharplsp` ホストと両方の .NET サイドカーが同梱され
 <section class="callout">
   <h2>.NET の自動セットアップ</h2>
   <ul class="requirement-list">
-    <li><span class="requirement-icon" aria-hidden="true">.NET</span><div><h3>.NET 10 SDK</h3><p>SharpLsp が MSBuild とコンパイラーサービスを利用するには SDK が必要です。アクティベーション時に、拡張機能が互換性のある SDK を検出するか、Microsoft の .NET Install Tool に取得を依頼します。言語サービスと F# Interactive は、<code>dotnet</code> があらかじめ PATH 上になくても、取得した SDK を使用できます。ビルド／テストコマンドと一部の NuGet 操作は、引き続き <code>dotnet</code> を名前で起動するため、PATH 上にあることが必要です。</p></div></li>
+    <li><span class="requirement-icon" aria-hidden="true">.NET</span><div><h3>.NET 10 SDK</h3><p>SharpLsp が MSBuild とコンパイラーサービスを利用するには SDK が必要です。アクティベーション時に、拡張機能が互換性のある SDK を検出するか、Microsoft の .NET Install Tool に取得を依頼します。言語サービスと F# Interactive は、<code>dotnet</code> があらかじめ PATH 上になくても、取得した SDK を使用できます。一部の NuGet 操作とホットリロードは、引き続き <code>dotnet</code> を名前で起動するため、PATH 上にあることが必要です。</p></div></li>
   </ul>
 </section>
 

@@ -19,9 +19,9 @@ Most SharpLsp context-menu commands belong to the VS Code Solution Explorer. The
 
 | Node | Available actions |
 |---|---|
-| Solution | Build, Rebuild, Clean, Add Project to Solution, Remove Unused Packages, Consolidate Packages, Copy Name |
+| Solution | Build, Rebuild, Clean, Add Project to Solution, Remove Unused Packages, Consolidate Packages to Directory.Build.props, Copy Name |
 | Project | Open Project File, Build, Rebuild, Clean, Run Without Debugging, Debug Program, Add Project to Solution, Browse NuGet Packages, Remove Unused Packages, Copy Name; Add F# Source File on an F# project |
-| Dependency folder | Add Project Reference, Add NuGet Package |
+| Dependency folder | Add Project Reference, Add NuGet Package to Selected Project |
 | NuGet package | Remove Package |
 | Project reference | Remove Project Reference |
 | Type symbol (C#) | Sort Members, Reveal in File Explorer, Copy Qualified Name, Copy Name |

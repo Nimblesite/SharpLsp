@@ -24,7 +24,7 @@ The VSIX bundles the `sharplsp` host and both .NET sidecars. You do not need a R
 <section class="callout">
   <h2>Automatic .NET setup</h2>
   <ul class="requirement-list">
-    <li><span class="requirement-icon" aria-hidden="true">.NET</span><div><h3>.NET 10 SDK</h3><p>SharpLsp needs an SDK for MSBuild and compiler services. On activation, the extension locates a compatible SDK or asks Microsoft’s .NET Install Tool to acquire one. The language service and F# Interactive can use that acquired SDK without <code>dotnet</code> already on PATH. Build/test commands and some NuGet operations still launch <code>dotnet</code> by name and therefore require it on PATH.</p></div></li>
+    <li><span class="requirement-icon" aria-hidden="true">.NET</span><div><h3>.NET 10 SDK</h3><p>SharpLsp needs an SDK for MSBuild and compiler services. On activation, the extension locates a compatible SDK or asks Microsoft’s .NET Install Tool to acquire one. The language service and F# Interactive can use that acquired SDK without <code>dotnet</code> already on PATH. Some NuGet operations and Hot Reload still launch <code>dotnet</code> by name and therefore require it on PATH.</p></div></li>
   </ul>
 </section>
 

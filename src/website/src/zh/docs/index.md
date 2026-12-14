@@ -25,7 +25,7 @@ VSIX 内含 `sharplsp` 宿主和两个 .NET sidecar。你不需要 Rust 工具�
 <section class="callout">
   <h2>自动配置 .NET</h2>
   <ul class="requirement-list">
-    <li><span class="requirement-icon" aria-hidden="true">.NET</span><div><h3>.NET 10 SDK</h3><p>SharpLsp 需要 SDK 来运行 MSBuild 和编译器服务。激活时，扩展会查找兼容的 SDK，或要求 Microsoft 的 .NET Install Tool 获取一个。语言服务和 F# Interactive 可以使用该 SDK，无需事先将 <code>dotnet</code> 放入 PATH；但构建／测试命令和部分 NuGet 操作仍会按名称启动 <code>dotnet</code>，因此要求它位于 PATH 中。</p></div></li>
+    <li><span class="requirement-icon" aria-hidden="true">.NET</span><div><h3>.NET 10 SDK</h3><p>SharpLsp 需要 SDK 来运行 MSBuild 和编译器服务。激活时，扩展会查找兼容的 SDK，或要求 Microsoft 的 .NET Install Tool 获取一个。语言服务和 F# Interactive 可以使用该 SDK，无需事先将 <code>dotnet</code> 放入 PATH；但部分 NuGet 操作和热重载仍会按名称启动 <code>dotnet</code>，因此要求它位于 PATH 中。</p></div></li>
   </ul>
 </section>
 

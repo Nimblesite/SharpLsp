@@ -23,12 +23,12 @@ The host process owns:
 
 - LSP 3.17 JSON-RPC over stdio;
 - full-text document synchronization and the in-memory VFS;
-- tree-sitter parsing: folding and selection ranges for C# and F#, plus C# document symbols, linked editing, and syntax pre-validation;
+- tree-sitter parsing: folding and selection ranges for C# and F#, plus C# document symbols and syntax pre-validation;
 - routing to the correct language sidecar;
 - sidecar startup, health checks, restart backoff, and shutdown;
 - diagnostic delivery, NuGet request handling, and profiler request handling.
 
-The host loads both the C# and F# tree-sitter grammars, so F# folding and selection ranges are served from syntax too. F# document and workspace symbols route to FCS.
+The host loads both the C# and F# tree-sitter grammars, so F# folding and selection ranges are served from syntax too. F# document and workspace symbols route to FCS; while the F# workspace is still loading, F# document symbols come from the host's tree-sitter grammar.
 
 The host uses `salsa` to memoize diagnostic state and cancellable semantic hover and navigation queries, and shares configuration discovery, framed sidecar transport, and the profiler core through `lspkit`. Tree-sitter handles fast syntax operations directly in Rust without waiting on a sidecar.
 
@@ -53,7 +53,7 @@ The host communicates with each sidecar using:
 - a 4-byte little-endian length prefix;
 - correlated request/response envelopes.
 
-A sidecar failure does not take down the host. The lifecycle manager marks the failed connection unavailable, applies restart backoff, starts a replacement, and automatically restores the session by replaying analyzer and diagnostic configuration, reopening the remembered workspace, replaying open editor buffers from the VFS, and telling the editor to refresh diagnostics.
+A sidecar failure does not take down the host. The lifecycle manager marks the failed connection unavailable, applies restart backoff, starts a replacement when the next request needs the sidecar, and automatically restores the session by replaying analyzer and diagnostic configuration, reopening the remembered workspace, replaying open editor buffers from the VFS, and telling the editor to refresh diagnostics.
 
 ## Language-Gated Startup and Memory Footprint
 
