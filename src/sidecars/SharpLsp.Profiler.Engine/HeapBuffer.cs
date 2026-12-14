@@ -38,3 +38,25 @@ internal static class HeapBuffer
         return (int)Math.Clamp(machineBytes >> 21, FloorMB, LargestCeilingMB);
     }
 }
+
+/// <summary>
+/// When a heap walk last reported anything, in milliseconds. The walk reports without
+/// pause until its collection ends, so one that began and then fell silent lost its end
+/// to a full buffer: nothing more arrives until the target next collects on its own.
+/// </summary>
+internal sealed class WalkClock
+{
+    private long _last;
+
+    public void Touch(long now)
+    {
+        _ = Interlocked.Exchange(ref _last, now);
+    }
+
+    /// <summary>Whether the walk began and has reported nothing for longer than <paramref name="quiet"/>.</summary>
+    public bool Stalled(long now, TimeSpan quiet)
+    {
+        var last = Interlocked.Read(ref _last);
+        return last != 0 && now - last > (long)quiet.TotalMilliseconds;
+    }
+}

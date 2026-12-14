@@ -160,4 +160,42 @@ public sealed class HeapBufferTests
         );
         Assert.EndsWith("so none was kept.", message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    // Silent for longer than the quiet period: the end of the walk was dropped.
+    [InlineData(1_000L, 6_001L, 5, true)]
+    [InlineData(1_000L, 60_000L, 5, true)]
+    [InlineData(1L, 2L, 0, true)]
+    // Still within it: the walk may only be between two reports.
+    [InlineData(1_000L, 1_000L, 5, false)]
+    [InlineData(1_000L, 5_999L, 5, false)]
+    [InlineData(1_000L, 6_000L, 5, false)]
+    public void AWalkThatBeganAndFellSilentIsStalled(
+        long touched,
+        long now,
+        int quietSeconds,
+        bool expected
+    )
+    {
+        var walk = new WalkClock();
+        walk.Touch(touched);
+
+        Assert.Equal(expected, walk.Stalled(now, TimeSpan.FromSeconds(quietSeconds)));
+        Assert.False(walk.Stalled(touched, TimeSpan.FromSeconds(quietSeconds)));
+        walk.Touch(now);
+        Assert.False(walk.Stalled(now, TimeSpan.FromSeconds(quietSeconds)));
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(5_000L)]
+    [InlineData(long.MaxValue)]
+    public void AWalkThatNeverBeganIsNeverStalled(long now)
+    {
+        var walk = new WalkClock();
+
+        Assert.False(walk.Stalled(now, TimeSpan.Zero));
+        Assert.False(walk.Stalled(now, TimeSpan.FromSeconds(5)));
+        Assert.False(walk.Stalled(now, TimeSpan.FromDays(1)));
+    }
 }

@@ -97,20 +97,27 @@ internal enum SessionEnd
 
     /// <summary>Neither happened before the deadline.</summary>
     DeadlinePassed,
+
+    /// <summary>The caller gave the session up: nothing it could still deliver is wanted.</summary>
+    Abandoned,
 }
 
 /// <summary>Runs an event source until the watcher is done, the stream ends or the deadline passes.</summary>
 internal static class SessionRun
 {
+    /// <summary>How often a waiting run asks whether it was abandoned.</summary>
+    private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
+
     public static SessionEnd Until(
         Microsoft.Diagnostics.NETCore.Client.EventPipeSession session,
         EventPipeEventSource source,
         GcWatch watch,
-        TimeSpan deadline
+        TimeSpan deadline,
+        Func<bool>? abandoned = null
     )
     {
         var processing = Task.Run(source.Process);
-        var end = Await(watch.Done.WaitHandle, processing, session.Stop, deadline);
+        var end = Await(watch.Done.WaitHandle, processing, session.Stop, deadline, abandoned);
         Emit.Trace(
             processing.IsFaulted
                 ? $"session ended: {end}; the stream failed: {processing.Exception?.GetBaseException().Message}"
@@ -122,20 +129,19 @@ internal static class SessionRun
     /// <summary>
     /// Wait for <paramref name="done"/> or the end of the stream <paramref name="processing"/>
     /// reads, whichever comes first. A stream that ended took its session with it: the target
-    /// exited, and waiting on would only sit out the deadline. Only a session still streaming
-    /// is stopped, then drained.
+    /// exited, and waiting on would only sit out the deadline. A run <paramref name="abandoned"/>
+    /// says is no longer wanted ends at the next poll. Only a session still streaming is
+    /// stopped, then drained.
     /// </summary>
-    public static SessionEnd Await(WaitHandle done, Task processing, Action stop, TimeSpan deadline)
+    public static SessionEnd Await(
+        WaitHandle done,
+        Task processing,
+        Action stop,
+        TimeSpan deadline,
+        Func<bool>? abandoned = null
+    )
     {
-        var end = WaitHandle.WaitAny(
-            [done, ((IAsyncResult)processing).AsyncWaitHandle],
-            deadline
-        ) switch
-        {
-            0 => SessionEnd.Watched,
-            1 => SessionEnd.StreamEnded,
-            _ => SessionEnd.DeadlinePassed,
-        };
+        var end = First(done, processing, deadline, abandoned ?? (() => false));
         if (!processing.IsCompleted)
         {
             stop();
@@ -147,6 +153,40 @@ internal static class SessionRun
             }
         }
         return end;
+    }
+
+    /// <summary>What ends the wait first, asking <paramref name="abandoned"/> at every poll.</summary>
+    private static SessionEnd First(
+        WaitHandle done,
+        Task processing,
+        TimeSpan deadline,
+        Func<bool> abandoned
+    )
+    {
+        WaitHandle[] ends = [done, ((IAsyncResult)processing).AsyncWaitHandle];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            var left = deadline - clock.Elapsed;
+            var slice = left < Poll ? TimeSpan.FromTicks(Math.Max(left.Ticks, 0)) : Poll;
+            switch (WaitHandle.WaitAny(ends, slice))
+            {
+                case 0:
+                    return SessionEnd.Watched;
+                case 1:
+                    return SessionEnd.StreamEnded;
+                default:
+                    if (abandoned())
+                    {
+                        return SessionEnd.Abandoned;
+                    }
+                    if (clock.Elapsed >= deadline)
+                    {
+                        return SessionEnd.DeadlinePassed;
+                    }
+                    break;
+            }
+        }
     }
 
     /// <summary>Why <paramref name="collection"/> was not seen, as the command fails with it.</summary>

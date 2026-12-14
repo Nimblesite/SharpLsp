@@ -180,7 +180,7 @@ async fn a_small_heap_is_captured_once_in_the_default_buffer() {
         &[],
         &["--max-buffer-mb", "1024"],
         &["--max-buffer-mb", "4096"],
-        &["--buffer-mb", "64"],
+        &["--buffer-mb", "512"],
     ];
     for flags in permutations {
         let whole = capture(fixture.pid, flags);
@@ -191,7 +191,7 @@ async fn a_small_heap_is_captured_once_in_the_default_buffer() {
         );
         seen = count;
         let expected = if flags.first() == Some(&"--buffer-mb") {
-            64
+            512
         } else {
             FLOOR_MB
         };

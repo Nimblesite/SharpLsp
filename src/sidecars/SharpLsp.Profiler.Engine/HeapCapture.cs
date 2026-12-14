@@ -22,6 +22,9 @@ internal static class HeapCapture
     private const string RuntimeProvider = "Microsoft-Windows-DotNETRuntime";
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(90);
 
+    /// <summary>How long a heap walk may report nothing before its end is taken as dropped.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(5);
+
     private const ClrTraceEventParser.Keywords Keywords =
         ClrTraceEventParser.Keywords.GC
         | ClrTraceEventParser.Keywords.Loader
@@ -71,25 +74,19 @@ internal static class HeapCapture
         var events = new HeapEvents(watch);
         watch.Attach(source);
         events.Attach(source);
-        // A buffer that dropped events cannot yield the whole heap, and the end of the
-        // collection may be among them: stop waiting for it as soon as any are missing.
-        source.Clr.All += _ => Abandon(source, watch);
         Emit.Trace($"session started with a {bufferMB} MB buffer; processing events");
-        var end = SessionRun.Until(session, source, watch, Deadline);
+        // A buffer that dropped events cannot yield the whole heap, and the end of the
+        // collection may be among them: stop waiting as soon as any are known missing, or
+        // the walk has gone quiet without ending. Stopping the session counts the rest.
+        var end = SessionRun.Until(session, source, watch, Deadline, () =>
+            source.EventsLost > 0 || events.Walk.Stalled(Environment.TickCount64, Quiet)
+        );
         Emit.Trace(
             $"event stream ended; lost={source.EventsLost} collected={watch.Collected} nodes={events.NodeCount} edges={events.EdgeCount} roots={events.RootCount} types={events.TypeCount}"
         );
         return source.EventsLost > 0 ? (null, source.EventsLost)
             : !watch.Collected ? throw SessionRun.Unobserved(end, "the heap snapshot collection")
             : (new HeapGraph(events.Assemble(watch.Generations())), 0);
-    }
-
-    private static void Abandon(EventPipeEventSource source, GcWatch watch)
-    {
-        if (source.EventsLost > 0)
-        {
-            watch.Done.Set();
-        }
     }
 }
 
@@ -107,6 +104,9 @@ internal sealed class HeapEvents(GcWatch watch)
     private readonly List<ulong> _edges = [];
     private readonly List<RootRecord> _roots = [];
     private readonly Dictionary<ulong, (ulong Type, string Field)> _statics = [];
+
+    /// <summary>When the walk of the watched collection last reported anything.</summary>
+    public WalkClock Walk { get; } = new();
 
     public int NodeCount => _nodes.Count;
 
@@ -152,8 +152,17 @@ internal sealed class HeapEvents(GcWatch watch)
         }
     }
 
+    private void Walked()
+    {
+        if (watch.Collecting)
+        {
+            Walk.Touch(Environment.TickCount64);
+        }
+    }
+
     private void OnNodes(GCBulkNodeTraceData data)
     {
+        Walked();
         for (var i = 0; watch.Collecting && i < data.Count; i++)
         {
             var value = data.Values(i);
@@ -163,6 +172,7 @@ internal sealed class HeapEvents(GcWatch watch)
 
     private void OnEdges(GCBulkEdgeTraceData data)
     {
+        Walked();
         for (var i = 0; watch.Collecting && i < data.Count; i++)
         {
             _edges.Add(data.Values(i).Target);

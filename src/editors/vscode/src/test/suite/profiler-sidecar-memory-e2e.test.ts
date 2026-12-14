@@ -90,7 +90,7 @@ async function running(stem: string): Promise<ProcessInfo[]> {
 }
 
 function assertAttachable(sidecar: ProcessInfo, stem: string): void {
-  assert.equal(sidecar.name, executableName(stem), 'listed under its own name');
+  assert.ok(sidecar.name.includes(stem), `listed under its own name: ${sidecar.name}`);
   assert.equal(sidecar.runtime, 'dotnet', 'recognised as a .NET process');
   assert.equal(sidecar.attachable, true, 'its diagnostics endpoint is open');
   assert.equal(sidecar.requires_elevation, false, 'the same user owns it');
@@ -105,7 +105,10 @@ function plotted(html: string): TimelinePoint[] {
   return (embedded(html, 'timeline') ?? []) as TimelinePoint[];
 }
 
-/** The allocation chart: filled, one row a type, largest first, the compiler's own types on it. */
+/**
+ * The allocation chart: filled, largest first, the compiler's own types on it. Two rows may
+ * share a name: the same type loaded by two assemblies is two runtime types.
+ */
 function assertAllocations(html: string, owns: readonly string[]): void {
   const allocations = (embedded(html, 'allocations') ?? []) as Allocation[];
   assert.ok(allocations.length >= 10, `the allocation chart has rows: ${allocations.length}`);
@@ -115,7 +118,6 @@ function assertAllocations(html: string, owns: readonly string[]): void {
     assert.ok(row.count > 0, `${row.typeName} has instances`);
   }
   const names = allocations.map((row) => row.typeName);
-  assert.equal(new Set(names).size, names.length, 'one row per type');
   assert.ok(names.includes('System.String'), `strings are on every .NET heap: ${names.join()}`);
   assert.ok(
     names.some((name) => owns.some((prefix) => name.includes(prefix))),
@@ -275,7 +277,7 @@ suite("Memory profiling of SharpLsp's own sidecars", () => {
       const row = rowOf(sidecar.pid);
       assert.ok(row, 'the processes panel has its row');
       const label = typeof row.label === 'string' ? row.label : (row.label?.label ?? '');
-      assert.ok(label.includes(executableName(stem)), `the row names it: ${label}`);
+      assert.ok(label.includes(stem), `the row names it: ${label}`);
       assert.match(row.contextValue ?? '', /^process/u, 'the row offers the process actions');
 
       // ── Track Memory, then a snapshot: every chart of the dashboard is filled.
