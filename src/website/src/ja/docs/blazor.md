@@ -128,7 +128,7 @@ Roslyn は、自身のバージョンまたはそれより古いバージョン�
 - **F#:** Razor のコード言語は C# です。Razor コンパイラーが生成するのは C# のみだからです。ただし Blazor アプリは F# ライブラリを参照できます。Razor から使用する F# の型に対するホバー、補完、定義、および Razor の使用箇所にまで届く F# の名前の変更は計画中です。
 - **編集:** フォーマット、選択範囲、コードアクション、インレイヒント、コードレンズ、および Razor の位置からの呼び出し階層と型階層。
 - **併置されたファイル:** [CSS 分離](https://learn.microsoft.com/ja-jp/aspnet/core/blazor/components/css-isolation?view=aspnetcore-10.0)（`.razor.css`）と併置された `.razor.js` ファイルの認識。
-- **ランタイム:** Blazor アプリのホットリロード。
+- **ランタイム:** Blazor WebAssembly アプリのホットリロード。
 
 ## 失敗時の動作
 

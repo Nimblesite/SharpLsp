@@ -127,7 +127,7 @@ Progress is tracked in [issue #397](https://github.com/Nimblesite/SharpLsp/issue
 - **F#:** Razor's code language is C#, because the Razor compiler generates only C#, but a Blazor app can reference F# libraries. Hover, completion and definition on F# types used from Razor, and F# renames that reach Razor usages, are planned.
 - **Editing:** formatting, selection ranges, code actions, inlay hints, code lens, and call and type hierarchy from Razor positions.
 - **Collocated files:** awareness of [CSS isolation](https://learn.microsoft.com/en-us/aspnet/core/blazor/components/css-isolation?view=aspnetcore-10.0) (`.razor.css`) and collocated `.razor.js` files.
-- **Runtime:** Hot Reload for Blazor apps.
+- **Runtime:** Hot Reload in a Blazor WebAssembly app.
 
 ## Failure Behavior
 
