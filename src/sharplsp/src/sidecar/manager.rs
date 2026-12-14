@@ -26,6 +26,7 @@ pub(crate) use open_gate::WorkspaceOpenTicket;
 mod preemption;
 mod recovery;
 mod shutdown;
+mod slow;
 mod warm_up;
 
 #[cfg(test)]
@@ -492,10 +493,10 @@ impl SidecarManager {
         let fresh = transport_guard.is_none();
         self.connect_if_needed(&mut transport_guard).await?;
         let exported = crate::telemetry::sidecar_span(&self.name, method);
-        let response = self
+        let exchange = self
             .request_connected(&mut transport_guard, method, payload, budget, fresh, cancel)
-            .instrument(exported)
-            .await;
+            .instrument(exported);
+        let response = slow::observed(&self.name, method, slow::SLOW_REQUEST, exchange).await;
         drop(transport_guard);
         response
     }
