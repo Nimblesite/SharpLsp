@@ -87,6 +87,8 @@ extensions = []
 
 将 `debug.exceptions.break_on` 设为 `all` 可在已处理的异常处暂停；`unhandled` 仅在未处理的终止异常处暂停，`editor` 则遵循调试器的异常复选框。Just My Code 会跳过外部代码内部处理的异常。设置 `just_my_code = false` 后，外部异常也会触发暂停：`external_code = "throw-site"` 显示原始源码，`"user-boundary"` 显示用户代码中的调用位置，并保留异常详情。显式指定的启动 `cwd` 定义用户源码根目录；未指定时使用工作区文件夹。
 
+`user-unhandled` 仅在异常逃出你自己的处理程序时暂停，并启用 Just My Code。`ignore` 列出要跳过的 CLR 类型的完全限定名（精确匹配），例如 `System.OperationCanceledException`；导致进程终止的未处理异常仍会暂停。要只为一次调试会话更改策略，请在其 `launch.json` 配置中添加字段名相同的 `exceptionPolicy` 对象。
+
 测试平台自己的 DLL 可能预先以 Release 模式构建。相关警告不表示用户的测试程序集也使用了 Release 模式。
 
 ## 模板文件

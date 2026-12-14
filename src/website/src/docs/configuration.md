@@ -86,6 +86,8 @@ Every field is optional. Omitted fields use the values shown above.
 
 For exception debugging, set `debug.exceptions.break_on` to `all` to stop on handled throws, or `unhandled` to stop only on terminal exceptions. `editor` follows the debugger's exception checkboxes. Just My Code skips handled exceptions in external code. With `just_my_code = false`, external throws also stop: `external_code = "throw-site"` shows their original source, while `"user-boundary"` shows the caller in your code and preserves the exception details. An explicit launch `cwd` defines the user-source root; otherwise workspace folders are used.
 
+`user-unhandled` stops only when an exception escapes your own handlers, and turns Just My Code on. `ignore` lists exact, fully qualified CLR type names to skip, such as `System.OperationCanceledException`; an unhandled exception that ends the process still stops. To change the policy for one debug session, add an `exceptionPolicy` object with the same field names to its `launch.json` configuration.
+
 The test platform's own DLLs can be prebuilt in Release. Their debugger warnings do not mean your test assembly was compiled in Release.
 
 ## Template Files

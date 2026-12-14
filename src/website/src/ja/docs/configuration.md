@@ -87,6 +87,8 @@ extensions = []
 
 例外で停止するには `debug.exceptions.break_on` を `all` にします。`unhandled` は未処理の例外だけで停止し、`editor` はデバッガーのチェックボックスに従います。Just My Code は外部コード内で処理される例外をスキップします。`just_my_code = false` では外部の例外でも停止し、`external_code = "throw-site"` は元のソースを、`"user-boundary"` はユーザーコードの呼び出し元を表示します。例外の詳細は保持されます。起動設定の `cwd` が指定されていればユーザーソースのルートとなり、未指定ならワークスペースのフォルダーを使います。
 
+`user-unhandled` は、例外が自分のコードのハンドラーをすり抜けたときだけ停止し、Just My Code を有効にします。`ignore` には、スキップする CLR 型の完全修飾名を `System.OperationCanceledException` のように完全一致で並べます。プロセスを終了させる未処理の例外では引き続き停止します。1 回のデバッグ セッションだけポリシーを変えるには、その `launch.json` の構成に、同じフィールド名を持つ `exceptionPolicy` オブジェクトを追加します。
+
 テストプラットフォーム自身の DLL は Release ビルドの場合があります。その警告は、ユーザーのテストアセンブリが Release でビルドされたことを意味しません。
 
 ## テンプレートファイル
