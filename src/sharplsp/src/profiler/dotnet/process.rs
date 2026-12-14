@@ -50,19 +50,31 @@ fn classify_all_excluding(
         .collect()
 }
 
-/// Whether `pid` is a Linux OS thread (`Tgid != Pid` in `/proc/<pid>/status`).
-/// `sysinfo` on Linux includes threads in `System::processes()`; without filtering
-/// them, each `.NET` process appears alongside every managed thread it owns.
+/// Whether `pid` is a Linux OS thread (`Tgid != Pid` in `/proc/<pid>/status`) or
+/// already exited (`NotFound` between the `sysinfo` snapshot and `/proc` read).
+/// `sysinfo` on Linux includes threads in `System::processes()`; without excluding
+/// both live threads and threads that vanish mid-scan, a short-lived `.NET` worker
+/// thread leaks into the process list as a phantom second sidecar instance.
 #[cfg(target_os = "linux")]
 fn is_os_thread(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/status"))
-        .is_ok_and(|status| is_thread_status(pid, &status))
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status"));
+    is_thread_or_vanished(pid, status.as_deref().map_err(std::io::Error::kind))
 }
 
 /// Non-Linux platforms never expose OS threads through `sysinfo::System::processes()`.
 #[cfg(not(target_os = "linux"))]
 const fn is_os_thread(_pid: u32) -> bool {
     false
+}
+
+/// True when a Linux `/proc/<pid>/status` read shows a non-leader `Tgid` or a
+/// vanished PID (`NotFound` after a thread exited between scan and classification).
+#[cfg(any(target_os = "linux", test))]
+fn is_thread_or_vanished(pid: u32, status: Result<&str, std::io::ErrorKind>) -> bool {
+    status.map_or_else(
+        |kind| kind == std::io::ErrorKind::NotFound,
+        |text| is_thread_status(pid, text),
+    )
 }
 
 /// True when a Linux `/proc/<pid>/status` payload reports a `Tgid` other than `pid`.
@@ -228,7 +240,7 @@ mod tests {
 
     fn candidate(exe: &str, cmd: &[&str]) -> ProcessCandidate {
         ProcessCandidate {
-            pid: 1,
+            pid: std::process::id(),
             ppid: None,
             name: "x".to_owned(),
             exe: Some(PathBuf::from(exe)),
@@ -316,6 +328,16 @@ mod tests {
             "Name:\tsharplsp-sideca\nPid:\t4200\n"
         ));
         assert!(!is_thread_status(4200, "Tgid:\tnotanumber\nPid:\t4200\n"));
+        assert!(
+            is_thread_or_vanished(4215, Err(std::io::ErrorKind::NotFound)),
+            "a thread that exited before /proc/<pid>/status was read must be excluded"
+        );
+        assert!(
+            !is_thread_or_vanished(4200, Err(std::io::ErrorKind::PermissionDenied)),
+            "unreadable status on a live process is not treated as a vanished thread"
+        );
+        assert!(!is_thread_or_vanished(4200, Ok(main_status)));
+        assert!(is_thread_or_vanished(4215, Ok(thread_status)));
     }
 
     #[test]
