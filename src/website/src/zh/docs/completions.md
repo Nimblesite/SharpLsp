@@ -28,7 +28,7 @@ F# 补全使用 FCS 的 `GetDeclarationListInfo`，包括来自未打开命名�
 
 ## 触发补全
 
-SharpLsp 为两种语言声明 `.` 作为成员访问的自动触发字符。编辑器也可以显式请求补全，例如在 VS Code 中按 `Ctrl+Space`。
+SharpLsp 为两种语言声明 `.` 作为成员访问的自动触发字符，并为 [Razor](/zh/docs/blazor/) 标记声明 `<` 和 `@`。编辑器也可以显式请求补全，例如在 VS Code 中按 `Ctrl+Space`。
 
 `(` 和 `,` 等字符属于签名帮助，而不是代码补全；它们会作为签名帮助的触发字符单独声明。
 
@@ -38,7 +38,7 @@ SharpLsp 为两种语言声明 `.` 作为成员访问的自动触发字符。编
 {
   "completionProvider": {
     "resolveProvider": true,
-    "triggerCharacters": ["."]
+    "triggerCharacters": [".", "<", "@"]
   }
 }
 ```

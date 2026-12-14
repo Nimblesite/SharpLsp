@@ -27,7 +27,7 @@ F# completion uses FCS `GetDeclarationListInfo`, including candidates from unope
 
 ## Triggering Completion
 
-SharpLsp advertises `.` as its automatic trigger character for member access in both languages. Editors can also request completion explicitly, such as with `Ctrl+Space` in VS Code.
+SharpLsp advertises `.` as its automatic trigger character for member access in both languages, plus `<` and `@` for [Razor](/docs/blazor/) markup. Editors can also request completion explicitly, such as with `Ctrl+Space` in VS Code.
 
 Characters such as `(` and `,` belong to signature help, not completion, and are advertised separately.
 
@@ -37,7 +37,7 @@ Characters such as `(` and `,` belong to signature help, not completion, and are
 {
   "completionProvider": {
     "resolveProvider": true,
-    "triggerCharacters": ["."]
+    "triggerCharacters": [".", "<", "@"]
   }
 }
 ```

@@ -28,7 +28,7 @@ F# の補完には FCS の `GetDeclarationListInfo` を使用します。開か�
 
 ## 補完のトリガー
 
-SharpLsp は、両方の言語でメンバーアクセス時に補完を自動的にトリガーする文字として `.` を通知します。エディターから補完を明示的に要求することもできます。たとえば VS Code では `Ctrl+Space` を使用します。
+SharpLsp は、両方の言語でメンバーアクセス時に補完を自動的にトリガーする文字として `.` を通知し、[Razor](/ja/docs/blazor/) マークアップ用に `<` と `@` も通知します。エディターから補完を明示的に要求することもできます。たとえば VS Code では `Ctrl+Space` を使用します。
 
 `(` や `,` などの文字は補完ではなくシグネチャヘルプに属し、別途通知されます。
 
@@ -38,7 +38,7 @@ SharpLsp は、両方の言語でメンバーアクセス時に補完を自動�
 {
   "completionProvider": {
     "resolveProvider": true,
-    "triggerCharacters": ["."]
+    "triggerCharacters": [".", "<", "@"]
   }
 }
 ```
