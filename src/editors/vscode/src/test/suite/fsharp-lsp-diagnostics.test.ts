@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as vscode from 'vscode';
-import { closeAllEditors, pollUntilResult } from './test-helpers';
+import { closeAllEditors, pollUntilResult, shown } from './test-helpers';
 import { fsharpFixturePath, openFSharpFixture } from './fsharp-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { waitForMatchingDiagnostics } from './refactor-test-helpers';
@@ -60,7 +60,7 @@ suite('F# LSP — Diagnostics', () => {
       const errors = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Error);
       assert.ok(errors.length > 0, 'a type-mismatched F# binding must produce an error diagnostic');
       assert.ok(
-        errors.some((d) => /FS\d{4}/.test(String(d.code ?? '')) || /type/i.test(d.message)),
+        errors.some((d) => /FS\d{4}/.test(shown(d.code ?? '')) || /type/i.test(d.message)),
         'the diagnostic must look like an FCS type error',
       );
     } finally {
@@ -123,5 +123,5 @@ suite('F# LSP — Diagnostics', () => {
 });
 
 function describe(diags: vscode.Diagnostic[]): string {
-  return diags.map((d) => `${String(d.code)}:${d.message}`).join(' | ');
+  return diags.map((d) => `${shown(d.code)}:${d.message}`).join(' | ');
 }

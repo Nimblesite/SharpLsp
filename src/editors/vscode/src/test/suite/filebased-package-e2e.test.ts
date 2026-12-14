@@ -12,6 +12,7 @@ import {
   waitForHoverResult,
   assertContainsAll,
   assertContainsNone,
+  labelOf,
 } from './test-helpers';
 import { fixtureSolutionPath, loadSolutionInServer } from './real-repo-helpers';
 import {
@@ -32,7 +33,7 @@ import { ACTIVATION_MS, DOTNET_CLI_MS, LSP_RESPONSE_MS } from './test-timeouts';
 
 function insertionRange(item: vscode.CompletionItem): vscode.Range {
   const range = item.range;
-  assert.ok(range, `${item.label.toString()} must carry an explicit insertion range`);
+  assert.ok(range, `${labelOf(item)} must carry an explicit insertion range`);
   if (range instanceof vscode.Range) return range;
   assert.ok(
     range.inserting.isEqual(range.replacing),

@@ -2,7 +2,12 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { waitForDocumentSymbols, assertContainsAll, requireWorkspaceRoot } from './test-helpers';
+import {
+  waitForDocumentSymbols,
+  assertContainsAll,
+  requireWorkspaceRoot,
+  labelOf,
+} from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { assertShotMembers, MEMBER_CARET } from './completion-shot-kit';
 import { useLspTestSuite } from './lsp-suite-kit';
@@ -45,7 +50,7 @@ suite('Visible Completions', () => {
       new vscode.Position(6, 22),
     );
     assert.notDeepStrictEqual(
-      (declarationPosition?.items ?? []).map((item) => item.label.toString()).sort(),
+      (declarationPosition?.items ?? []).map((item) => labelOf(item)).sort(),
       [...labels].sort(),
       'Screenshot completion site must not be the old method-declaration position',
     );

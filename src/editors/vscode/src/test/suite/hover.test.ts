@@ -14,6 +14,7 @@ import {
   waitForHoverResult,
   assertContainsAll,
   assertContainsNone,
+  labelOf,
 } from './test-helpers';
 import { expandProjects } from './explorer-kit';
 import { requireExtensionExports } from './extension-manifest-kit';
@@ -105,7 +106,7 @@ suite('Hover / Quick Info', () => {
     );
     assert.ok(completions, 'Must get completions');
     assert.ok(completions.items.length > 0, 'Must have at least one completion item');
-    const completionLabels = new Set(completions.items.map((item) => item.label.toString()));
+    const completionLabels = new Set(completions.items.map((item) => labelOf(item)));
     assertContainsAll(completionLabels, ['Name', 'Add', '_count'], 'Completions must contain');
 
     // Now trigger the visible suggest widget and screenshot immediately while it's open.

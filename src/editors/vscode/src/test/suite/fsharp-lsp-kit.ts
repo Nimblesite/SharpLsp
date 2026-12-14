@@ -8,7 +8,7 @@
 // [SHARPLSP-FEATURES-CODE-LENS], [SHARPLSP-FEATURES-FSHARP].
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { assertContainsAll, pollProvider, pollUntilResult } from './test-helpers';
+import { assertContainsAll, pollProvider, pollUntilResult, labelOf } from './test-helpers';
 import {
   hoverText,
   normalizeLocation,
@@ -141,10 +141,10 @@ export async function pollCompletionLabels(
   const list = await pollCompletion(
     uri,
     position,
-    (l) => predicate(new Set(l.items.map((i) => i.label.toString()))),
+    (l) => predicate(new Set(l.items.map((i) => labelOf(i)))),
     timeoutMs,
   );
-  return new Set(list.items.map((i) => i.label.toString()));
+  return new Set(list.items.map((i) => labelOf(i)));
 }
 
 /** Complete after `needle` in `fixture` and assert every label in `required` is offered. */

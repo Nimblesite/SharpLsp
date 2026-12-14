@@ -181,7 +181,6 @@ export default tseslint.config(
         },
       ],
       '@typescript-eslint/no-unnecessary-condition': 'off',
-      '@typescript-eslint/no-base-to-string': 'off',
     },
   },
   {
