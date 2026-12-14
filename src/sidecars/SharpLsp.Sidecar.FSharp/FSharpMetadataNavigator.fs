@@ -23,13 +23,6 @@ let rec private outermostType (entity: FSharpEntity) =
     | Some parent when not parent.IsNamespace -> outermostType parent
     | _ -> entity
 
-/// Build the ICSharpCode.Decompiler type name (`Namespace.Outer` or `Namespace.Outer+Nested`).
-let rec private decompilerTypeName (entity: FSharpEntity) : string option =
-    match entity.DeclaringEntity with
-    | Some parent when not parent.IsNamespace ->
-        decompilerTypeName parent |> Option.map (fun outer -> $"{outer}+{entity.CompiledName}")
-    | _ -> entity.TryFullName
-
 let private ownerName (entity: FSharpEntity) : string option =
     entity.DeclaringEntity
     |> Option.filter (fun parent -> not parent.IsNamespace)
@@ -145,7 +138,7 @@ let private describe symbol =
     symbolDescription symbol
     |> Option.bind (fun (ent, described) ->
         let outer = outermostType ent
-        match outer.Assembly.FileName, decompilerTypeName outer with
+        match outer.Assembly.FileName, outer.TryFullName with
         | Some file, Some fullName when not (String.IsNullOrEmpty file) ->
             Some(file, fullName, described)
         | _ -> None)
