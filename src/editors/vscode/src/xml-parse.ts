@@ -16,7 +16,9 @@ const REFERENCE = /&(?:#(\d+)|#x([0-9a-fA-F]+)|(\w+));/g;
 
 /** The character a numeric reference names; the reference itself when it names none. */
 function character(codePoint: number, reference: string): string {
-  return codePoint > 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : reference;
+  const validScalar =
+    codePoint > 0 && codePoint <= 0x10ffff && (codePoint < 0xd800 || codePoint > 0xdfff);
+  return validScalar ? String.fromCodePoint(codePoint) : reference;
 }
 
 /** `text` with every reference decoded exactly once: `&amp;#xD;` is the text `&#xD;`. */

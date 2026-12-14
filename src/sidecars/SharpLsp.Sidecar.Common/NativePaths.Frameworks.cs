@@ -43,7 +43,9 @@ public static partial class NativePaths
     /// <summary>The <c>shared</c> directory beside the SDK's <c>packs</c>, then the one this process runs from.</summary>
     private static string[] SharedFrameworkRoots(string pack)
     {
-        var running = DirectoryOf(RuntimeEnvironment.GetRuntimeDirectory());
+        var running = Path.TrimEndingDirectorySeparator(
+            Portable(RuntimeEnvironment.GetRuntimeDirectory())
+        );
         return
         [
             Resolve(DirectoryOf(DirectoryOf(pack)), "shared"),
@@ -62,18 +64,19 @@ public static partial class NativePaths
         string versionDirectory
     )
     {
-        var pack = ReleaseOf(versionDirectory);
-        return SubdirectoriesOf(shared)
-            .Where(directory => string.Equals(NameOf(directory), framework, Comparison))
-            .SelectMany(SubdirectoriesOf)
-            .Select(runtime => (Path: runtime, Release: ReleaseOf(runtime)))
-            .Where(runtime =>
-                runtime.Release is { } release
-                && release.Major == pack?.Major
-                && release.Minor == pack.Minor
-            )
-            .OrderByDescending(runtime => runtime.Release)
-            .Select(runtime => runtime.Path);
+        return ReleaseOf(versionDirectory) is not { } pack
+            ? []
+            : SubdirectoriesOf(shared)
+                .Where(directory => string.Equals(NameOf(directory), framework, Comparison))
+                .SelectMany(SubdirectoriesOf)
+                .Select(runtime => (Path: runtime, Release: ReleaseOf(runtime)))
+                .Where(runtime =>
+                    runtime.Release is { } release
+                    && release.Major == pack.Major
+                    && release.Minor == pack.Minor
+                )
+                .OrderByDescending(runtime => runtime.Release)
+                .Select(runtime => runtime.Path);
     }
 
     private static IEnumerable<string> SubdirectoriesOf(string directory)
@@ -83,10 +86,10 @@ public static partial class NativePaths
             : [];
     }
 
-    /// <summary>The release a version directory names, any prerelease label dropped; null when it names none.</summary>
+    /// <summary>The release a version directory names, any prerelease or build-metadata label dropped; null when it names none.</summary>
     private static Version? ReleaseOf(string versionDirectory)
     {
-        return Version.TryParse(NameOf(versionDirectory).Split('-')[0], out var release)
+        return Version.TryParse(NameOf(versionDirectory).Split(['-', '+'])[0], out var release)
             ? release
             : null;
     }

@@ -67,6 +67,12 @@ public sealed class NativePathsFrameworkTests : IDisposable
         Assert.Equal(preview, NativePaths.ImplementationOf(reference));
         var previewPack = Reference("Microsoft.NETCore.App.Ref", "10.0.0-preview.7.25380.108");
         Assert.Equal(preview, NativePaths.ImplementationOf(previewPack));
+
+        // SemVer build metadata (+...) still parses as its release patch.
+        var withMeta = Runtime("Microsoft.NETCore.App", "10.0.12+abc123");
+        Assert.Equal(withMeta, NativePaths.ImplementationOf(reference));
+        var metaPack = Reference("Microsoft.NETCore.App.Ref", "10.0.0+def456");
+        Assert.Equal(withMeta, NativePaths.ImplementationOf(metaPack));
     }
 
     [Fact]

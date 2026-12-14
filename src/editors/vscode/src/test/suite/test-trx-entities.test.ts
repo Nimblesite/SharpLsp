@@ -118,5 +118,13 @@ suite('Test Explorer — TRX character and entity references', () => {
       [{ outcome: 'Error', text: 'a\rb' }],
       'a later, smaller report decodes on its own',
     );
+    // Surrogate and out-of-range numeric references are invalid Unicode scalars and stay undecoded.
+    assert.deepStrictEqual(
+      parseTrxReport(
+        '<TestRun><ResultSummary><RunInfos><RunInfo outcome="Error"><Text>&#xD800;&#57343;&#0;&#x110000;</Text></RunInfo></RunInfos></ResultSummary></TestRun>',
+      ).runInfos,
+      [{ outcome: 'Error', text: '&#xD800;&#57343;&#0;&#x110000;' }],
+      'surrogate and out-of-range character references stay undecoded',
+    );
   });
 });
