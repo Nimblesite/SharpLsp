@@ -98,12 +98,18 @@ No tier has global state. Every piece of mutable state is a signal in ONE root o
 | Tier | Root | Signal |
 |---|---|---|
 | Rust host | `HostState`, handled as `Host` (`src/sharplsp/src/host_state.rs`) | `Signal<T>` (`src/sharplsp/src/signal.rs`) |
+| VS Code extension | `App` (`src/editors/vscode/src/app.ts`) | `Signal<T>` (`@preact/signals-core`) |
+| C# sidecar | `CSharpState : SidecarState` (`src/sidecars/SharpLsp.Sidecar.CSharp/CSharpState.cs`) | `Signal<T>` (`src/sidecars/SharpLsp.Sidecar.Common/Signal.cs`) |
+| F# sidecar | `FSharpWorkspaceState : SidecarState` (`src/sidecars/SharpLsp.Sidecar.FSharp/FSharpWorkspace.fs`) | the same `Signal<T>` |
+| Profiler engine | none: one command per process, its output handed down from `Cli.Run` | none |
 
 - **Banned:** a mutable `static`, a lazily filled one (`OnceLock`, `LazyLock`, `OnceCell`), a thread-local or task-local, and any static holding a lock, an atomic, a cell or a concurrent map. Constants are not state.
 - **Ownership:** each feature declares the type of its own part; the root gathers the parts. A cache is state: it lives in the root like everything else.
 - **Access:** a signal is read and changed through a closure, so no guard escapes. A change is visible to the next read and wakes whoever waits for it. Code never updates a signal from inside an update of the same signal.
 - **Isolation:** two roots in one process share nothing. Each test builds its own root, so tests run in parallel without seeing each other.
 - **Lifetime:** state dies with its root. A connection that ends frees everything it held.
+- **Enforced:** every tier's build fails on a new global: clippy's disallowed types and macros with the host's source gate, the ESLint rule `sharplsp/no-module-state`, and `NoStaticStateTests`, which reads the compiled C# and F# assemblies.
+- **Upstream globals:** a library that keeps state for the whole process (FCS's file system, FSharpLint's rules, Serilog's logger) is wrapped in one place, on the library's own object, never mirrored in a static of ours.
 
 Rationale: state no signature mentions hides who changes it, outlives the connection it belongs to, and makes tests pass or fail by the order they run in.
 

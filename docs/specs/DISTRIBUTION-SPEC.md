@@ -151,7 +151,7 @@ Editors capture the language server's `stderr` into a user-facing Output panel (
 - `src/sharplsp/src/main.rs` — `IsTerminal`-gated `.with_ansi(…)` on the stderr `tracing` layer.
 - `src/editors/vscode/src/output-filter.ts` — `stripAnsi` + `createAnsiStrippingChannel`, wired into the client's `outputChannel` in `src/editors/vscode/src/client.ts`.
 - `src/editors/vscode/src/server-stderr.ts` — `classifyServerLine` + `serverStdioOptions`, wired into the client's `stdioOptions` in `src/editors/vscode/src/client.ts`; observed end to end by `src/editors/vscode/src/test/suite/server-stderr.test.ts` through the channel's log file at the extension API's `logUri`.
-- `src/sidecars/SharpLsp.Sidecar.Common/Logging/SidecarLog.cs` — Serilog rolling-file configuration + `CollapseRepeatedLines`; initialized by `SidecarHost`.
+- `src/sidecars/SharpLsp.Sidecar.Common/Logging/SidecarLog.cs` — Serilog rolling-file configuration + `CollapseRepeatedLines`; initialized by each sidecar's process entry point.
 - `src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/WorkspaceManager.cs` — `LogWorkspaceFailure` collapses and de-duplicates MSBuild workspace-load diagnostics.
 
 ## [DIST-VSIX-MODEL] VSIX Distribution Model
