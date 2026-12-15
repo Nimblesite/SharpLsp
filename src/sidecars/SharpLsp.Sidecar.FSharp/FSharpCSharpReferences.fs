@@ -10,7 +10,6 @@
 module SharpLsp.Sidecar.FSharp.FSharpCSharpReferences
 
 open System
-open System.Collections.Concurrent
 open System.Collections.Immutable
 open System.IO
 open System.Threading

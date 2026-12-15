@@ -29,27 +29,27 @@ let private addFile (project: string) (round: int) =
     document.Save project
 
 /// Whether the checker still holds results for `file` under `options`.
-let private cached (state: FSharpWorkspace.FSharpWorkspaceState) file options =
-    let projectPath = FSharpWorkspace.projectFilePath state file
+let private cached (state: FSharpWorkspaceState) file options =
+    let projectPath = projectFilePath state file
     state.Checker.TryGetRecentCheckResultsForFile(projectPath, options, SourceText.ofString source).IsSome
 
 /// Check `file` and return the options it was checked under, asserting the checker
 /// now caches results for exactly those options.
-let private checkedOptions (state: FSharpWorkspace.FSharpWorkspaceState) file =
+let private checkedOptions (state: FSharpWorkspaceState) file =
     task {
-        let! checkedFile = FSharpWorkspace.checkFile state file
+        let! checkedFile = checkFile state file
         Assert.True(checkedFile.IsSome, "the file checks in its project")
-        let options = (FSharpWorkspace.optionsFor state file).Value
+        let options = (optionsFor state file).Value
         Assert.True(cached state file options, "current build is cached")
         return options
     }
 
 /// A real one-project workspace, loaded; disposed with its folder.
-let private withProject (body: FSharpWorkspace.FSharpWorkspaceState -> string -> string -> Threading.Tasks.Task<unit>) =
+let private withProject (body: FSharpWorkspaceState -> string -> string -> Threading.Tasks.Task<unit>) =
     task {
         let root = NativePaths.Temp($"sharplsp-memory-{Guid.NewGuid():N}")
         let file = writeProject root "Leak" "Program.fs" source []
-        let state = FSharpWorkspace.create ()
+        let state = create ()
 
         try
             let! loaded = FSharpWorkspaceLoading.loadProject state root
@@ -99,13 +99,13 @@ let ``a background build keeps symbol uses but no name resolutions nobody reads`
     withProject (fun state _ file ->
         task {
             // Interaction 1 — the file's own check resolves the symbol under the cursor.
-            let! checkedFile = FSharpWorkspace.checkFile state file
+            let! checkedFile = checkFile state file
             let foreground = fst checkedFile.Value
             Assert.Equal(Some "answer", answerSymbol foreground)
             Assert.Empty(foreground.Diagnostics)
 
             // Interaction 2 — the background build of the same file keeps no resolutions.
-            let options = (FSharpWorkspace.optionsFor state file).Value
+            let options = (optionsFor state file).Value
             let! _, background = state.Checker.GetBackgroundCheckResultsForFileInProject(file, options)
             Assert.Equal(None, answerSymbol background)
             Assert.Empty(background.Diagnostics)
@@ -139,9 +139,9 @@ let private collected (handle: WeakReference) =
 
 /// Check `file`, build its project's referenced entities, and return the project
 /// context with a weak handle on one of them, asserting the cache holds them.
-let private warmedEntities (state: FSharpWorkspace.FSharpWorkspaceState) file =
+let private warmedEntities (state: FSharpWorkspaceState) file =
     task {
-        let! checkedFile = FSharpWorkspace.checkFile state file
+        let! checkedFile = checkFile state file
         let results = fst checkedFile.Value
         FSharpEntityIndex.warm state results.ProjectContext Threading.CancellationToken.None
         Assert.True(entitiesBuilt state results.ProjectContext, "warming builds the referenced entities")

@@ -38,14 +38,14 @@ public sealed class PathIdentity : StringComparer
     private readonly ConcurrentDictionary<string, (string Path, long Expires)> _segments = new(
         concurrencyLevel: 1,
         capacity: 31,
-        StringComparer.Ordinal
+        Ordinal
     );
 
     /// <summary>Probed case rules, per directory: whether it tells names apart by case.</summary>
     private readonly ConcurrentDictionary<string, bool> _caseSensitive = new(
         concurrencyLevel: 1,
         capacity: 31,
-        StringComparer.Ordinal
+        Ordinal
     );
 
     /// <inheritdoc />

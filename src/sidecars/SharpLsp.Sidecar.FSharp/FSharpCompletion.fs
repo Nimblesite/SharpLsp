@@ -4,7 +4,6 @@ module SharpLsp.Sidecar.FSharp.FSharpCompletion
 
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.EditorServices
-open SharpLsp.Sidecar.Common
 open Serilog
 
 /// A completion item in the sidecar's neutral domain shape. The handler maps

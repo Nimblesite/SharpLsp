@@ -11,7 +11,6 @@ open FSharp.Compiler.EditorServices
 open FSharp.Compiler.Symbols
 open FSharp.Compiler.Text
 open Serilog
-open SharpLsp.Sidecar.Common.Solutions
 open SharpLsp.Sidecar.Common
 
 /// Definition result: file path + start line/col + end line/col (0-based).
