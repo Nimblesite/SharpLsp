@@ -24,10 +24,10 @@ getrandom = "0.4"
 lsp-server = "0.10"
 lsp-types = "0.97"
 
-# Tree-sitter
-tree-sitter = "0.27"
-tree-sitter-c-sharp = "0.23"
-tree-sitter-fsharp = "0.3"
+# Tree-sitter (C# pinned to upstream dev for C# 15 union + C# 14 extension support; F# at latest crates.io 0.3.13)
+tree-sitter = "0.27.3"
+tree-sitter-c-sharp = { git = "https://github.com/tree-sitter/tree-sitter-c-sharp", rev = "11b4aa17ddae3ea41e32c67b3f001128ec6b2df9" }
+tree-sitter-fsharp = "0.3.13"
 
 # Async runtime
 crossbeam-channel = "0.5"

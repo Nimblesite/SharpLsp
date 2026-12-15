@@ -157,12 +157,17 @@ fn collect_folding(node: Node<'_>, ranges: &mut Vec<FoldingRange>) {
     if kind.is_some() || is_structural(node.kind()) {
         let start = node.start_position();
         let end = node.end_position();
-        if start.row < end.row {
+        let (end_row, end_col) = if end.column == 0 && end.row > start.row {
+            (end.row - 1, None)
+        } else {
+            (end.row, Some(usize_to_u32(end.column)))
+        };
+        if start.row < end_row {
             ranges.push(FoldingRange {
                 start_line: usize_to_u32(start.row),
                 start_character: Some(usize_to_u32(start.column)),
-                end_line: usize_to_u32(end.row),
-                end_character: Some(usize_to_u32(end.column)),
+                end_line: usize_to_u32(end_row),
+                end_character: end_col,
                 kind,
                 collapsed_text: None,
             });
@@ -186,7 +191,9 @@ fn fold_kind(node: Node<'_>) -> Option<FoldingRangeKind> {
     // A comment that spans lines itself: C# `/* */`, F# `(* *)`. One-line
     // comments — `//`, `///` — fold as runs instead (`comment_line`).
     match node.kind() {
-        "comment" | "block_comment" if node.start_position().row != node.end_position().row => {
+        "comment" | "documentation_comment" | "block_comment"
+            if node.start_position().row != node.end_position().row =>
+        {
             Some(FoldingRangeKind::Comment)
         }
         _ => None,
@@ -208,6 +215,8 @@ fn is_structural(kind: &str) -> bool {
         | "block"
         | "switch_body"
         | "record_declaration"
+        | "union_declaration"
+        | "extension_declaration"
         // F# declarations (tree-sitter-fsharp). F# is a first-class citizen:
         // the same tree-sitter foldingRange contract covers both languages
         // ([SHARPLSP-SPEC] syntax-only table; AGENTS.md aim #2). Only the
@@ -275,6 +284,76 @@ mod tests {
         assert_eq!(
             comment_folds(LangId::CSharp, source),
             Vec::<(u32, u32)>::new()
+        );
+    }
+
+    #[test]
+    fn csharp_15_unions_and_csharp_14_extensions_parse_fold_and_expose_symbols() {
+        let source = "\
+namespace Demo;
+
+public union Pet(Cat, Dog);
+
+public union Result<T>(T, Error)
+{
+    public bool IsOk => true;
+}
+
+public union Empty
+{
+}
+
+public static class StringExtensions
+{
+    extension(string value)
+    {
+        public int Count => value.Length;
+    }
+}
+";
+        let parsers = TsParsers::new();
+        let tree = parsers.parse(LangId::CSharp, source, None).unwrap();
+        assert!(
+            !tree.root_node().has_error(),
+            "C# 15 unions and C# 14 extensions must parse cleanly: {}",
+            tree.root_node().to_sexp()
+        );
+        let symbols = crate::syntax::document_symbols(&tree, source);
+        let ns = symbols.first().expect("file-scoped namespace");
+        let names: Vec<_> = ns
+            .children
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .map(|s| (s.name.as_str(), s.kind))
+            .collect();
+        assert!(names.contains(&("Pet", lsp_types::SymbolKind::STRUCT)));
+        assert!(names.contains(&("Result", lsp_types::SymbolKind::STRUCT)));
+        assert!(names.contains(&("Empty", lsp_types::SymbolKind::STRUCT)));
+        let ranges = folds(LangId::CSharp, source);
+        assert!(ranges.iter().any(|(s, e, _)| *s == 4 && *e == 7));
+        assert!(ranges.iter().any(|(s, e, _)| *s == 15 && *e == 18));
+    }
+
+    #[test]
+    fn fsharp_upgraded_grammar_parses_fsharp_9_syntax() {
+        let source = "\
+module Demo
+
+type Shape =
+    | Circle of radius: float
+    | Rect of w: float * h: float
+
+let isCircle (s: Shape) = s.IsCircle
+let describe x = $\"value: {x}\"
+";
+        let tree = TsParsers::new()
+            .parse(LangId::FSharp, source, None)
+            .unwrap();
+        assert!(
+            !tree.root_node().has_error(),
+            "F# 9 syntax must parse cleanly: {}",
+            tree.root_node().to_sexp()
         );
     }
 }

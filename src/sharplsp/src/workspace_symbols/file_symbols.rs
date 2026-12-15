@@ -134,7 +134,7 @@ fn node_to_symbol(node: Node<'_>, source: &[u8]) -> Option<SymbolNode> {
     let kind = match node.kind() {
         "namespace_declaration" | "file_scoped_namespace_declaration" => "Namespace",
         "class_declaration" | "record_declaration" => "Class",
-        "struct_declaration" => "Struct",
+        "struct_declaration" | "union_declaration" => "Struct",
         "interface_declaration" => "Interface",
         "enum_declaration" => "Enum",
         "method_declaration" => "Method",
@@ -177,10 +177,11 @@ fn node_range(node: Node<'_>) -> SymbolRange {
 /// Extract type info (base class, return type) for display.
 fn extract_type_detail(node: Node<'_>, source: &[u8]) -> Option<String> {
     match node.kind() {
-        "class_declaration" | "struct_declaration" | "record_declaration" => node
-            .child_by_field_name("bases")
-            .and_then(|b| b.utf8_text(source).ok())
-            .map(|s| s.trim_start_matches(": ").to_string()),
+        "class_declaration" | "struct_declaration" | "record_declaration" | "union_declaration" => {
+            node.child_by_field_name("bases")
+                .and_then(|b| b.utf8_text(source).ok())
+                .map(|s| s.trim_start_matches(": ").to_string())
+        }
         "property_declaration" | "field_declaration" => node
             .child_by_field_name("type")
             .and_then(|t| t.utf8_text(source).ok())

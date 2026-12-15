@@ -183,6 +183,7 @@ fn is_type_node(node: &Node<'_>) -> bool {
             | "interface_declaration"
             | "enum_declaration"
             | "record_declaration"
+            | "union_declaration"
     )
 }
 
@@ -266,7 +267,7 @@ fn member_category(node: &Node<'_>, source: &[u8]) -> Option<&'static str> {
         "indexer_declaration" => Some("indexer"),
         "operator_declaration" | "conversion_operator_declaration" => Some("operator"),
         "method_declaration" => Some("method"),
-        "struct_declaration" => Some("struct"),
+        "struct_declaration" | "union_declaration" => Some("struct"),
         "class_declaration" | "record_declaration" => Some("class"),
         "enum_member_declaration" => Some("constant"),
         _ => None,
@@ -352,6 +353,7 @@ fn is_trivia_node(node: &Node<'_>) -> bool {
     matches!(
         node.kind(),
         "comment"
+            | "documentation_comment"
             | "preprocessor_directive"
             | "preproc_region"
             | "preproc_endregion"
