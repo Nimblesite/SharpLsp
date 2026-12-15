@@ -3,6 +3,10 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Serilog;
 using SharpLsp.Sidecar.Common;
+using FileBasedProjectResult = Outcome.Result<
+    SharpLsp.Sidecar.CSharp.Workspace.ResolvedFileBasedProject,
+    string
+>;
 
 namespace SharpLsp.Sidecar.CSharp.Workspace;
 
@@ -221,19 +225,34 @@ internal sealed partial class WorkspaceManager
     }
 
     /// <summary>
-    /// Wait out the debounce window of a directive edit. False when a later edit of the
-    /// directives superseded this one meanwhile: its packages are never restored.
-    /// Implements [SCRIPT-RELOAD].
+    /// Restore once a turn is free. Null when a later edit of the directives superseded this
+    /// one while its debounce window was open or it waited for a turn: its packages are never
+    /// restored. Implements [SCRIPT-RELOAD], [SCRIPT-FILEBASED-REFERENCES-TURNS].
     /// </summary>
-    private async Task<bool> SettledAsync(
+    private async Task<FileBasedProjectResult?> RestoreInTurnAsync(
         string rootPath,
-        (long Generation, TimeSpan Debounce) edit,
+        Closure closure,
+        long generation,
         CancellationToken ct
     )
     {
-        await Task.Delay(edit.Debounce, ct).ConfigureAwait(false);
-        return _state.PackageGenerations.Value.TryGetValue(rootPath, out var current)
-            && current == edit.Generation;
+        await _restoreTurns.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!IsCurrentPackageResolution(rootPath, generation))
+            {
+                return null;
+            }
+
+            _ = _state.PackageRestores.Advance();
+            return await FileBasedPackageResolver
+                .ResolveAsync(_state, closure, rootPath, generation, ct)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = _restoreTurns.Release();
+        }
     }
 
     private async Task ResolveAndUpgradeAsync(
@@ -247,29 +266,20 @@ internal sealed partial class WorkspaceManager
         var generation = edit.Generation;
         try
         {
-            if (!await SettledAsync(rootPath, edit, ct).ConfigureAwait(false))
-            {
-                return;
-            }
-
-            _ = _state.PackageRestores.Advance();
-            var resolution = await FileBasedPackageResolver
-                .ResolveAsync(_state, closure, rootPath, generation, ct)
+            await Task.Delay(edit.Debounce, ct).ConfigureAwait(false);
+            var resolution = await RestoreInTurnAsync(rootPath, closure, generation, ct)
                 .ConfigureAwait(false);
-            if (resolution.IsError)
+            if (resolution is null)
             {
-                await TrackPackageFailureAsync(
-                        rootPath,
-                        generation,
-                        !resolution ?? "Package restore failed.",
-                        ct
-                    )
-                    .ConfigureAwait(false);
                 return;
             }
 
-            var project = resolution.Match(value => value, _ => null!);
-            await ApplyPackageReferencesAsync(rootPath, projectId, project, generation, ct)
+            await resolution
+                .Match(
+                    project =>
+                        ApplyPackageReferencesAsync(rootPath, projectId, project, generation, ct),
+                    reason => TrackPackageFailureAsync(rootPath, generation, reason, ct)
+                )
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

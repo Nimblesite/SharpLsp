@@ -51,6 +51,12 @@ internal sealed partial class WorkspaceManager : IDisposable
     private readonly SemaphoreSlim _solutionMutationLock = new(1, 1);
     private readonly SemaphoreSlim _projectlessLoadLock = new(1, 1);
 
+    /// <summary>
+    /// The loose files that may restore together: each restore is a `dotnet` process and an
+    /// MSBuild host, and a folder opens one app per file. [SCRIPT-FILEBASED-REFERENCES-TURNS]
+    /// </summary>
+    private readonly SemaphoreSlim _restoreTurns = new(2, 2);
+
     /// <summary>Whether <see cref="Dispose" /> ran: the MSBuild workspace, and its BuildHost, are released.</summary>
     internal bool IsDisposed => _state.IsDisposed.Value;
 
@@ -72,6 +78,7 @@ internal sealed partial class WorkspaceManager : IDisposable
         _state.AdhocWorkspace.Value?.Dispose();
         _solutionMutationLock.Dispose();
         _projectlessLoadLock.Dispose();
+        _restoreTurns.Dispose();
     }
 
     public bool IsLoaded => _state.Solution.Value is not null;
