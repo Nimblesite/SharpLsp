@@ -13,6 +13,7 @@ import type {
 import { execute, executeError, lspClient, profilingSuite } from './profiler-kit';
 import { CODE, raw, rawError } from './profiler-fsharp-soak-kit';
 import { endProfiling, LEDGER, STOP_MS } from './profiler-fsharp-kit';
+import { mustHave } from './test-helpers';
 
 /** Every operation the wire registry names, under SharpLsp's prefix. */
 const COMMANDS = [
@@ -338,7 +339,7 @@ suite('LSP-level profiler protocol — FsOrderLedger behind the same server', ()
         false,
         'without roots the fixture is outside the workspace',
       );
-      const fixtureRoot = fsharp.entry!;
+      const fixtureRoot = mustHave(fsharp.entry, 'fsharp.entry');
       const containing = await execute<ProcessList>('processes', {
         workspace_roots: [fixtureRoot],
       });

@@ -1,6 +1,3 @@
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>Incomplete expressions keep member completion. [RAZOR-FEATURES-COMPLETION]</summary>

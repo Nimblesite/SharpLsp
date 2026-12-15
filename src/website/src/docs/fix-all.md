@@ -1,7 +1,7 @@
 ---
 layout: layouts/docs.njk
 title: Fix All & Rule Enforcement
-description: "Fix every occurrence of an F# or C# code-style or NuGet vulnerability diagnostic across a member, document, project, or solution, and enforce the rule in builds."
+description: "Fix every occurrence of an F# or C# code-style or NuGet vulnerability diagnostic across a document, project, or solution, and enforce the rule in builds."
 eleventyNavigation:
   key: Fix All & Rule Enforcement
   order: 8
@@ -9,15 +9,14 @@ eleventyNavigation:
 
 # Fix All and Rule Enforcement
 
-Apply a quick fix across an entire member, type, document, project, or solution in one step, and optionally enforce the associated rule so the fixed style becomes mandatory in both your editor and `dotnet build`.
+Apply a quick fix across an entire document, project, or solution in one step, and optionally enforce the associated rule so the fixed style becomes mandatory in both your editor and `dotnet build`.
 
-Each fix-all-capable action appears once in the code-action menu as **Fix all: &lt;title&gt;…** and runs `sharplsp.fixAll`. The host prompts for scope and whether to enforce the rule, computes edits under cancellable progress, applies one atomic workspace edit, and re-pulls diagnostics to report how many occurrences were fixed and whether any remain.
+Each fix-all-capable action appears once in the code-action menu as **Fix all: &lt;title&gt;…** and runs `sharplsp.fixAll`. The host prompts for scope and whether to enforce the rule, computes edits under cancellable progress, applies one atomic workspace edit, and runs the fix again over the same scope to report how many occurrences were fixed and whether any remain.
 
 ## Supported scopes
 
 | Scope | F# engine (FCS) | C# engine (Roslyn) |
 |---|---|---|
-| Containing member / type | AST range of the enclosing binding or type | `FixAllScope.ContainingMember` / `ContainingType` |
 | Document | Every finding in the current file | `FixAllScope.Document` |
 | Project | Every file in the owning `FSharpProjectOptions` | `FixAllScope.Project` |
 | Solution | Every F# project in the loaded solution | `FixAllScope.Solution` |

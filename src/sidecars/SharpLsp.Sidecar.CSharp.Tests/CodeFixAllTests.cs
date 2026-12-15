@@ -1,12 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0058 // Setup calls intentionally ignore their return values
-#pragma warning disable RS1035 // Real temp-path use is intentional in this coarse E2E
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -81,8 +75,8 @@ public sealed class CodeFixAllTests : IDisposable
 
     public CodeFixAllTests()
     {
-        Directory.CreateDirectory(NativePaths.Join(_root, "Core"));
-        Directory.CreateDirectory(NativePaths.Join(_root, "Billing"));
+        _ = Directory.CreateDirectory(NativePaths.Join(_root, "Core"));
+        _ = Directory.CreateDirectory(NativePaths.Join(_root, "Billing"));
         // Promoting the var styles is what makes IDE0007 report, so the fix —
         // with its fix-all — is offered at every explicit local type.
         const string editorConfig = """
@@ -176,10 +170,10 @@ public sealed class CodeFixAllTests : IDisposable
         // Interaction 1 — the listing reports the key, quickfix kind (since
         // IDE0007 is promoted to warning in .editorconfig, GitHub #586), and every scope.
         // [FIXALL-SCOPES]: occurrences are found by the key, never the title.
-        Assert.Equal("quickfix", offered!.Kind);
-        Assert.Equal(["document", "project", "solution"], offered!.FixAllScopes);
+        Assert.Equal("quickfix", offered.Kind);
+        Assert.Equal(["document", "project", "solution"], offered.FixAllScopes);
         Assert.False(string.IsNullOrEmpty(offered.FixKey));
-        var fixKey = offered.FixKey!;
+        var fixKey = offered.FixKey;
 
         // Interaction 2 — document scope fixes the anchor file only.
         var document = Unwrap(await manager.FixAllAsync(_inventoryPath, fixKey, "document"));
@@ -281,7 +275,11 @@ public sealed class CodeFixAllTests : IDisposable
         var result = await manager.FixAllAsync(_inventoryPath, "NoSuchFix", "document");
 
         Assert.True(result.IsError);
-        Assert.Contains("no longer available", result.Match(_ => "", error => error));
+        Assert.Contains(
+            "no longer available",
+            result.Match(_ => "", error => error),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -293,7 +291,7 @@ public sealed class CodeFixAllTests : IDisposable
         var result = await manager.FixAllAsync(_inventoryPath, fixKey, "galaxy");
 
         Assert.True(result.IsError);
-        Assert.Contains("galaxy", result.Match(_ => "", error => error));
+        Assert.Contains("galaxy", result.Match(_ => "", error => error), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -362,10 +360,14 @@ public sealed class CodeFixAllTests : IDisposable
         // Apply Fix All (document) and verify IDE0007 clears immediately on the next pull (#585).
         var edit = Unwrap(await manager.FixAllAsync(headersPath, fixKey!, "document"));
         Assert.Equal(3, EditsIn(edit, headersPath));
-        var updated = code.Replace("int total = 0;", "var total = 0;")
-            .Replace("foreach (string name in items)", "foreach (var name in items)")
-            .Replace("out int parsed", "out var parsed");
-        Unwrap(await manager.UpdateDocumentTextAsync(headersPath, updated));
+        var updated = code.Replace("int total = 0;", "var total = 0;", StringComparison.Ordinal)
+            .Replace(
+                "foreach (string name in items)",
+                "foreach (var name in items)",
+                StringComparison.Ordinal
+            )
+            .Replace("out int parsed", "out var parsed", StringComparison.Ordinal);
+        _ = Unwrap(await manager.UpdateDocumentTextAsync(headersPath, updated));
         var diagnostics = Unwrap(await manager.GetDiagnosticsAsync(headersPath));
         Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Code == "IDE0007");
     }
@@ -381,7 +383,8 @@ public sealed class CodeFixAllTests : IDisposable
         Assert.True(result.IsError);
         Assert.Contains(
             "not part of the loaded C# solution",
-            result.Match(_ => "", error => error)
+            result.Match(_ => "", error => error),
+            StringComparison.Ordinal
         );
     }
 

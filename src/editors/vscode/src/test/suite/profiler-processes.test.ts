@@ -30,7 +30,7 @@ import {
   waitFor,
 } from './profiler-kit';
 import { killOnWire, twoTargetsSuite } from './profiler-flow-kit';
-import { setupLspTestSuite, teardownLspTestSuite } from './test-helpers';
+import { setupLspTestSuite, teardownLspTestSuite, shown } from './test-helpers';
 import { ACTIVATION_MS, COMMAND_MS, LSP_RESPONSE_MS, PROCESS_START_MS } from './test-timeouts';
 
 async function refreshed(): Promise<void> {
@@ -266,8 +266,8 @@ suite('Processes panel — filter, sort and group re-project the same list', () 
     const message = panelRows().find((row) => row.contextValue === 'processesMessage');
     assert.ok(message, 'a placeholder row is shown');
     assert.ok(
-      String(message.label).includes('No process matches "no-such-process-anywhere"'),
-      `placeholder names the filter: ${String(message.label)}`,
+      shown(message.label).includes('No process matches "no-such-process-anywhere"'),
+      `placeholder names the filter: ${shown(message.label)}`,
     );
     assert.ok(
       panelRows().some((row) => row.contextValue === 'launchAction'),

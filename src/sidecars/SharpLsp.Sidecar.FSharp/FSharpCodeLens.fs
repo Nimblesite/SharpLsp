@@ -63,6 +63,11 @@ let internal lensesByAnchor (projects: FSharpCheckProjectResults list) (ct: Canc
     |> Array.toList
 
 /// Compiler checks retain the editor request's lifetime across the entire query scope.
+/// A lens counts every definition of the file at once, so it counts from the scope's
+/// whole-project checks, which the compiler answers per project. The background
+/// references one symbol's query reads ([REFERENCES-FSHARP-FIND]) ask the compiler once
+/// per reader file, which here is once per definition and reader file: twenty times
+/// slower on eighty definitions read by 135 files (GitHub #314).
 let private checkLenses state filePath ct =
     task {
         let! fileCheck = FSharpWorkspace.checkFileWithCancellation state filePath ct

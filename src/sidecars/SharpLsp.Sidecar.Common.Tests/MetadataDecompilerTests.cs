@@ -1,7 +1,3 @@
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-#pragma warning disable RS1035 // File IO banned for analyzers - tests own temp fixtures
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>
@@ -21,9 +17,9 @@ public sealed class MetadataDecompilerTests
         var path = MetadataDecompiler.DecompileTypeToFile(CoreLib, "System.String", "String");
 
         Assert.NotNull(path);
-        Assert.EndsWith(".cs", path!, StringComparison.Ordinal);
+        Assert.EndsWith(".cs", path, StringComparison.Ordinal);
         Assert.True(File.Exists(path));
-        Assert.Contains("String", File.ReadAllText(path!), StringComparison.Ordinal);
+        Assert.Contains("String", File.ReadAllText(path), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -54,7 +50,7 @@ public sealed class MetadataDecompilerTests
         );
 
         Assert.NotNull(path);
-        var fileName = NativePaths.NameOf(path!);
+        var fileName = NativePaths.NameOf(path);
         Assert.False(fileName.Contains('<', StringComparison.Ordinal), fileName);
         Assert.False(fileName.Contains('>', StringComparison.Ordinal), fileName);
         Assert.False(fileName.Contains(',', StringComparison.Ordinal), fileName);
@@ -77,7 +73,7 @@ public sealed class MetadataDecompilerTests
         );
 
         Assert.NotNull(path);
-        var fileName = NativePaths.NameOf(path!);
+        var fileName = NativePaths.NameOf(path);
         Assert.False(fileName.Contains(':', StringComparison.Ordinal), fileName);
         Assert.Equal("global__System.Int32.cs", fileName);
     }
@@ -99,9 +95,9 @@ public sealed class MetadataDecompilerTests
         Assert.NotNull(guid);
         Assert.NotNull(version);
         Assert.NotEqual(guid, version);
-        Assert.Equal("Shared173.cs", NativePaths.NameOf(guid!));
-        Assert.Contains("struct Guid", File.ReadAllText(guid!), StringComparison.Ordinal);
-        Assert.Contains("class Version", File.ReadAllText(version!), StringComparison.Ordinal);
+        Assert.Equal("Shared173.cs", NativePaths.NameOf(guid));
+        Assert.Contains("struct Guid", File.ReadAllText(guid), StringComparison.Ordinal);
+        Assert.Contains("class Version", File.ReadAllText(version), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -112,13 +108,13 @@ public sealed class MetadataDecompilerTests
         // nowhere (GitHub #173).
         var first = MetadataDecompiler.DecompileTypeToFile(CoreLib, "System.TimeSpan", "TimeSpan");
         Assert.NotNull(first);
-        File.Delete(first!);
+        File.Delete(first);
 
         var second = MetadataDecompiler.DecompileTypeToFile(CoreLib, "System.TimeSpan", "TimeSpan");
 
         Assert.Equal(first, second);
         Assert.True(File.Exists(second), "the file is written again, not a dangling path");
-        Assert.Contains("struct TimeSpan", File.ReadAllText(second!), StringComparison.Ordinal);
+        Assert.Contains("struct TimeSpan", File.ReadAllText(second), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -133,9 +129,9 @@ public sealed class MetadataDecompilerTests
             "DateTimeOffset"
         );
         Assert.NotNull(path);
-        var complete = File.ReadAllText(path!);
+        var complete = File.ReadAllText(path);
 
-        using (new FileStream(path!, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             var again = MetadataDecompiler.DecompileTypeToFile(
                 CoreLib,
@@ -145,7 +141,7 @@ public sealed class MetadataDecompilerTests
             Assert.Equal(path, again);
         }
 
-        Assert.Equal(complete, File.ReadAllText(path!));
+        Assert.Equal(complete, File.ReadAllText(path));
         Assert.Contains("struct DateTimeOffset", complete, StringComparison.Ordinal);
     }
 
@@ -156,7 +152,7 @@ public sealed class MetadataDecompilerTests
         // finds the first one's published file. It must keep that file, succeed,
         // and leave no staging file behind (GitHub #173).
         var directory = NativePaths.Temp($"sharplsp-publish-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
+        _ = Directory.CreateDirectory(directory);
         try
         {
             var target = NativePaths.Resolve(directory, "Winner.cs");
@@ -198,24 +194,38 @@ public sealed class MetadataDecompilerTests
     }
 
     [Fact]
-    public void FindDeclaration_matches_pattern_then_name_then_falls_back_to_origin()
+    public void DecompiledDeclaration_locates_symbols_by_syntax_tree_and_falls_back_to_origin()
     {
         var file = NativePaths.Temp($"decompiled-{Guid.NewGuid():N}.cs");
-        File.WriteAllText(file, "namespace N;\npublic class Widget\n{\n    public int Value;\n}\n");
+        File.WriteAllText(
+            file,
+            "namespace N;\npublic class Widget\n{\n    public int Value;\n    public void Run(int count) { }\n    public void Run(string? text) { }\n}\n"
+        );
         try
         {
-            // Pattern hit uses columnOffset 1.
-            var byPattern = MetadataDecompiler.FindDeclaration(file, "Widget", "class Widget");
-            Assert.Equal(1, byPattern.Line);
-            Assert.True(byPattern.Character > 0);
+            var widget = new DecompiledSymbol(DecompiledSymbolKind.NamedType, "Widget", null, []);
+            var typeSpan = DecompiledDeclaration.FindInFile(file, widget);
+            Assert.Equal(1, typeSpan.StartLine);
+            Assert.Equal(13, typeSpan.StartCharacter);
+            Assert.Equal(19, typeSpan.EndCharacter);
 
-            // Name-only hit strips the backtick arity suffix (`Widget`1` -> `Widget`).
-            var byName = MetadataDecompiler.FindDeclaration(file, "Widget`1", pattern: null);
-            Assert.Equal(1, byName.Line);
+            // Base type + parameter name matches `string? text` even without `?` (F# metadata).
+            var runString = new DecompiledSymbol(
+                DecompiledSymbolKind.Method,
+                "Run",
+                "Widget",
+                [new DecompiledParameter("string", "text")],
+                widget
+            );
+            var methodSpan = DecompiledDeclaration.FindInFile(file, runString);
+            Assert.Equal(5, methodSpan.StartLine);
 
-            // Nothing matches -> navigate to the file origin.
-            var origin = MetadataDecompiler.FindDeclaration(file, "Absent", "also absent");
-            Assert.Equal(new DecompiledPosition(0, 0), origin);
+            // Unknown member with no containing type falls back to origin.
+            var origin = DecompiledDeclaration.FindInFile(
+                file,
+                new DecompiledSymbol(DecompiledSymbolKind.NamedType, "Absent", null, [])
+            );
+            Assert.Equal(default, origin);
         }
         finally
         {
@@ -224,14 +234,13 @@ public sealed class MetadataDecompilerTests
     }
 
     [Fact]
-    public void FindDeclaration_on_missing_file_returns_origin()
+    public void DecompiledDeclaration_on_missing_file_returns_origin()
     {
-        var pos = MetadataDecompiler.FindDeclaration(
+        var span = DecompiledDeclaration.FindInFile(
             NativePaths.Temp($"gone-{Guid.NewGuid():N}.cs"),
-            "X",
-            null
+            new DecompiledSymbol(DecompiledSymbolKind.NamedType, "X", null, [])
         );
 
-        Assert.Equal(new DecompiledPosition(0, 0), pos);
+        Assert.Equal(default, span);
     }
 }

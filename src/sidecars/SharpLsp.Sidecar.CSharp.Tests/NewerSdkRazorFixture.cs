@@ -2,10 +2,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using SharpLsp.Sidecar.Common;
 
-#pragma warning disable CA1515 // Public xUnit fixture type
-#pragma warning disable RS1035 // Real-file writes are intentional: the fixture is built for real
-#pragma warning disable IDE0058 // Directory.CreateDirectory's result is not needed
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -59,7 +55,7 @@ public sealed class NewerSdkRazorFixture : IDisposable
     private static void InstallNewerSdkGenerator(string root)
     {
         var generators = NativePaths.Join([root, .. Generators]);
-        Directory.CreateDirectory(generators);
+        _ = Directory.CreateDirectory(generators);
         File.WriteAllBytes(NativePaths.Join(generators, Compiler), NewerRazorCompiler());
         foreach (
             var dependency in GeneratorFiles.Where(file => !NativePaths.SameName(file, Compiler))

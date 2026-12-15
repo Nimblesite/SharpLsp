@@ -1,11 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath / Process banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -21,11 +16,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// <c>WorkspaceManager</c> (MSBuildWorkspace pulls in the referenced project),
 /// and asserts the F# type is navigable — which it is ONLY if the rewiring ran.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class WorkspaceManagerCrossLanguageCoverageTests : IDisposable
 {
     private readonly string _root = NativePaths.Temp($"sharplsp-wm-xlang-{Guid.NewGuid():N}");
@@ -36,8 +26,8 @@ public sealed class WorkspaceManagerCrossLanguageCoverageTests : IDisposable
     {
         var libDir = NativePaths.Join(_root, "Lib");
         var appDir = NativePaths.Join(_root, "App");
-        Directory.CreateDirectory(libDir);
-        Directory.CreateDirectory(appDir);
+        _ = Directory.CreateDirectory(libDir);
+        _ = Directory.CreateDirectory(appDir);
 
         File.WriteAllText(
             NativePaths.Join(libDir, "Lib.fsproj"),
@@ -131,8 +121,8 @@ public sealed class WorkspaceManagerCrossLanguageCoverageTests : IDisposable
     {
         var libDir = NativePaths.Join(_root, "Multi", "Lib");
         var appDir = NativePaths.Join(_root, "Multi", "App");
-        Directory.CreateDirectory(libDir);
-        Directory.CreateDirectory(appDir);
+        _ = Directory.CreateDirectory(libDir);
+        _ = Directory.CreateDirectory(appDir);
         await File.WriteAllTextAsync(
             NativePaths.Join(libDir, "Lib.fsproj"),
             """

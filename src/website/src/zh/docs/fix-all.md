@@ -1,7 +1,7 @@
 ---
 layout: layouts/docs.njk
 title: 全部修复与规则强制
-description: "在成员、文档、项目或解决方案范围内一键修复所有 F# 与 C# 代码风格或 NuGet 漏洞诊断，并在 dotnet build 中强制执行规则。"
+description: "在文档、项目或解决方案范围内一键修复所有 F# 与 C# 代码风格或 NuGet 漏洞诊断，并在 dotnet build 中强制执行规则。"
 lang: zh
 eleventyNavigation:
   key: 全部修复与规则强制（中文）
@@ -10,15 +10,14 @@ eleventyNavigation:
 
 # 全部修复与规则强制
 
-在成员、类型、文档、项目或整个解决方案范围内一步应用快速修复，并可选择强制执行对应规则，使修复后的代码风格在编辑器和 `dotnet build` 中同时生效。
+在文档、项目或整个解决方案范围内一步应用快速修复，并可选择强制执行对应规则，使修复后的代码风格在编辑器和 `dotnet build` 中同时生效。
 
-每个支持批量修复的操作只会在代码操作菜单中显示一项 **Fix all: &lt;title&gt;…**，执行 `sharplsp.fixAll`。宿主会询问修复范围以及是否强制执行规则，在可取消的进度条下计算编辑，通过单次原子工作区编辑应用更改，并重新拉取诊断来报告已修复的数量与剩余项。
+每个支持批量修复的操作只会在代码操作菜单中显示一项 **Fix all: &lt;title&gt;…**，执行 `sharplsp.fixAll`。宿主会询问修复范围以及是否强制执行规则，在可取消的进度条下计算编辑，通过单次原子工作区编辑应用更改，并在同一范围内再次运行修复，以报告已修复的数量与剩余项。
 
 ## 支持的范围
 
 | 范围 | F# 引擎（FCS） | C# 引擎（Roslyn） |
 |---|---|---|
-| 所在成员／类型 | 外层绑定或类型的 AST 范围 | `FixAllScope.ContainingMember` / `ContainingType` |
 | 文档 | 当前文件中的所有命中项 | `FixAllScope.Document` |
 | 项目 | 所属 `FSharpProjectOptions` 中的所有文件 | `FixAllScope.Project` |
 | 解决方案 | 已加载解决方案中的所有 F# 项目 | `FixAllScope.Solution` |

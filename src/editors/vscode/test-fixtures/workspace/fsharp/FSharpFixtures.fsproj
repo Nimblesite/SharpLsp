@@ -24,7 +24,6 @@
          from the repo-root Directory.Build.props so a stray `dotnet build`
          never fails on them. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <WarningLevel>5</WarningLevel>
     <OtherFlags>$(OtherFlags) --warnon:1182</OtherFlags>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
@@ -37,7 +36,6 @@
   <ItemGroup>
     <PackageReference Remove="Microsoft.CodeAnalysis.NetAnalyzers" />
     <PackageReference Remove="Microsoft.CodeAnalysis.CSharp" />
-    <PackageReference Remove="Microsoft.CodeAnalysis.Analyzers" />
     <PackageReference Remove="Microsoft.CodeAnalysis.BannedApiAnalyzers" />
     <PackageReference Remove="Outcome" />
     <PackageReference Remove="Exhaustion" />

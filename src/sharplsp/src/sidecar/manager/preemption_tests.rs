@@ -270,3 +270,61 @@ async fn passive_editor_requests_do_not_starve_in_flight_diagnostics() -> Result
     }
     Ok(())
 }
+
+/// A document diagnostic pull (`workspace/diagnostics`) preempts an in-flight
+/// code lens so post-edit red squiggles never queue behind a cold reference
+/// count, while a code lens or project scan arriving during diagnostics waits
+/// its turn without livelock (#692).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn document_diagnostics_preempt_in_flight_code_lens_without_livelock() -> Result<()> {
+    let (manager, mut compiler) = Compiler::attach(None).await?;
+    let client = CancellationToken::new();
+
+    // 1. A code lens is in flight when document diagnostics arrive: the lens yields.
+    let (held_lens, lens_request) = counting(&manager, &mut compiler, &client).await?;
+    preempts(
+        &manager,
+        &mut compiler,
+        "workspace/diagnostics",
+        &lens_request,
+    )
+    .await?;
+    assert_preempted(held_lens, &client).await?;
+
+    // 2. While document diagnostics are in flight, a re-requested code lens waits.
+    let diag_client = CancellationToken::new();
+    let held_diag = {
+        let manager = Arc::clone(&manager);
+        let diag_client = diag_client.clone();
+        tokio::spawn(async move {
+            manager
+                .request_cancellable("workspace/diagnostics", Vec::new(), Some(&diag_client))
+                .await
+        })
+    };
+    let in_flight = compiler.request("workspace/diagnostics").await?;
+    manager.yield_to("textDocument/codeLens");
+    anyhow::ensure!(
+        compiler.hears_no_notice().await,
+        "code lens must not preempt in-flight document diagnostics"
+    );
+    compiler.answer(&in_flight, b"fresh-diags").await?;
+    anyhow::ensure!(
+        held_diag.await?? == b"fresh-diags",
+        "diagnostics complete without starvation"
+    );
+
+    // 3. Background project diagnostics never preempt an active code lens.
+    let (held_lens, lens_request) = counting(&manager, &mut compiler, &client).await?;
+    manager.yield_to("workspace/diagnostics/project");
+    anyhow::ensure!(
+        compiler.hears_no_notice().await,
+        "project-wide background scan must not preempt code lens"
+    );
+    compiler.answer(&lens_request, b"lenses").await?;
+    anyhow::ensure!(
+        held_lens.await?? == b"lenses",
+        "lens finishes uninterrupted"
+    );
+    Ok(())
+}

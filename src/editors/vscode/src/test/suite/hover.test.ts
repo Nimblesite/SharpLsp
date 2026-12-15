@@ -14,6 +14,8 @@ import {
   waitForHoverResult,
   assertContainsAll,
   assertContainsNone,
+  labelOf,
+  mustHave,
 } from './test-helpers';
 import { expandProjects } from './explorer-kit';
 import { requireExtensionExports } from './extension-manifest-kit';
@@ -105,7 +107,7 @@ suite('Hover / Quick Info', () => {
     );
     assert.ok(completions, 'Must get completions');
     assert.ok(completions.items.length > 0, 'Must have at least one completion item');
-    const completionLabels = new Set(completions.items.map((item) => item.label.toString()));
+    const completionLabels = new Set(completions.items.map((item) => labelOf(item)));
     assertContainsAll(completionLabels, ['Name', 'Add', '_count'], 'Completions must contain');
 
     // Now trigger the visible suggest widget and screenshot immediately while it's open.
@@ -147,8 +149,14 @@ suite('Hover / Quick Info', () => {
     );
     assert.ok(definitions, 'Must get definitions for Add method');
     assert.ok(definitions.length > 0, 'Must have at least one definition location');
-    assert.ok(definitions[0]!.uri.fsPath.endsWith('.cs'), 'Definition must point to a .cs file');
-    assert.ok(definitions[0]!.range.start.line >= 0, 'Definition must have valid line');
+    assert.ok(
+      mustHave(definitions[0], 'definitions[0]').uri.fsPath.endsWith('.cs'),
+      'Definition must point to a .cs file',
+    );
+    assert.ok(
+      mustHave(definitions[0], 'definitions[0]').range.start.line >= 0,
+      'Definition must have valid line',
+    );
 
     goToEditor.selection = new vscode.Selection(definitionPosition, definitionPosition);
     goToEditor.revealRange(new vscode.Range(definitionPosition, definitionPosition));

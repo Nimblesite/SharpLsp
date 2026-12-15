@@ -2,11 +2,6 @@ using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // File IO is banned for analyzers — these are tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -38,7 +33,7 @@ public sealed class SimplifyNameFixTests : IAsyncLifetime, IDisposable
 
     public async Task InitializeAsync()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         var project = NativePaths.Join(_root, "Simplify.csproj");
         await File.WriteAllTextAsync(
                 project,
@@ -142,7 +137,8 @@ public sealed class SimplifyNameFixTests : IAsyncLifetime, IDisposable
         Assert.Equal(
             Source.Replace(
                 "public static System.Text.StringBuilder Describe",
-                "public static StringBuilder Describe"
+                "public static StringBuilder Describe",
+                StringComparison.Ordinal
             ),
             TextEditing.ApplyEdits(Source, change.Edits)
         );

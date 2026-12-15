@@ -12,6 +12,16 @@ use crate::sidecar::protocol::Envelope;
 use crate::sidecar::transport::FramedTransport;
 
 impl SidecarManager {
+    /// Allocate the next non-zero monotonic request ID (`[SIDECAR-IPC-CORRELATION]`).
+    pub(super) fn next_request_id(&self) -> u32 {
+        loop {
+            let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+            if id != 0 {
+                return id;
+            }
+        }
+    }
+
     /// Caller retains the FIFO connection lock throughout every exchange.
     pub(super) async fn exchange(
         &self,
@@ -25,7 +35,9 @@ impl SidecarManager {
     }
 
     /// Cancel compiler execution without releasing the FIFO before its terminal reply.
-    /// Implements [DIAG-ANALYSIS-CANCELLATION].
+    /// Any transport fault or response-ID mismatch poisons and disconnects the
+    /// connection so no stale frame can reach a later caller.
+    /// Implements [DIAG-ANALYSIS-CANCELLATION] and [SIDECAR-IPC-CORRELATION].
     pub(super) async fn exchange_cancellable(
         &self,
         connection: &mut Option<FramedTransport>,
@@ -34,16 +46,34 @@ impl SidecarManager {
         budget: Duration,
         cancel: Option<&CancellationToken>,
     ) -> Result<Vec<u8>> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.next_request_id();
         debug!(sidecar = %self.name, method, id, "Sidecar request");
         let envelope = Envelope::request(id, method, payload);
-        let response = self
+        let response = match self
             .timed_reply(connection, &envelope, budget, cancel)
-            .await?;
-        let payload = self.completed_payload(response, method, id)?;
-        // TODO [SIDECAR-RECOVERY-BACKOFF]: reset only after 60 seconds continuously Ready.
-        *self.backoff.lock().await = INITIAL_BACKOFF;
-        Ok(payload)
+            .await
+        {
+            Ok(response) => response,
+            Err(err) => {
+                self.disconnect(connection).await;
+                return Err(err);
+            }
+        };
+        match self.completed_payload(response, method, id) {
+            Ok(payload) => {
+                self.activity.note();
+                // TODO [SIDECAR-RECOVERY-BACKOFF]: reset only after 60 seconds continuously Ready.
+                *self.backoff.lock().await = INITIAL_BACKOFF;
+                Ok(payload)
+            }
+            Err(err) => {
+                if !keeps_connection_alive(&err) {
+                    error!(sidecar = %self.name, method, id, %err, "Protocol fault; disconnecting sidecar");
+                    self.disconnect(connection).await;
+                }
+                Err(err)
+            }
+        }
     }
 
     /// The timeout owns disconnection; cancellation retires the reply on this connection.
@@ -185,10 +215,20 @@ impl lspkit::sidecar::cancellation::Exchange for CompilerExchange<'_> {
     }
 }
 
+/// Whether a completed-reply error proves the wire stayed synchronized:
+/// only a correlated compiler refusal or a drained cancellation keeps the
+/// transport open; every correlation or framing error poisons it.
+fn keeps_connection_alive(err: &anyhow::Error) -> bool {
+    err.is::<CompilerRefusal>() || err.is::<RequestCancelled>()
+}
+
 /// The serialized connection cannot consume another request's response.
 fn validate_response_id(response: &Envelope, id: u32) -> Result<()> {
     if response.id != Some(id) {
-        bail!("sidecar response does not match current request {id}");
+        bail!(
+            "sidecar response id {:?} does not match current request {id}",
+            response.id
+        );
     }
     Ok(())
 }

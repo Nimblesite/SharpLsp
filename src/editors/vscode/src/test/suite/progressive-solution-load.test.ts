@@ -25,7 +25,7 @@ import { SolutionExplorerProvider } from '../../tree.js';
 import { type ExplorerNode } from '../../tree-nodes.js';
 import { buildNonSymbolTooltip } from '../../tree-tooltip.js';
 import { recordProgress } from './progress-kit';
-import { removeDirRecursive } from './test-helpers';
+import { removeDirRecursive, mustHave } from './test-helpers';
 import { COMMAND_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
 
@@ -409,7 +409,7 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
               sln,
               lang,
               phase,
-              projects[i]!.path,
+              mustHave(projects[i], 'projects[i]').path,
               Math.floor(i / 2) + 1,
               projectCount / 2,
             ),
@@ -463,7 +463,14 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
         for (let i = 0; i < projectCount; i += 1) {
           const lang = i % 2 === 0 ? 'fsharp' : 'csharp';
           state.recordLoadProgress(
-            progressEvent(altSln, lang, 'loaded', projects[i]!.path, Math.floor(i / 2) + 1, 60),
+            progressEvent(
+              altSln,
+              lang,
+              'loaded',
+              mustHave(projects[i], 'projects[i]').path,
+              Math.floor(i / 2) + 1,
+              60,
+            ),
           );
         }
         state.recordLoadProgress(progressEvent(altSln, 'fsharp', 'ready', undefined, 60, 60));

@@ -10,7 +10,7 @@ import {
   type OpenFixture,
   type WorkspaceEditSnapshot,
 } from './refactor-test-helpers';
-import { requireAt } from './test-helpers';
+import { requireAt, shown } from './test-helpers';
 import {
   assertOverlayUnchanged,
   openOverlay,
@@ -54,7 +54,7 @@ export function diagnosticSummary(uri: vscode.Uri): string {
   return diagnostics
     .map((item) => {
       const start = `${item.range.start.line}:${item.range.start.character}`;
-      return `[${item.severity}/${String(item.code ?? 'none')}@${start}] ${item.message}`;
+      return `[${item.severity}/${shown(item.code ?? 'none')}@${start}] ${item.message}`;
     })
     .join(' | ');
 }

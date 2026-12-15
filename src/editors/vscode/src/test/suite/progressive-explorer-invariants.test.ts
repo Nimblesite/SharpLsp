@@ -22,7 +22,7 @@ import * as state from '../../state.js';
 import { solutionLoader } from '../../solution-load.js';
 import { SolutionExplorerProvider } from '../../tree.js';
 import { type ExplorerNode } from '../../tree-nodes.js';
-import { removeDirRecursive } from './test-helpers';
+import { removeDirRecursive, mustHave } from './test-helpers';
 import { COMMAND_MS } from './test-timeouts';
 
 function deferred<T>(): {
@@ -143,8 +143,8 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       state.recordLoadProgress(progressEvent(sln, 'fsharp', 'restoring', p1.path, 1, 3));
       const roots1 = (provider.getChildren() as ExplorerNode[]) ?? [];
       assert.strictEqual(roots1.length, 1);
-      const solutionRoot1 = roots1[0]!;
-      const node1 = solutionRoot1.children[0]!;
+      const solutionRoot1 = mustHave(roots1[0], 'roots1[0]');
+      const node1 = mustHave(solutionRoot1.children[0], 'solutionRoot1.children[0]');
       assert.strictEqual(node1.projectFilePath, p1.path);
 
       // Batch 2 and Batch 3 arrive before workspaceSymbols: MUST reuse root & node1!

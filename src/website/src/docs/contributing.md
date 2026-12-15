@@ -15,9 +15,9 @@ This page is for contributors. VS Code users should normally install the Marketp
 
 ## Prerequisites
 
-- Rust stable, installed with [rustup](https://rustup.rs)
-- .NET 10 SDK (the repository pins 10.0.203 with compatible roll-forward)
-- Node.js 20 or newer
+- Rust 1.100.1, pinned in `rust-toolchain.toml` and installed by [rustup](https://rustup.rs) on first build
+- .NET 10 SDK (the repository pins 10.0.404 in `src/global.json`, rolling forward to the latest patch)
+- Node.js 24
 - Git
 
 Some profiler tests also require the `dotnet-trace`, `dotnet-counters`, and `dotnet-dump` global tools.
@@ -35,7 +35,7 @@ flowchart LR
     SRC --> EDITORS["editors/"]
     ROOT --> CARGO["Cargo.toml<br/>Root Rust workspace manifest"]
     ROOT --> DOCS["docs/<br/>Technical specifications and plans"]
-    ROOT --> TOOLS["tools/<br/>Build, packaging, coverage, and shared make helpers"]
+    SRC --> BUILD["build/<br/>Build, packaging, coverage, and release helpers"]
     SRC --> HOST["sharplsp/<br/>Rust host, build script, and Rust E2E tests"]
     SRC --> SIDECARS["sidecars/<br/>C#, F#, and shared .NET sidecars/tests"]
     SRC --> EXAMPLES["examples/<br/>Example solutions and configuration"]

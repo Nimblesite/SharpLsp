@@ -1,5 +1,3 @@
-#pragma warning disable RS1035 // Tests create real filesystem links to verify sidecar path identity.
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>Implements [SHARPLSP-ARCHITECTURE-PATHS]: links preserve identity before a build.</summary>

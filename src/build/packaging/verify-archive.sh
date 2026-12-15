@@ -49,7 +49,7 @@ esac
 
 list_entries() {
     case "$archive" in
-    *.zip) unzip -Z1 "$archive" ;;
+    *.zip) node "$(dirname "$0")/unzip.mjs" list "$archive" ;;
     *) tar -tzf "$archive" ;;
     esac
 }
@@ -76,7 +76,7 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 case "$archive" in
-*.zip) unzip -q "$archive" -d "$work" ;;
+*.zip) node "$(dirname "$0")/unzip.mjs" extract "$archive" "$work" ;;
 *) tar -xzf "$archive" -C "$work" ;;
 esac
 

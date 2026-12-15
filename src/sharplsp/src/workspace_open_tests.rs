@@ -158,6 +158,53 @@ mod contract {
         Ok(())
     }
 
+    /// Settings that name no solution leave the editor's remembered one open.
+    /// Swapping it for the root reopened a folder holding several solutions,
+    /// which is ambiguous: every later reload failed and the compiler kept
+    /// answering from the graph it loaded before the change. [DIAG-LSP-REFRESH]
+    #[test]
+    fn settings_naming_no_solution_keep_the_remembered_one() -> Result<()> {
+        let dir = workspace()?;
+        let remembered = dir.path().join("Remembered.slnx");
+        std::fs::write(&remembered, "<Solution />")?;
+        let hint = client_solution(Some(&json!({"solutionPath":remembered})));
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let mut configuration = Configuration::new(dir.path().to_path_buf());
+        let config = configuration.config()?;
+        let mut choice = SolutionChoice::new(Some(dir.path()), hint, &config, &sender, false);
+        assert_eq!(choice.target(), Some(&remembered), "the hint opens first");
+
+        for unrelated in [
+            json!({}),
+            json!({"sharplsp":{"analyzers":{"dead_code":false}}}),
+            json!({"sharplsp":{"diagnostics":{"max_per_file":7}}}),
+            choose(""),
+            choose("missing.sln"),
+        ] {
+            configuration.update(&unrelated)?;
+            assert!(
+                choice.moved(&configuration).is_none(),
+                "no solution named, so nothing reopens: {unrelated}"
+            );
+            assert_eq!(choice.target(), Some(&remembered), "{unrelated}");
+            assert_eq!(choice.diagnostics_target(), Some(&remembered));
+            assert_eq!(choice.eager_targets()[0], Some(&remembered));
+        }
+
+        // Naming a solution moves there once; clearing it returns to the
+        // remembered solution, which is what a restart would open.
+        configuration.update(&choose("app/App.sln"))?;
+        let (target, _) = choice.moved(&configuration).context("the named solution")?;
+        assert_eq!(target, dir.path().join("app").join("App.sln"));
+        assert!(choice.moved(&configuration).is_none(), "moved only once");
+        configuration.update(&choose(""))?;
+        let (target, _) = choice.moved(&configuration).context("back to the hint")?;
+        assert_eq!(target, remembered, "never the ambiguous root");
+        assert_eq!(choice.target(), Some(&remembered));
+        assert!(choice.moved(&configuration).is_none(), "settled again");
+        Ok(())
+    }
+
     #[test]
     fn nothing_reopens_without_a_root_or_a_csharp_sidecar() -> Result<()> {
         let dir = workspace()?;

@@ -20,13 +20,13 @@ SharpLsp のコンテキストメニューコマンドの大半は、VS Code の
 
 | ノード | 利用可能なアクション |
 |---|---|
-| ソリューション | Build、Rebuild、Clean、Remove Unused Packages、Consolidate Packages、Copy Name |
-| プロジェクト | Open Project File、Build、Rebuild、Clean、Browse NuGet Packages、Remove Unused Packages、Copy Name |
-| 依存関係フォルダー | Add Project Reference、Add NuGet Package |
+| ソリューション | Build、Rebuild、Clean、Add Project to Solution、Remove Unused Packages、Consolidate Packages to Directory.Build.props、Copy Name |
+| プロジェクト | Open Project File、Build、Rebuild、Clean、Run Without Debugging、Debug Program、Add Project to Solution、Browse NuGet Packages、Remove Unused Packages、Copy Name。F# プロジェクトでは Add F# Source File |
+| 依存関係フォルダー | Add Project Reference、Add NuGet Package to Selected Project |
 | NuGet パッケージ | Remove Package |
 | プロジェクト参照 | Remove Project Reference |
-| 型シンボル（C#） | Sort Members、Reveal in Explorer、Copy Qualified Name、Copy Name |
-| その他のソースシンボル | Reveal in Explorer、Copy Qualified Name、Copy Name |
+| 型シンボル（C#） | Sort Members、Reveal in File Explorer、Copy Qualified Name、Copy Name |
+| その他のソースシンボル | Reveal in File Explorer、Copy Qualified Name、Copy Name。F# プロジェクトでは Add F# Source File と Remove F# Source File |
 
 ### Build、Rebuild、Clean
 
@@ -54,9 +54,9 @@ SharpLsp のコンテキストメニューコマンドの大半は、VS Code の
 
 - **Copy Qualified Name** は、ソースシンボルの完全修飾名をコピーします。
 - **Copy Name** は短い名前をコピーします。プロジェクトノードとソリューションノードでも利用できます。
-- **Reveal in Explorer** は、シンボルのソースファイルをファイルエクスプローラーに表示します。
+- **Reveal in File Explorer** は、シンボルのソースファイルをファイルエクスプローラーに表示します。
 - **Sort Members** は、C# のクラス、構造体、インターフェイス、列挙型、レコードの各ノードで動作します。常に名前だけで並べ替えるのではなく、設定されたアクセシビリティ／カテゴリ／アルファベット順の階層に従います。
 
 ## エディターメニュー
 
-C# と F# のエディターでは、SharpLsp が **Debug Program** を追加します。コードアクション、名前変更、ナビゲーションなどの言語操作には、SharpLsp 固有のコンテキスト項目ではなく、VS Code 標準の LSP メニューとコマンドを使用します。
+C# と F# のエディターでは、SharpLsp が **Run Without Debugging** と **Debug Program** を追加します。コードアクション、名前変更、ナビゲーションなどの言語操作には、SharpLsp 固有のコンテキスト項目ではなく、VS Code 標準の LSP メニューとコマンドを使用します。

@@ -1,4 +1,3 @@
-#pragma warning disable RS1035 // File IO banned for analyzers — tests own temp fixtures
 using System.Net.Sockets;
 using MessagePack;
 using SharpLsp.Sidecar.Common.Ipc;
@@ -67,11 +66,11 @@ public sealed class SidecarHostEndToEndTests
 
                 // Unknown method is rejected by the router.
                 var unknown = await RoundTripAsync(client, Request(4, "nope")).ConfigureAwait(true);
-                Assert.Contains("Unknown method", unknown.Error!, StringComparison.Ordinal);
+                Assert.Contains("Unknown method", unknown.Error, StringComparison.Ordinal);
 
                 // A throwing handler is caught and surfaced as an error.
                 var thrown = await RoundTripAsync(client, Request(5, "throw")).ConfigureAwait(true);
-                Assert.Contains("handler exploded", thrown.Error!, StringComparison.Ordinal);
+                Assert.Contains("handler exploded", thrown.Error, StringComparison.Ordinal);
 
                 // A response-shaped envelope (id, no method) is treated as a response:
                 // the host routes it to its (empty) pending table and sends nothing back.

@@ -474,7 +474,7 @@
               "exceptionPolicy": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "Override the LSP-owned [debug.exceptions] policy from sharplsp.toml for this session.",
+                "description": "%debugger.exceptionPolicy%",
                 "properties": {
                   "break_on": {
                     "type": "string",
@@ -484,14 +484,14 @@
                       "user-unhandled",
                       "unhandled"
                     ],
-                    "description": "Choose when to break. Omit to inherit TOML; editor preserves exception checkboxes."
+                    "description": "%debugger.exceptionPolicy.breakOn%"
                   },
                   "ignore": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     },
-                    "description": "Exact fully qualified CLR types to ignore. Terminal unhandled exceptions still stop."
+                    "description": "%debugger.exceptionPolicy.ignore%"
                   },
                   "external_code": {
                     "type": "string",
@@ -499,11 +499,11 @@
                       "throw-site",
                       "user-boundary"
                     ],
-                    "description": "Show external exceptions at the throw site or nearest user caller."
+                    "description": "%debugger.exceptionPolicy.externalCode%"
                   },
                   "just_my_code": {
                     "type": "boolean",
-                    "description": "Skip first-chance exceptions inside external code. Inherits shared TOML configuration (default true). Set false with break_on all to inspect every throw."
+                    "description": "%debugger.exceptionPolicy.justMyCode%"
                   }
                 }
               }
@@ -529,7 +529,7 @@
               "exceptionPolicy": {
                 "type": "object",
                 "additionalProperties": false,
-                "description": "Override the LSP-owned [debug.exceptions] policy from sharplsp.toml for this session.",
+                "description": "%debugger.exceptionPolicy%",
                 "properties": {
                   "break_on": {
                     "type": "string",
@@ -539,14 +539,14 @@
                       "user-unhandled",
                       "unhandled"
                     ],
-                    "description": "Choose when to break. Omit to inherit TOML; editor preserves exception checkboxes."
+                    "description": "%debugger.exceptionPolicy.breakOn%"
                   },
                   "ignore": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     },
-                    "description": "Exact fully qualified CLR types to ignore. Terminal unhandled exceptions still stop."
+                    "description": "%debugger.exceptionPolicy.ignore%"
                   },
                   "external_code": {
                     "type": "string",
@@ -554,11 +554,11 @@
                       "throw-site",
                       "user-boundary"
                     ],
-                    "description": "Show external exceptions at the throw site or nearest user caller."
+                    "description": "%debugger.exceptionPolicy.externalCode%"
                   },
                   "just_my_code": {
                     "type": "boolean",
-                    "description": "Skip first-chance exceptions inside external code. Inherits shared TOML configuration (default true). Set false with break_on all to inspect every throw."
+                    "description": "%debugger.exceptionPolicy.justMyCode%"
                   }
                 }
               }
@@ -603,18 +603,18 @@
       },
       {
         "type": "sharplsp-blazorwasm",
-        "label": "Blazor WebAssembly",
+        "label": "%debugger.blazor.label%",
         "configurationAttributes": {
           "launch": {
             "required": [],
             "properties": {
               "project": {
                 "type": "string",
-                "description": "The Blazor WebAssembly .csproj/.fsproj to run. Omit to use the project the active document belongs to."
+                "description": "%debugger.blazor.launch.project%"
               },
               "launchProfile": {
                 "type": "string",
-                "description": "The Properties/launchSettings.json profile to run, by name. Omit to use the project's only Project profile."
+                "description": "%debugger.blazor.launch.launchProfile%"
               },
               "browser": {
                 "type": "string",
@@ -623,28 +623,28 @@
                   "edge"
                 ],
                 "default": "chrome",
-                "description": "The browser to debug, through VS Code's built-in JavaScript debugger."
+                "description": "%debugger.blazor.launch.browser%"
               },
               "url": {
                 "type": "string",
-                "description": "The page to open. Omit to use the address the DevServer announces."
+                "description": "%debugger.blazor.launch.url%"
               },
               "webRoot": {
                 "type": "string",
-                "description": "The directory served URLs map onto. Omit to use the project's wwwroot."
+                "description": "%debugger.blazor.launch.webRoot%"
               },
               "timeout": {
                 "type": "number",
                 "default": 30000,
-                "description": "How long the browser debugger waits for the page to load."
+                "description": "%debugger.blazor.launch.timeout%"
               }
             }
           }
         },
         "configurationSnippets": [
           {
-            "label": "Blazor WebAssembly: Launch",
-            "description": "Run a Blazor WebAssembly project and debug it in the browser",
+            "label": "%debugger.blazor.snippet.label%",
+            "description": "%debugger.blazor.snippet.description%",
             "body": {
               "type": "sharplsp-blazorwasm",
               "request": "launch",
@@ -931,22 +931,22 @@
       },
       {
         "command": "sharplsp.addFSharpSourceFile",
-        "title": "Add F# Source File",
+        "title": "%cmd.addFSharpSourceFile%",
         "category": "SharpLsp"
       },
       {
         "command": "sharplsp.removeFSharpSourceFile",
-        "title": "Remove F# Source File",
+        "title": "%cmd.removeFSharpSourceFile%",
         "category": "SharpLsp"
       },
       {
         "command": "sharplsp.addReferenceAndImport",
-        "title": "Add Reference and Import",
+        "title": "%cmd.addReferenceAndImport%",
         "category": "SharpLsp"
       },
       {
         "command": "sharplsp.nuget.updateVulnerable",
-        "title": "Update Vulnerable Package",
+        "title": "%cmd.nuget.updateVulnerable%",
         "category": "SharpLsp"
       },
       {
@@ -1887,22 +1887,22 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/mocha": "^10.0.6",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/vscode": "~1.140.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "glob": "^15.0.0",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-report": "^3.0.1",
     "istanbul-reports": "^3.2.0",
     "mocha": "^12.0.3",
     "playwright": "^1.65.2",
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "typescript": "~6.0.3",
-    "typescript-eslint": "~8.73.0"
+    "typescript-eslint": "^8.75.0"
   },
   "files": [
     "bin/",

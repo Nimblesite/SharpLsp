@@ -19,6 +19,8 @@ import {
   waitForDocumentSymbols,
   pollProvider,
   assertContainsAll,
+  labelOf,
+  mustHave,
 } from './test-helpers';
 import { assertCompletionEditSpans } from './lsp-invariants-kit';
 import { LSP_RESPONSE_MS } from './test-timeouts';
@@ -51,7 +53,7 @@ suite('LSP Integration — Real Semantic LSP', () => {
 
     // Interaction 3 — the list is usable: no duplicate labels, no blank ones,
     // and no item that is `Text` when Roslyn knows what it is.
-    const labels = completions.items.map((item) => item.label.toString());
+    const labels = completions.items.map((item) => labelOf(item));
     assert.deepStrictEqual([...new Set(labels)], labels, 'a member list must not repeat a member');
     assert.ok(
       labels.every((label) => label.trim().length > 0),
@@ -72,7 +74,7 @@ suite('LSP Integration — Real Semantic LSP', () => {
     // reproduces "press dot, get nothing" end-to-end through the language client.
     const { uri } = await openCompletionShot(fixtureDir);
     const triggered = await completionsAt(uri, MEMBER_CARET, '.');
-    const labels = new Set(triggered.items.map((item) => item.label.toString()));
+    const labels = new Set(triggered.items.map((item) => labelOf(item)));
     for (const member of ['Add', 'Name', '_count']) {
       assert.ok(
         labels.has(member),
@@ -84,7 +86,7 @@ suite('LSP Integration — Real Semantic LSP', () => {
     // one. A trigger character that returns a narrower set means the user gets
     // one answer when typing and a different one on Ctrl-Space.
     const invoked = await completionsAt(uri, MEMBER_CARET);
-    const invokedLabels = new Set(invoked.items.map((item) => item.label.toString()));
+    const invokedLabels = new Set(invoked.items.map((item) => labelOf(item)));
     for (const member of ['Add', 'Name', '_count']) {
       assert.ok(
         labels.has(member) && invokedLabels.has(member),
@@ -115,7 +117,7 @@ suite('LSP Integration — Real Semantic LSP', () => {
     );
     assert.strictEqual(definitions.length, 1, 'a non-overloaded method has ONE definition');
     assert.ok(
-      doc.lineAt(definitions[0]!.range.start.line).text.includes('Add'),
+      doc.lineAt(mustHave(definitions[0], 'definitions[0]').range.start.line).text.includes('Add'),
       'and the line it lands on really declares Add',
     );
 
@@ -414,7 +416,7 @@ async function completionsAt(
       );
       return result ?? new vscode.CompletionList();
     },
-    (list) => list.items.some((item) => item.label.toString() === 'Add'),
+    (list) => list.items.some((item) => labelOf(item) === 'Add'),
     LSP_RESPONSE_MS,
     2_000,
   );

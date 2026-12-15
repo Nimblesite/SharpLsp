@@ -69,25 +69,42 @@ pub fn project_ambient_inputs(project_directory: &Path) -> impl Iterator<Item = 
         .chain([project_directory.join("obj").join("project.assets.json")])
 }
 
-/// What a rescan compares for the workspace a compiler opened: the solution or
-/// folder itself and, for a folder, each directory between it and the `files` it
-/// loaded. An edited solution changes the first; a project created in a new
-/// directory of the folder changes one of the others. [DIAG-LSP-REFRESH]
-pub fn opened_workspace_inputs<'a>(
-    target: &'a str,
-    files: &'a [String],
-) -> impl Iterator<Item = PathBuf> + 'a {
-    let between = files
-        .iter()
-        .filter_map(super::directory_of)
-        .flat_map(|directory| {
-            directory
-                .ancestors()
-                .map(Path::to_path_buf)
-                .collect::<Vec<_>>()
-        })
-        .filter(move |directory| super::path_within(target, &directory.to_string_lossy()));
-    std::iter::once(PathBuf::from(target)).chain(between)
+/// Project and solution files under a folder workspace, keyed by canonical
+/// comparison key (`None` when `target` is not a directory). Skipping build
+/// output, VCS metadata and JS packages lets a rescan detect a project created
+/// or removed inside an already-existing subdirectory without walking the
+/// workspace in a sidecar. [DIAG-LSP-REFRESH] (#694)
+pub fn folder_project_files(target: &str) -> Option<BTreeMap<String, PathBuf>> {
+    if !super::is_directory(target) {
+        return None;
+    }
+    let mut projects = BTreeMap::new();
+    crate::source_walk::visit_files(Path::new(target), &mut |path| {
+        if super::is_project_graph_file(path) {
+            let key = super::comparison_key(&path.to_string_lossy());
+            let _previous = projects.insert(key, path.to_path_buf());
+        }
+        std::ops::ControlFlow::Continue(())
+    });
+    Some(projects)
+}
+
+/// Whether `directory` holds, at any depth, a diagnostic source `known` rejects:
+/// what an SDK-style project compiles from a directory created beneath it, with
+/// no project edit to announce it. Build output is never entered. [DIAG-LSP-REFRESH]
+pub fn holds_unknown_source(directory: &Path, known: &dyn Fn(&Path) -> bool) -> bool {
+    let mut unknown = false;
+    if !super::is_unwalked_directory(directory) {
+        crate::source_walk::visit_files(directory, &mut |path| {
+            unknown = super::is_diagnostic_source(path) && !known(path);
+            if unknown {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        });
+    }
+    unknown
 }
 
 #[cfg(test)]

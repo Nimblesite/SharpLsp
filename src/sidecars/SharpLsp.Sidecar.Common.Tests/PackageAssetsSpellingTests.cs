@@ -1,5 +1,3 @@
-#pragma warning disable RS1035 // Tests restore real projects and link folders to spell them twice.
-
 using static SharpLsp.Sidecar.Common.Tests.SdkRestoreAssertions;
 
 namespace SharpLsp.Sidecar.Common.Tests;

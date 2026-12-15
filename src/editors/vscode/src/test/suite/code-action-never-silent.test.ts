@@ -35,6 +35,7 @@ import {
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { useUiStubs } from './ui-stubs';
 import * as log from '../../log.js';
+import { mustHave } from './test-helpers';
 
 /** One unresolved `StringBuilder` — the CS0246 the quick fix clears. */
 const MISSING_USING =
@@ -310,7 +311,7 @@ suite('Code actions never fail silently [REFACTOR-NEVER-SILENT]', function () {
   test('a healthy quick fix applies its edit and says nothing', async () => {
     // Interaction 1 — resolve through the middleware: a real edit comes back.
     const { resolved } = await healthyResolve(refactor);
-    const action = resolved!;
+    const action = mustHave(resolved, 'resolved');
     assert.ok(action?.edit, 'the middleware must return the resolved edit');
     assert.strictEqual(stubs().log.errorMessages.length, 0, 'no failure, no message');
 

@@ -1,3 +1,4 @@
+import { mustHave } from './test-helpers';
 // Every kind of declaration that crosses the C# ↔ F# boundary, in both directions:
 // where the user presses F12, and the exact original source it must land on.
 // Implements [DEFINITION-CROSSLANG] and [DEFINITION-CROSSLANG-IDENTITY].
@@ -266,8 +267,12 @@ const CSHARP_OTHER_COMMANDS: readonly CrossLanguageSpec[] = [
   ),
 ];
 
-export const FSHARP_CLASS_FROM_CSHARP = fromCSharp(FSHARP_DECLARATIONS[0]!);
-export const CSHARP_CLASS_FROM_FSHARP = fromFSharp(CSHARP_DECLARATIONS[0]!);
+export const FSHARP_CLASS_FROM_CSHARP = fromCSharp(
+  mustHave(FSHARP_DECLARATIONS[0], 'FSHARP_DECLARATIONS[0]'),
+);
+export const CSHARP_CLASS_FROM_FSHARP = fromFSharp(
+  mustHave(CSHARP_DECLARATIONS[0], 'CSHARP_DECLARATIONS[0]'),
+);
 
 export const CROSS_LANGUAGE_SPECS: readonly CrossLanguageSpec[] = [
   ...FSHARP_DECLARATIONS.map((row) => fromCSharp(row)),

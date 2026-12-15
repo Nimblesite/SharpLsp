@@ -74,6 +74,9 @@ high = "error"
 moderate = "warning"
 low = "information"
 enforce_in_build = false
+
+[templates]
+extensions = []
 ```
 
 每个字段都是可选的。省略字段时会使用上面显示的值。
@@ -84,7 +87,20 @@ enforce_in_build = false
 
 将 `debug.exceptions.break_on` 设为 `all` 可在已处理的异常处暂停；`unhandled` 仅在未处理的终止异常处暂停，`editor` 则遵循调试器的异常复选框。Just My Code 会跳过外部代码内部处理的异常。设置 `just_my_code = false` 后，外部异常也会触发暂停：`external_code = "throw-site"` 显示原始源码，`"user-boundary"` 显示用户代码中的调用位置，并保留异常详情。显式指定的启动 `cwd` 定义用户源码根目录；未指定时使用工作区文件夹。
 
+`user-unhandled` 仅在异常逃出你自己的处理程序时暂停，并启用 Just My Code。`ignore` 列出要跳过的 CLR 类型的完全限定名（精确匹配），例如 `System.OperationCanceledException`；导致进程终止的未处理异常仍会暂停。要只为一次调试会话更改策略，请在其 `launch.json` 配置中添加字段名相同的 `exceptionPolicy` 对象。
+
 测试平台自己的 DLL 可能预先以 Release 模式构建。相关警告不表示用户的测试程序集也使用了 Release 模式。
+
+## 模板文件
+
+通过源生成器编译的模板语言，可以像 Razor 一样，在自己的文件中获得 C# 的悬停、补全、转到定义、引用、重命名和诊断。列出它的文件扩展名：
+
+```toml
+[templates]
+extensions = [".nwui"]
+```
+
+前提是模板是项目的 `AdditionalFiles` 项，并且生成器把你的每段 C# 代码输出在指向该模板的 `#line` 指令之下，列位置保持一致，生成器自己的脚手架代码放在 `#line hidden` 之下。标记相关的功能由该语言自己的编辑器扩展提供。在 VS Code 中，改为设置 `sharplsp.templates.extensions`：扩展会把这些文件发送给服务器，并把列表一并传过去。
 
 ## 会影响运行时行为的设置
 
@@ -146,8 +162,15 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 | `sharplsp.hotReload.onSave` | 保存时触发热重载 |
 | `sharplsp.testLens.enabled` | 显示测试 CodeLens 操作 |
 | `sharplsp.solutionExplorer.autoReveal` | 在树中跟随活动编辑器 |
-
-成员排序顺序和调试适配器路径也可以在 VS Code 设置界面中配置。
+| `sharplsp.solutionExplorer.nestNamespaces` | 在树中按 `.` 嵌套命名空间，`Serilog.Core` 位于 `Serilog` 之下；关闭后每个命名空间显示为一行 |
+| `sharplsp.templates.extensions` | 通过 `#line` 指令获得 C# 功能的模板文件扩展名（见“模板文件”） |
+| `sharplsp.memberSortOrder.hierarchy` | **Sort Members** 分组所用条件的顺序：accessibility、category、alphabetical |
+| `sharplsp.memberSortOrder.accessibilityOrder` | **Sort Members** 的访问修饰符优先级，最高者在前 |
+| `sharplsp.memberSortOrder.categoryOrder` | **Sort Members** 的成员种类优先级，最高者在前 |
+| `sharplsp.debug.netcoredbgPath` | netcoredbg 可执行文件的路径；留空则自动检测 |
+| `sharplsp.trace.server` | 跟踪 VS Code 与服务器之间的 LSP 消息 |
+| `sharplsp.profiler.preset` | `default` 使用采样率设置；`quick` 为 100 Hz 下 10 秒，`detailed` 为 200 Hz 下 60 秒，`longRunning` 为 50 Hz 且不限时长 |
+| `sharplsp.profiler.palette` | 覆盖分析器颜色：`critical`、`hot`、`warm`、`memory`、`memoryHot`、`memoryWarm`、`memoryCool`、`leak`、`success` |
 
 这三个内联提示设置已注册，扩展也可以读取它们，但目前没有任何生产路径使用它们来筛选返回的提示。因此，更改这些设置尚不起作用。
 

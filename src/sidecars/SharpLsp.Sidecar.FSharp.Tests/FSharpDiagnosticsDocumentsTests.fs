@@ -329,6 +329,39 @@ type EngineDiagnosticsTests(fixture: EngineDiagnosticsFixture) =
             Assert.Contains(hints, fun d -> d.Code = "SLSPF0102")
         }
 
+    /// Multi-hole interpolated strings carrying `%A`, `%b`, or `%f` specifiers compile
+    /// under `dotnet build` and must never produce false FS0001 errors from IDE checking
+    /// (upstream regression dotnet/fsharp#20752 in FCS 43.13.x; guards #602).
+    [<Fact>]
+    member _.``multi-hole interpolated strings with format specifiers report no false FS0001``() =
+        task {
+            let interpolated =
+                "module TestProject.Valid\n\n"
+                + "let describe (a: int option) (b: int option) (flag: bool) =\n"
+                + "    $\"vals %A{a} / %A{b}; flags %b{flag} / %b{not flag}; num %.2f{1.5} / %.2f{2.5}\"\n"
+
+            // Interaction 1 — valid multi-hole %A/%b/%.2f interpolations produce zero compiler errors.
+            let! changed = fixture.DidChange(fixture.Valid, interpolated)
+            Assert.Null(changed.Error)
+            let! clean = fixture.Diagnostics(fixture.Valid)
+            Assert.DoesNotContain(clean, fun d -> d.Code = "FS0001")
+            Assert.DoesNotContain(clean, fun d -> d.Severity = "Error")
+
+            // Interaction 2 — an actual format mismatch (%d given a string) still reports FS0001.
+            let mismatch =
+                "module TestProject.Valid\n\nlet bad (name: string) = $\"count %d{name}\"\n"
+            let! changedBad = fixture.DidChange(fixture.Valid, mismatch)
+            Assert.Null(changedBad.Error)
+            let! errors = fixture.Diagnostics(fixture.Valid)
+            Assert.Contains(errors, fun d -> d.Code = "FS0001" && d.Severity = "Error")
+
+            // Interaction 3 — closing the buffer restores the clean on-disk file.
+            let! closed = fixture.DidClose(fixture.Valid)
+            Assert.Null(closed.Error)
+            let! restored = fixture.Diagnostics(fixture.Valid)
+            Assert.DoesNotContain(restored, fun d -> d.Severity = "Error")
+        }
+
 /// A sidecar that never opened a workspace: its own process, socket and fixture.
 type UnloadedDocumentsTests() =
     let dir = createFixtureProject ()

@@ -1,11 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -19,7 +14,7 @@ public sealed class WorkspaceManagerTests : IDisposable
 
     public WorkspaceManagerTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
     }
 
     public void Dispose()
@@ -61,13 +56,17 @@ public sealed class WorkspaceManagerTests : IDisposable
         var (csprojPath, _) = WriteSingleFileProject("namespace S; public class Foo {}\n");
 
         using var manager = new WorkspaceManager();
-        await manager.OpenAsync(csprojPath);
+        _ = await manager.OpenAsync(csprojPath);
 
         var bogus = NativePaths.Join(_root, "NotInProject.cs");
         var result = await manager.UpdateDocumentTextAsync(bogus, "// nope\n");
 
         Assert.True(result.IsError, "unknown document must fail");
-        Assert.Contains("Document not found", result.Match(_ => string.Empty, err => err));
+        Assert.Contains(
+            "Document not found",
+            result.Match(_ => string.Empty, err => err),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -110,8 +109,8 @@ public sealed class WorkspaceManagerTests : IDisposable
     {
         // Mirrors `sharplsp <workspace-root>` where the .slnx lives in a subdir.
         var sub = NativePaths.Join(_root, "backend");
-        Directory.CreateDirectory(sub);
-        WriteSlnxWithSingleProject("namespace S; public class Baz {}\n", sub);
+        _ = Directory.CreateDirectory(sub);
+        _ = WriteSlnxWithSingleProject("namespace S; public class Baz {}\n", sub);
 
         using var manager = new WorkspaceManager();
         var openResult = await manager.OpenAsync(_root);
@@ -135,7 +134,7 @@ public sealed class WorkspaceManagerTests : IDisposable
             </Project>
             """;
         var projectDir = NativePaths.Join(root, "src", "App");
-        Directory.CreateDirectory(projectDir);
+        _ = Directory.CreateDirectory(projectDir);
         var csprojPath = NativePaths.Join(projectDir, "App.csproj");
         var sourcePath = NativePaths.Join(projectDir, "Source.cs");
         File.WriteAllText(csprojPath, csproj);

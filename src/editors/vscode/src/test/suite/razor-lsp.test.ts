@@ -26,6 +26,7 @@ import {
   pollProvider,
   removeDirRecursive,
   waitForHoverResult,
+  labelOf,
 } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 
@@ -419,7 +420,7 @@ suite('Razor in VS Code', () => {
     });
     const caret = doc.lineAt(doc.lineCount - 1).range.end;
     const list = await completionList(uri, caret, 'card__title');
-    const titles = list.items.filter((item) => item.label.toString() === 'title');
+    const titles = list.items.filter((item) => labelOf(item) === 'title');
     assert.equal(titles.length, 1, 'each class once');
     const [title] = titles;
     assert.ok(title, 'the stylesheet class completes');

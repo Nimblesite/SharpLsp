@@ -79,7 +79,7 @@ public sealed class MessageRouterTests
         var response = await router.HandleAsync(request).ConfigureAwait(true);
 
         Assert.NotNull(response);
-        Assert.Equal((uint)7, response!.Id);
+        Assert.Equal((uint)7, response.Id);
         Assert.Equal(request.Payload, response.Payload);
         Assert.Null(response.Error);
     }

@@ -117,4 +117,52 @@ theorem selected_test_projects_never_fetch_non_test_libraries {Proj : Type}
     isTest p = true := by
   exact (List.mem_filter.mp hMem).2
 
+/-- Exact state-machine model of `DebouncedTrigger` in `src/editors/vscode/src/test-queue.ts` (#693). -/
+structure DebounceState where
+  timerArmed : Bool
+  waitersPending : Bool
+  runsFired : Nat
+  deriving DecidableEq, Repr
+
+/-- `schedule`: arms (or replaces) the single timer and opens the settle gate. -/
+def debounceSchedule (s : DebounceState) : DebounceState :=
+  { s with timerArmed := true, waitersPending := true }
+
+/-- `k` consecutive `schedule` calls in a burst before the timer fires. -/
+def debounceScheduleN : Nat → DebounceState → DebounceState
+  | 0, s => s
+  | k + 1, s => debounceSchedule (debounceScheduleN k s)
+
+/-- `cancel` (also called at the start of `discover()` and teardown): disarms the timer
+    and settles waiters without firing a sweep. -/
+def debounceCancel (s : DebounceState) : DebounceState :=
+  { s with timerArmed := false, waitersPending := false }
+
+/-- Timer expiry: fires exactly once if armed, then settles waiters. -/
+def debounceFire (s : DebounceState) : DebounceState :=
+  if s.timerArmed then
+    { timerArmed := false, waitersPending := false, runsFired := s.runsFired + 1 }
+  else
+    s
+
+/-- Theorem 7: A non-empty burst of `k + 1` schedules coalesces into exactly one run on fire. -/
+theorem debounce_burst_fires_once (k : Nat) (s : DebounceState) :
+    let after := debounceFire (debounceScheduleN (k + 1) s)
+    after.runsFired = s.runsFired + 1 ∧ after.timerArmed = false ∧ after.waitersPending = false := by
+  have hRuns : ∀ n, (debounceScheduleN n s).runsFired = s.runsFired := by
+    intro n
+    induction n with
+    | zero => rfl
+    | succ m ih => simpa [debounceScheduleN, debounceSchedule] using ih
+  simp [debounceFire, debounceScheduleN, debounceSchedule, hRuns]
+
+/-- Theorem 8: `cancel` (teardown or explicit `discover()`) settles waiters immediately and
+    prevents any later timer expiry from firing a phantom sweep. -/
+theorem debounce_cancel_prevents_phantom_sweep (s : DebounceState) :
+    let cancelled := debounceCancel s
+    cancelled.timerArmed = false ∧
+    cancelled.waitersPending = false ∧
+    (debounceFire cancelled).runsFired = s.runsFired := by
+  simp [debounceCancel, debounceFire]
+
 end SharpLsp.TestDiscoveryBackoff

@@ -28,8 +28,13 @@ struct Session {
     inputs: super::monitor::InputMonitor,
     /// Internal input events share the serialized LSP request queue.
     inbound: Option<crossbeam_channel::Sender<Message>>,
+    /// Weak protocol control used when a rescan proves compiler inputs changed (#694).
+    cancellation: Option<lspkit_server::CancellationHandle>,
     /// Semantic engines receive live analyzer configuration changes.
     engines: Vec<Arc<SidecarManager>>,
+    /// One turnstile per engine: its policy pushes pass one at a time, so the
+    /// last to send reads the latest policy. [DIAG-CONFIG] (#723)
+    pushes: Vec<Arc<tokio::sync::Mutex<()>>>,
     /// Last explicitly requested compiler workspace, independent of editor root.
     workspace: Option<String>,
     /// Token for async loads started by the current workspace selection.
@@ -61,7 +66,13 @@ pub fn initialize(
     let session = Session {
         inputs: super::monitor::InputMonitor::default(),
         inbound: None,
+        cancellation: None,
         engines: sidecars.into_iter().flatten().map(Arc::clone).collect(),
+        pushes: sidecars
+            .into_iter()
+            .flatten()
+            .map(|_| Arc::default())
+            .collect(),
         workspace: None,
         workspace_generation: 0,
         store: PullStore::new_cancellable(analyzer),
@@ -158,13 +169,21 @@ pub fn connect_inputs(
     cancellation: lspkit_server::CancellationHandle,
 ) -> Result<()> {
     with_session(|session| {
-        session.inputs.connect(cancellation);
+        session.cancellation = Some(cancellation);
         if let Some(target) = &session.workspace {
             session.inputs.replace(target, &session.runtime, &inbound)?;
         }
         session.inbound = Some(inbound);
         Ok(())
     })
+}
+
+/// Supersede every in-flight diagnostic and semantic request once a rescan
+/// confirms a compiler's inputs changed on disk (#694).
+pub(super) fn supersede_all() {
+    if let Ok(Some(cancellation)) = with_session(|session| Ok(session.cancellation.clone())) {
+        cancellation.supersede_all();
+    }
 }
 
 /// The foreground dispatch queue, once the connection has created it.
@@ -177,25 +196,46 @@ pub fn workspace() -> Result<Option<String>> {
     with_session(|session| Ok(session.workspace.clone()))
 }
 
-/// Replace validated policy and refresh affected reports.
+/// Replace validated policy and refresh affected reports. Each compiler is sent
+/// the policy on its own: one busy loading a solution never holds the session
+/// every pull needs, the caller, or the other compiler. [DIAG-CONFIG] (#723)
 pub fn configure(config: &DiagnosticsConfig) -> Result<()> {
-    with_session(|session| {
+    let (pushes, runtime) = with_session(|session| {
         session.store.invalidate();
         session.config = config.clone();
-        session.runtime.block_on(async {
-            for engine in &session.engines {
-                crate::workspace_open::configure_diagnostics(
-                    engine,
-                    config.analyzers_enabled,
-                    config.auto_restore_on_open,
-                )
-                .await?;
-            }
-            Ok::<(), anyhow::Error>(())
-        })?;
-        Ok(())
+        let pushes: Vec<_> = session
+            .engines
+            .iter()
+            .cloned()
+            .zip(session.pushes.iter().cloned())
+            .collect();
+        Ok((pushes, session.runtime.clone()))
     })?;
+    for (engine, turn) in pushes {
+        drop(runtime.spawn(push_policy(engine, turn)));
+    }
     invalidate()
+}
+
+/// Send `engine` the live policy once its previous push is done, then refresh
+/// the reports it analyzes under it.
+async fn push_policy(engine: Arc<SidecarManager>, turn: Arc<tokio::sync::Mutex<()>>) {
+    let _turn = turn.lock().await;
+    let pushed = match configuration() {
+        Ok(config) => {
+            crate::workspace_open::configure_diagnostics(
+                &engine,
+                config.analyzers_enabled,
+                config.auto_restore_on_open,
+            )
+            .await
+        }
+        Err(error) => Err(error),
+    };
+    match pushed {
+        Ok(()) => refresh_after(PullStore::invalidate),
+        Err(error) => warn!(sidecar = %engine.name(), %error, "Diagnostic policy not applied"),
+    }
 }
 
 /// A compiler `WorkspaceChanged` refreshes future snapshots without superseding
@@ -444,3 +484,7 @@ mod written_tests;
 #[cfg(test)]
 #[path = "load_completion_tests.rs"]
 mod load_completion_tests;
+
+#[cfg(test)]
+#[path = "configure_tests.rs"]
+mod configure_tests;

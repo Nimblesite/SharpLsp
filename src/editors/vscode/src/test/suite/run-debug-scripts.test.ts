@@ -38,6 +38,7 @@ import {
   pollUntilResult,
   removeDirRecursive,
   requireWorkspaceRoot,
+  mustHave,
 } from './test-helpers';
 import { DEBUG_SESSION_MS, DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { dotnet, sdkMajor } from './dotnet-project-kit';
@@ -151,7 +152,7 @@ async function expectScriptRun(
   const nth = index + 1;
   const tasks = await probe.tasks.waitForDotnetTasks(nth);
   assert.strictEqual(tasks.length, nth, `${why}: run ${nth} is dotnet task ${nth}`);
-  const task = tasks[index]!;
+  const task = mustHave(tasks[index], 'tasks[index]');
   assertRunArgs(task, expected, why);
   assertSamePath(task.args[task.args.length - 1] ?? '', activePath(), `${why}: target is focused`);
   await probe.sessions.assertNoSession(`${why}: a script run is a task, never a debug session`);
@@ -324,7 +325,7 @@ suite('Run and debug: script targets [DEBUG-FEATURES-LAUNCH-SCRIPT]', () => {
     assert.ok(!explicit.rejected, `an explicit target runs: ${explicit.message}`);
     const mixedTasks = await probe.tasks.waitForDotnetTasks(2);
     assert.strictEqual(mixedTasks.length, 2, 'the second run is a second observable task');
-    const mixed = mixedTasks[1]!;
+    const mixed = mustHave(mixedTasks[1], 'mixedTasks[1]');
     const flag = mixed.args.indexOf('--file');
     assert.notStrictEqual(flag, -1, "the run must pass '--file'; positional runs the project"); // B43
     assertSamePath(mixed.args[flag + 1] ?? '', neighbourScript, "'--file' takes the abs path"); // B43
@@ -364,7 +365,7 @@ suite('Run and debug: script targets [DEBUG-FEATURES-LAUNCH-SCRIPT]', () => {
     assert.ok(!outcome.rejected, `debugging must succeed: ${outcome.message}`);
     const sessions = await probe.sessions.waitForSessions(1);
     assert.strictEqual(sessions.length, 1, 'exactly one SharpLsp debug session starts'); // B44
-    const session = sessions[0]!;
+    const session = mustHave(sessions[0], 'sessions[0]');
     assert.strictEqual(session.type, DEBUG_TYPE_ID, 'the session uses the SharpLsp debug type');
     assert.strictEqual(session.configuration.type, DEBUG_TYPE_ID, 'the config type matches it');
     assert.strictEqual(session.configuration.request, 'launch', 'launched, never attached');

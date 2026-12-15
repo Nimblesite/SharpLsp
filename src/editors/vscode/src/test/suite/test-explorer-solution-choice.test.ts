@@ -27,7 +27,6 @@ import {
   activateTestExplorer,
   clearTestTree,
   collectLeafIds,
-  DISCOVERY_SETTLE_MS,
   pollForIds,
   teardownFixtureSolution,
 } from './test-explorer-kit';
@@ -219,7 +218,7 @@ suite('Test Explorer follows the solution the loader chooses [SE-SOLUTION]', () 
     stubs.queuePick(undefined);
     await activation(memory, true).pickAndLoad();
     assert.strictEqual(stubs.log.quickPickItems.length, 3, 'the dismissed picker was shown');
-    await new Promise((resolve) => setTimeout(resolve, DISCOVERY_SETTLE_MS));
+    await api.testController.whenIdle();
     assert.strictEqual(memory.get(REMEMBERED), fsharp.sln, 'a dismissal forgets nothing');
     await assertShows(fsharp, csharp, 'a dismissed pick keeps the loaded solution');
   });

@@ -1,9 +1,5 @@
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -182,9 +178,9 @@ public sealed class HeadlessOverrideGenerationTests : IDisposable
         Assert.Equal(1, CountOccurrences(circle, "Changed"));
 
         // The members it has not overridden are still generated.
-        Assert.Contains("override string Name", circle);
-        Assert.Contains("override int this[int index]", circle);
-        Assert.Contains("protected override void Reset()", circle);
+        Assert.Contains("override string Name", circle, StringComparison.Ordinal);
+        Assert.Contains("override int this[int index]", circle, StringComparison.Ordinal);
+        Assert.Contains("protected override void Reset()", circle, StringComparison.Ordinal);
 
         Assert.Empty(RefactoringProject.ParseErrors(generated));
     }
@@ -201,18 +197,22 @@ public sealed class HeadlessOverrideGenerationTests : IDisposable
         var generated = await ApplyOverrideActionAsync(manager);
 
         // Every abstract member of the base must now have an override.
-        Assert.Contains("public override int Compute(int seed)", generated);
-        Assert.Contains("public override int Total", generated);
-        Assert.Contains("public override string Name", generated);
-        Assert.Contains("public override int this[int index]", generated);
-        Assert.Contains("public override event EventHandler", generated);
+        Assert.Contains(
+            "public override int Compute(int seed)",
+            generated,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("public override int Total", generated, StringComparison.Ordinal);
+        Assert.Contains("public override string Name", generated, StringComparison.Ordinal);
+        Assert.Contains("public override int this[int index]", generated, StringComparison.Ordinal);
+        Assert.Contains("public override event EventHandler", generated, StringComparison.Ordinal);
         // Accessibility is carried across rather than widened to public.
-        Assert.Contains("protected override void Reset()", generated);
-        Assert.DoesNotContain("public override void Reset()", generated);
+        Assert.Contains("protected override void Reset()", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("public override void Reset()", generated, StringComparison.Ordinal);
 
         // Bodies throw rather than returning a default, so an unimplemented
         // override fails loudly at runtime instead of silently returning 0.
-        Assert.Contains("throw new NotImplementedException()", generated);
+        Assert.Contains("throw new NotImplementedException()", generated, StringComparison.Ordinal);
 
         // The whole file must still parse. A generator that emits malformed
         // members is the exact failure this suite exists to catch.
@@ -227,15 +227,15 @@ public sealed class HeadlessOverrideGenerationTests : IDisposable
 
         // `T?` on an unconstrained parameter is only legal on the override when
         // the constraint is restated; C# spells that `where T : default`.
-        Assert.Contains("Pick<T>", generated);
-        Assert.Contains("where T : default", generated);
+        Assert.Contains("Pick<T>", generated, StringComparison.Ordinal);
+        Assert.Contains("where T : default", generated, StringComparison.Ordinal);
 
         // A `class`-constrained parameter restates `where TRef : class` instead.
-        Assert.Contains("PickReference<TRef>", generated);
-        Assert.Contains("where TRef : class", generated);
+        Assert.Contains("PickReference<TRef>", generated, StringComparison.Ordinal);
+        Assert.Contains("where TRef : class", generated, StringComparison.Ordinal);
 
         // Nullability nested inside an array still counts as nullable usage.
-        Assert.Contains("PickArray<T>", generated);
+        Assert.Contains("PickArray<T>", generated, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -262,7 +262,7 @@ public sealed class HeadlessOverrideGenerationTests : IDisposable
         var rest = square[start..];
         var next = rest.IndexOf("public override", 1, StringComparison.Ordinal);
         var declaration = next < 0 ? rest : rest[..next];
-        Assert.Contains("where T : default", declaration);
+        Assert.Contains("where T : default", declaration, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -283,8 +283,8 @@ public sealed class HeadlessOverrideGenerationTests : IDisposable
         var next = rest.IndexOf("public override", 1, StringComparison.Ordinal);
         var declaration = next < 0 ? rest : rest[..next];
 
-        Assert.Contains("init", declaration);
-        Assert.DoesNotContain("set", declaration);
+        Assert.Contains("init", declaration, StringComparison.Ordinal);
+        Assert.DoesNotContain("set", declaration, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -302,13 +302,21 @@ public sealed class HeadlessOverrideGenerationTests : IDisposable
         var square = generated[
             generated.IndexOf("public class Square", StringComparison.Ordinal)..
         ];
-        Assert.Contains("TakePointer<T>", square);
-        Assert.Contains("TakeCallback<T>", square);
+        Assert.Contains("TakePointer<T>", square, StringComparison.Ordinal);
+        Assert.Contains("TakeCallback<T>", square, StringComparison.Ordinal);
 
         // Neither is nullable usage, so neither may acquire a `where T : default` clause it
         // cannot legally carry — `T` is already `unmanaged`-constrained.
-        Assert.DoesNotContain("where T : default", DeclarationOf(square, "TakePointer<T>"));
-        Assert.DoesNotContain("where T : default", DeclarationOf(square, "TakeCallback<T>"));
+        Assert.DoesNotContain(
+            "where T : default",
+            DeclarationOf(square, "TakePointer<T>"),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(
+            "where T : default",
+            DeclarationOf(square, "TakeCallback<T>"),
+            StringComparison.Ordinal
+        );
 
         Assert.Empty(RefactoringProject.ParseErrors(generated));
     }

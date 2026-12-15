@@ -23,7 +23,7 @@ import * as assert from 'node:assert/strict';
 import { SHUTDOWN_DEADLINE_MS } from '../../dap-shutdown';
 import { isRecord, type DapMessage } from '../../dap-emulate';
 import { DEBUG_SESSION_MS } from './test-timeouts';
-import { eq, pollUntilResult, assertContainsAll } from './test-helpers';
+import { eq, pollUntilResult, assertContainsAll, shown } from './test-helpers';
 import { assertEndedOnce, endsAfterDeadline, withDriver } from './debug-flow-kit';
 import {
   BEHAVIOUR,
@@ -235,7 +235,7 @@ suite('An adapter that answers exceptionInfo without the message', () => {
 
   /** The reply's description, the line the panel heads with. */
   const descriptionOf = (message: DapMessage): string =>
-    isRecord(message.body) ? String(message.body.description ?? '') : '';
+    isRecord(message.body) ? shown(message.body.description ?? '') : '';
 
   /** The session keeps serving requests, and nothing ended it. */
   const assertSessionLives = async (driver: WedgeDriver, why: string): Promise<void> => {

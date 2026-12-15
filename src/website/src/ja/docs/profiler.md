@@ -49,7 +49,7 @@ SharpLsp サイドバーの **Processes** ビューは、マシン上の .NET �
 
 セッションが停止すると、結果が 2 か所に同時に表示されます。
 
-**エディター内。** ホットな行にはそれぞれ、サンプルの割合を示すインラインのヒートバーが表示されます。バーは強度に応じてオレンジから琥珀色になり、概要ルーラーにも各ホットな行が表示されるので、すぐに移動できます。
+**エディター内。** ホットな行にはそれぞれ、サンプルの割合を示すインラインのヒートバーが表示されます。バーは強度に応じて薄い緑から濃い緑になり、概要ルーラーにも各ホットな行が表示されるので、すぐに移動できます。
 
 <figure class="article-figure">
   <img src="/assets/screenshots/profiler/profiler-heatmap.webp" alt="インラインのヒートバーが表示された CheckoutPipeline.cs：ParseCatalog 66.8%、PriceBasket 25.1%、RenderInvoice 7.6%" width="2400" height="1500">
@@ -99,12 +99,13 @@ SharpLsp サイドバーの **Processes** ビューは、マシン上の .NET �
 
 メモリのオートパイロットが、スナップショットの取得と比較を代わりに行います。
 
-- デバッガーが一時停止するたびに（`sharplsp.profiler.autoSnapshotOnPause`、既定で有効）
 - プログラムの実行中、数秒ごとに（`sharplsp.profiler.autoSnapshot`）
+
+デバッガーがプロセスを一時停止している間は .NET のヒープを読めないため、`sharplsp.profiler.autoSnapshotOnPause` は .NET プロセスのスナップショットを取得しません。タイマーを使ってください。
 
 **Take Memory Snapshot**、**Compare Memory Snapshots**、**Force Garbage Collection** を使えば、スナップショットを手動で操作することもできます。
 
-リークの疑いは、増加がどれだけ一貫しているかでランク付けされます。各項目には、バイト数とオブジェクト数での増加量と、連続して増加したスナップショットの回数が表示されます。エディターでは、メモリを割り当てる各型の宣言に紫色のヒートバーが表示され、リークの疑いも同じ行に示されます。ダッシュボードの **Heat map mode** で、エディターの表示をメモリ（紫）と CPU（オレンジ）の間で切り替えられます。
+リークの疑いは、増加がどれだけ一貫しているかでランク付けされます。各項目には、バイト数とオブジェクト数での増加量と、連続して増加したスナップショットの回数が表示されます。エディターでは、メモリを割り当てる各型の宣言にティール色のヒートバーが表示され、リークの疑いも同じ行に示されます（High になると赤）。ダッシュボードの **Heat map mode** で、エディターの表示をメモリ（ティール）と CPU（緑）の間で切り替えられます。
 
 <figure class="article-figure">
   <img src="/assets/screenshots/profiler/profiler-leaks.webp" alt="MB 単位の増加量とオブジェクト数とともに HIGH とランク付けされたリークの疑いと、SessionCache.cs の CustomerSession 宣言に表示されたインラインの HIGH リークマーカー" width="2400" height="1500">
@@ -147,7 +148,7 @@ F# のプログラムにも同じプロファイラーが使え、F# コンパ�
 | `sharplsp.profiler.includeNative` | `false` | 結果にネイティブフレームを含める |
 | `sharplsp.profiler.profileOnLaunch` | `false` | SharpLsp のデバッグセッションの開始時に毎回プロファイリング |
 | `sharplsp.profiler.processRefreshMs` | `2000` | Processes ビューの更新間隔 |
-| `sharplsp.profiler.autoSnapshotOnPause` | `true` | デバッガーが一時停止するたびにスナップショットを取得して比較 |
+| `sharplsp.profiler.autoSnapshotOnPause` | `true` | デバッガーが一時停止するたびにスナップショットを取得して比較（.NET プロセスは対象外で、タイマーを使用） |
 | `sharplsp.profiler.autoSnapshot` | `false` | メモリ追跡中に一定間隔でスナップショットを取得 |
 | `sharplsp.profiler.autoSnapshotInterval` | `30` | 定期スナップショットの間隔（秒） |
 

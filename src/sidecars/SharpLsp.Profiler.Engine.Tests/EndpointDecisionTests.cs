@@ -12,7 +12,7 @@ public sealed class EndpointDecisionTests
     {
         var refusal = Errors.MissingEndpoint(42, false);
         Assert.NotNull(refusal);
-        Assert.Equal(ErrorKind.UnsupportedRuntime, refusal!.ErrorKind);
+        Assert.Equal(ErrorKind.UnsupportedRuntime, refusal.ErrorKind);
         Assert.Contains("42", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("diagnostics endpoint", refusal.Message, StringComparison.Ordinal);
     }

@@ -4,8 +4,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
-#pragma warning disable CA1515 // Public xUnit fixture type
-
 /// <summary>
 /// The one real project shared by every <see cref="SolutionDocumentsTests"/> case,
 /// restored once by the first workspace open and reused by the rest. Sharing it

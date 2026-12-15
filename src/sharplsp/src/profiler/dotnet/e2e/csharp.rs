@@ -27,11 +27,6 @@ const HOT_FUNCTION: &str = "HotLeakApp.Hot.Spin";
 const ENTRY_POINT: &str = "HotLeakApp.Program.Main(";
 /// `LeakCache.Items`: one small object, outside any top-twenty summary.
 const LEAK_LIST: &str = "System.Collections.Generic.List`1[HotLeakApp.LeakedPayload]";
-/// Payloads whose burst a 1 MB capture buffer cannot hold ([PROF-DOTNET-HEAP-CAPTURE]):
-/// 256 MB lost events past about six million objects, about 45 event bytes per
-/// object, and each payload is at least three objects (the record, its 1 KiB
-/// `Data` and its `Label`), so 20 000 payloads is a burst of roughly 2.7 MB.
-const HEAP_BURST_PAYLOADS: i64 = 20_000;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fixture_is_recognised_as_an_attachable_dotnet_process() {
@@ -492,52 +487,6 @@ async fn a_mid_session_snapshot_reports_the_samples_so_far() {
         "two seconds in, the snapshot has samples: {snapshot}"
     );
     service.shutdown().await;
-}
-
-/// A heap the capture buffer cannot hold is refused, naming the dropped events,
-/// and never summarised as a smaller heap: lost edges cut live objects off from
-/// their roots ([PROF-DOTNET-HEAP-CAPTURE]). A 1 MB buffer cannot hold the
-/// burst of a heap that has grown for two seconds.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_snapshot_that_loses_events_fails_instead_of_misreporting_the_heap() {
-    let fixture = Fixture::start(FIXTURE);
-    // The burst must overflow the 1 MB buffer: the fixture never stops growing,
-    // so watch its heap through the service until it holds more payloads than
-    // such a buffer can capture, then ask the engine for exactly that capture.
-    let poll_dir = tempfile::tempdir().expect("tempdir");
-    let service = service(poll_dir.path().to_path_buf());
-    let started = call(
-        &service,
-        methods::MEMORY_START,
-        json!({ "pid": fixture.pid }),
-    )
-    .await;
-    let session = json!({ "memory_session_id": started["memory_session_id"] });
-    memory_count_exceed(&service, &session, FIXTURE_TYPE, HEAP_BURST_PAYLOADS).await;
-    drop(call(&service, methods::MEMORY_STOP, session).await);
-    service.shutdown().await;
-    let dir = tempfile::tempdir().expect("tempdir");
-    let graph = dir.path().join("snapshot.heapgraph.json");
-    let output = std::process::Command::new(engine())
-        .arg("snapshot")
-        .args(["--pid", &fixture.pid.to_string()])
-        .arg("--graph")
-        .arg(&graph)
-        .args(["--buffer-mb", "1"])
-        .output()
-        .expect("run the engine");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let last: Value = serde_json::from_str(stdout.lines().last().unwrap_or_default())
-        .unwrap_or_else(|error| panic!("one protocol line expected ({error}): {stdout}"));
-    assert_eq!(output.status.code(), Some(1), "{stdout}");
-    assert_eq!(last["kind"], "failure", "{last}");
-    assert_eq!(last["error_kind"], "Failed", "{last}");
-    let message = last["message"].as_str().unwrap_or_default();
-    assert!(
-        message.contains("dropped") && message.contains("1 MB capture buffer"),
-        "the failure says why: {message}"
-    );
-    assert!(!graph.exists(), "no partial graph is kept");
 }
 
 /// Objects of a type too small to rank among the largest types still get their

@@ -25,7 +25,7 @@ import {
   reportOutcome,
   type CachedTestResult,
 } from './test-reporting';
-import { DotnetQueue, NewestJob } from './test-queue';
+import { DebouncedTrigger, DotnetQueue, NewestJob } from './test-queue';
 import { TestResultCache } from './test-result-cache';
 import { cancellationSignal } from './dotnet-process';
 import { discoveryTargets, dirOf, filterIdsFor, runCwd, runTarget } from './test-targets';
@@ -65,7 +65,7 @@ export class SharpLspTestController {
   private readonly runProfiles: vscode.TestRunProfile[] = [];
   private readonly results = new TestResultCache();
   private readonly subscriptions: (() => void)[] = [];
-  private debounceHandle: ReturnType<typeof setTimeout> | undefined;
+  private readonly discoveryDebounce = new DebouncedTrigger();
   private disposed = false;
   /** One `dotnet` invocation at a time, discovery and runs alike. */
   private readonly dotnetQueue = new DotnetQueue();
@@ -85,8 +85,14 @@ export class SharpLspTestController {
     return await this.dotnetQueue.enqueue(work);
   }
 
-  /** Resolve once no `dotnet` invocation is outstanding. */
+  /** Cancel any pending debounced discovery sweep without starting it (#693). */
+  public cancelScheduledDiscovery(): void {
+    this.discoveryDebounce.cancel();
+  }
+
+  /** Resolve once no debounced discovery or `dotnet` invocation is outstanding. */
   public async whenIdle(): Promise<void> {
+    await this.discoveryDebounce.whenSettled();
     await this.dotnetQueue.whenIdle();
   }
 
@@ -94,27 +100,22 @@ export class SharpLspTestController {
   public getResult(fullyQualifiedName: string): CachedTestResult | undefined {
     return this.results.get(fullyQualifiedName);
   }
-
   /** All cached results keyed by fully qualified test name. */
   public get cachedResults(): ReadonlyMap<string, CachedTestResult> {
     return this.results.all;
   }
-
   /** Discovered test items (delegates to the underlying TestController). */
   public get items(): vscode.TestItemCollection {
     return this.controller.items;
   }
-
   /** Testing API controller every run is created on ([TEST-RUN-OUTPUT]). */
   public get testing(): vscode.TestController {
     return this.controller;
   }
-
   /** Registered Run, Debug, and Run-with-Coverage profiles. */
   public get profiles(): readonly vscode.TestRunProfile[] {
     return this.runProfiles;
   }
-
   /** The `Run on <tfm>` profiles, in framework order ([NETFX-TEST-PROFILES]). */
   public get frameworkProfiles(): readonly vscode.TestRunProfile[] {
     return this.frameworkRuns.all;
@@ -149,6 +150,7 @@ export class SharpLspTestController {
     this.subscriptions.push(
       state.solutionPath.subscribe(() => {
         clearFailedBuildDiscovery();
+        this.results.clear();
       }),
       onDiscoveryInputs(() => {
         if (testDiscoveryActive.peek()) this.scheduleDiscovery();
@@ -158,8 +160,7 @@ export class SharpLspTestController {
         if (tree !== undefined) this.renderTree(tree);
       }),
       state.buildCompleted.subscribe((revision) => {
-        if (this.debounceHandle !== undefined) clearTimeout(this.debounceHandle);
-        this.debounceHandle = undefined;
+        this.discoveryDebounce.cancel();
         void this.refreshAfterBuild(revision).catch((cause: unknown) => {
           error(`Reactive test discovery after build failed: ${getErrorMessage(cause)}`);
         });
@@ -176,7 +177,7 @@ export class SharpLspTestController {
   public dispose(): void {
     this.disposed = true;
     for (const stop of this.subscriptions) stop();
-    if (this.debounceHandle !== undefined) clearTimeout(this.debounceHandle);
+    this.discoveryDebounce.cancel();
     for (const profile of this.runProfiles) profile.dispose();
     this.frameworkRuns.dispose();
     this.results.dispose();
@@ -191,15 +192,13 @@ export class SharpLspTestController {
 
   /** Debounced trigger for reactive re-discovery on solution change. */
   private scheduleDiscovery(): void {
-    if (this.debounceHandle !== undefined) {
-      clearTimeout(this.debounceHandle);
-    }
-    this.debounceHandle = setTimeout(() => {
-      this.debounceHandle = undefined;
-      void this.discover().catch((cause: unknown) => {
+    this.discoveryDebounce.schedule(DISCOVERY_DEBOUNCE_MS, async () => {
+      try {
+        await this.discover();
+      } catch (cause: unknown) {
         error(`Reactive test discovery failed: ${getErrorMessage(cause)}`);
-      });
-    }, DISCOVERY_DEBOUNCE_MS);
+      }
+    });
   }
 
   /**
@@ -209,6 +208,7 @@ export class SharpLspTestController {
    * [TEST-REACTIVITY] [TEST-REACTIVITY-BUILD] [TEST-MTP-ROUTING]
    */
   public async discover(noBuild = false): Promise<void> {
+    this.discoveryDebounce.cancel();
     const generation = testDiscoveryGeneration.peek() + 1;
     testDiscoveryGeneration.value = generation;
     const targets = discoveryTargets();

@@ -7,6 +7,7 @@ import { candidateDotnetRoots, dotnetExecutable } from '../../dotnet-roots.js';
 import { installedSdkVersions, parseSdkVersion } from '../../global-json.js';
 import { directoryOf, fileNameOf, joinPath, resolvePath } from '../../paths.js';
 import { SETTLE_MS } from './test-timeouts.js';
+import { mustHave } from './test-helpers';
 
 // Implements [DIST-RUNTIME-ACQUIRE]. Copy real installations, never empty SDK directories.
 
@@ -60,7 +61,7 @@ function newerThan(left: string, right: string): boolean {
   const a = order(left);
   const b = order(right);
   const at = a.findIndex((value, index) => value !== b[index]);
-  if (at >= 0) return a[at]! > (b[at] ?? -1);
+  if (at >= 0) return mustHave(a[at], 'a[at]') > (b[at] ?? -1);
   return isRelease(left) && !isRelease(right);
 }
 
@@ -411,7 +412,7 @@ export function selectRuntimeVersion(root: string, version: string): void {
   const source = joinPath(root, 'runtime-source');
   fs.renameSync(parent, source);
   fs.mkdirSync(parent);
-  cloneInto(source, versions[0]!, joinPath(parent, version));
+  cloneInto(source, mustHave(versions[0], 'versions[0]'), joinPath(parent, version));
 }
 
 export function assertSidecarsRun(host: string, cwd: string): void {

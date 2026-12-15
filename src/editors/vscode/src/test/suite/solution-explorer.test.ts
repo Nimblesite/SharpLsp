@@ -12,6 +12,7 @@ import {
   pollSymbols,
   assertContainsAll,
   openCSharpOutline,
+  mustHave,
 } from './test-helpers';
 import { toSolutionSelections } from '../../solution';
 import {
@@ -451,7 +452,7 @@ EndGlobal`,
 
     // Wait for tree to show the solution node.
     const treeNodes = await pollUntilResult(
-      async () => api.explorerProvider!.getChildren() ?? [],
+      async () => mustHave(api.explorerProvider, 'api.explorerProvider').getChildren() ?? [],
       (nodes) => nodes.length > 0,
       10_000,
     );
@@ -481,8 +482,6 @@ EndGlobal`,
     childNamed(iface, 'Add', vscode.SymbolKind.Method);
 
     await vscode.commands.executeCommand('sharplsp.refreshExplorer');
-
-    api.explorerProvider.getChildren; // keep reference
   });
 
   test('LSP parses multiple classes in the same file', async function () {

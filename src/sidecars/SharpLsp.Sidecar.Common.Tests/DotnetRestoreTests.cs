@@ -2,8 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Xml.Linq;
 
-#pragma warning disable RS1035 // Real-process and environment use is the point of these tests
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>

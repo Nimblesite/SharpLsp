@@ -2,7 +2,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { pollUntilResult, assertContainsNone } from './test-helpers';
+import { pollUntilResult, assertContainsNone, labelOf } from './test-helpers';
 import { DOTNET_CLI_MS, LSP_RESPONSE_MS } from './test-timeouts';
 import { loadSolutionInServer } from './real-repo-helpers';
 import { diagnosticCode } from './document-anchors';
@@ -75,14 +75,14 @@ export async function completionList(
         undefined,
         resolveCount,
       )) ?? new vscode.CompletionList(),
-    (list) => list.items.some((item) => item.label.toString() === requiredLabel),
+    (list) => list.items.some((item) => labelOf(item) === requiredLabel),
     DOTNET_CLI_MS,
     1_000,
   );
 }
 
 export function itemNamed(list: vscode.CompletionList, label: string): vscode.CompletionItem {
-  const item = list.items.find((candidate) => candidate.label.toString() === label);
+  const item = list.items.find((candidate) => labelOf(candidate) === label);
   assert.ok(item, `completion list must contain ${label}`);
   return item;
 }

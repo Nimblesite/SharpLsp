@@ -24,7 +24,7 @@ import * as fs from 'node:fs';
 import { joinPath } from './paths';
 import type { TestOutcome } from './test-run-output.js';
 import { withoutAdapterUniqueId } from './test-names.js';
-import { TypedXmlParser } from './xml-parse.js';
+import { TypedXmlParser, xmlReferenceDecoder } from './xml-parse.js';
 
 /** A run-level message VSTest recorded, outside any individual test. */
 export interface TrxRunInfo {
@@ -126,8 +126,8 @@ const trxParser = new TypedXmlParser<TrxDocument>({
   parseAttributeValue: false,
   // Text stays text: a test that writes `42` wrote a line, not a number.
   parseTagValue: false,
-  // VSTest writes every CR as `&#xD;`, and only this decodes character references.
-  htmlEntities: true,
+  // VSTest writes every CR as `&#xD;`: character references must decode.
+  entityDecoder: xmlReferenceDecoder,
   isArray: (tagName, jPath) => REPEATED.has(tagName) || jPath === WRITTEN_LINE,
 });
 

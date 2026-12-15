@@ -44,7 +44,7 @@ To tell them apart, run **SharpLsp: Force Garbage Collection**, a full blocking 
 
 ### Managed or native?
 
-The **Processes** view shows each process's resident memory: everything the operating system has given it. The memory dashboard shows the managed heap: the objects the garbage collector tracks. If resident memory climbs while the heap stays flat, the leak is in native memory, such as a native library, a `Marshal.AllocHGlobal` buffer that is never freed, or an [unmanaged resource](https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/unmanaged) whose owner is never disposed. Heap snapshots can't see native memory. Visual Studio's [Memory Usage tool](https://learn.microsoft.com/en-us/visualstudio/profiling/memory-usage) can snapshot native heaps on Windows. The rest of this guide finds and fixes managed leaks.
+The **Processes** view shows each process's physical memory: what the operating system charges to it. The memory dashboard shows the managed heap: the objects the garbage collector tracks. If physical memory climbs while the heap stays flat, the leak is in native memory, such as a native library, a `Marshal.AllocHGlobal` buffer that is never freed, or an [unmanaged resource](https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/unmanaged) whose owner is never disposed. Heap snapshots can't see native memory. Visual Studio's [Memory Usage tool](https://learn.microsoft.com/en-us/visualstudio/profiling/memory-usage) can snapshot native heaps on Windows. The rest of this guide finds and fixes managed leaks.
 
 ## Before you start
 
@@ -88,7 +88,7 @@ Each snapshot is compared with the one before it. A type whose memory grows beco
 | Two growths in a row, or one growth over 10 MiB | Medium |
 | Three growths in a row | High |
 
-A snapshot where the type doesn't grow resets its streak, so normal churn rarely reaches High. Each suspect shows its growth in bytes and objects. Click a suspect to open its allocation site. In the editor, the leaking type's declaration gets a purple heat bar and a leak marker. When the first suspect reaches High, SharpLsp offers **Show Reference Graph** in a notification.
+A snapshot where the type doesn't grow resets its streak, so normal churn rarely reaches High. Each suspect shows its growth in bytes and objects. Click a suspect to open its allocation site. In the editor, the leaking type's declaration gets a heat bar and a leak marker, red once the suspect is High. When the first suspect reaches High, SharpLsp offers **Show Reference Graph** in a notification.
 
 Within a few snapshots, Storefront's `CustomerSession` is High, along with everything it holds: its byte arrays, orders and product lists.
 

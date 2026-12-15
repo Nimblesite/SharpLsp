@@ -43,6 +43,7 @@ import {
   comparablePath,
   comparableText,
   removeDirRecursive,
+  shown,
 } from './test-helpers';
 import { DEBUG_SESSION_MS, DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { installUiStubs, type UiStubs } from './ui-stubs';
@@ -176,8 +177,8 @@ function assertResolutionOutcome(
 async function assertPreLaunchTask(project: ConsoleProject): Promise<void> {
   const task: unknown = (await resolveFor(project.dir))?.preLaunchTask;
   assert.notStrictEqual(task, FOREIGN_TASK, `'${FOREIGN_TASK}' is the C# extension's task type`);
-  const own = task === undefined || !String(task).startsWith('dotnet: ');
-  assert.ok(own, `preLaunchTask must be a SharpLsp task; got ${String(task)}`);
+  const own = task === undefined || !shown(task).startsWith('dotnet: ');
+  assert.ok(own, `preLaunchTask must be a SharpLsp task; got ${shown(task)}`);
 }
 
 /**

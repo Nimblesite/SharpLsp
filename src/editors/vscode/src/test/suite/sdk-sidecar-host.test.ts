@@ -23,6 +23,7 @@ import {
   stubSdkWorkspace,
 } from './sdk-host-kit.js';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts.js';
+import { mustHave } from './test-helpers';
 
 // #297: an older workspace SDK must never evict the runtime both sidecars require.
 // Implements [DIST-RUNTIME-ACQUIRE], exercising the actual acquisition entry point.
@@ -61,7 +62,7 @@ suite('SDK pin preserves the sidecar host', () => {
     scratch = fs.mkdtempSync(joinPath(os.tmpdir(), 'slsp-sdk-host-'));
     oldHost = await linkSdkMajor(storedOld, joinPath(scratch, 'old'), 9);
     modernHost = await linkSdkMajor(storedModern, joinPath(scratch, 'modern'), 10);
-    pinnedVersion = installedSdkVersions(oldHost)[0]!;
+    pinnedVersion = mustHave(installedSdkVersions(oldHost)[0], 'installedSdkVersions(oldHost)[0]');
     fs.writeFileSync(
       joinPath(scratch, 'global.json'),
       JSON.stringify({

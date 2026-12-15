@@ -28,7 +28,7 @@ import {
 import * as state from '../../state.js';
 import { type ExplorerNode } from '../../tree-nodes.js';
 import { recordProgress } from './progress-kit';
-import { EXTENSION_ID, pollUntilResult, removeDirRecursive } from './test-helpers';
+import { EXTENSION_ID, pollUntilResult, removeDirRecursive, mustHave } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
 
@@ -454,7 +454,7 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
       );
       const liveRoots = (api.explorerProvider.getChildren() as ExplorerNode[] | undefined) ?? [];
       const slnRoot = liveRoots[0];
-      assert.strictEqual(nodeLabel(slnRoot!), 'FreshMixed.slnx');
+      assert.strictEqual(nodeLabel(mustHave(slnRoot, 'slnRoot')), 'FreshMixed.slnx');
       assert.strictEqual(slnRoot?.children.length, 2, 'both LiveFs and LiveCs rendered');
       for (const projNode of slnRoot?.children ?? []) {
         assert.strictEqual(iconIdOf(projNode), 'project', `${nodeLabel(projNode)} settled`);

@@ -156,7 +156,6 @@ export default tseslint.config(
     // Test files — relaxed
     files: ['src/test/**/*.ts'],
     rules: {
-      '@typescript-eslint/no-non-null-assertion': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',
       '@typescript-eslint/no-unsafe-call': 'off',
@@ -170,13 +169,17 @@ export default tseslint.config(
       '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
       '@typescript-eslint/no-unused-vars': UNUSED_VARS,
       '@typescript-eslint/require-await': 'off',
-      '@typescript-eslint/dot-notation': 'off',
-      '@typescript-eslint/use-unknown-in-catch-callback-variable': 'off',
+      // A test may read a private member or an index signature by name; anything
+      // else is written with a dot.
+      '@typescript-eslint/dot-notation': [
+        'error',
+        {
+          allowPrivateClassPropertyAccess: true,
+          allowProtectedClassPropertyAccess: true,
+          allowIndexSignaturePropertyAccess: true,
+        },
+      ],
       '@typescript-eslint/no-unnecessary-condition': 'off',
-      '@typescript-eslint/no-base-to-string': 'off',
-      '@typescript-eslint/unbound-method': 'off',
-      'no-unused-expressions': 'off',
-      '@typescript-eslint/no-unused-expressions': 'off',
     },
   },
   {

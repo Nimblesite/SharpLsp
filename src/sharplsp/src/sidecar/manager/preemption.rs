@@ -4,8 +4,10 @@
 //! other document request preempts the lenses queued or in flight on its
 //! compiler before it waits its own turn: the user waits on it, or, for a
 //! forwarded edit, the host's main loop does. The lens reads as cancelled, and
-//! its handler asks the client for it again. Diagnostic pulls reach the compiler
-//! as `workspace/diagnostics`, so they never preempt a lens.
+//! its handler asks the client for it again. Open-document diagnostic pulls
+//! (`workspace/diagnostics`) also preempt in-flight lenses so post-edit red
+//! squiggles never stall behind a re-requested lens (#692), while background
+//! project scans (`workspace/diagnostics/project`) wait their turn.
 //!
 //! The warm-up of an opened workspace is speculative, so it yields further:
 //! every request preempts it except the host's own polling and the walk itself.
@@ -63,7 +65,7 @@ const PREEMPTS_DIAGNOSTICS: &[&str] = &[
 
 /// Requests the host sends on its own schedule: they never preempt a warm-up,
 /// which would otherwise never finish.
-const POLLING: &[&str] = &["workspace/diagnostics/documents"];
+const POLLING: &[&str] = &["workspace/diagnostics/documents", "ping"];
 
 /// Whether `method` preempts the background request `background`.
 pub(super) fn preempts(method: &str, background: &str) -> bool {
@@ -75,7 +77,8 @@ pub(super) fn preempts(method: &str, background: &str) -> bool {
     } else if DIAGNOSTICS.contains(&background) {
         PREEMPTS_DIAGNOSTICS.contains(&method)
     } else {
-        method.starts_with("textDocument/") && !BACKGROUND.contains(&method)
+        method == "workspace/diagnostics"
+            || (method.starts_with("textDocument/") && !BACKGROUND.contains(&method))
     }
 }
 

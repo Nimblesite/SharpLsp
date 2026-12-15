@@ -104,7 +104,7 @@ fn find_variable_declarator_name<'a>(node: Node<'a>, source: &[u8]) -> Option<(S
 fn node_to_symbol(node: Node<'_>, source: &[u8]) -> Option<DocumentSymbol> {
     let kind = match node.kind() {
         "class_declaration" | "record_declaration" | "anon_type_defn" => SymbolKind::CLASS,
-        "struct_declaration" | "record_type_defn" => SymbolKind::STRUCT,
+        "struct_declaration" | "union_declaration" | "record_type_defn" => SymbolKind::STRUCT,
         "interface_declaration" | "interface_type_defn" => SymbolKind::INTERFACE,
         "enum_declaration" | "enum_type_defn" | "union_type_defn" => SymbolKind::ENUM,
         "method_declaration" => SymbolKind::METHOD,
@@ -278,8 +278,9 @@ pub fn linked_editing_ranges(
 
 /// The comment node kinds of both grammars: C# has one, F# tells a line comment
 /// from a block comment and its content.
-const COMMENT_KINDS: [&str; 4] = [
+const COMMENT_KINDS: [&str; 5] = [
     "comment",
+    "documentation_comment",
     "line_comment",
     "block_comment",
     "block_comment_content",
@@ -293,11 +294,12 @@ const COMMENT_KINDS: [&str; 4] = [
 /// interpolated text are leaves of their own and are answered here. F# literals are
 /// whole-string nodes with no such navigation. The holes of an interpolated string
 /// (`interpolation`, `format_string_eval`) hold code and are not here.
-const STRING_KINDS: [&str; 12] = [
+const STRING_KINDS: [&str; 13] = [
     // C#
     "string_literal",
     "verbatim_string_literal",
     "raw_string_literal",
+    "raw_string_content",
     "interpolated_string_expression",
     "interpolated_string_text",
     "string_content",
@@ -341,7 +343,13 @@ pub fn has_no_symbol_at_position(tree: &Tree, position: Position) -> bool {
 /// string or character literal, allowing the caller to answer navigation with
 /// nothing before dispatching to the sidecar.
 pub fn is_string_at_position(tree: &Tree, position: Position) -> bool {
-    node_under_cursor(tree, position).is_some_and(|node| STRING_KINDS.contains(&node.kind()))
+    node_under_cursor(tree, position).is_some_and(|node| {
+        STRING_KINDS.contains(&node.kind())
+            || (matches!(node.kind(), "string_literal_content" | "escape_sequence")
+                && node
+                    .parent()
+                    .is_some_and(|parent| parent.kind() == "verbatim_string_literal"))
+    })
 }
 
 // ── Helpers ───────────────────────────────────────────────────────

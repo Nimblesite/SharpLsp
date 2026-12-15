@@ -20,6 +20,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { ok } from '../../result.js';
+import { DebouncedTrigger } from '../../test-queue.js';
 import {
   delay,
   isRecord,
@@ -240,5 +241,53 @@ suite('utils — shared pure shapes', () => {
     assert.equal(isRecord(null), false, 'null');
     assert.equal(isRecord([1, 2]), false, 'array');
     assert.equal(isRecord('text'), false, 'string');
+  });
+
+  test('DebouncedTrigger coalesces bursts, settles chained runs, and cancels without firing (#693)', async () => {
+    const trigger = new DebouncedTrigger();
+    const events: string[] = [];
+
+    // 1. Idle trigger settles immediately.
+    await trigger.whenSettled();
+    assert.equal(events.length, 0, 'nothing ran before any schedule');
+
+    // 2. Burst coalesces into one invocation and whenSettled waits until the async run completes.
+    trigger.schedule(25, async () => {
+      events.push('first-dropped');
+      await delay(5);
+    });
+    trigger.schedule(25, async () => {
+      events.push('burst-start');
+      await delay(30);
+      events.push('burst-end');
+    });
+    await trigger.whenSettled();
+    assert.deepEqual(events, ['burst-start', 'burst-end'], 'burst ran once and settled at end');
+
+    // 3. Re-scheduling while an earlier run is in flight chains cleanly so whenSettled waits for both.
+    trigger.schedule(10, async () => {
+      events.push('run1-start');
+      trigger.schedule(10, async () => {
+        events.push('run2');
+        await delay(5);
+      });
+      await delay(25);
+      events.push('run1-end');
+    });
+    await trigger.whenSettled();
+    assert.ok(events.includes('run1-end') && events.includes('run2'), `chained: ${events.join()}`);
+
+    // 4. Cancel clears a pending timer immediately without running it and wakes whenSettled.
+    let firedAfterCancel = false;
+    trigger.schedule(500, async () => {
+      firedAfterCancel = true;
+      await delay(1);
+    });
+    const started = Date.now();
+    trigger.cancel();
+    await trigger.whenSettled();
+    assert.ok(Date.now() - started < 200, 'cancel wakes waiters immediately');
+    await delay(30);
+    assert.equal(firedAfterCancel, false, 'cancelled timer never fires');
   });
 });

@@ -2,8 +2,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 
 // CA1515: xunit requires public test classes. RS1035: these tests deliberately touch the real
 // filesystem — the repo mandates testing against real files, not mocks.
-#pragma warning disable CA1515
-#pragma warning disable RS1035
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 

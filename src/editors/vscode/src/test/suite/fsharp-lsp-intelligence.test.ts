@@ -5,7 +5,7 @@ import type {
   CompletionList as LspCompletionList,
   Range as LspRange,
 } from 'vscode-languageclient/node';
-import { pollUntilResult, pollProvider, assertContainsAll } from './test-helpers';
+import { pollUntilResult, pollProvider, assertContainsAll, labelOf } from './test-helpers';
 import { closeEditorsBetweenTests, inlayHintLabel } from './lsp-suite-kit';
 import { openFSharpFixture, positionOf } from './fsharp-helpers';
 import { assertFixtureCompletion, openFSharpAt, pollCompletion } from './fsharp-lsp-kit';
@@ -123,7 +123,7 @@ async function verifyModuleCompletion(this: Mocha.Context): Promise<void> {
 async function verifyCompletionKind(this: Mocha.Context): Promise<void> {
   const usage = await openFSharpAt(this, 'Usage.fs', 'alice.Name', 'alice.'.length);
   const list = await pollCompletion(usage.uri, usage.position, completionHasName);
-  const name = list.items.find((item) => item.label.toString() === 'Name');
+  const name = list.items.find((item) => labelOf(item) === 'Name');
   assert.ok(name, 'Name completion item must be present');
   assert.strictEqual(
     name.kind,
@@ -202,7 +202,7 @@ async function acceptCompletion(doc: vscode.TextDocument, item: LspCompletionIte
 }
 
 function completionHasName(list: vscode.CompletionList): boolean {
-  return list.items.some((item) => item.label.toString() === 'Name');
+  return list.items.some((item) => labelOf(item) === 'Name');
 }
 
 async function verifySignatureHelp(this: Mocha.Context): Promise<void> {

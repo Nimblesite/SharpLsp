@@ -1,8 +1,6 @@
 using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.CSharp.Razor;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

@@ -26,7 +26,7 @@ let private lint file source parsed checkedFile config ct =
         { OptionalLintParameters.Default with
             Configuration = config; CancellationToken = Some ct
             ReportLinterProgress = Some(function
-                | ProjectProgress.Failed(_, error) -> failure <- Some(error.GetType().FullName)
+                | ProjectProgress.Failed(_, error) -> failure <- Some(error.GetType().Name)
                 | _ -> ()) }
     let information = { Source = source; Ast = parsed; TypeCheckResults = Some checkedFile; ProjectCheckResults = None }
     match lintParsedFile parameters information file, failure with
@@ -56,7 +56,7 @@ let main args =
             let config = if args.Length > 1 then ConfigurationParam.FromFile args[1] else ConfigurationParam.Default
             check args[0] (File.ReadAllText args[0]) config timeout.Token
             |> fun work -> Async.RunSynchronously(work, cancellationToken = timeout.Token)
-        with error -> Error(error.GetType().FullName)
+        with error -> Error(error.GetType().Name)
     let reply = match result with
                 | Ok findings -> { Success = true; Failure = ""; Findings = findings }
                 | Error reason -> { Success = false; Failure = reason; Findings = [||] }

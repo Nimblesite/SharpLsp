@@ -82,7 +82,11 @@ passes:
    side of it (`The following Tests are available:Test run for …`). Every banner on a line
    counts, wherever it starts. One that does not open its line counts only when its
    `(<FrameworkName>)` closes it, so a test name carrying the words is never a banner. The
-   framework is the rightmost group naming one, never simply the last parenthesis.
+   framework is the rightmost group naming one, never simply the last parenthesis. Names
+   glue the same way (`    A.Tests.One    B.Tests.Two` on one line), so a line the listing
+   itself opens — with the name indent, the header or a banner — is read as the pieces each
+   pass wrote: split at every header and name indent, a framework-closed banner cut off the
+   end. Build chatter is never taken apart.
 2. `dotnet vstest <assembly…> --ListFullyQualifiedTests --ListTestsTargetPath:<file>` —
    writes `TestCase.FullyQualifiedName` verbatim, one per line, to a file. The FILE is the
    source of truth: a non-zero exit with a populated file still counts.

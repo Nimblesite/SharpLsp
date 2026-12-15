@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using SharpLsp.Sidecar.Common.Ipc;
 
-#pragma warning disable RS1035 // Console capture is intentional: READY and FATAL are the host-visible contract
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>

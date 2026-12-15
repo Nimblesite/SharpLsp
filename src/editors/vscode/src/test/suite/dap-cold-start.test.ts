@@ -16,7 +16,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { DapMessage } from '../../dap-emulate';
 import { AdapterWire } from '../../dap-wire';
-import { assertContainsAll, eq, pollUntilResult } from './test-helpers';
+import { assertContainsAll, eq, pollUntilResult, shown } from './test-helpers';
 import { COMMAND_MS } from './test-timeouts';
 import { withDriver } from './debug-flow-kit';
 import {
@@ -85,7 +85,7 @@ suite('An adapter whose launched runtime misses its startup wait', () => {
     withDriver(start, BEHAVIOUR.coldStartAlways, async (driver) => {
       const done = await configure(driver, 'launch');
       eq(done.success, false, 'a second refusal is the truth and the client sees it');
-      assertContainsAll(String(done.message ?? ''), ['0x80004005'], 'the adapter refusal');
+      assertContainsAll(shown(done.message ?? ''), ['0x80004005'], 'the adapter refusal');
       eq(done.message, STARTUP_REFUSAL, 'the refusal is forwarded verbatim');
       await settle();
       eq(perProcess(driver).length, 2, 'one retry only: no respawn loop');

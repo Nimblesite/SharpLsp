@@ -60,6 +60,12 @@ let tryFind (builds: CSharpBuilds) (reference: ResolvedReference) =
     | true, build -> Some build
     | _ -> None
 
+/// Release cached Roslyn compilations and emitted metadata images on memory trim;
+/// the next check lazily re-emits any build it needs (#713).
+let internal clearEmitted (builds: CSharpBuilds) =
+    for build in builds.Values do
+        lock build.Gate (fun () -> build.Emitted <- None)
+
 let private lastWrite (path: string) =
     if File.Exists path then File.GetLastWriteTimeUtc path else DateTime.MinValue
 

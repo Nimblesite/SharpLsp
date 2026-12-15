@@ -17,7 +17,7 @@ import { DapRecorder, dap, type StopRecord } from './debug-dap-kit';
 import { DEBUG_SESSION_MS, LSP_RESPONSE_MS } from './test-timeouts';
 import type { DebugFixture } from './debug-fixture-programs';
 import { assertSteppedThread, waitForFocusOn } from './debug-thread-kit';
-import { comparablePath, pollUntilResult } from './test-helpers';
+import { comparablePath, pollUntilResult, mustHave } from './test-helpers';
 
 /** F10. */
 export const CMD_STEP_OVER = 'workbench.action.debug.stepOver';
@@ -141,7 +141,7 @@ export function frameNamesUntil(
 export async function topFrame(session: vscode.DebugSession, threadId: number): Promise<Frame> {
   const frames = await stackFrames(session, threadId, 1);
   assert.ok(frames.length > 0, '`stackTrace` must report at least the frame the debuggee is in');
-  return frames[0]!;
+  return mustHave(frames[0], 'frames[0]');
 }
 
 /** The scopes of `frameId` — `Locals` and whatever else the adapter exposes. */
@@ -275,7 +275,7 @@ export async function stepAndStop(
   // a breakpoint immediately after the step, or an exception - and then the
   // last entry is a stop this gesture did not cause. Index `baseline` is the
   // first stop after the gesture on every machine, fast or slow.
-  return stops[baseline]!;
+  return mustHave(stops[baseline], 'stops[baseline]');
 }
 
 /** Step, then read the frame the debuggee came to rest in. One call, one step. */

@@ -11,7 +11,7 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import type { DapRecorder } from './debug-dap-kit';
-import { pollUntilResult } from './test-helpers';
+import { pollUntilResult, mustHave } from './test-helpers';
 import { DEBUG_SESSION_MS, SETTLE_MS } from './test-timeouts';
 
 /** Wait until VS Code's own stack-item focus catches up with the adapter. */
@@ -84,7 +84,7 @@ export function assertSteppedThread(
     sentBefore + 1,
     `the gesture must send exactly one '${request}' request; it sent ${String(sent.length - sentBefore)}`,
   );
-  const stepped = sent[sent.length - 1]!.args['threadId'];
+  const stepped = mustHave(sent[sent.length - 1], 'sent[sent.length - 1]').args['threadId'];
   assert.strictEqual(
     Number(stepped),
     threadId,

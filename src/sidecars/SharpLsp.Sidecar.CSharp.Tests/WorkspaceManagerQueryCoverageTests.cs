@@ -2,11 +2,6 @@ using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -25,11 +20,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// result is not an error, so a regression that flips a query to failure
 /// surfaces immediately.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<WorkspaceManagerQueryFixture>
 {
     private readonly WorkspaceManagerQueryFixture _fixture;
@@ -81,7 +71,7 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
         // `Add` starts at character 23.
         var hover = AssertOk(await Manager.GetHoverAsync(SourcePath, 12, 24));
         Assert.NotNull(hover);
-        Assert.Contains("Add", hover!.Contents);
+        Assert.Contains("Add", hover.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -219,7 +209,8 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
         // The exact plain-words reason, per the spec. [REFACTOR-NEVER-SILENT]
         Assert.Contains(
             "the code action is no longer available",
-            result.Match(_ => string.Empty, err => err)
+            result.Match(_ => string.Empty, err => err),
+            StringComparison.Ordinal
         );
     }
 
@@ -250,7 +241,10 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
         );
         Assert.All(document.Edits, edit => Assert.Equal("Renamed", edit.NewText));
         var rewritten = ApplyEdits(WorkspaceManagerQueryFixture.Source, document.Edits);
-        Assert.Equal(WorkspaceManagerQueryFixture.Source.Replace("Add", "Renamed"), rewritten);
+        Assert.Equal(
+            WorkspaceManagerQueryFixture.Source.Replace("Add", "Renamed", StringComparison.Ordinal),
+            rewritten
+        );
         Assert.Equal(5, rewritten.Split("Renamed").Length - 1);
     }
 
@@ -294,8 +288,8 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
         // Line 12: `Add` declaration at char 23.
         var item = AssertOk(await Manager.PrepareCallHierarchyAsync(SourcePath, 12, 24));
         Assert.NotNull(item);
-        Assert.Equal("Add", item!.Name);
-        Assert.Contains("Source.cs", item.FilePath);
+        Assert.Equal("Add", item.Name);
+        Assert.Contains("Source.cs", item.FilePath, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -323,7 +317,7 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
         // type name starts at char 20.
         var item = AssertOk(await Manager.PrepareTypeHierarchyAsync(SourcePath, 17, 21));
         Assert.NotNull(item);
-        Assert.Equal("AdvancedCalculator", item!.Name);
+        Assert.Equal("AdvancedCalculator", item.Name);
     }
 
     [Fact]
@@ -366,11 +360,6 @@ public sealed class WorkspaceManagerQueryCoverageTests : IClassFixture<Workspace
 /// the loaded manager across every fact in
 /// <see cref="WorkspaceManagerQueryCoverageTests"/>.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit fixture lifecycle runs without a synchronization context"
-)]
 public sealed class WorkspaceManagerQueryFixture : IAsyncLifetime, IDisposable
 {
     // 0-based line map for Source (used by the test coordinates above):
@@ -457,7 +446,7 @@ public sealed class WorkspaceManagerQueryFixture : IAsyncLifetime, IDisposable
 
     public async Task InitializeAsync()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
 
         const string csproj = """
             <Project Sdk="Microsoft.NET.Sdk">

@@ -10,6 +10,7 @@ open System
 open System.Collections.Concurrent
 open System.Collections.Generic
 open System.IO
+open System.Threading
 open System.Xml
 open Serilog
 open SharpLsp.Sidecar.Common
@@ -42,15 +43,26 @@ let private documentationOf (xmlPath: string) : IReadOnlyDictionary<string, stri
 
     documentation
 
-/// Each documentation file's members, read once, on the first hover that needs
-/// one: a hover on each overload of a `System.String` method would otherwise
-/// stream the 7.6 MB `System.Runtime.xml` again.
-let private files = ConcurrentDictionary<string, Lazy<IReadOnlyDictionary<string, string>>>()
+[<NoComparison; NoEquality>]
+type private Cache =
+    { Files: ConcurrentDictionary<string, Lazy<IReadOnlyDictionary<string, string>>>
+      Indexes: ConcurrentDictionary<string, Lazy<IReadOnlyDictionary<string, string>>> }
+
+let private createCache () =
+    { Files = ConcurrentDictionary<string, Lazy<IReadOnlyDictionary<string, string>>>()
+      Indexes = ConcurrentDictionary<string, Lazy<IReadOnlyDictionary<string, string>>>() }
+
+/// Each documentation file's members and reference-pack indexes, read once, on the
+/// first hover that needs one: a hover on each overload of a `System.String` method
+/// would otherwise stream the 7.6 MB `System.Runtime.xml` again.
+let private shared = createCache ()
+let private scoped = AsyncLocal<Cache option>()
+let private current () = scoped.Value |> Option.defaultValue shared
 
 /// The `<member>` XML of `memberId` in the documentation file `xmlPath`.
 let private memberIn (memberId: string) (xmlPath: string) =
     if File.Exists xmlPath then
-        let documentation = files.GetOrAdd(NativePaths.IdentityOf xmlPath, fun _ -> lazy documentationOf xmlPath)
+        let documentation = (current ()).Files.GetOrAdd(NativePaths.IdentityOf xmlPath, fun _ -> lazy documentationOf xmlPath)
 
         match documentation.Value.TryGetValue memberId with
         | true, xml -> Some xml
@@ -110,12 +122,9 @@ let private indexOf (directory: string) : IReadOnlyDictionary<string, string> =
 
     index
 
-/// Each reference pack's index, built once, on the first hover that needs it.
-let private indexes = ConcurrentDictionary<string, Lazy<IReadOnlyDictionary<string, string>>>()
-
 /// The `<member>` XML of `memberId` among the documentation files of `directory`.
 let private memberInPack (memberId: string) (directory: string) =
-    let index = indexes.GetOrAdd(NativePaths.IdentityOf directory, fun _ -> lazy indexOf directory)
+    let index = (current ()).Indexes.GetOrAdd(NativePaths.IdentityOf directory, fun _ -> lazy indexOf directory)
 
     match index.Value.TryGetValue memberId with
     | true, file -> memberIn memberId file
@@ -129,3 +138,21 @@ let tryMember (assembly: string) (memberId: string) : string option =
     with ex ->
         Log.Debug(ex, "[F# Hover] documentation unreadable for {Assembly}", assembly)
         None
+
+/// Drop parsed XML documentation caches on memory trim or workspace replacement (#713).
+let internal clear () =
+    let cache = current ()
+    cache.Files.Clear()
+    cache.Indexes.Clear()
+
+/// Number of cached XML documentation files and pack indexes (diagnostics/tests).
+let cachedCount () =
+    let cache = current ()
+    cache.Files.Count + cache.Indexes.Count
+
+/// Isolate this async flow's XML documentation cache from concurrent tests.
+let isolate () =
+    let previous = scoped.Value
+    scoped.Value <- Some(createCache ())
+    { new IDisposable with
+        member _.Dispose() = scoped.Value <- previous }

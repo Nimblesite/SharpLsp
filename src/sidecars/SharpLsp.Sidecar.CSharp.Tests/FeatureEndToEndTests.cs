@@ -1,9 +1,5 @@
 using MessagePack;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -99,7 +95,7 @@ public sealed class FeatureEndToEndTests(CSharpSidecarFixture fixture)
             "textDocument/prepareCallHierarchy",
             fixture.PosPayload(9, 15)
         );
-        Assert.Contains("Add", item.Name);
+        Assert.Contains("Add", item.Name, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -129,7 +125,7 @@ public sealed class FeatureEndToEndTests(CSharpSidecarFixture fixture)
             "textDocument/prepareTypeHierarchy",
             fixture.PosPayload(3, 13)
         );
-        Assert.Contains("Calculator", item.Name);
+        Assert.Contains("Calculator", item.Name, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -140,7 +136,7 @@ public sealed class FeatureEndToEndTests(CSharpSidecarFixture fixture)
             fixture.PosPayload(22, 13)
         );
         Assert.NotEmpty(items);
-        Assert.Contains(items, i => i.Name.Contains("IGreeter"));
+        Assert.Contains(items, i => i.Name.Contains("IGreeter", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -151,7 +147,7 @@ public sealed class FeatureEndToEndTests(CSharpSidecarFixture fixture)
             fixture.PosPayload(17, 17)
         );
         Assert.NotEmpty(items);
-        Assert.Contains(items, i => i.Name.Contains("SimpleGreeter"));
+        Assert.Contains(items, i => i.Name.Contains("SimpleGreeter", StringComparison.Ordinal));
     }
 
     [Fact]

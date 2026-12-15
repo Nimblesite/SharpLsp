@@ -81,7 +81,7 @@ SharpLsp は `| CheckedOut _ -> failwith "todo"` を追加します。生成さ�
 
 ## 一括修正とルール強制
 
-一括修正に対応した F#・C# のクイックフィックスでは **Fix all: &lt;title&gt;…**（`sharplsp.fixAll`）も提示され、メンバー／型、ドキュメント、プロジェクト、またはソリューション全体へ一括適用でき、必要に応じて `.editorconfig` と `Directory.Build.props` への強制書き込みも行えます。保存時に `source.fixAll.sharplsp` を実行することもできます。対応ルールと範囲は[一括修正とルール強制](/ja/docs/fix-all/)を参照してください。
+一括修正に対応した F#・C# のクイックフィックスでは **Fix all: &lt;title&gt;…**（`sharplsp.fixAll`）も提示され、ドキュメント、プロジェクト、またはソリューション全体へ一括適用でき、必要に応じて `.editorconfig` と `Directory.Build.props` への強制書き込みも行えます。保存時に `source.fixAll.sharplsp` を実行することもできます。対応ルールと範囲は[一括修正とルール強制](/ja/docs/fix-all/)を参照してください。
 
 ## アクションの適用
 

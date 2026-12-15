@@ -37,19 +37,13 @@ internal static class MetadataNavigator
             return null;
         }
 
-        var name = symbol.MetadataName;
-        var position = MetadataDecompiler.FindDeclaration(
-            filePath,
-            name,
-            BuildSearchPattern(symbol, name)
-        );
-
+        var name = DecompiledDeclaration.Find(File.ReadAllText(filePath), symbol);
         return new LocationResult(
             FilePath: filePath,
-            Line: position.Line,
-            Character: position.Character,
-            EndLine: position.Line,
-            EndCharacter: position.Character + name.Length,
+            Line: name.Start.Line,
+            Character: name.Start.Character,
+            EndLine: name.End.Line,
+            EndCharacter: name.End.Character,
             Symbol: null
         );
     }
@@ -125,21 +119,5 @@ internal static class MetadataNavigator
         return string.IsNullOrEmpty(ns) || containingType.ContainingNamespace!.IsGlobalNamespace
             ? metadataName
             : $"{ns}.{metadataName}";
-    }
-
-    /// <summary>Build a search pattern based on the symbol kind.</summary>
-    private static string? BuildSearchPattern(ISymbol symbol, string name)
-    {
-        var plainName = name.Split('`')[0];
-        return symbol switch
-        {
-            IMethodSymbol { MethodKind: MethodKind.Constructor } => $"{plainName}(",
-            IMethodSymbol => $" {plainName}(",
-            IPropertySymbol => $" {plainName} ",
-            IFieldSymbol => $" {plainName}",
-            IEventSymbol => $" {plainName}",
-            INamedTypeSymbol => $" {plainName}",
-            _ => null,
-        };
     }
 }

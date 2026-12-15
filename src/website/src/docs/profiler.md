@@ -48,7 +48,7 @@ Click **Profile CPU** on a row, or run **SharpLsp: Start Profiling** (<kbd>Ctrl+
 
 When the session stops, the results arrive in two places at once.
 
-**In the editor.** Every hot line gets an inline heat bar with its share of samples. Bars run orange to amber by intensity, and the overview ruler marks each hot line so you can jump to it.
+**In the editor.** Every hot line gets an inline heat bar with its share of samples. Bars run from light to deep green by intensity, and the overview ruler marks each hot line so you can jump to it.
 
 <figure class="article-figure">
   <img src="/assets/screenshots/profiler/profiler-heatmap.webp" alt="CheckoutPipeline.cs with inline heat bars: ParseCatalog 66.8 percent, PriceBasket 25.1 percent, RenderInvoice 7.6 percent" width="2400" height="1500">
@@ -98,12 +98,13 @@ Click **Track Memory** on a row, or run **SharpLsp: Start Memory Tracking**. The
 
 The memory autopilot takes and compares snapshots for you:
 
-- every time the debugger pauses (`sharplsp.profiler.autoSnapshotOnPause`, on by default);
 - every few seconds while the program runs (`sharplsp.profiler.autoSnapshot`).
+
+A .NET heap can't be read while the debugger holds the process paused, so `sharplsp.profiler.autoSnapshotOnPause` does not snapshot .NET processes; use the timer.
 
 You can also drive snapshots by hand with **Take Memory Snapshot**, **Compare Memory Snapshots** and **Force Garbage Collection**.
 
-Suspects are ranked by how consistently they grow. Each one shows its growth in bytes and objects and the number of consecutive snapshots it grew across. In the editor, each allocating type gets a purple heat bar on its declaration, and a suspected leak is flagged on the same line. **Heat map mode** on the dashboard switches the editor between memory (purple) and CPU (orange).
+Suspects are ranked by how consistently they grow. Each one shows its growth in bytes and objects and the number of consecutive snapshots it grew across. In the editor, each allocating type gets a teal heat bar on its declaration, and a suspected leak is flagged on the same line, in red once it is High. **Heat map mode** on the dashboard switches the editor between memory (teal) and CPU (green).
 
 <figure class="article-figure">
   <img src="/assets/screenshots/profiler/profiler-leaks.webp" alt="Suspected leaks ranked HIGH with growth in megabytes and object counts, and an inline HIGH leak marker on the CustomerSession declaration in SessionCache.cs" width="2400" height="1500">
@@ -146,7 +147,7 @@ F# programs get the same profiler, and it reads the code the F# compiler emits. 
 | `sharplsp.profiler.includeNative` | `false` | Include native frames in results |
 | `sharplsp.profiler.profileOnLaunch` | `false` | Profile every SharpLsp debug session as it starts |
 | `sharplsp.profiler.processRefreshMs` | `2000` | Processes view refresh interval |
-| `sharplsp.profiler.autoSnapshotOnPause` | `true` | Snapshot and compare whenever the debugger pauses |
+| `sharplsp.profiler.autoSnapshotOnPause` | `true` | Snapshot and compare whenever the debugger pauses (not .NET processes, which use the timer) |
 | `sharplsp.profiler.autoSnapshot` | `false` | Snapshot on a timer while memory tracking runs |
 | `sharplsp.profiler.autoSnapshotInterval` | `30` | Seconds between timed snapshots |
 

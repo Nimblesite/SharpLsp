@@ -54,6 +54,7 @@ import {
   MIB,
   uiSnapshot,
 } from './profiler-fsharp-soak-kit';
+import { mustHave } from './test-helpers';
 
 /** `lspProfiler/memory/start`, exactly as [PROF-MEMORY-START] shapes it. */
 interface MemoryStart {
@@ -150,7 +151,12 @@ suite('F# soak — FsOrderLedger: the leak-confidence ladder over one long sessi
     assert.equal(count(first, 'handlers'), 1_000, 'the handlers accumulate');
     const low = await compareMemory(wire);
     assertConfidence(low.leaks, SHAPES.order.type, 'Low', ['Ledger.fs']);
-    assertConfidence(low.leaks, handlerSite(baseline).typeName!, 'Low', ['Bus.fs']);
+    assertConfidence(
+      low.leaks,
+      mustHave(handlerSite(baseline).typeName, 'handlerSite(baseline).typeName'),
+      'Low',
+      ['Bus.fs'],
+    );
     const lowSnap = await uiSnapshot(baseline);
     assert.ok(lowSnap.currentMemory > baseline.currentMemory, 'the heap grew');
     assertAnchored(lowSnap, SHAPES.order, 1_000);

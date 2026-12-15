@@ -2,10 +2,6 @@ using System.Diagnostics;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath / Process banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -16,11 +12,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// <c>GetUsedAssemblyReferences</c> classifies the package as unused. Error
 /// branches (no solution loaded, project not loaded) are covered too.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class WorkspaceManagerPackagesCoverageTests
     : IClassFixture<WorkspaceManagerPackagesFixture>
 {
@@ -123,11 +114,6 @@ public sealed class WorkspaceManagerPackagesCoverageTests
 /// assembly resolves, then loads it once through
 /// <see cref="WorkspaceManager.OpenAsync"/>.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit fixture lifecycle runs without a synchronization context"
-)]
 public sealed class WorkspaceManagerPackagesFixture : IAsyncLifetime, IDisposable
 {
     private const string Csproj = """
@@ -169,7 +155,7 @@ public sealed class WorkspaceManagerPackagesFixture : IAsyncLifetime, IDisposabl
 
     public async Task InitializeAsync()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         CsprojPath = NativePaths.Join(_root, "PkgDemo.csproj");
         await File.WriteAllTextAsync(CsprojPath, Csproj).ConfigureAwait(false);
         await File.WriteAllTextAsync(NativePaths.Join(_root, "Greeter.cs"), Source)
@@ -192,7 +178,7 @@ public sealed class WorkspaceManagerPackagesFixture : IAsyncLifetime, IDisposabl
             RedirectStandardError = true,
         };
         using var process = new Process { StartInfo = psi };
-        process.Start();
+        _ = process.Start();
         process.WaitForExit();
         Assert.True(process.ExitCode == 0, "dotnet restore must succeed");
     }

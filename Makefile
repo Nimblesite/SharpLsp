@@ -368,7 +368,7 @@ ifneq ($(VSIX_ARTIFACT),)
 	@echo "==> Staging required VSIX binaries from $(VSIX_ARTIFACT)..."
 	@test -f "$(VSIX_ARTIFACT)" || { echo "ERROR: missing same-run VSIX artifact" >&2; exit 1; }
 	@set -eu; stage=$$(mktemp -d); trap 'rm -rf "$$stage"' EXIT; \
-		unzip -q "$(abspath $(VSIX_ARTIFACT))" -d "$$stage"; \
+		node src/build/packaging/unzip.mjs extract "$(abspath $(VSIX_ARTIFACT))" "$$stage"; \
 		cmp "$$stage/extension/package.json" $(VSCODE_DIR)/package.json; \
 		cmp "$$stage/extension/shipwright.json" $(VSCODE_DIR)/shipwright.json; \
 		rm -rf $(VSCODE_DIR)/bin; \
@@ -840,7 +840,8 @@ _test-tooling: $(if $(TOOLING_TESTS_PREBUILT),,_build-lint-source-tests)
 	node --test src/build/vsix/chunk-once.test.mjs
 	@echo "==> Running repo tooling tests..."
 	node --test src/build/netcoredbg/custody.test.mjs src/build/make/reinstall-loop.test.mjs src/build/make/vsix-rebuild.test.mjs src/build/vsix/rebuild-contract.test.mjs src/build/vsix/debug-cleanup.test.mjs src/build/audit/dotnet-vulnerable.test.mjs \
-		src/build/rider/gradle.test.mjs src/build/vsix/resolve-symlink-stubs.test.mjs src/build/make/vsix-profiles.test.mjs
+		src/build/rider/gradle.test.mjs src/build/vsix/resolve-symlink-stubs.test.mjs src/build/make/vsix-profiles.test.mjs \
+		src/build/packaging/unzip.test.mjs
 	node --test src/build/fsharp-lint-source/source-build.test.mjs src/build/fsharp-lint-source/source-artifact.test.mjs
 
 # Release regressions: pinning tests run against a PUBLISHED release's own

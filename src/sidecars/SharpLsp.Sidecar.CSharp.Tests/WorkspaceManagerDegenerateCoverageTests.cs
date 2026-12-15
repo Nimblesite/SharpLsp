@@ -1,11 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -25,7 +20,7 @@ public sealed class WorkspaceManagerDegenerateCoverageTests : IDisposable
 
     public WorkspaceManagerDegenerateCoverageTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         File.WriteAllText(
             NativePaths.Join(_root, "Degen.csproj"),
             """
@@ -83,7 +78,11 @@ public sealed class WorkspaceManagerDegenerateCoverageTests : IDisposable
         var result = await manager.ResolveCodeActionAsync(1);
 
         Assert.True(result.IsError);
-        Assert.Contains("No solution loaded", result.Match(_ => string.Empty, err => err));
+        Assert.Contains(
+            "No solution loaded",
+            result.Match(_ => string.Empty, err => err),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -140,7 +139,7 @@ public sealed class WorkspaceManagerDegenerateCoverageTests : IDisposable
     {
         using var manager = await OpenAsync();
 
-        await Assert
+        _ = await Assert
             .ThrowsAnyAsync<OperationCanceledException>(() =>
                 manager.PullDiagnosticsAsync(new CancellationToken(canceled: true))
             )
@@ -151,7 +150,7 @@ public sealed class WorkspaceManagerDegenerateCoverageTests : IDisposable
     public async Task Open_on_directory_without_a_project_succeeds_lazily()
     {
         var emptyDir = NativePaths.Join(_root, "empty");
-        Directory.CreateDirectory(emptyDir);
+        _ = Directory.CreateDirectory(emptyDir);
         using var manager = new WorkspaceManager();
 
         var result = await manager.OpenAsync(emptyDir);
@@ -166,13 +165,13 @@ public sealed class WorkspaceManagerDegenerateCoverageTests : IDisposable
 
         // Both edits arrive before load: one targets a real document (replayed),
         // the other a path no document matches (dropped during replay).
-        await manager
+        _ = await manager
             .UpdateDocumentTextAsync(
                 _sourcePath,
                 "namespace D;\npublic class C { public int N; }\n"
             )
             .ConfigureAwait(true);
-        await manager
+        _ = await manager
             .UpdateDocumentTextAsync(
                 NativePaths.Join(_root, "ghost.cs"),
                 "namespace D; class Ghost {}"

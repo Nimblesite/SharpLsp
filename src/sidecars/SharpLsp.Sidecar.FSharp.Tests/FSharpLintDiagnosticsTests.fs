@@ -87,3 +87,47 @@ type LintFailureDiagnosticsTests(fixture: EngineDiagnosticsFixture) =
         Assert.Empty(quiet)
         do! this.Compiler(None)
     }
+
+    /// Nominal and anonymous record lint rules (recordFieldNames, favourStaticEmptyFields,
+    /// indentation) must run to completion and report real diagnostics without SLSPF0104 (#602).
+    [<Fact>]
+    member this.``record and anonymous record lint rules run cleanly``() = task {
+        let records =
+            "module TestProject.Valid\n"
+            + "type Sample =\n"
+            + "    { badName: int\n"
+            + "      Items: int list }\n"
+            + "let nominal =\n"
+            + "    { badName = 1\n"
+            + "      Items = [] }\n"
+            + "let anon: {| Items: int list |} = {| Items = [] |}\n"
+        let lintConfig =
+            """{"recordFieldNames":{"enabled":true,"config":{"naming":"PascalCase","underscores":"None"}},"favourStaticEmptyFields":{"enabled":true},"indentation":{"enabled":true}}"""
+
+        // Interaction 1 — record definition, nominal record, and anonymous record trigger real rules without SLSPF0104.
+        File.WriteAllText(config, lintConfig)
+        do! this.Change(records)
+        let! found = this.Failure(false)
+        let naming = Assert.Single(found |> Array.filter (fun item -> item.Code = "FL0039"))
+        Assert.Equal(2, naming.StartLine)
+        let emptyFields = found |> Array.filter (fun item -> item.Code = "FL0076")
+        Assert.Equal(2, emptyFields.Length)
+        Assert.Contains(emptyFields, fun item -> item.StartLine = 6)
+        Assert.Contains(emptyFields, fun item -> item.StartLine = 7)
+        do! this.Compiler(None)
+
+        // Interaction 2 — fixing naming and using List.empty clears every lint finding.
+        let fixedRecords =
+            "module TestProject.Valid\n"
+            + "type Sample =\n"
+            + "    { GoodName: int\n"
+            + "      Items: int list }\n"
+            + "let nominal =\n"
+            + "    { GoodName = 1\n"
+            + "      Items = List.empty }\n"
+            + "let anon: {| Items: int list |} = {| Items = List.empty |}\n"
+        do! this.Change(fixedRecords)
+        let! cleared = this.Failure(false)
+        Assert.Empty(cleared)
+        do! this.Compiler(None)
+    }

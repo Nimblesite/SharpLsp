@@ -6,6 +6,7 @@
 
 mod csharp;
 mod fsharp;
+mod heap_buffer;
 #[cfg(unix)]
 mod held;
 #[cfg(unix)]

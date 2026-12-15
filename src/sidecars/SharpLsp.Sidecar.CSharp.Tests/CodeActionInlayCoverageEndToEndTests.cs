@@ -1,9 +1,5 @@
 using MessagePack;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -20,11 +16,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// and always revert to <see cref="CSharpSidecarFixture.MetaProbeSource"/> in a
 /// finally block, so tests remain order-independent within the class.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class CodeActionInlayCoverageEndToEndTests(CSharpSidecarFixture fixture)
     : IClassFixture<CSharpSidecarFixture>
 {
@@ -173,8 +164,8 @@ public sealed class CodeActionInlayCoverageEndToEndTests(CSharpSidecarFixture fi
             // Only the valid `var good` yields a type hint; the error-typed
             // `var bad`, `var fn` and the untyped lambda parameter are skipped.
             var typeHints = hints.Where(h => h.Kind == 1).ToList();
-            Assert.Single(typeHints);
-            Assert.Contains("int", typeHints[0].Label);
+            _ = Assert.Single(typeHints);
+            Assert.Contains("int", typeHints[0].Label, StringComparison.Ordinal);
         });
     }
 
@@ -220,7 +211,7 @@ public sealed class CodeActionInlayCoverageEndToEndTests(CSharpSidecarFixture fi
             );
 
             Assert.NotEmpty(actions);
-            Assert.Contains(actions, a => a.Title.Contains("Generate"));
+            Assert.Contains(actions, a => a.Title.Contains("Generate", StringComparison.Ordinal));
         });
     }
 

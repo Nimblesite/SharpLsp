@@ -6,6 +6,7 @@ module SharpLsp.Sidecar.FSharp.Tests.FSharpOwningProjectTests
 open System
 open System.Diagnostics
 open System.IO
+open System.Threading
 open System.Threading.Tasks
 open MessagePack
 open Xunit
@@ -206,4 +207,39 @@ let ``a superseded owner adoption never joins a real replacement workspace`` () 
             try Directory.Delete(loneDir, true) with _ -> ()
             try Directory.Delete(emptyDir, true) with _ -> ()
             try Directory.Delete(replacement, true) with _ -> ()
+    }
+
+/// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-OWNING]: a failed reload after an empty
+/// workspace load (e.g. a deleted solution) must preserve LastLoadWasEmpty so newly
+/// opened F# files still adopt their owning project.
+[<Fact>]
+let ``a failed reload after an empty selection still lets an opened file adopt its owner`` () =
+    task {
+        let state = FSharpWorkspace.create ()
+        let emptyDir = NativePaths.Temp($"sharplsp-owning-empty-{Guid.NewGuid():N}")
+        let vanished = NativePaths.Temp($"sharplsp-owning-gone-{Guid.NewGuid():N}.slnx")
+        Directory.CreateDirectory emptyDir |> ignore
+        let loneDir, shapes = writeLoneProject ()
+
+        try
+            let! initial = FSharpWorkspaceLoading.loadWorkspaceWithCancellation state emptyDir false CancellationToken.None
+            Assert.True(initial.IsOk, "empty workspace opens cleanly")
+            Assert.True(state.LastLoadWasEmpty, "empty workspace marks LastLoadWasEmpty")
+
+            let! failedWorkspace = FSharpWorkspaceLoading.loadWorkspaceWithCancellation state vanished false CancellationToken.None
+            Assert.True(failedWorkspace.IsError, "reloading a deleted solution fails")
+            let! failedProject = FSharpWorkspaceLoading.loadProject state vanished
+            Assert.True(failedProject.IsError, "loading a deleted project fails")
+            Assert.True(state.LastLoadWasEmpty, "failed reloads never clear LastLoadWasEmpty")
+
+            let! adoption = FSharpOwningProject.adoptOwner state shapes
+            Assert.True(adoption.IsSome, "an out-of-solution file still adopts its owner after a failed reload")
+            do! adoption.Value
+
+            Assert.True(state.IsLoaded, "adoption activates the workspace")
+            Assert.False(state.LastLoadWasEmpty, "adoption clears LastLoadWasEmpty once loaded")
+            Assert.Contains(state.Projects.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
+        finally
+            try Directory.Delete(loneDir, true) with _ -> ()
+            try Directory.Delete(emptyDir, true) with _ -> ()
     }

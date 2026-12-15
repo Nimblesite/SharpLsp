@@ -1,9 +1,5 @@
 using MessagePack;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -15,11 +11,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// <see cref="CSharpSidecarFixture"/> — the documented service and friends
 /// were appended after the original <c>Program</c> class).
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
     : IClassFixture<CSharpSidecarFixture>
 {
@@ -42,14 +33,14 @@ public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
         // DocumentedService<TItem> at L54 carries summary, remarks (see/c/
         // paramref/para/list), typeparam and example tags.
         var h = await HoverAsync(54, 13);
-        Assert.Contains("DocumentedService", h.Contents);
-        Assert.Contains("Richly documented service", h.Contents);
-        Assert.Contains("inline code", h.Contents);
+        Assert.Contains("DocumentedService", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("Richly documented service", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("inline code", h.Contents, StringComparison.Ordinal);
         // <list><item> entries render inline.
-        Assert.Contains("First item", h.Contents);
-        Assert.Contains("TItem", h.Contents);
+        Assert.Contains("First item", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("TItem", h.Contents, StringComparison.Ordinal);
         // The <code> example block becomes a fenced csharp block.
-        Assert.Contains("```csharp", h.Contents);
+        Assert.Contains("```csharp", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -58,49 +49,49 @@ public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
         // Process<TResult> at L63 carries param, typeparam, returns,
         // exception and seealso tags.
         var h = await HoverAsync(63, 52);
-        Assert.Contains("Process", h.Contents);
-        Assert.Contains("**Parameters:**", h.Contents);
-        Assert.Contains("**Returns:**", h.Contents);
-        Assert.Contains("**Exceptions:**", h.Contents);
-        Assert.Contains("seed", h.Contents);
+        Assert.Contains("Process", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("**Parameters:**", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("**Returns:**", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("**Exceptions:**", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("seed", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Hover_on_parameter_resolves_type()
     {
         var h = await HoverAsync(64, 14);
-        Assert.Contains("seed", h.Contents);
+        Assert.Contains("seed", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Hover_on_event_shows_event_signature()
     {
         var h = await HoverAsync(77, 38);
-        Assert.Contains("Completed", h.Contents);
-        Assert.Contains("event", h.Contents);
+        Assert.Contains("Completed", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("event", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Hover_on_field_shows_containing_type()
     {
         var h = await HoverAsync(80, 15);
-        Assert.Contains("FieldCount", h.Contents);
+        Assert.Contains("FieldCount", h.Contents, StringComparison.Ordinal);
         // Members render an "*in* `Type`" line.
-        Assert.Contains("*in*", h.Contents);
+        Assert.Contains("*in*", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Hover_on_extension_method_declaration_shows_signature()
     {
         var h = await HoverAsync(90, 25);
-        Assert.Contains("Shout", h.Contents);
+        Assert.Contains("Shout", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Hover_on_extension_method_call_shows_signature()
     {
         var h = await HoverAsync(124, 27);
-        Assert.Contains("Shout", h.Contents);
+        Assert.Contains("Shout", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -109,7 +100,7 @@ public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
         // OldAdd is declared on the [Obsolete] LegacyCalculator; hovering its
         // call site surfaces the deprecation banner from AppendDeprecation.
         var h = await HoverAsync(127, 25);
-        Assert.Contains("OldAdd", h.Contents);
+        Assert.Contains("OldAdd", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -117,8 +108,8 @@ public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
     {
         // `new LegacyCalculator()` references the obsolete type directly.
         var h = await HoverAsync(126, 25);
-        Assert.Contains("Deprecated", h.Contents);
-        Assert.Contains("Use Calculator instead", h.Contents);
+        Assert.Contains("Deprecated", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("Use Calculator instead", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -126,8 +117,8 @@ public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
     {
         // `42` literal -> BuildTypeHover with the "literal" prefix.
         var h = await HoverAsync(136, 21);
-        Assert.Contains("literal", h.Contents);
-        Assert.Contains("int", h.Contents);
+        Assert.Contains("literal", h.Contents, StringComparison.Ordinal);
+        Assert.Contains("int", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -167,7 +158,7 @@ public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
     {
         // `Length` on a string maps to a framework property.
         var h = await HoverAsync(125, 26);
-        Assert.Contains("Length", h.Contents);
+        Assert.Contains("Length", h.Contents, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -176,7 +167,7 @@ public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
         // Hovering the `var` keyword of `var service = new DocumentedService<int>()`
         // resolves the inferred generic type.
         var h = await HoverAsync(121, 8);
-        Assert.Contains("DocumentedService", h.Contents);
+        Assert.Contains("DocumentedService", h.Contents, StringComparison.Ordinal);
     }
 
     // Implements [HOVER-CSHARP-RENDERING]: a resolved local must show its type,
@@ -203,7 +194,11 @@ public sealed class HoverEndToEndTests(CSharpSidecarFixture fixture)
     )
     {
         var h = await HoverAsync(line, character);
-        Assert.Contains($"```csharp\n{signature}\n```", h.Contents.ReplaceLineEndings("\n"));
+        Assert.Contains(
+            $"```csharp\n{signature}\n```",
+            h.Contents.ReplaceLineEndings("\n"),
+            StringComparison.Ordinal
+        );
         Assert.Equal(line, h.StartLine);
         Assert.Equal(line, h.EndLine);
         Assert.Equal(character, h.StartCharacter);

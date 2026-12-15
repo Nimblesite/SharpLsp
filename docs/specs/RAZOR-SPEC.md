@@ -564,6 +564,39 @@ Blazor front ends often sit over F# domain libraries. A Razor project that refer
 
 F# is not a Razor code language, because the Razor compiler generates only C#. A Razor `@code` block is C#.
 
+## [RAZOR-TEMPLATES] Line-Mapped Template Files
+
+The C# path of a Razor file does not depend on Razor: it is a generated C# document whose `#line`
+directives point back at an `AdditionalFiles` item. Any template language compiled by a source
+generator the same way gets the same C# features, with no language server of its own (GitHub #619).
+
+- **Opt in by extension.** `sharplsp.toml` lists the extensions, with or without the dot, in any
+  case:
+  ```toml
+  [templates]
+  extensions = [".nwui"]
+  ```
+  The host reads the list at startup and on every configuration change
+  ([CONFIG-RESOLUTION-LIVE]). A document with a listed extension is routed to the C# sidecar like a
+  Razor document; it has no tree-sitter grammar, so the host's syntax-only features do not apply.
+- **The contract with the generator.** The template is an `AdditionalFiles` item of the project. The
+  generator emits each fragment of user C# under a `#line` directive that names the template, with
+  the fragment's columns matching the template's, and its own scaffolding under `#line hidden`. The
+  classic form (`#line 12 "Counter.nwui"`, no `#pragma checksum`) and the span form the Razor
+  generator emits are both read.
+- **Features.** Hover, completion, definition, references, rename and diagnostics, live as the
+  template is edited. A result with no mapped location in a template or a source file is dropped,
+  so generated code is never shown.
+- **Not covered.** Markup and the template language's own syntax (folding, symbols, HTML). An editor
+  extension for the language supplies those.
+- **VS Code.** `sharplsp.templates.extensions` adds the extensions to the client's document
+  selector and sends the list to the server in its initialization options
+  (`sharplsp.templates.extensions`), so the setting alone is enough. Another client registers the
+  file type with its own LSP client and sets `sharplsp.toml`.
+
+Tests: `LineMappedAdditionalFileTests` (a real incremental generator over a `.nwui` file) and
+`templates.rs`.
+
 ## [RAZOR-EDITORS] Editors
 
 - **VS Code:**

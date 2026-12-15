@@ -77,11 +77,8 @@ pub(crate) fn start_sidecar(
     }
 }
 
-/// The selection generation an open of `target` must still match when it
-/// finishes: only an open of the selected workspace is superseded by a newer
-/// selection. A folder or single-file open is no selection; gating it would let
-/// any later pick abandon it before its compiler is marked open, leaving that
-/// compiler loading forever. [PERF-PROGRESSIVE-LOAD]
+/// The selection generation an open of `target` must still match when it finishes.
+/// Non-selection opens (folder or single file) are never superseded. [PERF-PROGRESSIVE-LOAD]
 fn selection_generation(target: &str) -> Option<u64> {
     let selected = state::workspace().ok().flatten()?;
     native_paths_equal(&selected, target)
@@ -97,7 +94,6 @@ pub(crate) async fn watch(sidecar: Arc<SidecarManager>) {
 }
 
 /// Open `target`, then configure analyzers and start the diagnostics scan.
-/// Returns whether the workspace opened; a failure is logged and shown.
 async fn open_and_follow_up(
     sidecar: &Arc<SidecarManager>,
     target: &str,
@@ -148,6 +144,8 @@ pub(crate) struct OpenedWorkspace {
     pub(crate) started: Option<SystemTime>,
     /// Project and config files read, by content hash ([DIAG-LSP-REFRESH]).
     pub(crate) read: std::collections::HashMap<String, (PathBuf, u64)>,
+    /// Project and solution files under a folder target at open (#694).
+    pub(crate) folder_projects: Option<std::collections::BTreeMap<String, PathBuf>>,
     /// When the last open completed ([DIAG-RESTORE]).
     pub(crate) settled: Option<SystemTime>,
     /// Workspace-selection generation at which this open completed.
@@ -222,6 +220,7 @@ pub(crate) async fn open_workspace_locked(
 ) -> Result<()> {
     opened.target = Some(target.to_owned());
     opened.started = Some(SystemTime::now());
+    opened.folder_projects = crate::paths::folder_project_files(target);
     let config = crate::pull_diagnostics::state::configuration()?;
     let auto_restore = restore_stale_inputs && config.auto_restore_on_open;
     configure_diagnostics(sidecar, config.analyzers_enabled, auto_restore).await?;
@@ -359,6 +358,8 @@ pub(crate) fn show_message(
 pub(crate) struct SolutionChoice {
     /// The workspace root; `None` in single-file mode, which opens per file.
     root: Option<PathBuf>,
+    /// The solution the editor remembered, opened while configuration names none.
+    selected: Option<PathBuf>,
     /// The path the C# sidecar last opened from configuration.
     target: Option<PathBuf>,
     /// The client connection, where diagnostics publish.
@@ -377,14 +378,10 @@ impl SolutionChoice {
         client: &Sender<Message>,
         shows_failures: bool,
     ) -> Self {
-        let configured = root.map(|root| config.csharp.open_target(root));
-        let target = if configured.as_deref() == root {
-            selected.or(configured)
-        } else {
-            configured
-        };
+        let target = root.map(|root| config.csharp.open_target_or(root, selected.as_deref()));
         Self {
             root: root.map(Path::to_path_buf),
+            selected,
             target,
             client: client.clone(),
             shows_failures,
@@ -484,7 +481,7 @@ impl SolutionChoice {
             .config()
             .map_err(|err| warn!("Configuration not applied: {err:#}"))
             .ok()?;
-        let target = config.csharp.open_target(root);
+        let target = config.csharp.open_target_or(root, self.selected.as_deref());
         let opened = self.target.as_deref().map(Path::to_string_lossy);
         if opened.is_some_and(|opened| native_paths_equal(&opened, &target.to_string_lossy())) {
             return None;

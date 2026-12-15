@@ -64,7 +64,15 @@ function multiRootWorkspace() {
  */
 function writeUserSettings(userDataDir) {
   fs.mkdirSync(path.join(userDataDir, 'User'), { recursive: true });
-  const settings = { 'chat.disableAIFeatures': true };
+  const settings = {
+    'chat.disableAIFeatures': true,
+    // Keep VS Code's file watcher off fixture build and coverage outputs (#693).
+    'files.watcherExclude': {
+      '**/bin/**': true,
+      '**/obj/**': true,
+      '**/.sharplsp-coverage/**': true,
+    },
+  };
   fs.writeFileSync(path.join(userDataDir, 'User', 'settings.json'), JSON.stringify(settings));
 }
 

@@ -147,6 +147,7 @@ let private checkerArguments (factory: MethodInfo) (documentSourceOption: obj) =
     setArgument parameters arguments "projectCacheSize" (box (Some projectCacheSize))
     setArgument parameters arguments "keepAssemblyContents" (box (Some true))
     setArgument parameters arguments "keepAllBackgroundResolutions" (box (Some false))
+    setArgument parameters arguments "enableBackgroundItemKeyStoreAndSemanticClassification" (box (Some true))
     setArgument parameters arguments "documentSource" documentSourceOption
     arguments
 

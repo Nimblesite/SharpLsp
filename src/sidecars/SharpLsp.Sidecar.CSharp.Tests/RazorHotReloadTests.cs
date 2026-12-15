@@ -1,9 +1,5 @@
 using SharpLsp.Sidecar.CSharp.Debugging;
 
-#pragma warning disable CA1515 // Public xUnit fixture type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable RS1035 // The fixture is built and hot-reloaded for real
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

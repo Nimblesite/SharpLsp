@@ -38,14 +38,15 @@ type HierCall =
     { Item: HierItem
       Sites: CallSite list }
 
-/// The call site a symbol use occupies.
-let private siteOf (su: FSharpSymbolUse) : CallSite =
-    let r = su.Range
-
+/// The call site a source range occupies.
+let private siteOfRange (r: range) : CallSite =
     { Line = r.StartLine - 1
       Character = r.StartColumn
       EndLine = r.EndLine - 1
       EndCharacter = r.EndColumn }
+
+/// The call site a symbol use occupies.
+let private siteOf (su: FSharpSymbolUse) : CallSite = siteOfRange su.Range
 
 /// Merge one call into the accumulator, keyed by the item it belongs to.
 ///
@@ -147,12 +148,11 @@ let prepareCall (state: FSharpWorkspace.FSharpWorkspaceState) filePath line char
 /// Extracted so `callerItem`'s `task` is a single bind + single return (FS3511).
 let private resolveCaller
     (checkData: (FSharpParseFileResults * FSharpCheckFileResults * string) option)
-    (su: FSharpSymbolUse)
+    (r: range)
     : HierItem option =
     match checkData with
     | None -> None
     | Some(parseResults, checkResults, source) ->
-        let r = su.Range
         let pos = Position.mkPos r.StartLine r.StartColumn
         match enclosingBinding parseResults.ParseTree pos with
         | None -> None
@@ -168,14 +168,11 @@ let private resolveCaller
                     idRange.StartLine, idRange.EndColumn, lineText, [ ident.idText ])
                 |> Option.bind (fun caller -> itemOfSymbol caller.Symbol)
 
-/// Resolve the caller (enclosing declaration) of a single call-site use.
-let private callerItem (state: FSharpWorkspace.FSharpWorkspaceState) (su: FSharpSymbolUse) ct =
+/// Resolve the caller (enclosing declaration) of a single call-site range.
+let private callerItem (state: FSharpWorkspace.FSharpWorkspaceState) (r: range) ct =
     task {
-        // Bind the range struct to a local before reading FileName to avoid the
-        // FS0052 defensive-copy warning on the by-value struct property.
-        let r = su.Range
         let! checkData = FSharpWorkspace.checkFileWithParseWithCancellation state r.FileName ct
-        return resolveCaller checkData su
+        return resolveCaller checkData r
     }
 
 /// Get incoming calls WITH the range of every call, which is what the wire
@@ -183,19 +180,19 @@ let private callerItem (state: FSharpWorkspace.FSharpWorkspaceState) (su: FSharp
 let incomingCallsWithSites (state: FSharpWorkspace.FSharpWorkspaceState) filePath line character ct =
     task {
         try
-            let! uses = FSharpReferences.getProjectUsages state filePath line character ct
-            let callSites = uses |> Array.filter (fun u -> not u.IsFromDefinition)
+            let! found = FSharpReferences.getReferenceRanges state filePath line character false ct
+            let callSites = found |> Option.map snd |> Option.defaultValue [||]
             let calls = Dictionary<string, HierCall>()
             let order = List<string>()
 
-            for su in callSites do
-                let! caller = callerItem state su ct
+            for siteRange in callSites do
+                let! caller = callerItem state siteRange ct
 
                 match caller with
                 | Some item ->
                     let key = itemKey item
                     if not (calls.ContainsKey key) then order.Add key
-                    addSite calls key item (siteOf su)
+                    addSite calls key item (siteOfRange siteRange)
                 | None -> ()
 
             return [ for key in order -> calls[key] ]

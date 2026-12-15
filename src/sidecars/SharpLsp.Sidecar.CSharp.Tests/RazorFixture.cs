@@ -1,11 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Public xUnit fixture type
-#pragma warning disable RS1035 // Real-process/temp-path use is intentional: the fixture is built for real
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0058 // Directory.CreateDirectory's result is not needed
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -110,7 +105,7 @@ public sealed class RazorFixture : IDisposable
             }
 
             var target = NativePaths.Join(destination, relative);
-            Directory.CreateDirectory(NativePaths.DirectoryOf(target));
+            _ = Directory.CreateDirectory(NativePaths.DirectoryOf(target));
             File.Copy(file, target);
         }
     }

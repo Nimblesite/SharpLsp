@@ -15,6 +15,7 @@ import {
   parseAnnouncedAssemblies,
   parseAnnouncedFrameworks,
   parseTestAssemblies,
+  parseTestList,
 } from '../../test-discovery.js';
 
 const NET10 = '(.NETCoreApp,Version=v10.0)';
@@ -87,5 +88,86 @@ suite('Test Explorer — banners glued by parallel VSTest passes [TEST-DISCOVERY
       'a line it opens is a banner',
     );
     assert.strictEqual(parseAnnouncedFrameworks(bare).size, 0, 'one that names no framework');
+  });
+
+  // Windows CI, PR #718: two passes listing at once printed
+  // `    Cs.….Fails_OnPurpose    Fs.….fails on purpose` on ONE line. Read
+  // whole it was a single test nobody wrote, and a name glued to a theory row
+  // vanished with it.
+  test('every name is listed, whatever another pass glued to either side of it', () => {
+    const banner = (name: string): string => `Test run for ${dll(name)} ${NET10}`;
+    const glued: readonly (readonly [string, readonly string[]])[] = [
+      ['    A.T.One    B.T.Two', ['A.T.One', 'B.T.Two']],
+      ['    A.T.Three    B.T.Theory(a: 1, b: 2)', ['A.T.Three']],
+      ['    B.T.Theory(a: 1)    A.T.Four', ['A.T.Four']],
+      [`    A.T.Five${HEADER}`, ['A.T.Five']],
+      [`${HEADER}    B.T.Six`, ['B.T.Six']],
+      [`${HEADER}${HEADER}    B.T.Six2    A.T.Six3`, ['B.T.Six2', 'A.T.Six3']],
+      [`    A.T.Seven${banner('B')}`, ['A.T.Seven']],
+      [`${banner('A')}    B.T.Eight`, ['B.T.Eight']],
+      [
+        '    Fs.T.adds two numbers with spaces    A.T.Nine',
+        ['Fs.T.adds two numbers with spaces', 'A.T.Nine'],
+      ],
+      ['    A.T.Ten    B.T.Adds_Case(2,2,4)', ['A.T.Ten', 'B.T.Adds_Case(2,2,4)']],
+      [
+        `    A.T.Eleven${banner('B')}${banner('C')}${HEADER}    B.T.Twelve`,
+        ['A.T.Eleven', 'B.T.Twelve'],
+      ],
+      [
+        '    A.T.Thirteen    B.T.Fourteen    C.T.Fifteen\r',
+        ['A.T.Thirteen', 'B.T.Fourteen', 'C.T.Fifteen'],
+      ],
+      ['    A.T.Sixteen    A.T.Sixteen', ['A.T.Sixteen']],
+    ];
+    for (const [line, names] of glued) {
+      assert.deepStrictEqual(parseTestList(line), names, `alone: ${JSON.stringify(line)}`);
+      assert.deepStrictEqual(parseTestList(`${line}\r\n`), names, `CRLF: ${JSON.stringify(line)}`);
+      assert.ok(
+        parseTestList(line).every((name) => !name.includes('    ') && !name.includes(HEADER)),
+        `no name keeps the glue: ${JSON.stringify(line)}`,
+      );
+    }
+    const listing = glued.map(([line]) => line).join('\n');
+    const all = [...new Set(glued.flatMap(([, names]) => names))];
+    assert.deepStrictEqual(parseTestList(listing), all, 'the whole listing, in the order written');
+    assert.strictEqual(parseTestList(listing).length, 20, 'twenty names, none invented or lost');
+    assert.deepStrictEqual(
+      parseAnnouncedAssemblies(listing),
+      ['B', 'A', 'C'].map(dll),
+      'and every banner glued among them is still announced',
+    );
+  });
+
+  test('a name carrying the words keeps them, and chatter is never taken apart into names', () => {
+    const worded = '    Fs.Tests.Test run for widgets';
+    assert.deepStrictEqual(parseTestList(worded), ['Fs.Tests.Test run for widgets'], 'kept whole');
+    assert.deepStrictEqual(
+      parseTestList(`${worded}Test run for ${dll('A')} ${NET10}`),
+      ['Fs.Tests.Test run for widgets'],
+      'only the banner its framework closes is cut off',
+    );
+    assert.deepStrictEqual(
+      parseTestList(`${worded}    B.T.One${HEADER}`),
+      ['Fs.Tests.Test run for widgets', 'B.T.One'],
+      'and a name glued after it is still its own name',
+    );
+    const chatter = [
+      '  -?, -h, --help    Show command line help.',
+      "X.csproj : warning NU1903: Package 'X' has a known vulnerability    Foo.Bar",
+      '[xUnit.net 00:00:00.12]     Discovered.Tests',
+      '       at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj)',
+      `Test run for ${dll('A')} ${NET10}`,
+      HEADER,
+    ];
+    for (const line of chatter) {
+      assert.deepStrictEqual(parseTestList(line), [], `${JSON.stringify(line)} lists nothing`);
+    }
+    assert.deepStrictEqual(parseTestList(chatter.join('\r\n')), [], 'nor do they together');
+    assert.deepStrictEqual(
+      parseTestList([...chatter, '    A.T.One    B.T.Two'].join('\n')),
+      ['A.T.One', 'B.T.Two'],
+      'while the names listed after them are read',
+    );
   });
 });

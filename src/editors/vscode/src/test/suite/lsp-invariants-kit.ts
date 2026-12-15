@@ -22,6 +22,7 @@ import {
   waitForDocumentSymbols,
   waitForFoldingRanges,
   waitForSelectionRanges,
+  labelOf,
 } from './test-helpers';
 
 /** The last position in a document — the end of its final line. */
@@ -417,7 +418,7 @@ export function assertCompletionEditSpans(
 ): void {
   assert.ok(items.length > 0, 'a completion list with no items cannot carry edit semantics');
   for (const item of items) {
-    const label = item.label.toString();
+    const label = labelOf(item);
     const range = item.range instanceof vscode.Range ? item.range : item.range?.replacing;
     assert.ok(range, `'${label}' must carry an explicit textEdit range, not a bare insertText`);
     assert.strictEqual(

@@ -1,7 +1,5 @@
 using System.Xml.Linq;
 
-#pragma warning disable RS1035 // Environment/File IO banned for analyzers — tests read repo fixtures
-
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>

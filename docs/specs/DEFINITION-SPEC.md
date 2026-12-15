@@ -112,12 +112,23 @@ Implementations: [semantic.rs](../../src/sharplsp/src/semantic.rs), [semantic/na
 
 ### Metadata and Decompiled Source Navigation `[DEFINITION-CSHARP-METADATA]`
 
-When a symbol's definition is in metadata (referenced assembly, NuGet package) rather than source:
+When a symbol is declared in metadata (a framework assembly, a NuGet package, a referenced DLL)
+and has no source declaration:
 
-1. **Phase 2 (MVP):** Return `null` — no navigation for metadata symbols.
-2. **Phase 3 (P1):** Use [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) to decompile the containing type, write it to a temporary file, and return a `Location` pointing to the decompiled source. Use the custom `sharplsp/decompileSource` method to serve decompiled content on demand.
+1. `MetadataNavigator` finds the reference that declares the symbol and the symbol's outermost
+   containing type.
+2. The shared `MetadataDecompiler` decompiles that type with
+   [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) into a `.cs` file under the temp
+   directory's `sharplsp-decompiled`, from the implementation assembly
+   ([DEFINITION-METADATA-IMPLEMENTATION]). The file is an ordinary one the editor opens; there is
+   no custom request. A type already decompiled from the same assembly build is reused.
+3. The answer is a `Location` on the symbol's own declaration in that file
+   ([DEFINITION-METADATA-DECLARATION]).
 
-Implementation: [DefinitionResolver.cs](../../src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/DefinitionResolver.cs).
+A symbol with no containing assembly (a namespace) has no location, and the answer is empty.
+
+Implementation: [MetadataNavigator.cs](../../src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/MetadataNavigator.cs),
+[MetadataDecompiler.cs](../../src/sidecars/SharpLsp.Sidecar.Common/MetadataDecompiler.cs).
 
 ## F# Implementation (FCS) `[DEFINITION-FSHARP]`
 
@@ -128,7 +139,7 @@ Implementation: [DefinitionResolver.cs](../../src/sidecars/SharpLsp.Sidecar.CSha
 3. `GetDeclarationLocation` returns `FindDeclResult`:
    - `FindDeclResult.DeclFound(range)` — return the location.
    - `FindDeclResult.DeclNotFound(reason)` — return `null`.
-   - `FindDeclResult.ExternalDecl(assembly, fullName)` — decompilation target (Phase 3).
+   - `FindDeclResult.ExternalDecl(assembly, fullName)` — decompiled through the shared `MetadataDecompiler` ([DEFINITION-CROSSLANG]).
 
 ### `textDocument/typeDefinition` `[DEFINITION-FSHARP-TYPE]`
 
@@ -196,6 +207,28 @@ Before a symbol is decompiled, the sidecar resolves what it stands for:
   resolves the type through the facade's type system and decompiles from the assembly that
   declares it (`System.Private.CoreLib.dll`), so the result is the type's source, not an empty
   forwarder.
+
+### Reference Assemblies `[DEFINITION-METADATA-IMPLEMENTATION]`
+
+A project compiles against its targeting pack (`packs/Microsoft.NETCore.App.Ref/<version>/ref/<tfm>/`,
+or the same pack in the NuGet cache), whose assemblies declare every member with the body
+`throw null`. Metadata as source MUST show the implementation: `MetadataDecompiler` reads the same
+file from the shared framework the pack describes (`shared/Microsoft.NETCore.App/<version>/`), at
+the newest installed patch of the pack's own major and minor version, in the pack's .NET root first
+and the sidecar's own second. A NuGet package that ships `ref/<tfm>/` beside `lib/<tfm>/` is read
+from its `lib` for the same framework. The type-forwarder step then runs on that file. Only when no
+implementation of the file is on disk is the reference assembly decompiled. The mapping is the path
+module's (`NativePaths.ImplementationOf`).
+
+### Decompiled Declaration Landing `[DEFINITION-METADATA-DECLARATION]`
+
+Both the C# and F# sidecars land on the symbol's own declaration in the decompiled source, found
+through that source's syntax tree (`SharpLsp.Sidecar.Common.DecompiledDeclaration`): the name token
+of the declaration of the symbol's kind and name, in the type that holds it. An overload is the one
+whose parameter types are the symbol's; failing that, the one whose parameter names are, then the
+one with as many parameters. The range is the declared name — a constructor's is its type's name,
+an indexer's is `this`. A member with no name of its own (an operator) lands on its type. A call
+to the member in another member's body is never a landing.
 
 Both directions compare paths only through the tier's path module
 ([SHARPLSP-ARCHITECTURE-PATHS]). Requirement: navigating from a use site in one language onto a
@@ -273,8 +306,7 @@ The workspace generation is the query's other input. It moves on any document's 
 | Position is whitespace or comment | Return `null` (no definition) |
 | Sidecar not ready / loading | Return `null` with `window/showMessage` notification |
 | Symbol resolution fails | Return `null` |
-| Symbol is in metadata (no source, Phase 2) | Return `null` |
-| Symbol is in metadata (Phase 3+) | Return decompiled source location |
+| Symbol is in metadata | Return decompiled source location |
 | Sidecar crashes during request | Return `null` and trigger [SIDECAR-RECOVERY](SIDECAR-LIFECYCLE-SPEC.md) |
 | Multiple partial definitions | Return `Location[]` with all partial sites |
 

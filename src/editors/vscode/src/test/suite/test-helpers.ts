@@ -196,6 +196,22 @@ export async function warmSemanticEngine(
   );
 }
 
+/**
+ * A completion item's label as the user reads it. A server that sends label
+ * details makes the label an object, whose own `toString()` is `[object Object]`.
+ */
+export function labelOf(item: vscode.CompletionItem): string {
+  return typeof item.label === 'string' ? item.label : item.label.label;
+}
+
+/**
+ * `value` as text for a message or a search: a string as it is, anything else as
+ * JSON, so an object shows what it holds and never `[object Object]`.
+ */
+export function shown(value: unknown): string {
+  return typeof value === 'string' ? value : (JSON.stringify(value) ?? '');
+}
+
 /** A text to search, or a set, map (by key) or list to look entries up in. */
 export type Haystack<T> = string | ReadonlySet<T> | ReadonlyMap<T, unknown> | readonly unknown[];
 
@@ -209,11 +225,12 @@ export function assertContainsAll<T>(
   needles: readonly T[],
   what: string,
 ): void {
+  const text = typeof haystack === 'string' ? haystack : '';
   const entries = typeof haystack === 'string' ? undefined : entriesOf(haystack);
   const missing = needles.filter((needle) =>
-    entries === undefined ? !String(haystack).includes(String(needle)) : !entries.includes(needle),
+    entries === undefined ? !text.includes(String(needle)) : !entries.includes(needle),
   );
-  const held = entries === undefined ? String(haystack).slice(0, 400) : JSON.stringify(entries);
+  const held = entries === undefined ? text.slice(0, 400) : JSON.stringify(entries);
   assert.deepStrictEqual(missing, [], `${what}: missing ${JSON.stringify(missing)} from ${held}`);
 }
 
@@ -226,11 +243,12 @@ export function assertContainsNone<T>(
   needles: readonly T[],
   what: string,
 ): void {
+  const text = typeof haystack === 'string' ? haystack : '';
   const entries = typeof haystack === 'string' ? undefined : entriesOf(haystack);
   const present = needles.filter((needle) =>
-    entries === undefined ? String(haystack).includes(String(needle)) : entries.includes(needle),
+    entries === undefined ? text.includes(String(needle)) : entries.includes(needle),
   );
-  const held = entries === undefined ? String(haystack).slice(0, 400) : JSON.stringify(entries);
+  const held = entries === undefined ? text.slice(0, 400) : JSON.stringify(entries);
   assert.deepStrictEqual(present, [], `${what}: unexpected ${JSON.stringify(present)} in ${held}`);
 }
 
@@ -638,6 +656,19 @@ export function requireAt<T>(items: readonly T[], index: number, label: string):
     throw new Error(`${label} must exist; only ${String(items.length)} were observed`);
   }
   return item;
+}
+
+/**
+ * A value the test cannot go on without, failing by name when it is missing.
+ *
+ * `value!` checks nothing: a missing value surfaces lines later as a TypeError
+ * about `undefined`, with no word on what was expected to be there.
+ */
+export function mustHave<T>(value: T | null | undefined, what: string): T {
+  if (value === undefined || value === null) {
+    throw new Error(`${what} must be present`);
+  }
+  return value;
 }
 
 // ── Assertion shorthand ──────────────────────────────────────────

@@ -48,6 +48,60 @@ Add the configuration below to `.vscode/launch.json`. Adjust `program` to your a
 
 The sample calculates `3 * 20 - 5` and prints `Total: 55`. Function keys may require Fn on your keyboard. The Command Palette provides the same debugger actions.
 
+## Launch options
+
+A `sharplsp-coreclr` configuration with `"request": "launch"` takes these options. Only `program` is required.
+
+| Option | Default | What it sets |
+|---|---|---|
+| `program` |  | Path to the .NET assembly to debug |
+| `args` | `[]` | Command line arguments |
+| `cwd` |  | Working directory |
+| `env` |  | Environment variables |
+| `stopAtEntry` | `false` | Break at the entry point |
+| `console` | `integratedTerminal` | Where the program's console output and input go: `internalConsole`, `integratedTerminal` or `externalTerminal` |
+| `justMyCode` | `true` | Restrict stepping and breakpoints to your own code |
+| `hotReload` | `false` | Apply source edits to the running process without restarting it |
+| `requireExactSource` | `true` | Only bind breakpoints when the source matches the loaded symbols |
+| `symbolOptions` |  | Where to look for debug symbols: `searchPaths` and `searchMicrosoftSymbolServer` |
+| `exceptionPolicy` | `[debug.exceptions]` in `sharplsp.toml` | Which exceptions stop this session. See [Configuration](/docs/configuration/) |
+
+To debug a process that is already running, use `"request": "attach"` with its `processId`. An attach configuration also takes `justMyCode` and `exceptionPolicy`.
+
+## Hot Reload
+
+Set `"hotReload": true` in the launch configuration. While the session runs, saving a C# or Razor file of the debugged project applies the edit to the running process, and later calls run the new code. SharpLsp uses [.NET Hot Reload](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-watch#hot-reload), so it works the same on Windows, macOS and Linux.
+
+| Edit | Applies without a restart |
+|---|---|
+| Change a method body | Yes |
+| Add a method, a static field or a non-generic class | Yes, on .NET 8 and later |
+| Change a method signature | No |
+| Add or remove a generic type parameter | No |
+| Change the variables a lambda captures | No |
+| Change a type's base class or interfaces | No |
+
+An edit that cannot be applied reports the reason and needs a restart to take effect.
+
+Without the debugger, **SharpLsp: Start Hot Reload (dotnet watch)** runs `dotnet watch` in a terminal, and **Stop Hot Reload** ends it.
+
+## Build tasks
+
+SharpLsp adds **Build**, **Rebuild** and **Clean** to **Tasks: Run Task**. Each runs `dotnet` in the terminal and lists compiler errors in the Problems panel. To name one in `.vscode/tasks.json`, for example as a `preLaunchTask`, use the `sharplsp-build` type with `command` set to `build`, `rebuild` or `clean`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "sharplsp-build",
+      "command": "build",
+      "label": "build"
+    }
+  ]
+}
+```
+
 ## If a breakpoint does not stop
 
 Rebuild in Debug and keep the `.pdb` files beside the assemblies. Open the real solution directory if a symbolic link changes source paths. Confirm the yellow execution line and paused call-stack status.

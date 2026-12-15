@@ -125,7 +125,7 @@ fn matching_symbol(
 fn symbol_kind(node_kind: &str) -> Option<SymbolKind> {
     Some(match node_kind {
         "class_declaration" | "record_declaration" | "type_definition" => SymbolKind::CLASS,
-        "struct_declaration" => SymbolKind::STRUCT,
+        "struct_declaration" | "union_declaration" => SymbolKind::STRUCT,
         "interface_declaration" => SymbolKind::INTERFACE,
         "enum_declaration" => SymbolKind::ENUM,
         "method_declaration" | "local_function_statement" => SymbolKind::METHOD,

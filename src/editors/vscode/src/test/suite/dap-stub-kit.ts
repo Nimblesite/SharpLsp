@@ -11,7 +11,7 @@ import { isRecord, type DapMessage } from '../../dap-emulate';
 import { buildProjectXml, writeProject } from './dotnet-project-kit';
 import { TFM, buildProject, isolateFromRepoMsbuild } from './run-debug-fixtures';
 import { COMMAND_MS, FIXTURE_BUILD_MS } from './test-timeouts';
-import { eq, pollUntilResult, removeDirRecursive } from './test-helpers';
+import { eq, pollUntilResult, removeDirRecursive, shown } from './test-helpers';
 
 /** How long this suite gives the router's own deadline to fire. */
 export const TEST_DEADLINE_MS = 400;
@@ -289,7 +289,7 @@ export class WedgeDriver {
   /** Everything the router wrote to the debug console, as one string. */
   public console(): string {
     return this.events('output')
-      .map((m) => (isRecord(m.body) ? String(m.body.output ?? '') : ''))
+      .map((m) => (isRecord(m.body) ? shown(m.body.output ?? '') : ''))
       .join('');
   }
 

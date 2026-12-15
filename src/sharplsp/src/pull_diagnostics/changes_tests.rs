@@ -8,6 +8,9 @@ use serde_json::json;
 #[path = "changes_rescan_tests.rs"]
 mod rescan;
 
+#[path = "changes_reload_tests.rs"]
+mod reload;
+
 #[path = "changes_gate_tests.rs"]
 mod gate;
 

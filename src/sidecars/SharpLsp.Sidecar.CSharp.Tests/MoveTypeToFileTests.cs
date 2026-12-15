@@ -1,9 +1,5 @@
 using static SharpLsp.Sidecar.CSharp.Tests.RefactoringProject;
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -129,20 +125,24 @@ public sealed class MoveTypeToFileTests : IDisposable
         Assert.Equal(2, edit.DocumentChanges.Count);
         Assert.True(created.Create);
         Assert.Equal(_project.PathOf("Middle.cs"), created.FilePath);
-        Assert.Contains("using System;", newFile);
-        Assert.Contains("using System.Collections.Generic;", newFile);
-        Assert.Contains("namespace Shapes;", newFile);
-        Assert.Contains("public class Middle", newFile);
-        Assert.Contains("/// <summary>The middle shape.</summary>", newFile);
-        Assert.Contains("[Serializable]", newFile);
-        Assert.DoesNotContain("class Before", newFile);
-        Assert.DoesNotContain("class After", newFile);
-        Assert.Contains("class Before", source);
-        Assert.Contains("class After", source);
-        Assert.Contains("using System.Collections.Generic;", source);
-        Assert.DoesNotContain("class Middle", source);
-        Assert.DoesNotContain("The middle shape", source);
-        Assert.DoesNotContain("[Serializable]", source);
+        Assert.Contains("using System;", newFile, StringComparison.Ordinal);
+        Assert.Contains("using System.Collections.Generic;", newFile, StringComparison.Ordinal);
+        Assert.Contains("namespace Shapes;", newFile, StringComparison.Ordinal);
+        Assert.Contains("public class Middle", newFile, StringComparison.Ordinal);
+        Assert.Contains(
+            "/// <summary>The middle shape.</summary>",
+            newFile,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("[Serializable]", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Before", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("class After", newFile, StringComparison.Ordinal);
+        Assert.Contains("class Before", source, StringComparison.Ordinal);
+        Assert.Contains("class After", source, StringComparison.Ordinal);
+        Assert.Contains("using System.Collections.Generic;", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Middle", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("The middle shape", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Serializable]", source, StringComparison.Ordinal);
         Assert.Empty(ParseErrors(newFile));
         Assert.Empty(ParseErrors(source));
     }
@@ -165,12 +165,12 @@ public sealed class MoveTypeToFileTests : IDisposable
             _project.PathOf("Worker.cs"),
             edit.DocumentChanges.Single(change => change.Create).FilePath
         );
-        Assert.Contains("namespace Geometry", newFile);
-        Assert.Contains("{", newFile);
-        Assert.DoesNotContain("namespace Geometry;", newFile);
-        Assert.Contains("public class Worker", newFile);
-        Assert.Contains("public class First", source);
-        Assert.DoesNotContain("class Worker", source);
+        Assert.Contains("namespace Geometry", newFile, StringComparison.Ordinal);
+        Assert.Contains("{", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("namespace Geometry;", newFile, StringComparison.Ordinal);
+        Assert.Contains("public class Worker", newFile, StringComparison.Ordinal);
+        Assert.Contains("public class First", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Worker", source, StringComparison.Ordinal);
         Assert.Empty(ParseErrors(newFile));
         Assert.Empty(ParseErrors(source));
     }
@@ -193,11 +193,11 @@ public sealed class MoveTypeToFileTests : IDisposable
             _project.PathOf("Standalone.cs"),
             edit.DocumentChanges.Single(change => change.Create).FilePath
         );
-        Assert.Contains("public class Standalone", newFile);
-        Assert.DoesNotContain("namespace ", newFile);
-        Assert.DoesNotContain("class Alpha", newFile);
-        Assert.Contains("public class Alpha", source);
-        Assert.DoesNotContain("class Standalone", source);
+        Assert.Contains("public class Standalone", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("namespace ", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Alpha", newFile, StringComparison.Ordinal);
+        Assert.Contains("public class Alpha", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Standalone", source, StringComparison.Ordinal);
         Assert.Empty(ParseErrors(newFile));
         Assert.Empty(ParseErrors(source));
     }
@@ -216,15 +216,19 @@ public sealed class MoveTypeToFileTests : IDisposable
         var newFile = _project.After(edit, "LegacyValue.cs");
         var source = _project.After(edit, Attributed);
         Assert.Equal(2, edit.DocumentChanges.Count);
-        Assert.Contains("using System;", newFile);
-        Assert.Contains("namespace Legacy;", newFile);
-        Assert.Contains("public class LegacyValue", newFile);
-        Assert.Contains("/// <summary>A serializable legacy value.</summary>", newFile);
-        Assert.Contains("[Serializable]", newFile);
-        Assert.DoesNotContain("A serializable legacy value", source);
-        Assert.DoesNotContain("[Serializable]", source);
-        Assert.DoesNotContain("class LegacyValue", source);
-        Assert.Contains("public class Keeper", source);
+        Assert.Contains("using System;", newFile, StringComparison.Ordinal);
+        Assert.Contains("namespace Legacy;", newFile, StringComparison.Ordinal);
+        Assert.Contains("public class LegacyValue", newFile, StringComparison.Ordinal);
+        Assert.Contains(
+            "/// <summary>A serializable legacy value.</summary>",
+            newFile,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("[Serializable]", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("A serializable legacy value", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Serializable]", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("class LegacyValue", source, StringComparison.Ordinal);
+        Assert.Contains("public class Keeper", source, StringComparison.Ordinal);
         Assert.Empty(ParseErrors(newFile));
         Assert.Empty(ParseErrors(source));
     }
@@ -247,12 +251,12 @@ public sealed class MoveTypeToFileTests : IDisposable
             _project.PathOf("Box.cs"),
             edit.DocumentChanges.Single(change => change.Create).FilePath
         );
-        Assert.Contains("namespace Boxes;", newFile);
-        Assert.Contains("public class Box<T>", newFile);
-        Assert.Contains("public T? Value { get; set; }", newFile);
-        Assert.DoesNotContain("class Other", newFile);
-        Assert.DoesNotContain("class Box", source);
-        Assert.Contains("public class Other", source);
+        Assert.Contains("namespace Boxes;", newFile, StringComparison.Ordinal);
+        Assert.Contains("public class Box<T>", newFile, StringComparison.Ordinal);
+        Assert.Contains("public T? Value { get; set; }", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Other", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Box", source, StringComparison.Ordinal);
+        Assert.Contains("public class Other", source, StringComparison.Ordinal);
         Assert.Empty(ParseErrors(newFile));
         Assert.Empty(ParseErrors(source));
     }
@@ -284,13 +288,13 @@ public sealed class MoveTypeToFileTests : IDisposable
             _project.PathOf("Inner.cs"),
             edit.DocumentChanges.Single(change => change.Create).FilePath
         );
-        Assert.Contains("namespace Nesting;", newFile);
-        Assert.Contains("partial class Outer", newFile);
-        Assert.Contains("public class Inner", newFile);
-        Assert.DoesNotContain("class Sibling", newFile);
-        Assert.Contains("public partial class Outer", source);
-        Assert.Contains("public class Sibling", source);
-        Assert.DoesNotContain("class Inner", source);
+        Assert.Contains("namespace Nesting;", newFile, StringComparison.Ordinal);
+        Assert.Contains("partial class Outer", newFile, StringComparison.Ordinal);
+        Assert.Contains("public class Inner", newFile, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Sibling", newFile, StringComparison.Ordinal);
+        Assert.Contains("public partial class Outer", source, StringComparison.Ordinal);
+        Assert.Contains("public class Sibling", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Inner", source, StringComparison.Ordinal);
         Assert.Empty(ParseErrors(newFile));
         Assert.Empty(ParseErrors(source));
     }
@@ -329,9 +333,13 @@ public sealed class MoveTypeToFileTests : IDisposable
             _project.PathOf("Beta.cs"),
             edit.DocumentChanges.Single(change => change.Create).FilePath
         );
-        Assert.Contains("namespace Spacing;\n\npublic class Beta", newFile);
-        Assert.Contains("public class First", source);
-        Assert.DoesNotContain("class Beta", source);
+        Assert.Contains(
+            "namespace Spacing;\n\npublic class Beta",
+            newFile,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("public class First", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Beta", source, StringComparison.Ordinal);
         Assert.Empty(ParseErrors(newFile));
         Assert.Empty(ParseErrors(source));
     }

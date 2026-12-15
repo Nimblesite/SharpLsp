@@ -27,7 +27,7 @@ import {
   pollUntilDiscovered,
   teardownFixtureSolution,
 } from './test-explorer-kit';
-import { removeDirRecursive } from './test-helpers';
+import { removeDirRecursive, mustHave } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
 
 const LIBRARY_COUNT = 118;
@@ -352,7 +352,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
       );
       const parsed = parseCoberturaXml(reportPath);
       assert.strictEqual(parsed.length, 1);
-      const details = loadDetailedCoverage(parsed[0]!);
+      const details = loadDetailedCoverage(mustHave(parsed[0], 'parsed[0]'));
       assert.strictEqual(details.length, 1);
 
       // Running a nonexistent single test with cleared solution records a result and notifies lens.

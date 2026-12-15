@@ -49,13 +49,8 @@ fn document_input(request: &Request) -> Option<(Uri, Option<String>)> {
 }
 
 /// Source notifications retire affected work before foreground mutation or compiler IPC.
+/// Rescans wait until `changes::apply_batch` confirms a compiler's inputs changed on disk (#694).
 pub(super) fn changed(cancellation: &CancellationHandle, notification: &Notification) {
-    if notification.method == "workspace/didChangeWatchedFiles"
-        && crate::pull_diagnostics::changes::needs_rescan(&notification.params)
-    {
-        cancellation.supersede_all();
-        return;
-    }
     let Some(key) = change_uri(notification).and_then(|uri| resource(&uri)) else {
         return;
     };

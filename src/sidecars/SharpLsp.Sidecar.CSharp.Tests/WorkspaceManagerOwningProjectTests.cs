@@ -2,9 +2,6 @@ using System.Diagnostics;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath / Process banned for analyzers — we're tests
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -12,11 +9,6 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// answers from the project that owns it. Opening the file in the editor is enough, and the
 /// workspace's own projects stay loaded (GitHub #414).
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class WorkspaceManagerOwningProjectTests : IDisposable
 {
     private const string Project = """

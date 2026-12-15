@@ -22,8 +22,8 @@ internal static class HeapCapture
     private const string RuntimeProvider = "Microsoft-Windows-DotNETRuntime";
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(90);
 
-    /// <summary>The session buffer. 256 MB lost events past about six million objects; this holds about fourteen million.</summary>
-    public const int DefaultBufferMB = 1024;
+    /// <summary>How long a heap walk may report nothing before its end is taken as dropped.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(5);
 
     private const ClrTraceEventParser.Keywords Keywords =
         ClrTraceEventParser.Keywords.GC
@@ -33,7 +33,35 @@ internal static class HeapCapture
         | ClrTraceEventParser.Keywords.GCHeapCollect
         | ClrTraceEventParser.Keywords.GCHeapAndTypeNames;
 
-    public static HeapGraph Capture(DiagnosticsClient client, int bufferMB)
+    /// <summary>
+    /// The live heap, captured whole. A capture that dropped events is repeated with
+    /// the next larger buffer; only at the ceiling is the heap refused, because a
+    /// partial graph would misreport what is live.
+    /// </summary>
+    public static HeapGraph Capture(DiagnosticsClient client, int bufferMB, int ceilingMB)
+    {
+        while (true)
+        {
+            var (graph, lost) = Attempt(client, bufferMB);
+            if (graph is not null)
+            {
+                return graph;
+            }
+            var filled = bufferMB;
+            bufferMB = HeapBuffer.Next(filled, ceilingMB)
+                ?? throw new InvalidOperationException(TooLarge(lost, filled));
+            Emit.Trace($"{lost} heap events dropped; capturing again with {bufferMB} MB");
+        }
+    }
+
+    /// <summary>Why a heap no buffer under the ceiling holds is refused.</summary>
+    public static string TooLarge(long lost, int bufferMB)
+    {
+        return $"The heap is too large to capture completely: the runtime dropped {lost} heap events because the {bufferMB} MB capture buffer filled. A partial snapshot would misreport what is live, so none was kept.";
+    }
+
+    /// <summary>One collection's graph, or the number of events the buffer dropped.</summary>
+    private static (HeapGraph? Graph, long Lost) Attempt(DiagnosticsClient client, int bufferMB)
     {
         EventPipeProvider[] providers = [new(RuntimeProvider, EventLevel.Verbose, (long)Keywords)];
         using var session = client.StartEventPipeSession(
@@ -43,25 +71,32 @@ internal static class HeapCapture
         );
         using var source = new EventPipeEventSource(session.EventStream);
         using var watch = new GcWatch();
-        var events = new HeapEvents();
+        var events = new HeapEvents(watch);
         watch.Attach(source);
         events.Attach(source);
-        Emit.Trace("session started; processing events");
-        var end = SessionRun.Until(session, source, watch, Deadline);
+        Emit.Trace($"session started with a {bufferMB} MB buffer; processing events");
+        // A buffer that dropped events cannot yield the whole heap, and the end of the
+        // collection may be among them: stop waiting as soon as any are known missing, or
+        // the walk has gone quiet without ending. Stopping the session counts the rest.
+        var end = SessionRun.Until(session, source, watch, Deadline, () =>
+            source.EventsLost > 0 || events.Walk.Stalled(Environment.TickCount64, Quiet)
+        );
         Emit.Trace(
             $"event stream ended; lost={source.EventsLost} collected={watch.Collected} nodes={events.NodeCount} edges={events.EdgeCount} roots={events.RootCount} types={events.TypeCount}"
         );
-        return !watch.Collected ? throw SessionRun.Unobserved(end, "the heap snapshot collection")
-            : source.EventsLost > 0
-                ? throw new InvalidOperationException(
-                    $"The heap is too large to capture completely: the runtime dropped {source.EventsLost} heap events because the {bufferMB} MB capture buffer filled. A partial snapshot would misreport what is live, so none was kept."
-                )
-            : new HeapGraph(events.Assemble(watch.Generations()));
+        return source.EventsLost > 0 ? (null, source.EventsLost)
+            : !watch.Collected ? throw SessionRun.Unobserved(end, "the heap snapshot collection")
+            : (new HeapGraph(events.Assemble(watch.Generations())), 0);
     }
 }
 
-/// <summary>Accumulates the bulk heap events of one snapshot in arrival order.</summary>
-internal sealed class HeapEvents
+/// <summary>
+/// Accumulates the bulk heap events of one snapshot in arrival order. Only the
+/// collection <paramref name="watch"/> follows counts: the runtime walks the heap in
+/// every full collection while a snapshot session is open, so the tail of one that
+/// was already running, or one that follows, would add its objects a second time.
+/// </summary>
+internal sealed class HeapEvents(GcWatch watch)
 {
     private readonly Dictionary<ulong, TypeRecord> _types = [];
     private readonly Dictionary<long, string> _modules = [];
@@ -69,6 +104,9 @@ internal sealed class HeapEvents
     private readonly List<ulong> _edges = [];
     private readonly List<RootRecord> _roots = [];
     private readonly Dictionary<ulong, (ulong Type, string Field)> _statics = [];
+
+    /// <summary>When the walk of the watched collection last reported anything.</summary>
+    public WalkClock Walk { get; } = new();
 
     public int NodeCount => _nodes.Count;
 
@@ -114,9 +152,18 @@ internal sealed class HeapEvents
         }
     }
 
+    private void Walked()
+    {
+        if (watch.Collecting)
+        {
+            Walk.Touch(Environment.TickCount64);
+        }
+    }
+
     private void OnNodes(GCBulkNodeTraceData data)
     {
-        for (var i = 0; i < data.Count; i++)
+        Walked();
+        for (var i = 0; watch.Collecting && i < data.Count; i++)
         {
             var value = data.Values(i);
             _nodes.Add(new NodeRecord(value.Address, value.Size, value.TypeID, value.EdgeCount));
@@ -125,7 +172,8 @@ internal sealed class HeapEvents
 
     private void OnEdges(GCBulkEdgeTraceData data)
     {
-        for (var i = 0; i < data.Count; i++)
+        Walked();
+        for (var i = 0; watch.Collecting && i < data.Count; i++)
         {
             _edges.Add(data.Values(i).Target);
         }
@@ -133,7 +181,7 @@ internal sealed class HeapEvents
 
     private void OnRoots(GCBulkRootEdgeTraceData data)
     {
-        for (var i = 0; i < data.Count; i++)
+        for (var i = 0; watch.Collecting && i < data.Count; i++)
         {
             var value = data.Values(i);
             _roots.Add(
@@ -144,7 +192,7 @@ internal sealed class HeapEvents
 
     private void OnStatics(GCBulkRootStaticVarTraceData data)
     {
-        for (var i = 0; i < data.Count; i++)
+        for (var i = 0; watch.Collecting && i < data.Count; i++)
         {
             var value = data.Values(i);
             _statics[value.GCRootID] = (value.TypeID, value.FieldName);

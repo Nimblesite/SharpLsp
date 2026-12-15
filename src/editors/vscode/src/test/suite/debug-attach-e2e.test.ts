@@ -30,7 +30,7 @@ import {
   matchesProcessName,
   resolveAttachTarget,
 } from '../../attach-target.js';
-import { deepEq, eq, neq, requireAt, sleep } from './test-helpers';
+import { deepEq, eq, neq, requireAt, sleep, mustHave } from './test-helpers';
 import { DEBUG_TEST_MS, QUIET_MS } from './test-timeouts';
 
 suite('Debug attach — taking control of a process that is already running', () => {
@@ -59,7 +59,7 @@ suite('Debug attach — taking control of a process that is already running', ()
         'refusal here is a defect and not an accepted limitation',
       'an accepted attach must leave an active session',
     );
-    eq(session.configuration['request'], 'attach', 'the session must be an ATTACH, not a launch');
+    eq(session.configuration.request, 'attach', 'the session must be an ATTACH, not a launch');
     eq(Number(session.configuration['processId']), running.pid, 'aimed at the pid we named');
     eq(session.configuration['justMyCode'], true, 'the attach schema carries justMyCode');
 
@@ -166,7 +166,7 @@ suite('Debug attach — taking control of a process that is already running', ()
       // Same upstream attach stack-walk defect as the pid attach above.
       this.skip();
     }
-    const frame = walk[0]!;
+    const frame = mustHave(walk[0], 'walk[0]');
     assert.ok(frame.id > 0, 'and must produce an inspectable frame');
     assert.ok(
       isAlive(running.pid),

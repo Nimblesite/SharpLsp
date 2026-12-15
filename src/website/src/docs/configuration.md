@@ -73,6 +73,9 @@ high = "error"
 moderate = "warning"
 low = "information"
 enforce_in_build = false
+
+[templates]
+extensions = []
 ```
 
 Every field is optional. Omitted fields use the values shown above.
@@ -83,7 +86,20 @@ Every field is optional. Omitted fields use the values shown above.
 
 For exception debugging, set `debug.exceptions.break_on` to `all` to stop on handled throws, or `unhandled` to stop only on terminal exceptions. `editor` follows the debugger's exception checkboxes. Just My Code skips handled exceptions in external code. With `just_my_code = false`, external throws also stop: `external_code = "throw-site"` shows their original source, while `"user-boundary"` shows the caller in your code and preserves the exception details. An explicit launch `cwd` defines the user-source root; otherwise workspace folders are used.
 
+`user-unhandled` stops only when an exception escapes your own handlers, and turns Just My Code on. `ignore` lists exact, fully qualified CLR type names to skip, such as `System.OperationCanceledException`; an unhandled exception that ends the process still stops. To change the policy for one debug session, add an `exceptionPolicy` object with the same field names to its `launch.json` configuration.
+
 The test platform's own DLLs can be prebuilt in Release. Their debugger warnings do not mean your test assembly was compiled in Release.
+
+## Template Files
+
+A template language that compiles through a source generator can get C# hover, completion, go to definition, references, rename and diagnostics in its own files, the way Razor does. List its file extensions:
+
+```toml
+[templates]
+extensions = [".nwui"]
+```
+
+It works when the template is an `AdditionalFiles` item of the project and the generator emits each piece of your C# under a `#line` directive that names the template, at the same columns, with its own scaffolding under `#line hidden`. Markup features stay with the language's own editor extension. In VS Code, set `sharplsp.templates.extensions` instead: the extension sends those files to the server and passes the list on.
 
 ## Settings That Affect Runtime Behavior
 
@@ -145,8 +161,15 @@ The server then sends request spans (`lsp.request`, `sidecar.request`) and metri
 | `sharplsp.hotReload.onSave` | Trigger hot reload on save |
 | `sharplsp.testLens.enabled` | Show test CodeLens actions |
 | `sharplsp.solutionExplorer.autoReveal` | Follow the active editor in the tree |
-
-Member-sort ordering and the debug-adapter path are also configurable in the VS Code Settings UI.
+| `sharplsp.solutionExplorer.nestNamespaces` | Nest namespaces on `.` in the tree, so `Serilog.Core` sits under `Serilog`; off shows one flat row per namespace |
+| `sharplsp.templates.extensions` | Template file extensions that get C# features through `#line` directives (see Template Files) |
+| `sharplsp.memberSortOrder.hierarchy` | The order of the criteria **Sort Members** groups by: accessibility, category, alphabetical |
+| `sharplsp.memberSortOrder.accessibilityOrder` | Access-modifier priority for **Sort Members**, highest first |
+| `sharplsp.memberSortOrder.categoryOrder` | Member-kind priority for **Sort Members**, highest first |
+| `sharplsp.debug.netcoredbgPath` | Path to the netcoredbg executable; empty detects it |
+| `sharplsp.trace.server` | Trace the LSP messages between VS Code and the server |
+| `sharplsp.profiler.preset` | `default` uses the sample-rate settings; `quick` is 10 seconds at 100 Hz, `detailed` 60 seconds at 200 Hz, `longRunning` 50 Hz with no time limit |
+| `sharplsp.profiler.palette` | Override profiler colors: `critical`, `hot`, `warm`, `memory`, `memoryHot`, `memoryWarm`, `memoryCool`, `leak`, `success` |
 
 The three inlay-hint settings are registered and readable by the extension, but no production path currently uses them to filter returned hints. Changing them therefore has no effect yet.
 

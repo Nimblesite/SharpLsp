@@ -2,16 +2,28 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
-use lspkit_server::CancellationHandle;
 use lspkit_server::live::{ChangeEvent, FileWatcher, ScheduleConfig, Trigger};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 use crate::paths;
+
+/// Cross-watcher quiet window before a burst of rescans emits one notification (#694).
+const RESCAN_QUIET: Duration = Duration::from_millis(150);
+
+/// Single shared rescan coalescer across every watch scope (#694).
+struct RescanCoalescer {
+    /// Signals that a watcher observed native event loss.
+    signal: Arc<Notify>,
+    /// Debounces bursts across all watchers into one `sharplspRescan` notification.
+    task: tokio::task::JoinHandle<()>,
+}
 
 /// Watch task ownership ends when the active workspace or server changes.
 #[derive(Default)]
@@ -20,16 +32,11 @@ pub struct InputMonitor {
     base: Vec<PathBuf>,
     /// Canonical path keys own subscriptions, never diagnostic results.
     tasks: HashMap<(String, bool), tokio::task::JoinHandle<()>>,
-    /// Weak protocol control cannot retain the dispatcher or compiler handlers.
-    cancellation: Option<CancellationHandle>,
+    /// One cross-watcher rescan coalescer shared by every scope task.
+    rescan: Option<RescanCoalescer>,
 }
 
 impl InputMonitor {
-    /// Native input loss must interrupt old work before entering the foreground queue.
-    pub fn connect(&mut self, cancellation: CancellationHandle) {
-        self.cancellation = Some(cancellation);
-    }
-
     /// Monitor the selected solution, including a target outside editor folders.
     pub fn replace(
         &mut self,
@@ -49,19 +56,34 @@ impl InputMonitor {
         runtime: &tokio::runtime::Handle,
         inbound: &Sender<Message>,
     ) -> Result<()> {
-        let cancellation = self
-            .cancellation
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("native input cancellation is not connected"))?;
+        let rescan = self.rescan_signal(runtime, inbound);
         let roots = paths::diagnostic_watch_scopes(self.base.iter().cloned().chain(roots));
         for (key, root) in &roots {
             if !self.tasks.contains_key(key) {
-                let task = watch(root, key.1, runtime, inbound, cancellation.clone())?;
+                let task = watch(root, key.1, runtime, inbound, Arc::clone(&rescan))?;
                 let _previous = self.tasks.insert(key.clone(), task);
             }
         }
         self.retain_scopes(&roots);
         Ok(())
+    }
+
+    /// Lazily start the single cross-watcher rescan coalescer for this workspace.
+    fn rescan_signal(
+        &mut self,
+        runtime: &tokio::runtime::Handle,
+        inbound: &Sender<Message>,
+    ) -> Arc<Notify> {
+        let coalescer = self.rescan.get_or_insert_with(|| {
+            let signal = Arc::new(Notify::new());
+            let task = runtime.spawn(coalesce_rescans(
+                Arc::clone(&signal),
+                inbound.clone(),
+                RESCAN_QUIET,
+            ));
+            RescanCoalescer { signal, task }
+        });
+        Arc::clone(&coalescer.signal)
     }
 
     /// A changed depth retires the old subscription as well as removed directories.
@@ -80,6 +102,9 @@ impl InputMonitor {
         for (_, task) in self.tasks.drain() {
             task.abort();
         }
+        if let Some(rescan) = self.rescan.take() {
+            rescan.task.abort();
+        }
     }
 }
 
@@ -89,17 +114,17 @@ fn watch(
     recursive: bool,
     runtime: &tokio::runtime::Handle,
     inbound: &Sender<Message>,
-    cancellation: CancellationHandle,
+    rescan: Arc<Notify>,
 ) -> Result<tokio::task::JoinHandle<()>> {
     let watcher = scoped_watcher(root, recursive)?;
     let _entered = runtime.enter();
     let mut config = ScheduleConfig::default();
-    config.quiet = Duration::from_millis(150);
+    config.quiet = RESCAN_QUIET;
     let observations = observe(
         watcher.coalesced(config),
         inbound.clone(),
         recursive,
-        cancellation,
+        rescan,
     );
     Ok(runtime.spawn(observations))
 }
@@ -127,18 +152,34 @@ async fn observe(
     mut watcher: lspkit_server::live::watcher::CoalescedWatcher,
     inbound: Sender<Message>,
     recursive: bool,
-    cancellation: CancellationHandle,
+    rescan_signal: Arc<Notify>,
 ) {
     while let Some(trigger) = watcher.next().await {
         let rescan = trigger
             .events
             .iter()
             .any(|event| matches!(event, ChangeEvent::Rescan));
-        if rescan {
-            cancellation.supersede_all();
-        }
         let changes = input_changes(trigger, recursive);
-        if (rescan || !changes.is_empty()) && !notify_changes(&inbound, &changes, rescan) {
+        if !changes.is_empty() && !notify_changes(&inbound, &changes, false) {
+            return;
+        }
+        if rescan {
+            rescan_signal.notify_one();
+        }
+    }
+}
+
+/// Coalesce rescan signals across all watchers over one `quiet` window (#694).
+async fn coalesce_rescans(signal: Arc<Notify>, inbound: Sender<Message>, quiet: Duration) {
+    loop {
+        signal.notified().await;
+        loop {
+            tokio::select! {
+                () = signal.notified() => {}
+                () = tokio::time::sleep(quiet) => break,
+            }
+        }
+        if !notify_changes(&inbound, &[], true) {
             return;
         }
     }
@@ -309,6 +350,47 @@ mod tests {
             [(folder, 3)],
             "a vanished folder is removed"
         );
+        Ok(())
+    }
+
+    /// Simultaneous rescan signals from multiple watch scopes collapse into one
+    /// `sharplspRescan` notification after the quiet window; a second burst after
+    /// the quiet window emits a second notification, and closing `inbound` ends
+    /// the coalescer task cleanly. (#694)
+    #[test]
+    fn rescan_burst_across_watchers_coalesces_into_one_notification() -> anyhow::Result<()> {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let signal = Arc::new(Notify::new());
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let quiet = Duration::from_millis(60);
+        let task = runtime.spawn(coalesce_rescans(Arc::clone(&signal), tx, quiet));
+
+        for _ in 0..5 {
+            signal.notify_one();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let Message::Notification(first) = rx.recv_timeout(Duration::from_secs(2))? else {
+            anyhow::bail!("expected rescan notification");
+        };
+        assert_eq!(first.method, "workspace/didChangeWatchedFiles");
+        assert_eq!(
+            first.params,
+            json!({ "changes": [], "sharplspRescan": true })
+        );
+        assert!(
+            rx.recv_timeout(Duration::from_millis(120)).is_err(),
+            "five rapid watcher rescans must emit exactly one notification"
+        );
+
+        signal.notify_one();
+        let Message::Notification(second) = rx.recv_timeout(Duration::from_secs(2))? else {
+            anyhow::bail!("expected second rescan notification");
+        };
+        assert_eq!(second.params["sharplspRescan"], json!(true));
+
+        drop(rx);
+        signal.notify_one();
+        runtime.block_on(task)?;
         Ok(())
     }
 }

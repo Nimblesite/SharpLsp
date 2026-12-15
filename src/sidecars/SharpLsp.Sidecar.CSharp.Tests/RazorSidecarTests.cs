@@ -2,8 +2,6 @@ using MessagePack;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Razor;
 
-#pragma warning disable CA1515 // Public xUnit discovery type
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>Real IPC coverage of [RAZOR-ARCHITECTURE-ROUTING], [RAZOR-ARCHITECTURE-HTML] and [RAZOR-TESTING].</summary>

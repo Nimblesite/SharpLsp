@@ -25,8 +25,26 @@ let private activateWorkspace
     let files = String.Join(", ", options.SourceFiles |> Array.map NativePaths.NameOf)
     Log.Debug("F# {Kind} loaded from {Path} with files: [{Files}]", kind, path, files)
 
+/// Forget what the loaded graph cached outside the compiler: referenced entities, read
+/// digests and the C# reference builds it emitted. [SIDECAR-PROCESS-MEMORY]
+let private clearGraphCaches (state: FSharpWorkspaceState) =
+    state.Entities.Clear()
+    state.Reads.Clear()
+    FSharpCSharpReferences.clearEmitted state.CSharpBuilds
+
+/// A budget trim: release every rebuildable cache (the graph's, the XML docs, the
+/// compiler's builders and module readers), then collect and compact every generation
+/// so the memory goes back to the OS (#713). The one place that pays for a collection.
+/// [SIDECAR-PROCESS-MEMORY]
+let internal releaseCaches (state: FSharpWorkspaceState) =
+    clearGraphCaches state
+    Hover.FSharpXmlDocFiles.clear ()
+    state.Checker.ClearLanguageServiceRootCachesAndCollectAndFinalizeAllTransients()
+    Supervision.QuietCompaction.Compact()
+
 /// Drop the previous graph and its compiler caches before installing a replacement.
-/// [SIDECAR-PROCESS-MEMORY] [PERF-PROGRESSIVE-LOAD]
+/// It forces no collection: every reload waits here, and the collector and the quiet
+/// compaction reclaim what it drops. [SIDECAR-PROCESS-MEMORY] [PERF-PROGRESSIVE-LOAD]
 let private clearWorkspace (state: FSharpWorkspaceState) =
     let hadGraph = state.ProjectOptions.IsSome || not state.Projects.IsEmpty
     state.LastLoadWasEmpty <- true
@@ -34,10 +52,11 @@ let private clearWorkspace (state: FSharpWorkspaceState) =
     state.IsLoaded <- false
     state.Projects.Clear()
     state.References.Clear()
-    state.CSharpBuilds.Clear()
     state.CompileSources.Clear()
-    state.Entities.Clear()
+    clearGraphCaches state
+    state.CSharpBuilds.Clear()
     if hadGraph then
+        Hover.FSharpXmlDocFiles.clear ()
         state.Checker.InvalidateAll()
 
 /// Bound concurrent SDK processes on large solutions. [PERF-PROGRESSIVE-LOAD]
@@ -134,7 +153,6 @@ let loadProjectWithCancellation (state: FSharpWorkspaceState) (path: string) (ct
     task {
         try
             beginReplacement state
-            state.LastLoadWasEmpty <- false
             if File.Exists(path) && FSharpProjectLoading.isScriptPath path then
                 return! loadScript state (NativePaths.NormalizeFullPath path) ct
             else
@@ -161,7 +179,6 @@ let private restoreWorkspaceInputs projects autoRestore ct =
 let loadWorkspaceWithCancellation (state: FSharpWorkspaceState) path autoRestore ct =
     task {
         beginReplacement state
-        state.LastLoadWasEmpty <- false
         if FSharpProjectLoading.isScriptPath path then
             return! loadProjectWithCancellation state path ct
         else

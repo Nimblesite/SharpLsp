@@ -79,6 +79,39 @@ flowchart LR
 - **net8.0 与 net9.0**：这些项目通过同一个源生成器编译 Razor，因此应该可以工作，但尚未验证。
 - **不支持**：早于 .NET 6 的项目（不使用源生成器编译 Razor），以及 .NET Framework 上的 ASP.NET MVC 5、Web Pages 和 Web Forms。
 
+## 启动 Blazor WebAssembly 应用
+
+Blazor WebAssembly 应用在浏览器中运行，因此 .NET 调试器无法附加到它。`sharplsp-blazorwasm` 启动类型用 `dotnet run` 启动应用，等待应用公布的地址，再通过应用的 [.NET 调试代理](https://learn.microsoft.com/zh-cn/aspnet/core/blazor/debug?view=aspnetcore-10.0)在 VS Code 内置的 JavaScript 调试器中打开它。关闭浏览器会话即停止应用。
+
+把它添加到 `.vscode/launch.json`，或在配置列表中选择 **Blazor WebAssembly: 启动**：
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "sharplsp-blazorwasm",
+      "request": "launch",
+      "name": "Launch Blazor WebAssembly",
+      "browser": "chrome"
+    }
+  ]
+}
+```
+
+每个选项都可以省略：
+
+| 选项 | 默认值 | 作用 |
+|---|---|---|
+| `project` | 活动文档所属的项目 | 要运行的 Blazor WebAssembly `.csproj` 或 `.fsproj` |
+| `launchProfile` | 项目中唯一的 `Project` 配置文件 | 要运行的 `Properties/launchSettings.json` 配置文件的名称 |
+| `browser` | `chrome` | 要调试的浏览器：`chrome` 或 `edge` |
+| `url` | 应用公布的地址 | 要打开的页面 |
+| `webRoot` | 项目的 `wwwroot` | 所提供的 URL 映射到的目录 |
+| `timeout` | `30000` | 浏览器调试器等待页面的毫秒数 |
+
+项目必须提供调试代理：独立应用像 `blazorwasm` 模板那样引用 `Microsoft.AspNetCore.Components.WebAssembly.DevServer`，托管应用则调用 `app.UseWebAssemblyDebugging()`。SharpLsp 的测试在真实应用上验证了启动、公布的地址和代理。浏览器内的断点由 VS Code 的 JavaScript 调试器绑定。
+
 ## SDK 版本
 
 Razor 生成器来自构建你的项目的 SDK。如果没有 `global.json` 固定版本，那它就是你所安装的最新 SDK。
@@ -95,7 +128,7 @@ Roslyn 只能加载为其自身版本或更早版本构建的生成器，而较�
 - **F#**：Razor 的代码语言是 C#，因为 Razor 编译器只生成 C#；但 Blazor 应用可以引用 F# 库。针对从 Razor 使用的 F# 类型的悬停、补全和定义，以及让 F# 重命名覆盖 Razor 中的使用，都在计划之中。
 - **编辑**：格式化、选择范围、代码操作、内嵌提示、CodeLens，以及从 Razor 位置发起的调用层次结构和类型层次结构。
 - **并置文件**：对 [CSS 隔离](https://learn.microsoft.com/zh-cn/aspnet/core/blazor/components/css-isolation?view=aspnetcore-10.0)（`.razor.css`）和并置的 `.razor.js` 文件的识别。
-- **运行时**：Blazor WebAssembly 调试和热重载。
+- **运行时**：Blazor WebAssembly 应用的热重载。
 
 ## 失败行为
 

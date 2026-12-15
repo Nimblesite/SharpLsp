@@ -58,7 +58,7 @@ That split keeps the editor protocol fast and portable while letting the .NET co
 
 ### VS Code
 
-Install the SharpLsp extension from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=nimblesite.sharplsp), or from [Open VSX](https://open-vsx.org/extension/nimblesite/sharplsp) in Cursor, Windsurf, and VSCodium. The extension ships with the SharpLsp engine, both sidecars, and the debugger — no Rust toolchain or separate install required.
+Install the SharpLsp extension from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=nimblesite.sharplsp), or from [Open VSX](https://open-vsx.org/extension/nimblesite/sharplsp) in Cursor, Windsurf, and VSCodium. The extension ships with the SharpLsp engine, both sidecars, and the debugger — no Rust toolchain or separate install required. On Windows on Arm, install `netcoredbg` yourself and put it on `PATH` or set `sharplsp.debug.netcoredbgPath`.
 
 ### Any other editor
 
@@ -79,7 +79,7 @@ Download `sharplsp-rider.zip` from a
 **Settings → Plugins → ⚙ → Install Plugin from Disk…**. The plugin does not
 bundle the language server, so install a standalone archive first (above) and
 either put `sharplsp` on your `PATH` or set **Settings → Tools → SharpLsp →
-Server path**.
+sharplsp path**.
 
 Rider's LSP API ships only in the paid IDEs — the plugin will not load on
 IntelliJ Community or Android Studio.
@@ -101,7 +101,7 @@ The current profiler does not import standalone `.nettrace` files. Instead, use 
 
 Full documentation is available at [sharplsp.dev/docs](https://sharplsp.dev/docs).
 
-The repository includes a complete [`sharplsp.toml` configuration template](src/examples/config/sharplsp.example.toml).
+The repository includes a [`sharplsp.toml` configuration template](src/examples/config/sharplsp.example.toml).
 
 For the full argument behind the project, read [Why .NET Needs Editor-Agnostic Tooling](https://sharplsp.dev/blog/editor-agnostic-dotnet-lsp/).
 

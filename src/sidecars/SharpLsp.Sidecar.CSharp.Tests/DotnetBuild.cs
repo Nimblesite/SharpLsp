@@ -1,7 +1,5 @@
 using System.Diagnostics;
 
-#pragma warning disable RS1035 // Real-process use is intentional: fixtures are built for real
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>

@@ -1,11 +1,6 @@
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable RS1035 // Path.GetTempPath banned for analyzers — we're tests
-#pragma warning disable IDE0058 // Expression value is never used
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -58,7 +53,7 @@ public sealed class DeadCodeAnalyzerTests : IDisposable
 
     public DeadCodeAnalyzerTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
     }
 
     public void Dispose()
@@ -112,7 +107,7 @@ public sealed class DeadCodeAnalyzerTests : IDisposable
 
     private static DiagnosticResult? ByName(List<DiagnosticResult> diags, string symbol)
     {
-        return diags.Find(d => d.Message.Contains(symbol));
+        return diags.Find(d => d.Message.Contains(symbol, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -133,15 +128,15 @@ public sealed class DeadCodeAnalyzerTests : IDisposable
 
         var hidden = ByName(dead, "Hidden");
         Assert.NotNull(hidden);
-        Assert.Equal("Warning", hidden!.Severity);
+        Assert.Equal("Warning", hidden.Severity);
         Assert.Equal("SLSPC0101", hidden.Code);
         Assert.Equal("https://sharplsp.dev/docs/diagnostics/#dead-code", hidden.HelpLink);
-        Assert.Contains("Dead code", hidden.Message);
-        Assert.Contains("method", hidden.Message);
+        Assert.Contains("Dead code", hidden.Message, StringComparison.Ordinal);
+        Assert.Contains("method", hidden.Message, StringComparison.Ordinal);
 
         var secret = ByName(dead, "Secret");
         Assert.NotNull(secret);
-        Assert.Equal("Warning", secret!.Severity);
+        Assert.Equal("Warning", secret.Severity);
 
         // Public deadness is suppressed without the monorepo opt-in.
         Assert.Null(ByName(dead, "Orphan"));
@@ -159,8 +154,8 @@ public sealed class DeadCodeAnalyzerTests : IDisposable
         var orphan = ByName(dead, "Orphan");
         Assert.NotNull(orphan);
         Assert.Equal("Error", orphan!.Severity);
-        Assert.Contains("Public", orphan.Message);
-        Assert.Contains("monorepo", orphan.Message);
+        Assert.Contains("Public", orphan.Message, StringComparison.Ordinal);
+        Assert.Contains("monorepo", orphan.Message, StringComparison.Ordinal);
 
         // Private deadness escalates to an error in monorepo mode too.
         var hidden = ByName(dead, "Hidden");
@@ -173,9 +168,9 @@ public sealed class DeadCodeAnalyzerTests : IDisposable
         Assert.NotNull(ByName(dead, "DeadProp"));
 
         // Dead public types are labelled by their kind.
-        Assert.Contains("interface", ByName(dead, "IGone")!.Message);
-        Assert.Contains("struct", ByName(dead, "DeadStruct")!.Message);
-        Assert.Contains("enum", ByName(dead, "DeadEnum")!.Message);
+        Assert.Contains("interface", ByName(dead, "IGone")!.Message, StringComparison.Ordinal);
+        Assert.Contains("struct", ByName(dead, "DeadStruct")!.Message, StringComparison.Ordinal);
+        Assert.Contains("enum", ByName(dead, "DeadEnum")!.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -378,12 +373,12 @@ public sealed class DeadCodeAnalyzerMemberReferenceTests : IDisposable
         manager.ConfigureAnalyzers(deadCode: true, monorepo: false);
 
         var dead = await DeadCodeAnalyzerTests.DeadDiagnosticsAsync(manager, _abandonedPath);
-        var type = dead.Find(d => d.Message.Contains("'Abandoned'"));
+        var type = dead.Find(d => d.Message.Contains("'Abandoned'", StringComparison.Ordinal));
         Assert.NotNull(type);
-        Assert.Equal("Warning", type!.Severity);
+        Assert.Equal("Warning", type.Severity);
         Assert.Equal("SLSPC0101", type.Code);
         // The member roll-up must not silence the dead member inside it either.
-        Assert.Contains(dead, d => d.Message.Contains("'Nope'"));
-        Assert.Contains(dead, d => d.Message.Contains("'Twin'"));
+        Assert.Contains(dead, d => d.Message.Contains("'Nope'", StringComparison.Ordinal));
+        Assert.Contains(dead, d => d.Message.Contains("'Twin'", StringComparison.Ordinal));
     }
 }

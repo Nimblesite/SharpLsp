@@ -1,8 +1,8 @@
 using MessagePack;
-
-#pragma warning disable CA1307 // StringComparison for Assert.Contains
-#pragma warning disable CA1515 // Types can be internal
-#pragma warning disable IDE0058 // Expression value is never used
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
@@ -26,14 +26,16 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// do not drive via those entry points.
 /// </para>
 ///
+/// <para>
+/// (3) Metadata as source is the IMPLEMENTATION ([DEFINITION-METADATA-IMPLEMENTATION],
+/// GitHub #391): a project compiles against the targeting pack's reference
+/// assemblies, whose every member body is <c>throw null</c>, so the decompiled
+/// source must come from the shared framework's assembly instead.
+/// </para>
+///
 /// All requests flow through socket → FramedTransport → MessageRouter →
 /// CSharpSidecar → DefinitionResolver → MetadataNavigator.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Reliability",
-    "CA2007:Consider calling ConfigureAwait on the awaited task",
-    Justification = "xUnit test methods run on the synchronization-context-free test pool"
-)]
 public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture fixture)
     : IClassFixture<CSharpSidecarFixture>
 {
@@ -91,7 +93,7 @@ public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture 
             Pos(35, 8)
         );
         Assert.NotEmpty(loc.Locations);
-        Assert.EndsWith(".cs", loc.Locations[0].FilePath);
+        Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -105,7 +107,7 @@ public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture 
             Pos(45, 9)
         );
         Assert.NotEmpty(loc.Locations);
-        Assert.EndsWith(".cs", loc.Locations[0].FilePath);
+        Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -118,6 +120,109 @@ public sealed class MetadataNavigatorCoverageEndToEndTests(CSharpSidecarFixture 
             Pos(38, 8)
         );
         Assert.NotEmpty(loc.Locations);
-        Assert.EndsWith(".cs", loc.Locations[0].FilePath);
+        Assert.EndsWith(".cs", loc.Locations[0].FilePath, StringComparison.Ordinal);
+    }
+
+    // ── (3) The implementation, not the reference assembly's stubs ───────────
+
+    [Theory]
+    [InlineData(32, 8, "Console")] // System.Console.dll declares the type itself
+    [InlineData(33, 20, "StringBuilder")] // System.Runtime.dll forwards it to CoreLib
+    [InlineData(35, 22, "List")] // a generic type, forwarded from System.Collections.dll
+    public async Task Definition_on_framework_type_decompiles_its_implementation(
+        int line,
+        int character,
+        string type
+    )
+    {
+        var loc = await fixture.SendAndDeserializeAsync<LocationListResult>(
+            "textDocument/definition",
+            Pos(line, character)
+        );
+
+        var location = Assert.Single(loc.Locations);
+        var source = await File.ReadAllLinesAsync(location.FilePath);
+        Assert.Contains(type, source[location.Line], StringComparison.Ordinal);
+
+        // A reference assembly's members all decompile to `throw null;`. The
+        // implementation's do real work, so none of its bodies is that stub.
+        var bodies = MethodBodies(string.Join('\n', source));
+        Assert.True(bodies.Count > 10, $"{type}: {bodies.Count} method bodies");
+        Assert.Equal(0, bodies.Count(IsReferenceStub));
+        Assert.Contains(bodies, body => body.Statements.Count > 1);
+    }
+
+    private static List<BlockSyntax> MethodBodies(string source)
+    {
+        return
+        [
+            .. CSharpSyntaxTree
+                .ParseText(source)
+                .GetRoot()
+                .DescendantNodes()
+                .OfType<BaseMethodDeclarationSyntax>()
+                .Select(method => method.Body)
+                .OfType<BlockSyntax>(),
+        ];
+    }
+
+    /// <summary>Whether <paramref name="body"/> is a reference assembly's whole body: <c>throw null;</c>.</summary>
+    private static bool IsReferenceStub(BlockSyntax body)
+    {
+        return body.Statements is [ThrowStatementSyntax { Expression: { } thrown }]
+            && thrown.IsKind(SyntaxKind.NullLiteralExpression);
+    }
+
+    // ── (4) The declaration itself, overload and all ─────────────────────────
+
+    [Theory]
+    [InlineData(32, 16, "WriteLine", "string? value")] // Console.WriteLine("start")
+    [InlineData(34, 11, "Append", "string? value")] // sb.Append("x")
+    [InlineData(36, 13, "Add", "T item")] // list.Add(seed)
+    [InlineData(33, 20, "StringBuilder", "")] // new StringBuilder()
+    [InlineData(35, 22, "List", "")] // new List<int>()
+    [InlineData(38, 25, "Count", null)] // list.Count
+    [InlineData(39, 22, "MaxValue", null)] // int.MaxValue
+    [InlineData(32, 8, "Console", null)] // Console
+    [InlineData(45, 9, "Func", "T arg")] // Func<int, int>
+    public async Task Definition_on_framework_member_lands_on_its_own_declaration(
+        int line,
+        int character,
+        string name,
+        string? parameters
+    )
+    {
+        var loc = await fixture.SendAndDeserializeAsync<LocationListResult>(
+            "textDocument/definition",
+            Pos(line, character)
+        );
+
+        var location = Assert.Single(loc.Locations);
+        var source = SourceText.From(await File.ReadAllTextAsync(location.FilePath));
+        var start = source.Lines.GetPosition(new LinePosition(location.Line, location.Character));
+        var root = await CSharpSyntaxTree.ParseText(source).GetRootAsync();
+        var token = root.FindToken(start);
+
+        // The range is the declared name, and the name is a declaration's own:
+        // never a call to the member from another member's body.
+        Assert.Equal(name, token.ValueText);
+        Assert.Equal(start, token.SpanStart);
+        Assert.Equal(location.Line, location.EndLine);
+        Assert.Equal(name.Length, location.EndCharacter - location.Character);
+        Assert.True(
+            token.Parent is MemberDeclarationSyntax or VariableDeclaratorSyntax,
+            $"{name} is named by a {token.Parent?.Kind()}"
+        );
+        Assert.Equal(parameters, ParametersOf(token.Parent));
+    }
+
+    /// <summary>The parameters a declaration lists, as written; null when it lists none.</summary>
+    private static string? ParametersOf(SyntaxNode? declaration)
+    {
+        return declaration
+            ?.ChildNodes()
+            .OfType<ParameterListSyntax>()
+            .Select(list => string.Join(", ", list.Parameters))
+            .FirstOrDefault();
     }
 }

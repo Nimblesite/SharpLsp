@@ -74,6 +74,9 @@ high = "error"
 moderate = "warning"
 low = "information"
 enforce_in_build = false
+
+[templates]
+extensions = []
 ```
 
 すべてのフィールドは任意です。省略したフィールドには、上記の値が使われます。
@@ -84,7 +87,20 @@ enforce_in_build = false
 
 例外で停止するには `debug.exceptions.break_on` を `all` にします。`unhandled` は未処理の例外だけで停止し、`editor` はデバッガーのチェックボックスに従います。Just My Code は外部コード内で処理される例外をスキップします。`just_my_code = false` では外部の例外でも停止し、`external_code = "throw-site"` は元のソースを、`"user-boundary"` はユーザーコードの呼び出し元を表示します。例外の詳細は保持されます。起動設定の `cwd` が指定されていればユーザーソースのルートとなり、未指定ならワークスペースのフォルダーを使います。
 
+`user-unhandled` は、例外が自分のコードのハンドラーをすり抜けたときだけ停止し、Just My Code を有効にします。`ignore` には、スキップする CLR 型の完全修飾名を `System.OperationCanceledException` のように完全一致で並べます。プロセスを終了させる未処理の例外では引き続き停止します。1 回のデバッグ セッションだけポリシーを変えるには、その `launch.json` の構成に、同じフィールド名を持つ `exceptionPolicy` オブジェクトを追加します。
+
 テストプラットフォーム自身の DLL は Release ビルドの場合があります。その警告は、ユーザーのテストアセンブリが Release でビルドされたことを意味しません。
+
+## テンプレートファイル
+
+ソースジェネレーターでコンパイルされるテンプレート言語でも、Razor と同じように、そのファイル内で C# のホバー、補完、定義へ移動、参照、名前の変更、診断を利用できます。ファイルの拡張子を指定します。
+
+```toml
+[templates]
+extensions = [".nwui"]
+```
+
+テンプレートがプロジェクトの `AdditionalFiles` 項目であり、ジェネレーターがユーザーの C# の各断片を、テンプレートを指す `#line` ディレクティブの下に同じ列位置で出力し、自身の足場コードを `#line hidden` の下に置いている場合に動作します。マークアップの機能は、その言語のエディター拡張機能が担当します。VS Code では、代わりに `sharplsp.templates.extensions` を設定します。拡張機能がこれらのファイルをサーバーへ送り、一覧も渡します。
 
 ## 実行時の動作に影響する設定
 
@@ -146,8 +162,15 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 | `sharplsp.hotReload.onSave` | 保存時にホットリロードを実行します |
 | `sharplsp.testLens.enabled` | テストの CodeLens アクションを表示します |
 | `sharplsp.solutionExplorer.autoReveal` | ツリーをアクティブなエディターに追従させます |
-
-メンバーの並べ替え順とデバッグアダプターのパスも、VS Code の Settings UI で設定できます。
+| `sharplsp.solutionExplorer.nestNamespaces` | ツリーで名前空間を `.` で入れ子にします（`Serilog.Core` は `Serilog` の下）。オフにすると名前空間ごとに 1 行で表示します |
+| `sharplsp.templates.extensions` | `#line` ディレクティブを通じて C# の機能を利用するテンプレートファイルの拡張子（「テンプレートファイル」を参照） |
+| `sharplsp.memberSortOrder.hierarchy` | **Sort Members** がグループ化に使う基準の順序：accessibility、category、alphabetical |
+| `sharplsp.memberSortOrder.accessibilityOrder` | **Sort Members** のアクセス修飾子の優先順位（先頭が最優先） |
+| `sharplsp.memberSortOrder.categoryOrder` | **Sort Members** のメンバー種別の優先順位（先頭が最優先） |
+| `sharplsp.debug.netcoredbgPath` | netcoredbg 実行ファイルへのパス。空の場合は自動検出します |
+| `sharplsp.trace.server` | VS Code とサーバー間の LSP メッセージをトレースします |
+| `sharplsp.profiler.preset` | `default` はサンプルレートの設定を使用します。`quick` は 100 Hz で 10 秒、`detailed` は 200 Hz で 60 秒、`longRunning` は 50 Hz で時間制限なしです |
+| `sharplsp.profiler.palette` | プロファイラーの色を上書きします：`critical`、`hot`、`warm`、`memory`、`memoryHot`、`memoryWarm`、`memoryCool`、`leak`、`success` |
 
 3 つのインレイヒント設定は拡張機能に登録され、読み取り可能ですが、現在の本番経路では返されるヒントの絞り込みに使用されていません。そのため、設定を変更してもまだ効果はありません。
 

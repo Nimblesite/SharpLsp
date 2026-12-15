@@ -5,12 +5,6 @@ using SharpLsp.Sidecar.CSharp.Workspace;
 // CS8795 ("Partial method must have an implementation part") when the SDK's
 // LibraryImportGenerator produces the implementation at compile time.
 
-#pragma warning disable CA1307 // StringComparison overloads add no value to xUnit assertions
-#pragma warning disable CA1515 // Public xUnit discovery type
-#pragma warning disable CA2007 // xUnit executes without a synchronization context
-#pragma warning disable IDE0058 // Setup calls intentionally ignore their return values
-#pragma warning disable RS1035 // Real temp-path use is intentional in this coarse E2E
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 /// <summary>
@@ -48,7 +42,7 @@ public sealed class LibraryImportGeneratorTests : IDisposable
 
     public LibraryImportGeneratorTests()
     {
-        Directory.CreateDirectory(_root);
+        _ = Directory.CreateDirectory(_root);
         const string csproj = """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>

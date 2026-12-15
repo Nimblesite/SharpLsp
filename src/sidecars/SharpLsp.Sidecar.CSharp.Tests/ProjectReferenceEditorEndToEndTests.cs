@@ -15,12 +15,6 @@ using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
 using SharpLsp.Sidecar.Common;
 
-#pragma warning disable CA1515 // xunit test classes must be public
-#pragma warning disable CA1307 // Assert.Contains(string, string) is an ordinal substring check
-#pragma warning disable RS1035 // a test that legitimately writes project files on disk
-#pragma warning disable IDE0058 // xunit Assert.* return values are intentionally unused
-#pragma warning disable CA2007 // xunit executes without a synchronization context
-
 namespace SharpLsp.Sidecar.CSharp.Tests;
 
 public sealed class ProjectReferenceEditorEndToEndTests(CSharpSidecarFixture fixture)
@@ -59,7 +53,7 @@ public sealed class ProjectReferenceEditorEndToEndTests(CSharpSidecarFixture fix
 
     private static async Task WriteAsync(string path, string content, bool bom)
     {
-        Directory.CreateDirectory(NativePaths.DirectoryOf(path));
+        _ = Directory.CreateDirectory(NativePaths.DirectoryOf(path));
         var encoding = new UTF8Encoding(bom);
         await File.WriteAllBytesAsync(
                 path,
@@ -124,10 +118,26 @@ public sealed class ProjectReferenceEditorEndToEndTests(CSharpSidecarFixture fix
         var bytes = await File.ReadAllBytesAsync(app);
         Assert.True(StartsWithBom(bytes), "the byte-order mark survives the edit");
         var text = Encoding.UTF8.GetString(bytes.AsSpan(3));
-        Assert.DoesNotContain("\n", text.Replace("\r\n", "", StringComparison.Ordinal));
-        Assert.Contains("<!-- The app. Its references are added by quick fixes. -->", text);
-        Assert.Contains("<TargetFramework>net10.0</TargetFramework>", text);
-        Assert.Contains($"<ProjectReference Include=\"{include}\" />", text);
+        Assert.DoesNotContain(
+            "\n",
+            text.Replace("\r\n", "", StringComparison.Ordinal),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "<!-- The app. Its references are added by quick fixes. -->",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "<TargetFramework>net10.0</TargetFramework>",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            $"<ProjectReference Include=\"{include}\" />",
+            text,
+            StringComparison.Ordinal
+        );
     }
 
     /// <summary>[REFACTOR-IMPORT-REFERENCE] 1: a project that already references P changes nothing, either spelling.</summary>
@@ -184,7 +194,11 @@ public sealed class ProjectReferenceEditorEndToEndTests(CSharpSidecarFixture fix
             ReferenceGroups(app)
         );
         var text = await File.ReadAllTextAsync(app);
-        Assert.Contains("<PackageReference Include=\"Serilog\" Version=\"4.4.0\" />", text);
+        Assert.Contains(
+            "<PackageReference Include=\"Serilog\" Version=\"4.4.0\" />",
+            text,
+            StringComparison.Ordinal
+        );
         Assert.Equal(2, text.Split("<ItemGroup>").Length - 1);
     }
 
@@ -199,8 +213,8 @@ public sealed class ProjectReferenceEditorEndToEndTests(CSharpSidecarFixture fix
         var envelope = await fixture.SendAsync(AddProjectReference, Request(app, missing));
 
         Assert.NotNull(envelope.Error);
-        Assert.Contains(missing, envelope.Error);
-        Assert.Contains("does not exist", envelope.Error);
+        Assert.Contains(missing, envelope.Error, StringComparison.Ordinal);
+        Assert.Contains("does not exist", envelope.Error, StringComparison.Ordinal);
         Assert.Equal(before, await File.ReadAllBytesAsync(app));
     }
 }

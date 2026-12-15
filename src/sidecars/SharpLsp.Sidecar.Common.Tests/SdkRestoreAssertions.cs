@@ -43,13 +43,11 @@ internal static class SdkRestoreAssertions
 
     internal static string DefaultPackagesRoot()
     {
-#pragma warning disable RS1035 // The SDK's default packages root is environment-specific.
         return Environment.GetEnvironmentVariable("NUGET_PACKAGES")
             ?? NativePaths.Resolve(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 ".nuget",
                 "packages"
             );
-#pragma warning restore RS1035
     }
 }

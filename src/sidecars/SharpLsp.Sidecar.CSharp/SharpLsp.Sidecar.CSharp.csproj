@@ -17,11 +17,6 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
         <WarningLevel>9999</WarningLevel>
-        <!-- NU1903: transitive vuln in Microsoft.Build.Tasks.Core via MSBuild packages.
-         Suppressed because we cannot control transitive Roslyn/MSBuild dependencies.
-         Track: https://github.com/advisories/GHSA-h4j7-5rxr-p4wc -->
-        <NoWarn>NU1903</NoWarn>
-        <EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>
     </PropertyGroup>
 
     <ItemGroup>
