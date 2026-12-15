@@ -59,8 +59,15 @@ let ``an FSharp.Core function's definition is decompiled source that exists, not
 [<InlineData("module M\nlet now = System.DateTime.UtcNow\n", "UtcNow", "DateTime UtcNow")>]
 [<InlineData("module M\nlet text = System.String.Concat(\"a\", \"b\")\n", "Concat", "Concat(string")>]
 [<InlineData("module M\nlet printed = System.Console.WriteLine(\"hi\")\n", "WriteLine", "WriteLine(string")>]
+[<InlineData("module M\nlet empty = System.String.Empty\n", "Empty", "string Empty")>]
+[<InlineData("module M\nlet ok, _ = System.Int32.TryParse(\"42\")\n", "TryParse", "TryParse(")>]
+[<InlineData("module M\nlet arr = [| 1; 2 |]\nlet _ = System.Array.Reverse(arr)\n", "Reverse", "Reverse<T>(T[] array)")>]
+[<InlineData("module M\nlet folder = System.Environment.SpecialFolder.Desktop\n", "SpecialFolder", "enum SpecialFolder")>]
+[<InlineData("module M\nlet xs = System.Collections.Generic.List<int>()\nlet _ = xs.Add(1)\n", "Add", "Add(")>]
+[<InlineData("module M\nlet ev = System.AppDomain.CurrentDomain.UnhandledException\n", "UnhandledException", "UnhandledException")>]
 let ``an imported symbol's definition range is its declared name and matching overload`` (src: string, name: string, written: string) = task {
-    let! (definition, _) = definitionOf src 1 name
+    let targetLine = src.Split('\n') |> Array.findIndex (fun l -> l.Contains(name, StringComparison.Ordinal))
+    let! (definition, _) = definitionOf src targetLine name
 
     Assert.True(definition.IsSome, $"{name} must navigate somewhere")
     let location = definition.Value
