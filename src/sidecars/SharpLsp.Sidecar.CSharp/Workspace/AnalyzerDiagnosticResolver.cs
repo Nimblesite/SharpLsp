@@ -139,7 +139,7 @@ internal static class AnalyzerDiagnosticResolver
                     // ([DIAG-CATEGORIES-ANALYZER]).
                     AnalyzerLoadMonitor.GetAnalyzers(state, reference, LanguageNames.CSharp)
                 )
-                .Concat(RoslynComponents.IdeStyleAnalyzers)
+                .Concat(state.Components.IdeStyleAnalyzers)
                 .DistinctBy(analyzer => analyzer.GetType()),
         ];
     }

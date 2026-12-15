@@ -100,6 +100,9 @@ internal sealed class CSharpState : SidecarState
     /// </summary>
     public Signal<TimeSpan> DirectiveReloadDebounce { get; } = new(TimeSpan.Zero);
 
+    /// <summary>The fixes, refactorings and analyzers of the bundled Roslyn.</summary>
+    public RoslynComponents Components { get; } = new();
+
     // ── What the editor was last offered ────────────────────────────
 
     public Signal<OfferedCompletions?> Completions { get; } = new(null);

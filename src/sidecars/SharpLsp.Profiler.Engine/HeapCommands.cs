@@ -35,7 +35,13 @@ internal static class HeapCommands
         return Summarize(emit, graphPath, HeapGraph.Load(graphPath), maxTypes);
     }
 
-    public static int References(Emit emit, string graphPath, string type, int maxDepth, int maxNodes)
+    public static int References(
+        Emit emit,
+        string graphPath,
+        string type,
+        int maxDepth,
+        int maxNodes
+    )
     {
         var live = LiveHeap.Mark(HeapGraph.Load(graphPath));
         emit.Message(RetentionGraph.Build(live, type, maxDepth, maxNodes));

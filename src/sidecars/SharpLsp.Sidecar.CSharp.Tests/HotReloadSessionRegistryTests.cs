@@ -97,7 +97,7 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
             .ConfigureAwait(true);
         await BuildAsync(projectPath).ConfigureAwait(true);
 
-        var registry = new HotReloadSessionRegistry();
+        var registry = new HotReloadSessionRegistry(new CSharpState().HotReloadSessions);
         var started = await registry
             .HandleAsync(
                 new HotReloadRequest
@@ -291,7 +291,7 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
     public async Task Two_phase_updates_commit_discard_and_span_documents()
     {
         var (registry, projectPath, sourcePath) = await StartFixtureAsync(
-                new HotReloadSessionRegistry()
+                new HotReloadSessionRegistry(new CSharpState().HotReloadSessions)
             )
             .ConfigureAwait(true);
         var started = await SendAsync(
@@ -454,7 +454,7 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
     public async Task Capped_registry_evicts_the_oldest_session()
     {
         var (registry, projectPath, _) = await StartFixtureAsync(
-                new HotReloadSessionRegistry(maxSessions: 1)
+                new HotReloadSessionRegistry(new CSharpState().HotReloadSessions, maxSessions: 1)
             )
             .ConfigureAwait(true);
         var first = await SendAsync(

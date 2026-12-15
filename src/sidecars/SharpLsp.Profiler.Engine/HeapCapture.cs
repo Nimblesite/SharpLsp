@@ -38,7 +38,12 @@ internal static class HeapCapture
     /// the next larger buffer; only at the ceiling is the heap refused, because a
     /// partial graph would misreport what is live.
     /// </summary>
-    public static HeapGraph Capture(Emit emit, DiagnosticsClient client, int bufferMB, int ceilingMB)
+    public static HeapGraph Capture(
+        Emit emit,
+        DiagnosticsClient client,
+        int bufferMB,
+        int ceilingMB
+    )
     {
         while (true)
         {
@@ -61,7 +66,11 @@ internal static class HeapCapture
     }
 
     /// <summary>One collection's graph, or the number of events the buffer dropped.</summary>
-    private static (HeapGraph? Graph, long Lost) Attempt(Emit emit, DiagnosticsClient client, int bufferMB)
+    private static (HeapGraph? Graph, long Lost) Attempt(
+        Emit emit,
+        DiagnosticsClient client,
+        int bufferMB
+    )
     {
         EventPipeProvider[] providers = [new(RuntimeProvider, EventLevel.Verbose, (long)Keywords)];
         using var session = client.StartEventPipeSession(

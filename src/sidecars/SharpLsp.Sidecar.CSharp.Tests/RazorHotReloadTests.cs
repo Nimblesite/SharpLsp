@@ -269,7 +269,7 @@ public sealed class RazorHotReloadTests : IClassFixture<RazorFixture>
     /// <summary>A session over the debugged project, started through the registry.</summary>
     private async Task<(HotReloadSessionRegistry Registry, string SessionId)> StartedAsync()
     {
-        var registry = new HotReloadSessionRegistry();
+        var registry = new HotReloadSessionRegistry(new CSharpState().HotReloadSessions);
         var started = await SendAsync(
                 registry,
                 new HotReloadRequest

@@ -72,7 +72,7 @@ internal sealed partial class CodeActionResolver
             new StyleDiagnosticProvider(
                 _state,
                 provider.FixableDiagnosticIds.ToImmutableHashSet(StringComparer.Ordinal),
-                RoslynComponents.FixableAnalyzers
+                _state.Components.FixableAnalyzers
             ),
             ct
         );

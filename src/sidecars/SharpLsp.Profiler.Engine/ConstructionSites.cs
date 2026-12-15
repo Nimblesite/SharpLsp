@@ -111,19 +111,19 @@ internal static class ConstructionSites
     }
 
     /// <summary>Operand widths other than the common four bytes; a switch's width depends on its count.</summary>
-    private static int SizeOf(OperandType operand)
+    private static readonly FrozenDictionary<OperandType, int> OperandSizes = new Dictionary<
+        OperandType,
+        int
+    >
     {
-        return operand switch
-        {
-            OperandType.InlineNone => 0,
-            OperandType.ShortInlineBrTarget
-            or OperandType.ShortInlineI
-            or OperandType.ShortInlineVar => 1,
-            OperandType.InlineVar => 2,
-            OperandType.InlineI8 or OperandType.InlineR => 8,
-            _ => 4,
-        };
-    }
+        [OperandType.InlineNone] = 0,
+        [OperandType.ShortInlineBrTarget] = 1,
+        [OperandType.ShortInlineI] = 1,
+        [OperandType.ShortInlineVar] = 1,
+        [OperandType.InlineVar] = 2,
+        [OperandType.InlineI8] = 8,
+        [OperandType.InlineR] = 8,
+    }.ToFrozenDictionary();
 
     /// <summary>Step over an operand. A switch's count is read first, so its targets follow it.</summary>
     private static void Skip(ref BlobReader il, OperandType operand)
@@ -131,7 +131,7 @@ internal static class ConstructionSites
         il.Offset +=
             operand == OperandType.InlineSwitch
                 ? 4 * il.ReadInt32()
-                : SizeOf(operand);
+                : OperandSizes.GetValueOrDefault(operand, 4);
     }
 
     /// <summary>The type a `newobj` or a `New&lt;Case&gt;` call builds, when this module defines it.</summary>

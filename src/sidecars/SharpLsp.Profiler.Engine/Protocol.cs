@@ -131,13 +131,10 @@ internal sealed class Emit(Stream output, bool tracing)
 {
     private readonly object _gate = new();
 
-    /// <summary>The engine's own: protocol on stdout, traces when the environment asks.</summary>
-    public static Emit ToStdout()
+    /// <summary>Whether the environment asks for diagnostic lines.</summary>
+    public static bool TracingRequested()
     {
-        return new(
-            Console.OpenStandardOutput(),
-            Environment.GetEnvironmentVariable("LSP_PROFILER_ENGINE_TRACE") is { Length: > 0 }
-        );
+        return Environment.GetEnvironmentVariable("LSP_PROFILER_ENGINE_TRACE") is { Length: > 0 };
     }
 
     public void Message<T>(T message)

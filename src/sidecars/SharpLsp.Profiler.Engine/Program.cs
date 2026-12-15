@@ -18,7 +18,8 @@ namespace SharpLsp.Profiler.Engine
         public static int Run(string[] args)
         {
             var options = Options.Parse(args);
-            var emit = Emit.ToStdout();
+            using var output = Console.OpenStandardOutput();
+            var emit = new Emit(output, Emit.TracingRequested());
             try
             {
                 return Dispatch(options, emit);

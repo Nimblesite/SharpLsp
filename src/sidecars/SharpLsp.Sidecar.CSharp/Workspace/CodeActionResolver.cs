@@ -87,7 +87,7 @@ internal sealed partial class CodeActionResolver(CSharpState state)
         CancellationToken ct
     )
     {
-        foreach (var provider in RoslynComponents.Fixes)
+        foreach (var provider in _state.Components.Fixes)
         {
             ct.ThrowIfCancellationRequested();
             await TryRegisterFixesAsync(provider, document, diagnostics, items, ct)
@@ -112,7 +112,7 @@ internal sealed partial class CodeActionResolver(CSharpState state)
     )
     {
         var analyzerDiagnostics = await AnalyzerDiagnosticResolver
-            .ResolveAsync(_state, document, model, span, RoslynComponents.FixableAnalyzers, ct)
+            .ResolveAsync(_state, document, model, span, _state.Components.FixableAnalyzers, ct)
             .ConfigureAwait(false);
         return model.GetDiagnostics(span, ct).AddRange(analyzerDiagnostics);
     }
@@ -250,7 +250,7 @@ internal sealed partial class CodeActionResolver(CSharpState state)
         CancellationToken ct
     )
     {
-        foreach (var provider in RoslynComponents.Refactorings)
+        foreach (var provider in _state.Components.Refactorings)
         {
             ct.ThrowIfCancellationRequested();
             var before = items.Count;
