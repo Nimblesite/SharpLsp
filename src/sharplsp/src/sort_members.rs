@@ -352,7 +352,7 @@ fn leading_trivia_start(node: &Node<'_>, parent: &Node<'_>) -> usize {
 fn is_trivia_node(node: &Node<'_>) -> bool {
     matches!(
         node.kind(),
-        "comment"
+        "#" | "comment"
             | "documentation_comment"
             | "preprocessor_directive"
             | "preproc_region"
@@ -361,6 +361,12 @@ fn is_trivia_node(node: &Node<'_>) -> bool {
             | "preproc_if"
             | "preproc_else"
             | "preproc_endif"
+            | "preproc_define"
+            | "preproc_undef"
+            | "preproc_nullable"
+            | "preproc_line"
+            | "preproc_error"
+            | "preproc_warning"
     )
 }
 

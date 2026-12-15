@@ -294,11 +294,12 @@ const COMMENT_KINDS: [&str; 5] = [
 /// interpolated text are leaves of their own and are answered here. F# literals are
 /// whole-string nodes with no such navigation. The holes of an interpolated string
 /// (`interpolation`, `format_string_eval`) hold code and are not here.
-const STRING_KINDS: [&str; 12] = [
+const STRING_KINDS: [&str; 13] = [
     // C#
     "string_literal",
     "verbatim_string_literal",
     "raw_string_literal",
+    "raw_string_content",
     "interpolated_string_expression",
     "interpolated_string_text",
     "string_content",
@@ -342,7 +343,13 @@ pub fn has_no_symbol_at_position(tree: &Tree, position: Position) -> bool {
 /// string or character literal, allowing the caller to answer navigation with
 /// nothing before dispatching to the sidecar.
 pub fn is_string_at_position(tree: &Tree, position: Position) -> bool {
-    node_under_cursor(tree, position).is_some_and(|node| STRING_KINDS.contains(&node.kind()))
+    node_under_cursor(tree, position).is_some_and(|node| {
+        STRING_KINDS.contains(&node.kind())
+            || (matches!(node.kind(), "string_literal_content" | "escape_sequence")
+                && node
+                    .parent()
+                    .is_some_and(|parent| parent.kind() == "verbatim_string_literal"))
+    })
 }
 
 // ── Helpers ───────────────────────────────────────────────────────

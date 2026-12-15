@@ -361,6 +361,7 @@ let ``the memory limit setting sets the soft limit and twice it as the hard limi
 let ``trim and reload release XML doc caches and read digests and rebuild cleanly`` () =
     withProject (fun state root file ->
         task {
+            use _ = Hover.FSharpXmlDocFiles.isolate ()
             let project = NativePaths.Resolve(root, "Leak", "Leak.fsproj")
 
             // Interaction 1 — populate checker, read digests (via whole-project read), and XML doc caches.
