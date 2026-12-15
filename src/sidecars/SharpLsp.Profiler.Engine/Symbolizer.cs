@@ -20,7 +20,8 @@ internal sealed class Symbolizer(bool includeNative, Emit emit) : IDisposable
 {
     private const string SampleProvider = "Microsoft-DotNETCore-SampleProfiler";
     private const int TicksPerMessage = 256;
-    private const double MaxTickWeightMs = 10.0;
+    private const double MaxTickWeightMs = 100.0;
+    private const double UntimedTickMs = 1.0;
 
     private readonly FrameTable _frames = new(includeNative);
 
@@ -54,6 +55,17 @@ internal sealed class Symbolizer(bool includeNative, Emit emit) : IDisposable
         _frames.Dispose();
     }
 
+    /// <summary>
+    /// The milliseconds a tick at <paramref name="at"/> stands for: the time since the tick before it,
+    /// because a busy machine ticks slower and each late tick covers the time it missed. Capped, so a
+    /// suspended process does not credit its sleep to one stack. [PROFILER-SHARED-LIBRARY-ENGINE-WEIGHT]
+    /// </summary>
+    internal static double TickWeight(double previous, double at)
+    {
+        var gap = at - previous;
+        return double.IsNaN(gap) || gap <= 0 ? UntimedTickMs : Math.Min(gap, MaxTickWeightMs);
+    }
+
     private static string SymbolPath(TraceLog log)
     {
         return string.Join(
@@ -71,7 +83,7 @@ internal sealed class Symbolizer(bool includeNative, Emit emit) : IDisposable
         private readonly List<TickThread> _current = [];
         private readonly HashSet<int> _threadsInTick = [];
         private double _tickStart = double.NaN;
-        private double _weight = 1.0;
+        private double _weight = UntimedTickMs;
         private long _count;
 
         public void Add(TraceEvent sample)
@@ -105,8 +117,7 @@ internal sealed class Symbolizer(bool includeNative, Emit emit) : IDisposable
             }
             _current.Clear();
             _threadsInTick.Clear();
-            var gap = nextStart - _tickStart;
-            _weight = double.IsNaN(gap) || gap <= 0 ? 1.0 : Math.Min(gap, MaxTickWeightMs);
+            _weight = TickWeight(_tickStart, nextStart);
             _tickStart = nextStart;
             if (_pending.Count >= TicksPerMessage)
             {
