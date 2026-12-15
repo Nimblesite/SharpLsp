@@ -9,7 +9,7 @@ fn live_configuration_during_real_workspace_scan_keeps_fsharp_hover_responsive()
     let mut traffic = Vec::new();
     workspace_diagnostic_session::warm_clean_documents(&workspace, &mut client, &mut traffic);
     for enabled in [false, true] {
-        let scan_id = next_id();
+        let scan_id = client.next_id();
         client.send(&json!({"jsonrpc":"2.0","id":scan_id,"method":"workspace/diagnostic","params":{"previousResultIds":[],"partialResultToken":"cancelled-scan"}}));
         first_partial(&mut client, scan_id, &mut traffic);
         let changed_at = Instant::now();

@@ -943,7 +943,7 @@ EndGlobal
     let mut all_publish_diags: Vec<(String, Vec<serde_json::Value>)> = Vec::new();
 
     // Send a pull diagnostics request to act as a drain barrier.
-    let drain_id = next_id();
+    let drain_id = client.next_id();
     client.send(&json!({
         "jsonrpc": "2.0",
         "id": drain_id,

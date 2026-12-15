@@ -164,21 +164,22 @@ fn first_child(tree: &Tree) -> usize {
 /// and every request answers from that tree, its conditionals included.
 #[test]
 fn requests_answer_from_the_tree_the_last_change_parsed() {
+    let host = &Host::default();
     let uri: Uri = "file:///app/Order.cs".parse().unwrap();
     let source = "class Order\n{\n#if NET\n    int a;\n#else\n    int b;\n#endif\n}\n";
-    let (vfs, parsers) = (Vfs::new(), TsParsers::new());
-    vfs.open(uri.clone(), 1, source.to_owned());
+    let parsers = TsParsers::new();
+    host.vfs.open(uri.clone(), 1, source.to_owned());
     let tree = parsers.parse(LangId::CSharp, source).unwrap();
     let stored = first_child(&tree);
     let trees = Trees::from_iter([(uri.clone(), tree)]);
 
     for _ in 0..3 {
-        let (text, served) = parsed(&uri, &vfs, &parsers, &trees).unwrap().unwrap();
+        let (text, served) = parsed(host, &uri, &parsers, &trees).unwrap().unwrap();
         assert_eq!(text, source);
         assert_eq!(first_child(&served), stored, "the tree is the stored one");
         assert!(!served.root_node().to_sexp().contains("preproc_else"));
     }
-    let (_, fresh) = parsed(&uri, &vfs, &parsers, &Trees::new())
+    let (_, fresh) = parsed(host, &uri, &parsers, &Trees::new())
         .unwrap()
         .unwrap();
     assert_ne!(first_child(&fresh), stored, "an unseen document is parsed");

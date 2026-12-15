@@ -166,25 +166,74 @@ impl Drop for Background<'_> {
     }
 }
 
-tokio::task_local! {
-    /// The running explorer read-ahead's token: every request it makes yields
-    /// with it, whatever method each carries.
-    static READ_AHEAD_TOKEN: CancellationToken;
+/// One compiler, and the token its requests give up with. A read-ahead hands this
+/// on, so every request it makes yields with it, whatever method each carries.
+#[derive(Clone, Copy)]
+pub(crate) struct Asking<'a> {
+    /// The compiler asked.
+    sidecar: &'a super::SidecarManager,
+    /// Cancelled when nobody wants the answers any more.
+    cancel: Option<&'a CancellationToken>,
 }
 
-/// The read-ahead token of the task asking, if it is a read-ahead.
-pub(super) fn read_ahead_token() -> Option<CancellationToken> {
-    READ_AHEAD_TOKEN.try_with(CancellationToken::clone).ok()
+impl Asking<'_> {
+    /// [`super::SidecarManager::request`], given up with this asking's token.
+    pub(crate) async fn request(self, method: &str, payload: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+        self.sidecar
+            .request_cancellable(method, payload, self.cancel)
+            .await
+    }
+}
+
+impl std::ops::Deref for Asking<'_> {
+    type Target = super::SidecarManager;
+
+    fn deref(&self) -> &super::SidecarManager {
+        self.sidecar
+    }
+}
+
+/// A running read-ahead of one compiler.
+pub(crate) struct ReadAhead<'a> {
+    /// The compiler read ahead of its load.
+    sidecar: &'a super::SidecarManager,
+    /// Cancelled when a request preempts the read-ahead.
+    token: CancellationToken,
+}
+
+impl ReadAhead<'_> {
+    /// The compiler, asked as part of this read-ahead.
+    pub(crate) const fn asking(&self) -> Asking<'_> {
+        Asking {
+            sidecar: self.sidecar,
+            cancel: Some(&self.token),
+        }
+    }
 }
 
 impl super::SidecarManager {
+    /// This compiler, asked by someone who waits for the answer.
+    pub(crate) const fn asking(&self) -> Asking<'_> {
+        Asking {
+            sidecar: self,
+            cancel: None,
+        }
+    }
+
     /// Run `work` as the explorer read-ahead: background work that every
     /// request waiting on the load preempts. [PERF-PROGRESSIVE-LOAD]
-    pub(crate) async fn read_ahead<T>(&self, work: impl Future<Output = T>) -> T {
+    pub(crate) async fn read_ahead<'a, T, F: Future<Output = T>>(
+        &'a self,
+        work: impl FnOnce(ReadAhead<'a>) -> F,
+    ) -> T {
         let registration = self.preemption.begin(READ_AHEAD, None);
         let token = registration
             .as_ref()
             .map_or_else(CancellationToken::new, |work| work.token.clone());
-        READ_AHEAD_TOKEN.scope(token, work).await
+        work(ReadAhead {
+            sidecar: self,
+            token,
+        })
+        .await
     }
 }

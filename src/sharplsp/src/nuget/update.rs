@@ -9,6 +9,7 @@ use tokio::runtime::Runtime;
 use tracing::debug;
 
 use super::{cli, lanes, types};
+use crate::host_state::Host;
 mod scope;
 use scope::{affected_projects, version_owner};
 use types::{InstalledPackageInfo, NuGetTarget};
@@ -67,14 +68,14 @@ struct Declaration {
 }
 
 /// Handle `sharplsp/nuget/updatePreview`. [NUGET-REQUESTS-UPDATE-CONFIRM]
-pub fn handle_preview(req: Request, runtime: &Runtime) -> Result<serde_json::Value> {
+pub fn handle_preview(host: &Host, req: Request, runtime: &Runtime) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/updatePreview");
     let params: UpdatePreviewParams = serde_json::from_value(req.params)?;
-    let target = super::handlers::resolve_target(params.target, params.project_path)?;
+    let target = super::installed::resolve_target(params.target, params.project_path)?;
     if params.selected_version.is_none() {
         cli::ensure_project_target(&target)?;
     }
-    let lane = lanes::lane(&target.path)?;
+    let lane = lanes::lane(host, &target.path)?;
     let response = runtime.block_on(async {
         let _listing = lane.lock().await;
         preview(
@@ -123,6 +124,7 @@ pub fn select_explicit(current: &str, selected: &str) -> Result<ExplicitProposal
 
 /// Reject application when the preview's declaration is no longer current.
 pub async fn ensure_current_async(
+    host: &Host,
     target: &NuGetTarget,
     package_id: &str,
     expected: Option<&str>,
@@ -131,7 +133,7 @@ pub async fn ensure_current_async(
     if expected.is_none() && expected_requested.is_none() {
         return Ok(());
     }
-    let lane = lanes::lane(&target.path)?;
+    let lane = lanes::lane(host, &target.path)?;
     let _listing = lane.lock().await;
     let current = installed_declaration(target, package_id).await?;
     ensure_snapshot(&current, expected, expected_requested)
@@ -198,7 +200,9 @@ fn explicit_proposal(current: &str, selected: &str) -> Result<(Option<String>, U
 async fn installed_declaration(target: &NuGetTarget, package_id: &str) -> Result<Declaration> {
     let packages = match target.kind {
         types::TargetKind::Project => cli::list_installed_occurrences(&target.path).await?,
-        types::TargetKind::BuildProps => super::handlers::list_installed_for_target(target).await?,
+        types::TargetKind::BuildProps => {
+            super::installed::list_installed_for_target(target).await?
+        }
     };
     single_declaration(packages, package_id)
 }

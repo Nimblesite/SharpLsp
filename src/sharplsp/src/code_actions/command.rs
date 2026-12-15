@@ -4,29 +4,25 @@
 //! `workspace/applyEdit`, re-checks the scope and reports what it fixed and
 //! what remains — never silently. [REFACTOR-NEVER-SILENT]
 
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use crossbeam_channel::Sender;
-use lsp_server::{Message, Notification, Request, Response};
+use lsp_server::{Message, Request, Response};
 use lsp_types::{CodeAction, Command};
-use lspkit_server::CancellationToken;
 use serde_json::{Value, json};
 use tracing::{info, warn};
 
 use super::fix_all::{FixAllData, compute_fix_all, fix_all_request};
+use super::progress::{Progress, apply_workspace_edit, notify};
 use super::wire::SidecarWorkspaceEdit;
 use super::{enforce, rules_generated};
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 
 /// The command every `Fix all: <title>…` action runs.
 pub const COMMAND: &str = "sharplsp.fixAll";
-
-/// The notification an editor sends when the user cancels a progress.
-pub const PROGRESS_CANCEL: &str = "window/workDoneProgress/cancel";
 
 /// What the action hands the command: the fix, where it was offered, and the
 /// scopes its provider supports.
@@ -63,19 +59,19 @@ pub(super) fn is_fix_all_action(action: &CodeAction) -> bool {
 /// Take a `workspace/executeCommand` for `sharplsp.fixAll` off the foreground
 /// loop — the flow waits on the user — and answer it when the flow ends.
 pub fn dispatch(
+    host: &Host,
     req: &Request,
     runtime: &tokio::runtime::Runtime,
     sidecars: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Arc<Vfs>,
     sender: &Sender<Message>,
 ) -> bool {
     let ours = req.method == "workspace/executeCommand"
         && req.params.get("command").and_then(Value::as_str) == Some(COMMAND);
     if ours {
-        let (req, vfs, sender) = (req.clone(), Arc::clone(vfs), sender.clone());
+        let (host, req, sender) = (host.clone(), req.clone(), sender.clone());
         let [csharp, fsharp] = sidecars.map(|s| s.map(Arc::clone));
         drop(runtime.spawn(async move {
-            let outcome = run(&req.params, [csharp, fsharp], &vfs, &sender).await;
+            let outcome = run(&host, &req.params, [csharp, fsharp], &sender).await;
             let response = match outcome {
                 Ok(value) => Response::new_ok(req.id, value),
                 Err(error) => {
@@ -102,9 +98,9 @@ pub fn dispatch(
 
 /// The whole flow; `Ok` carries what it did, including a cancellation.
 async fn run(
+    host: &Host,
     params: &Value,
     [csharp, fsharp]: [Option<Arc<SidecarManager>>; 2],
-    vfs: &Vfs,
     sender: &Sender<Message>,
 ) -> Result<Value> {
     let arguments = arguments(params)?;
@@ -113,7 +109,7 @@ async fn run(
         .uri
         .parse()
         .ok()
-        .and_then(|uri| crate::tree_sitter_parse::LangId::from_uri(&uri))
+        .and_then(|uri| crate::tree_sitter_parse::LangId::from_uri(&uri, &host.templates))
         == Some(crate::tree_sitter_parse::LangId::FSharp);
     let sidecar = if fsharp_file { fsharp } else { csharp }.ok_or_else(|| {
         anyhow!(
@@ -121,7 +117,7 @@ async fn run(
             if fsharp_file { "F#" } else { "C#" }
         )
     })?;
-    let Some(scope) = choose_scope(sender, &arguments).await? else {
+    let Some(scope) = choose_scope(host, sender, &arguments).await? else {
         return Ok(report(
             sender,
             3,
@@ -131,7 +127,7 @@ async fn run(
             0,
         ));
     };
-    let Some(enforce) = choose_enforce(sender, &arguments).await? else {
+    let Some(enforce) = choose_enforce(host, sender, &arguments).await? else {
         return Ok(report(
             sender,
             3,
@@ -147,6 +143,7 @@ async fn run(
         enforce,
     };
     let progress = Progress::begin(
+        host,
         sender,
         params,
         &format!("Fix all: {}", arguments.title),
@@ -154,10 +151,10 @@ async fn run(
     )
     .await;
     let computed = tokio::select! {
-        computed = compute_fix_all(&sidecar, vfs, &path, &fix_all, &arguments.title) => Some(computed),
+        computed = compute_fix_all(&sidecar, &path, &fix_all, &arguments.title) => Some(computed),
         () = progress.cancel().cancelled() => None,
     };
-    progress.end(sender);
+    progress.end(host, sender);
     let Some(computed) = computed else {
         return Ok(report(
             sender,
@@ -171,7 +168,7 @@ async fn run(
     let computed = computed?;
     let edit = enforce::annotate_scope_edit(computed.edit, &fix_all.scope, &arguments.title);
     let label = format!("Fix all: {}", arguments.title);
-    apply_workspace_edit(sender, &label, &edit).await?;
+    apply_workspace_edit(host, sender, &label, &edit).await?;
     let rule = rule_of(&arguments.fix_key);
     let remaining = remaining(&sidecar, &path, &fix_all).await;
     Ok(verdict(
@@ -195,6 +192,7 @@ fn arguments(params: &Value) -> Result<FixAllArguments> {
 
 /// Ask the scope among the supported ones; one scope needs no question.
 async fn choose_scope(
+    host: &Host,
     sender: &Sender<Message>,
     arguments: &FixAllArguments,
 ) -> Result<Option<String>> {
@@ -204,7 +202,7 @@ async fn choose_scope(
         scopes => {
             let labels: Vec<String> = scopes.iter().map(|s| capitalized(s)).collect();
             let message = format!("Fix all '{}' in:", arguments.title);
-            Ok(pick(sender, &message, &labels)
+            Ok(pick(host, sender, &message, &labels)
                 .await?
                 .and_then(|i| scopes.get(i).cloned()))
         }
@@ -213,6 +211,7 @@ async fn choose_scope(
 
 /// Ask whether to enforce the fix's associated rules; a fix with none is fix-only.
 async fn choose_enforce(
+    host: &Host,
     sender: &Sender<Message>,
     arguments: &FixAllArguments,
 ) -> Result<Option<bool>> {
@@ -226,11 +225,14 @@ async fn choose_enforce(
         .collect();
     let message = format!("Also enforce {}?", ids.join(", "));
     let choices = ["Fix only".to_string(), "Fix and enforce".to_string()];
-    Ok(pick(sender, &message, &choices).await?.map(|i| i == 1))
+    Ok(pick(host, sender, &message, &choices)
+        .await?
+        .map(|i| i == 1))
 }
 
 /// `window/showMessageRequest`: the index of the chosen action, `None` when dismissed.
 async fn pick(
+    host: &Host,
     sender: &Sender<Message>,
     message: &str,
     choices: &[String],
@@ -240,6 +242,7 @@ async fn pick(
         .map(|title| json!({"title": title}))
         .collect();
     let answer = crate::client_requests::ask(
+        host,
         sender,
         "window/showMessageRequest",
         json!({"type": 3, "message": message, "actions": actions}),
@@ -358,135 +361,6 @@ fn report(
         json!({"type": kind, "message": message}),
     );
     json!({"message": message, "fixed": fixed, "files": files, "remaining": remaining})
-}
-
-/// Send a notification; a closed connection is logged, never fatal.
-fn notify(sender: &Sender<Message>, method: &str, params: Value) {
-    if let Err(error) = sender.send(Message::Notification(Notification::new(
-        method.to_string(),
-        params,
-    ))) {
-        warn!(%error, method, "notification not delivered");
-    }
-}
-
-/// Live fix-all progresses by token, so the editor's cancel reaches the flow.
-static PROGRESS: LazyLock<Mutex<HashMap<String, CancellationToken>>> =
-    LazyLock::new(Mutex::default);
-/// The next server-created progress token's number.
-static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-/// Cancel the progress `params` names; `false` when it is not a fix-all's.
-pub fn cancel(params: &Value) -> bool {
-    let key = params
-        .get("token")
-        .map_or_else(String::new, Value::to_string);
-    PROGRESS
-        .lock()
-        .ok()
-        .and_then(|live| live.get(&key).cloned())
-        .map(|token| token.cancel())
-        .is_some()
-}
-
-/// Send `edit` through `workspace/applyEdit` and refuse if the editor declines.
-pub(crate) async fn apply_workspace_edit(
-    sender: &Sender<Message>,
-    label: &str,
-    edit: &lsp_types::WorkspaceEdit,
-) -> Result<()> {
-    let applied = crate::client_requests::ask(
-        sender,
-        "workspace/applyEdit",
-        json!({"label": label, "edit": edit}),
-    )
-    .await?;
-    if applied.get("applied").and_then(Value::as_bool) != Some(true) {
-        bail!(
-            "the editor did not apply the edit: {}",
-            applied
-                .get("failureReason")
-                .and_then(Value::as_str)
-                .unwrap_or("no reason given")
-        );
-    }
-    Ok(())
-}
-
-/// A cancellable `$/progress` for one computation; with no token the flow is
-/// still cancellable by nothing and runs to completion.
-pub(crate) struct Progress {
-    /// The progress token, when the editor shows progress.
-    token: Option<Value>,
-    /// Cancelled when the user cancels the progress.
-    cancel: CancellationToken,
-}
-
-impl Progress {
-    /// Start progress on the editor's token, or one the host creates.
-    pub(crate) async fn begin(
-        sender: &Sender<Message>,
-        params: &Value,
-        title: &str,
-        message: &str,
-    ) -> Self {
-        let given = params
-            .get("workDoneToken")
-            .filter(|t| !t.is_null())
-            .cloned();
-        let token = match given {
-            Some(token) => Some(token),
-            None => created(sender).await,
-        };
-        let cancel = CancellationToken::new();
-        if let Some(token) = &token {
-            if let Ok(mut live) = PROGRESS.lock() {
-                drop(live.insert(token.to_string(), cancel.clone()));
-            }
-            let begin =
-                json!({"kind": "begin", "title": title, "cancellable": true, "message": message});
-            notify(
-                sender,
-                "$/progress",
-                json!({"token": token, "value": begin}),
-            );
-        }
-        Self { token, cancel }
-    }
-
-    /// The token cancelled when the editor sends `window/workDoneProgress/cancel`.
-    pub(crate) fn cancel(&self) -> &CancellationToken {
-        &self.cancel
-    }
-
-    /// End the progress and stop listening for its cancellation.
-    pub(crate) fn end(&self, sender: &Sender<Message>) {
-        if let Some(token) = &self.token {
-            if let Ok(mut live) = PROGRESS.lock() {
-                drop(live.remove(&token.to_string()));
-            }
-            notify(
-                sender,
-                "$/progress",
-                json!({"token": token, "value": {"kind": "end"}}),
-            );
-        }
-    }
-}
-
-/// A server-created progress token, when the editor accepts one.
-async fn created(sender: &Sender<Message>) -> Option<Value> {
-    let n = NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let token = json!(format!("sharplsp/fixAll/{n}"));
-    crate::client_requests::ask(
-        sender,
-        "window/workDoneProgress/create",
-        json!({"token": token}),
-    )
-    .await
-    .inspect_err(|error| info!(%error, "fix all runs without progress"))
-    .ok()
-    .map(|_| token)
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ pub mod editorconfig;
 pub mod enforce;
 mod fix_all;
 pub mod msbuild_props;
+pub mod progress;
 pub mod rules_generated;
 mod wire;
 
@@ -29,6 +30,7 @@ use lsp_types::{
 };
 use tracing::debug;
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{
     Caller, SidecarRangeReq, map_text_edit, request_sidecar, request_sidecar_strict, with_sidecar,
@@ -48,6 +50,7 @@ const MISSING_ID: &str = "the quick fix carries no id this server can resolve; i
 /// Handle `textDocument/codeAction` — returns available code fixes and refactorings.
 /// [DIAG-ANALYSIS-CANCELLATION] [PERF-PROGRESSIVE-LOAD]
 pub fn handle_code_action(
+    host: &Host,
     req: Request,
     caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
@@ -71,7 +74,7 @@ pub fn handle_code_action(
             .as_deref()
             .is_some_and(|kinds| kinds.iter().any(|kind| contains_fix_all(kind.as_str())));
         let actions: Vec<CodeActionOrCommand> = if on_save {
-            source_fix_all_actions(&items, &doc_uri)
+            source_fix_all_actions(host, &items, &doc_uri)
         } else {
             items
                 .iter()
@@ -92,10 +95,10 @@ pub fn handle_code_action(
 /// reason — never a `null` result the editor would read as "no change".
 /// [REFACTOR-NEVER-SILENT]
 pub fn handle_code_action_resolve(
+    host: &Host,
     req: Request,
     runtime: &tokio::runtime::Runtime,
     sidecar: Option<&Arc<SidecarManager>>,
-    vfs: &crate::vfs::Vfs,
 ) -> Result<serde_json::Value> {
     let request_id = req.id;
     let action: CodeAction = serde_json::from_value(req.params)?;
@@ -107,12 +110,16 @@ pub fn handle_code_action_resolve(
         return Ok(serde_json::to_value(action)?);
     }
     let Some(sidecar) = sidecar else {
-        return Err(refused(&request_id, None, service_not_running(&action)));
+        return Err(refused(
+            &request_id,
+            None,
+            service_not_running(host, &action),
+        ));
     };
     // A fix-all action resolves through the `FixAllRequest` in its data, not the
     // single-site id. [FIXALL-LSP]
     if let Some(fix_all) = fix_all_data(&action) {
-        return resolve_fix_all(&request_id, runtime, sidecar, vfs, &action, &fix_all);
+        return resolve_fix_all(&request_id, runtime, sidecar, &action, &fix_all);
     }
     let id =
         resolve_id(&action).ok_or_else(|| refused(&request_id, None, MISSING_ID.to_string()))?;
@@ -142,14 +149,14 @@ fn resolve_id(action: &CodeAction) -> Option<i32> {
 
 /// The plain-words reason a resolve answers when no sidecar runs for the
 /// document's language. [REFACTOR-NEVER-SILENT]
-fn service_not_running(action: &CodeAction) -> String {
+fn service_not_running(host: &Host, action: &CodeAction) -> String {
     let language = action
         .data
         .as_ref()
         .and_then(|data| data.get("uri"))
         .and_then(|uri| uri.as_str())
         .and_then(|raw| raw.parse::<Uri>().ok())
-        .and_then(|uri| crate::tree_sitter_parse::LangId::from_uri(&uri));
+        .and_then(|uri| crate::tree_sitter_parse::LangId::from_uri(&uri, &host.templates));
     match language {
         Some(crate::tree_sitter_parse::LangId::FSharp) => FSHARP_NOT_RUNNING,
         _ => CSHARP_NOT_RUNNING,

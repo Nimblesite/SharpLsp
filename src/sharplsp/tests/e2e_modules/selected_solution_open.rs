@@ -228,7 +228,7 @@ fn editing_and_selection_ranges_stay_responsive_during_sdk_restore() {
 }
 
 fn queue_request(client: &mut LspClient, method: &str, params: &Value) -> i32 {
-    let id = next_id();
+    let id = client.next_id();
     client.send(&json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}));
     id
 }

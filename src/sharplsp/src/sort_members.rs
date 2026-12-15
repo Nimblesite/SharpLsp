@@ -104,10 +104,10 @@ pub struct EditPosition {
 pub fn handle(
     params: &SortMembersParams,
     parsers: &TsParsers,
-    vfs: &crate::vfs::Vfs,
+    host: &crate::host_state::Host,
 ) -> Result<SortMembersResponse> {
     let file_path = uri_to_path(&params.uri)?;
-    let (source, tree) = parse_file_directives(&file_path, parsers, vfs)?;
+    let (source, tree) = parse_file_directives(&file_path, parsers, host)?;
 
     let type_node = find_type_at_range(tree.root_node(), &params.range)
         .context("no type declaration at the given range")?;

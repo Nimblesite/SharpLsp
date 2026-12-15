@@ -7,6 +7,7 @@ use std::path::Path;
 
 use crate::document_kind::Engine;
 use crate::source_walk::{collect_files, visit_files};
+use crate::templates::Templates;
 use crate::workspace_symbols::is_dotnet_project_path;
 
 /// Whether `target` names a solution file (`.sln` / `.slnx`), in any casing.
@@ -34,13 +35,13 @@ pub(crate) fn projects_of(target: &Path) -> Vec<String> {
 /// Which compilers `target` needs, as (C#, F#): those with code in a solution or
 /// project file's folder, or under a folder target (#662). Implements
 /// [SIDECAR-LANGUAGE-GATE].
-pub(crate) fn languages_of(target: &Path) -> (bool, bool) {
+pub(crate) fn languages_of(target: &Path, templates: &Templates) -> (bool, bool) {
     let folder = if target.is_dir() {
         Some(target)
     } else {
         target.parent()
     };
-    folder.map_or((false, false), languages_under)
+    folder.map_or((false, false), |folder| languages_under(folder, templates))
 }
 
 /// Which compilers `solution` needs, as (C#, F#): the kinds of project it lists,
@@ -48,9 +49,17 @@ pub(crate) fn languages_of(target: &Path) -> (bool, bool) {
 /// listing `../src` projects), else both, as before the gate: a solution is
 /// never left unloaded. A listed project outside the solution's folder starts
 /// its compiler too. Implements [SIDECAR-LANGUAGE-GATE].
-pub(crate) fn solution_languages(solution: &Path, root: Option<&Path>) -> (bool, bool) {
+pub(crate) fn solution_languages(
+    solution: &Path,
+    root: Option<&Path>,
+    templates: &Templates,
+) -> (bool, bool) {
     std::iter::once(listed_languages(solution))
-        .chain(std::iter::once(solution).chain(root).map(languages_of))
+        .chain(
+            std::iter::once(solution)
+                .chain(root)
+                .map(|target| languages_of(target, templates)),
+        )
         .find(|&(csharp, fsharp)| csharp || fsharp)
         .unwrap_or((true, true))
 }
@@ -69,10 +78,10 @@ fn listed_languages(solution: &Path) -> (bool, bool) {
 /// script or view of the language, build output skipped. The walk stops at the
 /// first file of each. A compiler with no code here never starts eagerly
 /// (#662). Implements [SIDECAR-LANGUAGE-GATE].
-fn languages_under(folder: &Path) -> (bool, bool) {
+fn languages_under(folder: &Path, templates: &Templates) -> (bool, bool) {
     let (mut csharp, mut fsharp) = (false, false);
     visit_files(folder, &mut |path| {
-        match Engine::of_file(path) {
+        match Engine::of_file(path, templates) {
             Some(Engine::CSharp) => csharp = true,
             Some(Engine::FSharp) => fsharp = true,
             None => {}

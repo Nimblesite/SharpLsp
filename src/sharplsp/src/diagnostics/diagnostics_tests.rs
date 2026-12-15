@@ -146,7 +146,9 @@ fn publish_sends_notification() {
         ..Diagnostic::default()
     };
 
-    publish(&sender, uri.clone(), vec![diag]).unwrap();
+    let host = &Host::default();
+    let generation = next_generation(host, &uri);
+    assert!(publish_if_current(host, &sender, &uri, generation, vec![diag]).unwrap());
 
     let params = next_publish(&receiver);
     assert_eq!(params.uri, uri);
@@ -168,6 +170,7 @@ fn publish_sends_notification() {
 /// symptom of #160.
 #[test]
 fn failed_fetch_after_revert_must_not_strand_stale_published_diagnostics() {
+    let host = &Host::default();
     // Scripted sidecar: #1 → error diagnostic (broken text), #2 → transient
     // failure (the post-revert fetch), #3.. → clean (the reverted text).
     let error_payload = rmp_serde::to_vec(&vec![(
@@ -186,7 +189,7 @@ fn failed_fetch_after_revert_must_not_strand_stale_published_diagnostics() {
         manager,
         sender,
         receiver,
-    } = scripted_host(Some(error_payload));
+    } = scripted_host(host, Some(error_payload));
     let uri: Uri = "file:///x.fs".parse().unwrap();
 
     // Edit 1: broken text — the error surfaces (repro precondition).
@@ -233,6 +236,7 @@ fn failed_fetch_after_revert_must_not_strand_stale_published_diagnostics() {
 /// Implements [SCRIPT-FILEBASED-REFERENCES-FALLBACK].
 #[test]
 fn provisional_filebased_set_must_be_republished_once_restore_settles() {
+    let host = &Host::default();
     let pending_payload = rmp_serde::to_vec(&vec![
         (
             "App.cs".to_string(),
@@ -263,7 +267,7 @@ fn provisional_filebased_set_must_be_republished_once_restore_settles() {
         manager,
         sender,
         receiver,
-    } = scripted_host(Some(pending_payload));
+    } = scripted_host(host, Some(pending_payload));
     let uri: Uri = "file:///app.cs".parse().unwrap();
 
     // One didOpen — the only client event this document ever gets.
@@ -303,23 +307,24 @@ fn provisional_filebased_set_must_be_republished_once_restore_settles() {
 /// Implements [SCRIPT-FILEBASED-REFERENCES-FALLBACK] and [DIAG-PUSH-GATE].
 #[test]
 fn provisional_publication_is_converged_before_a_semantic_response() {
+    let host = &Host::default();
     let ScriptedHost {
         runtime,
         manager,
         sender,
         receiver,
-    } = scripted_host(None);
+    } = scripted_host(host, None);
     let uri: Uri = "file:///converge.cs".parse().unwrap();
-    let generation = next_generation(&uri);
+    let generation = next_generation(host, &uri);
     let provisional = vec![Diagnostic {
         code: Some(NumberOrString::String(RESTORE_PENDING_CODE.to_string())),
         message: "Restore pending for Newtonsoft.Json@13.0.3.".to_string(),
         ..Diagnostic::default()
     }];
-    assert!(publish_if_current(&sender, &uri, generation, provisional).unwrap());
+    assert!(publish_if_current(host, &sender, &uri, generation, provisional).unwrap());
     let placeholder = recv_publication(&receiver, std::time::Duration::from_secs(5));
     assert!(has_restore_pending(&placeholder.diagnostics));
-    assert!(published_set_is_provisional(&uri));
+    assert!(published_set_is_provisional(host, &uri));
 
     runtime.block_on(converge_provisional(&manager, &sender, &uri, "Converge.cs"));
 
@@ -330,7 +335,7 @@ fn provisional_publication_is_converged_before_a_semantic_response() {
          semantic response is sent"
     );
     assert!(
-        !published_set_is_provisional(&uri),
+        !published_set_is_provisional(host, &uri),
         "a settled publication must clear the provisional flag"
     );
 
@@ -348,19 +353,21 @@ fn provisional_publication_is_converged_before_a_semantic_response() {
 /// disappear before its required publication. [NETFX-CONTEXT] [DIAG-PUSH-GATE]
 #[test]
 fn superseded_first_push_retries_until_it_publishes() {
-    let host = scripted_host(None);
+    let host = &Host::default();
+    let scripted = scripted_host(host, None);
     let uri: Uri = "file:///framework.cs".parse().unwrap();
-    let (generation, cancel) = begin_generation(&uri);
-    let _competing = next_generation(&uri);
-    let target = (host.manager, uri, "Framework.cs".to_string());
+    let (generation, cancel) = begin_generation(host, &uri);
+    let _competing = next_generation(host, &uri);
+    let target = (scripted.manager, uri, "Framework.cs".to_string());
 
-    let unfinished = host
-        .runtime
-        .block_on(first_push(target, generation, cancel, host.sender));
+    let unfinished =
+        scripted
+            .runtime
+            .block_on(first_push(target, generation, cancel, scripted.sender));
 
     assert!(unfinished.is_none());
     assert_eq!(
-        recv_publication(&host.receiver, Duration::from_secs(5)).diagnostics,
+        recv_publication(&scripted.receiver, Duration::from_secs(5)).diagnostics,
         []
     );
 }
@@ -376,12 +383,13 @@ struct ScriptedHost {
 
 /// Connect a host to [`fake_scripted_sidecar`], whose first answer is
 /// `first` (a clean set when `None`) and whose later answers are clean.
-fn scripted_host(first: Option<Vec<u8>>) -> ScriptedHost {
+fn scripted_host(host: &Host, first: Option<Vec<u8>>) -> ScriptedHost {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let (host_side, sidecar_side) = tokio::io::duplex(64 * 1024);
     let manager = runtime.block_on(async {
         Arc::new(
-            crate::sidecar::manager::SidecarManager::connected_to_stream_for_tests(host_side).await,
+            crate::sidecar::manager::SidecarManager::connected_to_stream_for_tests(host, host_side)
+                .await,
         )
     });
     let clean = rmp_serde::to_vec::<Vec<i32>>(&vec![]).unwrap();
@@ -454,10 +462,11 @@ fn recv_publication(
 
 #[test]
 fn clear_sends_empty_diagnostics() {
+    let host = &Host::default();
     let (sender, receiver) = crossbeam_channel::unbounded();
     let uri: Uri = "file:///tmp/test.cs".parse().unwrap();
 
-    clear(&sender, uri.clone()).unwrap();
+    clear(host, &sender, uri.clone()).unwrap();
 
     let params = next_publish(&receiver);
     assert_eq!(params.uri, uri);

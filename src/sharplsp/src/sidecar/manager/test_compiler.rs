@@ -7,6 +7,7 @@ use anyhow::{Context, Result, ensure};
 use tokio::sync::mpsc::Receiver;
 
 use super::SidecarManager;
+use crate::host_state::Host;
 use crate::sidecar::protocol::Envelope;
 use crate::sidecar::transport::FramedTransport;
 use crate::tree_sitter_parse::LangId;
@@ -78,10 +79,13 @@ pub(super) struct Compiler {
 impl Compiler {
     /// A manager wired to a hand-driven compiler, as `language`'s compiler when given.
     pub(super) async fn attach(language: Option<LangId>) -> Result<(Arc<SidecarManager>, Self)> {
-        let (host, stream) = tokio::io::duplex(64 * 1024);
+        let host = &Host::default();
+        let (near, stream) = tokio::io::duplex(64 * 1024);
         let manager = match language {
-            Some(language) => SidecarManager::compiler_on_stream_for_tests(host, language).await,
-            None => SidecarManager::connected_to_stream_for_tests(host).await,
+            Some(language) => {
+                SidecarManager::compiler_on_stream_for_tests(host, near, language).await
+            }
+            None => SidecarManager::connected_to_stream_for_tests(host, near).await,
         };
         let mut transport = FramedTransport::from_stream(stream);
         let notices = transport

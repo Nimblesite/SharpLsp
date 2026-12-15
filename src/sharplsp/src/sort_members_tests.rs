@@ -120,7 +120,12 @@ private const int Max = 10;\n\
         },
     };
 
-    let response = handle(&params, &TsParsers::new(), &crate::vfs::Vfs::new()).unwrap();
+    let response = handle(
+        &params,
+        &TsParsers::new(),
+        &crate::host_state::Host::default(),
+    )
+    .unwrap();
 
     assert!(
         !response.edits.is_empty(),
@@ -154,7 +159,12 @@ fn handle_on_single_member_type_makes_no_edits() {
         },
     };
 
-    let response = handle(&params, &TsParsers::new(), &crate::vfs::Vfs::new()).unwrap();
+    let response = handle(
+        &params,
+        &TsParsers::new(),
+        &crate::host_state::Host::default(),
+    )
+    .unwrap();
     assert!(response.edits.is_empty());
 }
 
@@ -182,7 +192,12 @@ fn sorted_source(source: &str) -> String {
             category_order: order(&["field", "constructor", "property", "method"]),
         },
     };
-    let response = handle(&params, &TsParsers::new(), &crate::vfs::Vfs::new()).unwrap();
+    let response = handle(
+        &params,
+        &TsParsers::new(),
+        &crate::host_state::Host::default(),
+    )
+    .unwrap();
     let offset = |at: &EditPosition| {
         let line = usize::try_from(at.line).unwrap();
         source

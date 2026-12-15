@@ -126,6 +126,7 @@ async fn health_loop_with(sidecar: Arc<SidecarManager>, interval: Duration) -> !
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
 )]
 mod tests {
+    use crate::host_state::Host;
     use std::sync::atomic::AtomicUsize;
 
     use super::*;
@@ -174,7 +175,8 @@ mod tests {
     /// and tears down + backs off on a mismatched pong ID.
     #[tokio::test]
     async fn idle_health_probe_respects_activity_lock_and_correlation() -> Result<()> {
-        let manager = SidecarManager::new("test", "unused", vec![], "unused");
+        let host = &Host::default();
+        let manager = SidecarManager::new(host, "test", "unused", vec![], "unused");
         assert!(
             !manager.probe_idle_health(Duration::ZERO).await?,
             "disconnected manager skips ping without spawning"
@@ -227,7 +229,8 @@ mod tests {
     /// `[SIDECAR-IPC-CORRELATION]`: request IDs never wrap to zero.
     #[test]
     fn request_ids_skip_zero_on_wraparound() {
-        let manager = SidecarManager::new("test", "unused", vec![], "unused");
+        let host = &Host::default();
+        let manager = SidecarManager::new(host, "test", "unused", vec![], "unused");
         manager.next_id.store(u32::MAX, Ordering::Relaxed);
         assert_eq!(manager.next_request_id(), u32::MAX);
         assert_eq!(manager.next_request_id(), 1, "wraparound skips 0");
@@ -239,8 +242,15 @@ mod tests {
     /// still detected within one idle threshold plus a small scheduling margin.
     #[tokio::test]
     async fn recent_activity_does_not_double_crash_detection_latency() -> Result<()> {
+        let host = &Host::default();
         let interval = Duration::from_millis(200);
-        let manager = Arc::new(SidecarManager::new("test", "unused", vec![], "unused"));
+        let manager = Arc::new(SidecarManager::new(
+            host,
+            "test",
+            "unused",
+            vec![],
+            "unused",
+        ));
         let (_pings, peer) = attach_ping_peer(&manager, 0).await;
         let monitor = tokio::spawn(health_loop_with(Arc::clone(&manager), interval));
 

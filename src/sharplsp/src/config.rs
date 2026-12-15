@@ -84,7 +84,7 @@ pub struct FSharpConfig {
 }
 
 /// Diagnostics configuration.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DiagnosticsConfig {
     /// Whether to run Roslyn analyzers.
@@ -104,7 +104,7 @@ pub struct DiagnosticsConfig {
 }
 
 /// Validated diagnostic severity threshold. Implements [DIAG-CONFIG].
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum MinimumDiagnosticSeverity {
     /// Compiler or analyzer errors only.

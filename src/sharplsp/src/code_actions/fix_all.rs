@@ -8,6 +8,7 @@ use lsp_types::{CodeAction, CodeActionKind, CodeActionOrCommand, Uri, WorkspaceE
 
 use super::wire::{SidecarCodeActionItem, SidecarFixAllReq, SidecarWorkspaceEdit};
 use super::{MISSING_ID, command, enforce, map_action_kind, map_workspace_edit, refused};
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 
 /// The `FixAllRequest` a fix-all action carries in its `data`, when it has one.
@@ -40,7 +41,6 @@ pub(super) fn resolve_fix_all(
     request_id: &lsp_server::RequestId,
     runtime: &tokio::runtime::Runtime,
     sidecar: &SidecarManager,
-    vfs: &crate::vfs::Vfs,
     action: &CodeAction,
     fix_all: &FixAllData,
 ) -> Result<serde_json::Value> {
@@ -52,7 +52,7 @@ pub(super) fn resolve_fix_all(
         .and_then(|raw| crate::paths::uri_to_path(raw).ok())
         .ok_or_else(|| refused(request_id, None, MISSING_ID.to_string()))?;
     let computed = runtime
-        .block_on(compute_fix_all(sidecar, vfs, &path, fix_all, &action.title))
+        .block_on(compute_fix_all(sidecar, &path, fix_all, &action.title))
         .map_err(|error| refused(request_id, None, format!("{error:#}")))?;
     let final_edit = computed.edit;
     let mut resolved = action.clone();
@@ -84,7 +84,6 @@ pub(super) struct FixAllEdit {
 /// reason. [FIXALL-LSP] [FIXALL-ENFORCE] [REFACTOR-NEVER-SILENT]
 pub(super) async fn compute_fix_all(
     sidecar: &SidecarManager,
-    vfs: &crate::vfs::Vfs,
     path: &str,
     fix_all: &FixAllData,
     title: &str,
@@ -100,7 +99,7 @@ pub(super) async fn compute_fix_all(
     let base = map_workspace_edit(&edit)?;
     let edit = if fix_all.enforce {
         let (key, scope) = (&fix_all.fix_key, &fix_all.scope);
-        enforce::apply_enforcement_for_file(vfs, path, key, scope, title, base)?
+        enforce::apply_enforcement_for_file(&sidecar.host().vfs, path, key, scope, title, base)?
     } else {
         base
     };
@@ -126,6 +125,7 @@ pub(super) fn contains_fix_all(kind: &str) -> bool {
 /// fix per occurrence, and each document-wide action would otherwise run once
 /// per occurrence on every save. [FIXALL-LSP]
 pub(super) fn source_fix_all_actions(
+    host: &Host,
     items: &[SidecarCodeActionItem],
     doc_uri: &Uri,
 ) -> Vec<CodeActionOrCommand> {
@@ -139,7 +139,7 @@ pub(super) fn source_fix_all_actions(
                 && item.fix_key.as_deref().is_some_and(|key| seen.insert(key))
         })
         .map(|item| {
-            let mut action = fix_all_action(item, "document", doc_uri);
+            let mut action = fix_all_action(host, item, "document", doc_uri);
             action.kind = Some(CodeActionKind::new("source.fixAll.sharplsp"));
             CodeActionOrCommand::CodeAction(action)
         })
@@ -174,19 +174,22 @@ pub(super) fn fix_all_action_for(
     })
 }
 
-/// The next fix-all action's `data.id`: every listed action carries a unique,
+/// The first fix-all action's `data.id`: every listed action carries a unique,
 /// fresh, positive id, and the host mints these far above the sidecars' own
 /// counters, which start at 1. Resolve reads `fixAll` first, never this id.
-pub(super) static NEXT_FIX_ALL_ID: std::sync::atomic::AtomicI32 =
-    std::sync::atomic::AtomicI32::new(1 << 30);
+const FIRST_FIX_ALL_ID: i32 = 1 << 30;
 
 /// One `Fix all in <scope>: <title>` action. [FIXALL-LSP]
 pub(super) fn fix_all_action(
+    host: &Host,
     item: &SidecarCodeActionItem,
     scope: &str,
     doc_uri: &Uri,
 ) -> CodeAction {
-    let id = NEXT_FIX_ALL_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let id = host.fix_all.listed.update(|listed| {
+        *listed = listed.wrapping_add(1);
+        FIRST_FIX_ALL_ID.saturating_add(*listed)
+    });
     CodeAction {
         title: format!("Fix all in {scope}: {}", item.title),
         kind: Some(map_action_kind(&item.kind)),

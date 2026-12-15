@@ -11,11 +11,13 @@ use lsp_types::{CodeLens, CodeLensParams, Command, Position, Range};
 use lspkit::sidecar::cancellation::RequestCancelled;
 use tracing::{debug, warn};
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{SidecarFileReq, with_sidecar};
 
 /// Handle `textDocument/codeLens` — returns reference/implementation count lenses.
 pub fn handle_code_lens(
+    host: &Host,
     req: Request,
     runtime: &tokio::runtime::Handle,
     sidecar: Option<&Arc<SidecarManager>>,
@@ -26,7 +28,7 @@ pub fn handle_code_lens(
         let file_path = crate::paths::uri_to_path(params.text_document.uri.as_str())?;
         let items = request_lenses(runtime, sidecar, file_path, cancel).map_err(|error| {
             preempted_or(error, cancel, || {
-                crate::target_framework::refresh(sender, "workspace/codeLens/refresh")
+                crate::target_framework::refresh(host, sender, "workspace/codeLens/refresh")
             })
         })?;
         debug!(count = items.len(), "code lenses from sidecar");

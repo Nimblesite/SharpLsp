@@ -1,7 +1,6 @@
 //! The notifications the main loop routes to the connection's services rather
 //! than to a document: build watching, cancellation, configuration changes and
 //! watched files. Implements [SHARPLSP-ARCHITECTURE-TIERS] and [CONFIG-RESOLUTION-LIVE].
-use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
@@ -10,16 +9,16 @@ use tracing::warn;
 use crate::HostServices;
 use crate::build_monitor::handle_build_watch;
 use crate::configuration_live::{self, CONFIGURATION_FILES_CHANGED, Compilers};
+use crate::host_state::Host;
 use crate::pull_diagnostics;
-use crate::vfs::Vfs;
 
 /// Route `notif` to the service it belongs to, and give it back when it is not a service's.
 pub(crate) fn route(
+    host: &Host,
     notif: Notification,
     services: &mut HostServices,
     diagnostic_requests: &pull_diagnostics::requests::Requests,
     compilers: Compilers<'_>,
-    vfs: &Arc<Vfs>,
     runtime: &tokio::runtime::Runtime,
     client: &Sender<Message>,
 ) -> Option<Notification> {
@@ -33,18 +32,18 @@ pub(crate) fn route(
         }
         "workspace/didChangeConfiguration" => {
             configuration_live::settings_changed(
+                host,
                 services,
                 &notif.params,
                 compilers,
-                vfs,
                 runtime,
                 client,
             );
         }
         CONFIGURATION_FILES_CHANGED => {
-            configuration_live::reconfigure(services, compilers, vfs, runtime, client);
+            configuration_live::reconfigure(host, services, compilers, runtime, client);
         }
-        "workspace/didChangeWatchedFiles" => watched_files(notif, compilers, vfs, runtime, client),
+        "workspace/didChangeWatchedFiles" => watched_files(host, notif, compilers, runtime, client),
         _ => return Some(notif),
     }
     None
@@ -52,14 +51,14 @@ pub(crate) fn route(
 
 /// Feed changed files to the compilers' diagnostic inputs.
 fn watched_files(
+    host: &Host,
     notif: Notification,
     compilers: Compilers<'_>,
-    vfs: &Arc<Vfs>,
     runtime: &tokio::runtime::Runtime,
     client: &Sender<Message>,
 ) {
     if let Err(error) =
-        pull_diagnostics::changes::watched(notif.params, runtime, compilers, vfs, client)
+        pull_diagnostics::changes::watched(host, notif.params, runtime, compilers, client)
     {
         warn!(%error, "Diagnostic input update failed");
     }

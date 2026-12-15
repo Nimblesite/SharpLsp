@@ -1,7 +1,7 @@
 //! Semantic tokens handlers (`textDocument/semanticTokens/full`, `/range`, `/full/delta`).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use anyhow::Result;
 use lsp_server::Request;
@@ -12,15 +12,13 @@ use lsp_types::{
 };
 use tracing::debug;
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{Caller, SidecarFileReq, SidecarRangeReq, request_sidecar, with_sidecar};
 
-/// Cache of previous semantic token results per document URI.
-static TOKEN_CACHE: std::sync::LazyLock<Mutex<TokenCache>> =
-    std::sync::LazyLock::new(|| Mutex::new(TokenCache::new()));
-
 /// Per-document cache of previously computed semantic tokens for delta support.
-struct TokenCache {
+#[derive(Default)]
+pub(crate) struct TokenCache {
     /// Map from document URI to its cached token data.
     entries: HashMap<String, CachedTokens>,
     /// Monotonically increasing ID for result versioning.
@@ -36,14 +34,6 @@ struct CachedTokens {
 }
 
 impl TokenCache {
-    /// Create an empty token cache.
-    fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-            next_id: 0,
-        }
-    }
-
     /// Store token data for a document and return the new result ID.
     fn store(&mut self, uri: &str, data: Vec<i32>) -> String {
         self.next_id += 1;
@@ -78,9 +68,9 @@ pub fn handle_full(
             return Ok(serde_json::Value::Null);
         };
         debug!(values = data.len(), "semantic tokens from sidecar");
-        let result_id = remember_tokens(params.text_document.uri.as_str(), &data);
+        let result_id = remember_tokens(sidecar.host(), params.text_document.uri.as_str(), &data);
         let mut tokens = decode_tokens(&data);
-        tokens.result_id = result_id;
+        tokens.result_id = Some(result_id);
         Ok(serde_json::to_value(SemanticTokensResult::Tokens(tokens))?)
     })
 }
@@ -139,23 +129,23 @@ fn delta_against_cache(
     };
 
     // Try to compute delta against cached previous result.
-    let delta = TOKEN_CACHE.lock().ok().and_then(|cache| {
+    let delta = sidecar.host().tokens.read(|cache| {
         let old_data = cache.get(uri_str, prev_id)?;
         Some(compute_delta(old_data, &new_data))
     });
 
-    let new_result_id = remember_tokens(uri_str, &new_data);
+    let new_result_id = remember_tokens(sidecar.host(), uri_str, &new_data);
 
     if let Some(edits) = delta {
         Ok(serde_json::to_value(
             SemanticTokensFullDeltaResult::TokensDelta(SemanticTokensDelta {
-                result_id: new_result_id,
+                result_id: Some(new_result_id),
                 edits,
             }),
         )?)
     } else {
         let mut tokens = decode_tokens(&new_data);
-        tokens.result_id = new_result_id;
+        tokens.result_id = Some(new_result_id);
         Ok(serde_json::to_value(
             SemanticTokensFullDeltaResult::Tokens(tokens),
         )?)
@@ -180,20 +170,15 @@ fn fetch_full_tokens(
 }
 
 /// Cache `data` as the document's latest result and return the id the client
-/// will quote in its next delta request; `None` when the cache lock is poisoned.
-fn remember_tokens(uri: &str, data: &[i32]) -> Option<String> {
-    TOKEN_CACHE
-        .lock()
-        .map(|mut cache| cache.store(uri, data.to_vec()))
-        .ok()
+/// will quote in its next delta request.
+pub(crate) fn remember_tokens(host: &Host, uri: &str, data: &[i32]) -> String {
+    host.tokens.update(|cache| cache.store(uri, data.to_vec()))
 }
 
 /// Drop a closed document's cached tokens; reopening it starts from a full
 /// result, so nothing a client can still quote is lost.
-pub fn forget(uri: &str) {
-    if let Ok(mut cache) = TOKEN_CACHE.lock() {
-        drop(cache.entries.remove(uri));
-    }
+pub fn forget(host: &Host, uri: &str) {
+    drop(host.tokens.update(|cache| cache.entries.remove(uri)));
 }
 
 /// Integers per token on the wire: `[deltaLine, deltaStart, length, tokenType,

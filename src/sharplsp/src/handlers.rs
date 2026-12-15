@@ -12,22 +12,22 @@ use lsp_types::{
 use tree_sitter::Tree;
 
 use crate::folding;
+use crate::host_state::Host;
 use crate::syntax;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
-use crate::vfs::Vfs;
 
 // ── Syntax-only request handlers ─────────────────────────────────
 
 /// Handle `textDocument/documentSymbol` using tree-sitter.
 pub fn handle_document_symbols(
+    host: &Host,
     req: Request,
-    vfs: &Vfs,
     parsers: &TsParsers,
     trees: &Trees,
 ) -> Result<serde_json::Value> {
     let params: DocumentSymbolParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document.uri;
-    let Some((source, tree)) = parsed(uri, vfs, parsers, trees)? else {
+    let Some((source, tree)) = parsed(host, uri, parsers, trees)? else {
         return Ok(serde_json::Value::Null);
     };
     let symbols = syntax::document_symbols(&tree, &source);
@@ -37,14 +37,14 @@ pub fn handle_document_symbols(
 
 /// Handle `textDocument/foldingRange` using tree-sitter.
 pub fn handle_folding_ranges(
+    host: &Host,
     req: Request,
-    vfs: &Vfs,
     parsers: &TsParsers,
     trees: &Trees,
 ) -> Result<serde_json::Value> {
     let params: FoldingRangeParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document.uri;
-    let Some((source, tree)) = parsed(uri, vfs, parsers, trees)? else {
+    let Some((source, tree)) = parsed(host, uri, parsers, trees)? else {
         return Ok(serde_json::Value::Null);
     };
     let ranges = folding::folding_ranges(&tree, &source);
@@ -53,14 +53,14 @@ pub fn handle_folding_ranges(
 
 /// Handle `textDocument/selectionRange` using tree-sitter.
 pub fn handle_selection_ranges(
+    host: &Host,
     req: Request,
-    vfs: &Vfs,
     parsers: &TsParsers,
     trees: &Trees,
 ) -> Result<serde_json::Value> {
     let params: SelectionRangeParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document.uri;
-    let Some((source, tree)) = parsed(uri, vfs, parsers, trees)? else {
+    let Some((source, tree)) = parsed(host, uri, parsers, trees)? else {
         return Ok(serde_json::Value::Null);
     };
     let ranges = syntax::selection_ranges(&tree, &source, &params.positions);
@@ -69,14 +69,14 @@ pub fn handle_selection_ranges(
 
 /// Handle `textDocument/linkedEditingRange` using tree-sitter.
 pub fn handle_linked_editing_range(
+    host: &Host,
     req: Request,
-    vfs: &Vfs,
     parsers: &TsParsers,
     trees: &Trees,
 ) -> Result<serde_json::Value> {
     let params: LinkedEditingRangeParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document_position_params.text_document.uri;
-    let Some((source, tree)) = parsed(uri, vfs, parsers, trees)? else {
+    let Some((source, tree)) = parsed(host, uri, parsers, trees)? else {
         return Ok(serde_json::Value::Null);
     };
     let position = params.text_document_position_params.position;
@@ -110,17 +110,20 @@ pub fn is_non_symbol_position(req: &Request, trees: &Trees) -> bool {
 /// a synced project or props file: it has no syntax answer, so the request
 /// answers nothing rather than failing (#578). Any other file type is an error.
 fn parsed(
+    host: &Host,
     uri: &Uri,
-    vfs: &Vfs,
     parsers: &TsParsers,
     trees: &Trees,
 ) -> Result<Option<(String, Tree)>> {
-    let Some(lang) = LangId::from_uri(uri) else {
+    let Some(lang) = LangId::from_uri(uri, &host.templates) else {
         return is_msbuild_document(uri)
             .then_some(None)
             .context("unsupported file type");
     };
-    let source = vfs.get_content(uri).context("document not found in VFS")?;
+    let source = host
+        .vfs
+        .get_content(uri)
+        .context("document not found in VFS")?;
     let tree = match trees.get(uri) {
         Some(tree) => tree.clone(),
         None => parsers.parse(lang, &source)?,

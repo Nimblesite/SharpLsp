@@ -4,10 +4,12 @@ use serde_json::json;
 
 use super::rpc_error;
 use crate::code_lens::LensPreempted;
+use crate::host_state::Host;
 
 #[test]
 fn a_preempted_lens_is_answered_as_retryable_and_says_why() {
-    let lens = rpc_error(&LensPreempted.into());
+    let host = &Host::default();
+    let lens = rpc_error(host, &LensPreempted.into());
     assert_eq!(
         lens.code, -32802,
         "the server cancelled it: ServerCancelled"
@@ -19,7 +21,7 @@ fn a_preempted_lens_is_answered_as_retryable_and_says_why() {
         "and it may be asked again at once, like any superseded request"
     );
 
-    let superseded = rpc_error(&anyhow::anyhow!("sidecar error: snapshot moved on"));
+    let superseded = rpc_error(host, &anyhow::anyhow!("sidecar error: snapshot moved on"));
     assert_eq!(
         superseded.code, -32802,
         "a superseded pull is cancelled the same way"
@@ -43,13 +45,17 @@ fn analysis_failure(chain: &str) -> anyhow::Error {
 /// [DIAG-TRUTH-GUARANTEES]
 #[test]
 fn a_compiler_refusal_is_answered_without_a_retrigger() {
+    let host = &Host::default();
     for cause in [
         "The file '/work/Stray.fs' was not part of the project. Did you call InvalidateConfiguration when the list of files in the project changed?",
         "The requested compiler document is not loaded.",
     ] {
-        let refused = rpc_error(&analysis_failure(&format!(
-            "sidecar diagnostics request: sidecar error: {cause}"
-        )));
+        let refused = rpc_error(
+            host,
+            &analysis_failure(&format!(
+                "sidecar diagnostics request: sidecar error: {cause}"
+            )),
+        );
         assert_eq!(refused.code, -32802, "server-cancelled: {cause}");
         assert_eq!(
             refused.data,
@@ -69,9 +75,13 @@ fn a_compiler_refusal_is_answered_without_a_retrigger() {
 /// again at once. [DIAG-TRUTH-GUARANTEES]
 #[test]
 fn only_a_compiler_answer_is_settled() {
-    let sdk = rpc_error(&analysis_failure(
-        "sidecar diagnostics request: sidecar error: SDK compiler inputs unavailable: restore failed",
-    ));
+    let host = &Host::default();
+    let sdk = rpc_error(
+        host,
+        &analysis_failure(
+            "sidecar diagnostics request: sidecar error: SDK compiler inputs unavailable: restore failed",
+        ),
+    );
     assert_eq!(
         sdk.code, -32603,
         "unavailable SDK inputs are an internal error"
@@ -88,7 +98,7 @@ fn only_a_compiler_answer_is_settled() {
         "sidecar error: The file was not part of the project.",
         "a different request: sidecar error: refused",
     ] {
-        let retried = rpc_error(&analysis_failure(cut_short));
+        let retried = rpc_error(host, &analysis_failure(cut_short));
         assert_eq!(retried.code, -32802, "{cut_short}");
         assert_eq!(
             retried.data,

@@ -3,6 +3,7 @@ use lsp_server::{Notification, Request};
 use lsp_types::{CodeLensParams, DocumentDiagnosticParams, RenameParams, Uri};
 use lspkit_server::{CancellationHandle, RequestInterest};
 
+use crate::host_state::Host;
 use crate::paths;
 
 /// Standard method for connection-wide solution diagnostics.
@@ -50,14 +51,14 @@ fn document_input(request: &Request) -> Option<(Uri, Option<String>)> {
 
 /// Source notifications retire affected work before foreground mutation or compiler IPC.
 /// Rescans wait until `changes::apply_batch` confirms a compiler's inputs changed on disk (#694).
-pub(super) fn changed(cancellation: &CancellationHandle, notification: &Notification) {
+pub(super) fn changed(host: &Host, cancellation: &CancellationHandle, notification: &Notification) {
     let Some(key) = change_uri(notification).and_then(|uri| resource(&uri)) else {
         return;
     };
     if notification.method == "textDocument/didChange" {
-        crate::semantic::requests::edited();
+        crate::semantic::requests::edited(host);
     }
-    crate::semantic::requests::document_changed(&key);
+    crate::semantic::requests::document_changed(host, &key);
     let compiler_backed = [
         "textDocument/diagnostic",
         "textDocument/codeLens",

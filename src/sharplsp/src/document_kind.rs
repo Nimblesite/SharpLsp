@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use crate::paths;
+use crate::templates::Templates;
 
 /// The compiler engine that reads a document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,15 +18,22 @@ pub enum Engine {
 
 impl Engine {
     /// The engine whose code `path` is, by extension alone: a project, a source,
-    /// a script, a Razor view, or a configured `#line`-mapped template.
-    /// Implements [SIDECAR-LANGUAGE-GATE].
-    pub fn of_file(path: &Path) -> Option<Self> {
+    /// a script or a Razor view. Implements [SIDECAR-LANGUAGE-GATE].
+    pub fn of_language(path: &Path) -> Option<Self> {
         match paths::extension_key(path).as_deref() {
             Some("CS" | "CSX" | "CSPROJ" | "RAZOR" | "CSHTML") => Some(Self::CSharp),
             Some("FS" | "FSI" | "FSX" | "FSSCRIPT" | "FSPROJ") => Some(Self::FSharp),
-            Some(other) if crate::templates::is_template_extension(other) => Some(Self::CSharp),
             _ => None,
         }
+    }
+
+    /// The engine whose code `path` is, counting the `#line`-mapped files that
+    /// `templates` configures. Implements [SIDECAR-LANGUAGE-GATE].
+    pub(crate) fn of_file(path: &Path, templates: &Templates) -> Option<Self> {
+        Self::of_language(path).or_else(|| {
+            let key = paths::extension_key(path)?;
+            templates.holds(&key).then_some(Self::CSharp)
+        })
     }
 
     /// The engine that owns diagnostics and LSP routing for `path`:
@@ -35,8 +43,8 @@ impl Engine {
     /// `.editorconfig`, `global.json`, `nuget.config`, `project.assets.json`,
     /// `sharplsp.toml`), and `None` for files no compiler reads (#670).
     /// Implements [SIDECAR-LANGUAGE-GATE] and [DIAG-CATEGORIES-COMPILER].
-    pub fn of_diagnostic_input(path: &Path) -> Option<Self> {
-        Self::of_file(path).or_else(|| {
+    pub(crate) fn of_diagnostic_input(path: &Path, templates: &Templates) -> Option<Self> {
+        Self::of_file(path, templates).or_else(|| {
             if paths::has_file_name(path, "fsharplint.json") {
                 Some(Self::FSharp)
             } else if paths::is_diagnostic_input(path) {
@@ -50,10 +58,10 @@ impl Engine {
     /// The engine that owns `uri`, decoding `file://` URIs through the
     /// centralized path module and falling back to the raw URI string for
     /// non-file schemes (#670). Implements [SIDECAR-LANGUAGE-GATE].
-    pub fn of_uri(uri: &lsp_types::Uri) -> Option<Self> {
+    pub(crate) fn of_uri(uri: &lsp_types::Uri, templates: &Templates) -> Option<Self> {
         let raw = uri.as_str();
         let path = paths::uri_to_path(raw).unwrap_or_else(|_| raw.to_string());
-        Self::of_diagnostic_input(Path::new(&path))
+        Self::of_diagnostic_input(Path::new(&path), templates)
     }
 }
 

@@ -31,7 +31,8 @@ async fn is_stopped(pid: u32) -> bool {
     String::from_utf8(output.stdout)
         .expect("native process state is UTF-8")
         .trim()
-        == "T"
+        // Flags follow the state, such as `TN` for a niced process.
+        .starts_with('T')
 }
 
 fn signal(pid: u32, signal: &str) -> io::Result<()> {

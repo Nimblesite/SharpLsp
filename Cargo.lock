@@ -2245,6 +2245,7 @@ dependencies = [
  "sharplsp-load-state",
  "shipwright",
  "shipwright-manifest",
+ "syn 2.0.119",
  "sysinfo 0.40.5",
  "tempfile",
  "thiserror",

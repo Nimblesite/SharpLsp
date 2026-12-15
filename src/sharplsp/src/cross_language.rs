@@ -24,7 +24,6 @@ use crate::semantic::{
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::LangId;
 use crate::utils::{Caller, SidecarPositionReq, request_sidecar};
-use crate::vfs::Vfs;
 
 /// The request naming a symbol by identity, matching the sidecars'
 /// `ForeignSymbolRequest` key layout.
@@ -48,13 +47,17 @@ struct CSharpBuffersReq {
 /// Hand the F# sidecar what the editor shows of the C# sources, so navigation from
 /// F# lands where a declaration is now. Sent with each navigation request, never per
 /// keystroke: typing C# must not wait on F#. [DEFINITION-CROSSLANG]
-pub fn share_csharp_buffers(caller: Caller<'_>, fsharp: Option<&Arc<SidecarManager>>, vfs: &Vfs) {
+pub fn share_csharp_buffers(caller: Caller<'_>, fsharp: Option<&Arc<SidecarManager>>) {
     let Some(fsharp) = fsharp else {
         return;
     };
-    let buffers = vfs
+    let host = fsharp.host();
+    let buffers = host
+        .vfs
         .iter()
-        .filter(|document| LangId::from_uri(document.key()) == Some(LangId::CSharp))
+        .filter(|document| {
+            LangId::from_uri(document.key(), &host.templates) == Some(LangId::CSharp)
+        })
         .filter_map(|document| {
             let file_path = crate::paths::uri_to_path(document.key().as_str()).ok()?;
             Some(SidecarDidChangeReq {
@@ -205,12 +208,14 @@ pub fn merged(primary: Vec<Location>, foreign: Vec<Location>) -> Vec<Location> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host_state::Host;
     use lsp_types::{Position, Range, Uri};
     use std::str::FromStr;
 
     /// A sidecar whose process cannot start, so every request to it fails.
-    fn unreachable_sidecar() -> Arc<SidecarManager> {
+    fn unreachable_sidecar(host: &Host) -> Arc<SidecarManager> {
         Arc::new(SidecarManager::new(
+            host,
             "unreachable",
             "sharplsp-no-such-sidecar",
             Vec::new(),
@@ -258,8 +263,9 @@ mod tests {
     /// or one whose identity was not found, never asks. [DEFINITION-CROSSLANG-IDENTITY]
     #[test]
     fn an_unplaced_fsharp_symbol_stays_decompiled_and_unsettled() {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new().ok();
-        let fsharp = unreachable_sidecar();
+        let fsharp = unreachable_sidecar(host);
         let answer = |locations: Vec<Option<SidecarLocationResult>>| {
             let result = SidecarLocationListResult {
                 locations: locations.into_iter().flatten().collect(),
@@ -288,9 +294,10 @@ mod tests {
     /// answer always stands. [REFERENCES-CROSS-LANGUAGE]
     #[test]
     fn foreign_references_are_none_without_a_working_other_sidecar() {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new().ok();
-        let primary = unreachable_sidecar();
-        let other = unreachable_sidecar();
+        let primary = unreachable_sidecar(host);
+        let other = unreachable_sidecar(host);
         let at = SidecarPositionReq {
             file_path: "/a/Board.razor".to_string(),
             line: 3,

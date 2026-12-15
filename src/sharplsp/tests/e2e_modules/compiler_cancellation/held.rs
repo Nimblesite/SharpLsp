@@ -1,7 +1,7 @@
 //! The actual compiler read is the barrier. [DIAG-ANALYSIS-CANCELLATION]
 use super::*;
 use std::io;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 /// Opening the real file is permanent evidence; the active hold can later end.

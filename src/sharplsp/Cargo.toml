@@ -88,6 +88,8 @@ rustix = { version = "1.1.6", features = ["process"] }
 flate2 = "1"
 tempfile = "3"
 wait-timeout = "0.2"
+# Parse the Rust sources, so a test refuses every `static`. [SHARPLSP-ARCHITECTURE-STATE]
+syn = { version = "2", features = ["full", "visit"] }
 # Paused clocks for the .NET profiler adapter's timing tests.
 tokio = { version = "1", features = ["test-util"] }
 serde_json = "1"

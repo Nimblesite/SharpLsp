@@ -388,7 +388,7 @@ fn a_large_mixed_solution_loads_in_the_background_with_per_project_progress() {
     }
 
     // 4. A burst of refreshes is answered, every one, with one identical tree.
-    let ids: Vec<i32> = (0..8).map(|_| next_id()).collect();
+    let ids: Vec<i32> = (0..8).map(|_| client.next_id()).collect();
     for id in &ids {
         client.send(&json!({"jsonrpc": "2.0", "id": id, "method": "sharplsp/workspaceSymbols", "params": params}));
     }

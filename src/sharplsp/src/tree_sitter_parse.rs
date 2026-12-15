@@ -7,7 +7,8 @@ use anyhow::{Context, Result};
 use lsp_types::Uri;
 use tree_sitter::{Language, Parser, Tree};
 
-use crate::vfs::Vfs;
+use crate::host_state::Host;
+use crate::templates::Templates;
 
 mod branches;
 
@@ -35,20 +36,20 @@ impl LangId {
     /// routing a document to the wrong sidecar. Falls back to the raw string
     /// for non-`file://` schemes (e.g. `untitled:`) so extension sniffing
     /// still works there. [GitHub #110]
-    pub fn from_uri(uri: &Uri) -> Option<Self> {
+    pub fn from_uri(uri: &Uri, templates: &Templates) -> Option<Self> {
         let raw = uri.as_str();
         let path = crate::paths::uri_to_path(raw).unwrap_or_else(|_| raw.to_string());
-        Self::from_path(Path::new(&path))
+        Self::from_path(Path::new(&path), templates)
     }
 
     /// Detect language from a file path.
-    pub fn from_path(path: &Path) -> Option<Self> {
+    pub fn from_path(path: &Path, templates: &Templates) -> Option<Self> {
         let ext = crate::paths::extension_key(path)?;
         match ext.as_str() {
             "CS" => Some(Self::CSharp),
             "FS" | "FSX" | "FSI" | "FSSCRIPT" => Some(Self::FSharp),
             "RAZOR" | "CSHTML" => Some(Self::Razor),
-            other if crate::templates::is_template_extension(other) => Some(Self::Template),
+            other if templates.holds(other) => Some(Self::Template),
             _ => None,
         }
     }
@@ -119,8 +120,8 @@ impl TsParsers {
 /// classification — needs the same three steps, and getting the live-buffer
 /// half wrong analyses the last save instead of what the user is looking at.
 /// Sharing it means that can only ever be wrong in one place.
-pub fn parse_file(file_path: &str, parsers: &TsParsers, vfs: &Vfs) -> Result<(String, Tree)> {
-    let (lang, source) = live_source(file_path, vfs)?;
+pub fn parse_file(file_path: &str, parsers: &TsParsers, host: &Host) -> Result<(String, Tree)> {
+    let (lang, source) = live_source(file_path, host)?;
     let tree = parsers.parse(lang, &source)?;
     Ok((source, tree))
 }
@@ -129,17 +130,18 @@ pub fn parse_file(file_path: &str, parsers: &TsParsers, vfs: &Vfs) -> Result<(St
 pub fn parse_file_directives(
     file_path: &str,
     parsers: &TsParsers,
-    vfs: &Vfs,
+    host: &Host,
 ) -> Result<(String, Tree)> {
-    let (lang, source) = live_source(file_path, vfs)?;
+    let (lang, source) = live_source(file_path, host)?;
     let tree = parsers.parse_directives(lang, &source)?;
     Ok((source, tree))
 }
 
 /// The language and current text of the file at `file_path`.
-fn live_source(file_path: &str, vfs: &Vfs) -> Result<(LangId, String)> {
-    let source = vfs.read_live_or_disk(file_path)?;
-    let lang = LangId::from_path(Path::new(file_path)).context("unsupported file type")?;
+fn live_source(file_path: &str, host: &Host) -> Result<(LangId, String)> {
+    let source = host.vfs.read_live_or_disk(file_path)?;
+    let lang = LangId::from_path(Path::new(file_path), &host.templates)
+        .context("unsupported file type")?;
     Ok((lang, source))
 }
 
@@ -191,13 +193,19 @@ mod tests {
     #[test]
     fn from_uri_decodes_the_uri_before_sniffing_the_extension() {
         let fs_with_query: Uri = "file:///c:/dir/Library.fs?v=2".parse().expect("valid uri");
-        assert_eq!(LangId::from_uri(&fs_with_query), Some(LangId::FSharp));
+        assert_eq!(
+            LangId::from_uri(&fs_with_query, &Templates::default()),
+            Some(LangId::FSharp)
+        );
 
         let encoded_cs: Uri = "file:///c%3A/dir/Program.cs".parse().expect("valid uri");
-        assert_eq!(LangId::from_uri(&encoded_cs), Some(LangId::CSharp));
+        assert_eq!(
+            LangId::from_uri(&encoded_cs, &Templates::default()),
+            Some(LangId::CSharp)
+        );
 
         let unknown: Uri = "file:///c:/dir/readme.txt".parse().expect("valid uri");
-        assert_eq!(LangId::from_uri(&unknown), None);
+        assert_eq!(LangId::from_uri(&unknown, &Templates::default()), None);
     }
 
     /// Razor components and Razor pages and views are one language, owned by the
@@ -210,8 +218,14 @@ mod tests {
         let view: Uri = "file:///c:/app/Views/Home/Index.CSHTML"
             .parse()
             .expect("valid uri");
-        assert_eq!(LangId::from_uri(&component), Some(LangId::Razor));
-        assert_eq!(LangId::from_uri(&view), Some(LangId::Razor));
+        assert_eq!(
+            LangId::from_uri(&component, &Templates::default()),
+            Some(LangId::Razor)
+        );
+        assert_eq!(
+            LangId::from_uri(&view, &Templates::default()),
+            Some(LangId::Razor)
+        );
         assert!(!LangId::Razor.has_grammar());
         assert!(LangId::CSharp.has_grammar() && LangId::FSharp.has_grammar());
         let parsed = TsParsers::new().parse(LangId::Razor, "<p>@x</p>");

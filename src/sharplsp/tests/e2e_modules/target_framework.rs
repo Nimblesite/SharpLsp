@@ -40,7 +40,7 @@ pub(super) fn request_answering(
     method: &str,
     params: Value,
 ) -> (Value, Vec<Value>) {
-    let id = next_id();
+    let id = client.next_id();
     client.send(&with_member(
         json!({ "jsonrpc": "2.0", "id": id, "method": method }),
         "params",

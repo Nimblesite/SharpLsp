@@ -240,6 +240,7 @@ async fn exits_on_its_own(
 
 #[cfg(test)]
 mod tests {
+    use crate::host_state::Host;
     use std::process::Stdio;
 
     use tokio::process::Command;
@@ -439,8 +440,8 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_asks_the_live_connection_then_closes_it_and_is_idempotent() {
-        let (host, sidecar) = tokio::io::duplex(4096);
-        let manager = SidecarManager::connected_to_stream_for_tests(host).await;
+        let (stream, sidecar) = tokio::io::duplex(4096);
+        let manager = SidecarManager::connected_to_stream_for_tests(&Host::default(), stream).await;
         let peer = tokio::spawn(answer(FramedTransport::from_stream(sidecar), |request| {
             response(request.id, "ok", None)
         }));

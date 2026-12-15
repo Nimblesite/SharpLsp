@@ -91,6 +91,22 @@ Unix socket relocation uses UTF-8 byte length and a 103-byte ceiling, fitting ma
 
 Code implementing this section cites `[SHARPLSP-ARCHITECTURE-PATHS]`.
 
+### [SHARPLSP-ARCHITECTURE-STATE] State
+
+No tier has global state. Every piece of mutable state is a signal in ONE root object per tier. The entry point builds the root and passes it down; code reaches state only through the root it was handed.
+
+| Tier | Root | Signal |
+|---|---|---|
+| Rust host | `HostState`, handled as `Host` (`src/sharplsp/src/host_state.rs`) | `Signal<T>` (`src/sharplsp/src/signal.rs`) |
+
+- **Banned:** a mutable `static`, a lazily filled one (`OnceLock`, `LazyLock`, `OnceCell`), a thread-local or task-local, and any static holding a lock, an atomic, a cell or a concurrent map. Constants are not state.
+- **Ownership:** each feature declares the type of its own part; the root gathers the parts. A cache is state: it lives in the root like everything else.
+- **Access:** a signal is read and changed through a closure, so no guard escapes. A change is visible to the next read and wakes whoever waits for it. Code never updates a signal from inside an update of the same signal.
+- **Isolation:** two roots in one process share nothing. Each test builds its own root, so tests run in parallel without seeing each other.
+- **Lifetime:** state dies with its root. A connection that ends frees everything it held.
+
+Rationale: state no signature mentions hides who changes it, outlives the connection it belongs to, and makes tests pass or fail by the order they run in.
+
 ### [SHARPLSP-ARCHITECTURE-STRUCTURED-EDITS] Structured File Edits
 
 Every edit to an MSBuild project, props or targets file goes through the C# sidecar's `Microsoft.Build.Construction.ProjectRootElement` with formatting preserved: package references in `PackageEditor`, compile items in `CompileItemEditor`, for `.csproj` and `.fsproj` alike. The Rust host and the editors only route the request ([NUGET-BROWSER-SPEC](NUGET-BROWSER-SPEC.md), [SE-ADD-FILE-REQUEST]). Comments, conditions, child elements, attribute order and line endings survive every edit.

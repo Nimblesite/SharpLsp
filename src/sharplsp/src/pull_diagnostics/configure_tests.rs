@@ -5,7 +5,7 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Result, anyhow, ensure};
 
 use super::*;
 use crate::sidecar::fake_compiler::{Answers, Fake, answering, empty};
@@ -82,10 +82,14 @@ fn configured_within(
 }
 
 /// Apply `config` off the test thread, reporting how long the change held its caller.
-fn configure_timed(config: DiagnosticsConfig) -> std::thread::JoinHandle<Result<Duration>> {
+fn configure_timed(
+    host: &Host,
+    config: DiagnosticsConfig,
+) -> std::thread::JoinHandle<Result<Duration>> {
+    let host = host.clone();
     std::thread::spawn(move || {
         let started = Instant::now();
-        configure(&config)?;
+        configure(&host, &config)?;
         Ok(started.elapsed())
     })
 }
@@ -97,12 +101,12 @@ fn joined(handle: std::thread::JoinHandle<Result<Duration>>) -> Result<Duration>
 }
 
 /// A policy flip, as the editor's settings change sends it.
-fn flipped(live: bool) -> Result<DiagnosticsConfig> {
-    Ok(DiagnosticsConfig {
+fn flipped(host: &Host, live: bool) -> DiagnosticsConfig {
+    DiagnosticsConfig {
         analyzers_enabled: live,
         auto_restore_on_open: live,
-        ..configuration()?
-    })
+        ..configuration(host)
+    }
 }
 
 /// [DIAG-CONFIG] #723: on Windows CI the F# compiler spent 65 s opening a solution
@@ -112,18 +116,20 @@ fn flipped(live: bool) -> Result<DiagnosticsConfig> {
 /// free, C# applies it immediately and F# applies the LATEST policy once free.
 #[test]
 fn a_compiler_busy_loading_never_holds_a_policy_change_or_the_pulls() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .enable_all()
         .build()?;
     let latch = Latch::default();
-    let csharp = Fake::connect(&runtime, answering(empty()));
-    let fsharp = Fake::connect_as(&runtime, LangId::FSharp, busy_loading(latch.clone()));
-    shutdown()?;
+    let csharp = Fake::connect(host, &runtime, answering(empty()));
+    let fsharp = Fake::connect_as(host, &runtime, LangId::FSharp, busy_loading(latch.clone()));
+    shutdown(host);
     let capabilities: lsp_types::ClientCapabilities =
         serde_json::from_value(serde_json::json!({"textDocument":{"diagnostic":{}}}))?;
     let (sender, _receiver) = crossbeam_channel::unbounded();
     initialize(
+        host,
         &capabilities,
         &DiagnosticsConfig::default(),
         &runtime,
@@ -134,18 +140,18 @@ fn a_compiler_busy_loading_never_holds_a_policy_change_or_the_pulls() -> Result<
 
     // Three settings changes in a row while F# is busy: off, on, off.
     for live in [false, true, false] {
-        let held = joined(configure_timed(flipped(live)?))?;
+        let held = joined(configure_timed(host, flipped(host, live)))?;
         ensure!(
             held < PROMPT,
             "a policy change must not wait on a busy compiler (live={live}): held {held:?}"
         );
         ensure!(
-            configuration()?.analyzers_enabled == live
-                && configuration()?.auto_restore_on_open == live,
+            configuration(host).analyzers_enabled == live
+                && configuration(host).auto_restore_on_open == live,
             "the host applies the policy at once (live={live})"
         );
         let started = Instant::now();
-        let _store = store()?;
+        let _store = store(host)?;
         ensure!(
             started.elapsed() < Duration::from_millis(200),
             "pulls reach the diagnostics session while F# is busy (live={live})"
@@ -177,5 +183,6 @@ fn a_compiler_busy_loading_never_holds_a_policy_change_or_the_pulls() -> Result<
         cs_after >= 3,
         "every change reached C#: {cs_after} configures"
     );
-    shutdown().context("session shutdown")
+    shutdown(host);
+    Ok(())
 }

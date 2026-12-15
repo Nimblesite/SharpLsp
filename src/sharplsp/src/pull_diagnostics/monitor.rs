@@ -12,6 +12,7 @@ use lspkit_server::live::{ChangeEvent, FileWatcher, ScheduleConfig, Trigger};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
+use crate::host_state::Host;
 use crate::paths;
 
 /// Cross-watcher quiet window before a burst of rescans emits one notification (#694).
@@ -189,13 +190,13 @@ async fn coalesce_rescans(signal: Arc<Notify>, inbound: Sender<Message>, quiet: 
 /// watcher sends, so the compilers that own them reload even when the platform
 /// watcher misses the host's own write. Before the dispatch queue exists there
 /// is nobody to tell. [DIAG-LSP-REFRESH]
-pub fn written(paths: &[&str]) -> anyhow::Result<()> {
+pub fn written(host: &Host, paths: &[&str]) -> anyhow::Result<()> {
     let changes: Vec<Value> = paths
         .iter()
         .filter_map(|path| crate::paths::path_to_uri(path).ok())
         .map(|uri| json!({ "uri": uri, "type": 2 }))
         .collect();
-    let inbound = super::state::inbound()?;
+    let inbound = super::state::inbound(host)?;
     if let Some(inbound) = inbound.filter(|_| !changes.is_empty())
         && !notify_changes(&inbound, &changes, false)
     {

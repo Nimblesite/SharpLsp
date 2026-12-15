@@ -14,7 +14,8 @@ use lsp_types::{
 use tracing::debug;
 
 use super::{Route, SidecarLocationListResult, sidecar_location_to_lsp};
-use crate::semantic_memo::{Key, is_empty, memo};
+use crate::host_state::Host;
+use crate::semantic_memo::{Key, is_empty};
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{Caller, SidecarPositionReq, request_sidecar};
 
@@ -128,8 +129,8 @@ pub(super) fn or_fallback(
 /// not place it yet, is unsettled. [DEFINITION-CACHE] [REFERENCES-SALSA]
 /// [DEFINITION-CROSSLANG-IDENTITY]
 pub(super) fn memoized(
+    host: &Host,
     req: Request,
-    vfs: &crate::vfs::Vfs,
     method: &'static str,
     ask: impl FnOnce(Request) -> Result<Answer> + Send + 'static,
 ) -> Result<serde_json::Value> {
@@ -140,8 +141,10 @@ pub(super) fn memoized(
         line: at.position.line,
         character: at.position.character,
     };
-    let version = vfs.get_version(&at.text_document.uri).unwrap_or(0);
-    let (value, hit) = memo().answer(&key, version, Box::new(move || ask(req)))?;
+    let version = host.vfs.get_version(&at.text_document.uri).unwrap_or(0);
+    let (value, hit) = host
+        .memo
+        .answer(&key, version, Box::new(move || ask(req)))?;
     debug!(method, hit, "semantic memo answered");
     Ok(value)
 }

@@ -79,12 +79,13 @@ fn fix_all_ids(actions: &[CodeActionOrCommand]) -> Vec<serde_json::Value> {
 /// new ones. [FIXALL-LSP] (GitHub #577)
 #[test]
 fn on_save_actions_carry_unique_fresh_ids() {
+    let host = &Host::default();
     let items = [
         implicit_type(3, Some("UseImplicitType"), Some(&["document"])),
         implicit_type(4, Some("AddBraces"), Some(&["document", "project"])),
     ];
     let uri: Uri = "file:///w/Core/Inventory.cs".parse().unwrap();
-    let first = fix_all_ids(&source_fix_all_actions(&items, &uri));
+    let first = fix_all_ids(&source_fix_all_actions(host, &items, &uri));
     let unique: std::collections::HashSet<String> = first.iter().map(ToString::to_string).collect();
     assert_eq!(
         unique.len(),
@@ -95,7 +96,7 @@ fn on_save_actions_carry_unique_fresh_ids() {
         first.iter().all(|id| id.as_i64().is_some_and(|n| n > 4)),
         "positive, and never a single-site fix's id: {first:?}"
     );
-    let requeried = fix_all_ids(&source_fix_all_actions(&items, &uri));
+    let requeried = fix_all_ids(&source_fix_all_actions(host, &items, &uri));
     assert!(
         requeried.iter().all(|id| !first.contains(id)),
         "a requery mints fresh ids: {first:?} then {requeried:?}"

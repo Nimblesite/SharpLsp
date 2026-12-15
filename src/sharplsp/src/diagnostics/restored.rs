@@ -6,6 +6,7 @@ use std::sync::Arc;
 use lsp_server::Message;
 use tracing::warn;
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 
 /// Republish a restored `MSBuild` file's diagnostics because its audit ran
@@ -14,6 +15,7 @@ use crate::sidecar::manager::SidecarManager;
 /// `NuGet` findings appended. Implements [PKG-VULN-DIAG].
 /// Never-opened documents (no push generation) are left to their next open.
 pub(crate) fn publish_after_restore(
+    host: &Host,
     runtime: &tokio::runtime::Handle,
     sender: &crossbeam_channel::Sender<Message>,
     owner: Option<&Arc<SidecarManager>>,
@@ -22,16 +24,19 @@ pub(crate) fn publish_after_restore(
     let Ok(uri) = crate::paths::path_to_lsp_uri(file_path) else {
         return;
     };
-    if super::current_generation(&uri).is_none() {
+    if super::current_generation(host, &uri).is_none() {
         return;
     }
     if crate::nuget::vulnerability::owns_document(file_path) {
-        let (generation, _cancel) = super::begin_generation(&uri);
+        let (generation, _cancel) = super::begin_generation(host, &uri);
         let path = file_path.to_string();
-        let sender = sender.clone();
+        let (host, sender) = (host.clone(), sender.clone());
         drop(runtime.spawn(async move {
-            let diagnostics = crate::nuget::vulnerability::document_diagnostics(&path).await;
-            if let Err(err) = super::publish_if_current(&sender, &uri, generation, diagnostics) {
+            let host = &host;
+            let diagnostics = crate::nuget::vulnerability::document_diagnostics(host, &path).await;
+            if let Err(err) =
+                super::publish_if_current(host, &sender, &uri, generation, diagnostics)
+            {
                 warn!("Failed to republish restored diagnostics: {err:#}");
             }
         }));

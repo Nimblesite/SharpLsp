@@ -6,17 +6,18 @@ use lspkit_server::JsonRpcError;
 use lspkit_server::pull::{AnalysisError, PullError};
 use serde_json::json;
 
+use crate::host_state::Host;
 use crate::sidecar::manager::CompilerRefusal;
 
 /// Preserve protocol cancellation and request-error semantics at the adapter boundary.
-pub(super) fn rpc_error(error: &anyhow::Error) -> JsonRpcError {
+pub(super) fn rpc_error(host: &Host, error: &anyhow::Error) -> JsonRpcError {
     let interrupted = error.downcast_ref::<Interrupted>();
     tracing::debug!(?interrupted, "Diagnostic request rejected");
     match interrupted {
         Some(Interrupted::Cancelled) => JsonRpcError::new(-32800, "Request cancelled"),
         // Stable compiler-input failures retain their actionable cause. [DIAG-TRUTH-GUARANTEES]
         _ if compiler_inputs_unavailable(error) => JsonRpcError::new(-32603, error.to_string()),
-        _ if settled_refusal(error) => refused(error),
+        _ if settled_refusal(host, error) => refused(error),
         _ if error.downcast_ref::<serde_json::Error>().is_some() => {
             JsonRpcError::new(-32602, "Invalid diagnostic parameters")
         }
@@ -57,10 +58,10 @@ fn compiler_inputs_unavailable(error: &anyhow::Error) -> bool {
 /// thirteen minutes for one document outside every project (#527).
 /// A refusal while a selected solution still loads is about the inputs being
 /// replaced, so it stays retryable.
-pub(in crate::pull_diagnostics) fn settled_refusal(error: &anyhow::Error) -> bool {
+pub(in crate::pull_diagnostics) fn settled_refusal(host: &Host, error: &anyhow::Error) -> bool {
     compiler_refusal(error).is_some()
         && !compiler_inputs_unavailable(error)
-        && !super::super::state::loading()
+        && !super::super::state::loading(host)
 }
 
 /// Server-cancelled with the compiler's cause and no retrigger: the editor keeps

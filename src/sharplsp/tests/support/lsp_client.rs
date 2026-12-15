@@ -24,7 +24,6 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::Receiver;
 
 use serde_json::{Value, json};
@@ -50,8 +49,6 @@ pub fn path_to_file_uri(path: &Path) -> String {
     }
 }
 
-static REQUEST_ID: AtomicI32 = AtomicI32::new(1000);
-
 /// Read one framed JSON-RPC message; `None` at end of stream.
 fn read_message(reader: &mut BufReader<std::process::ChildStdout>) -> Option<Value> {
     let mut content_length = 0usize;
@@ -75,10 +72,6 @@ fn read_message(reader: &mut BufReader<std::process::ChildStdout>) -> Option<Val
     Some(serde_json::from_slice(&body).expect("parse message body"))
 }
 
-fn next_id() -> i32 {
-    REQUEST_ID.fetch_add(1, Ordering::Relaxed)
-}
-
 /// How [`LspClient::start_with`] starts the server.
 pub struct Start<'a> {
     /// The server's working directory, where a `sharplsp.toml` is picked up.
@@ -97,6 +90,8 @@ pub struct LspClient {
     /// notification wait consumes them so a test never loses a
     /// `publishDiagnostics` sent mid-request.
     pub pending: Vec<Value>,
+    /// The ID of the last request this client sent.
+    last_id: i32,
 }
 
 impl LspClient {
@@ -151,6 +146,7 @@ impl LspClient {
             stdin: Some(stdin),
             receiver,
             pending: Vec::new(),
+            last_id: 0,
         }
     }
 
@@ -177,7 +173,8 @@ impl LspClient {
     /// Send a request without waiting; its answer arrives through
     /// [`Self::next_response`] in whatever order the server sends it.
     pub fn send_request(&mut self, method: &str, params: Value) -> i32 {
-        let id = next_id();
+        self.last_id += 1;
+        let id = self.last_id;
         self.send(&json!({
             "jsonrpc": "2.0",
             "id": id,

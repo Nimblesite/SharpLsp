@@ -110,9 +110,8 @@ impl FramedTransport {
     }
 
     /// Label the actual workspace IPC exchange while the caller holds the transport lock.
-    pub(super) fn tag_workspace_open(&self) -> WorkspaceProgressLabel {
-        self.progress_id
-            .store(crate::load_progress::request_id(), Ordering::Release);
+    pub(super) fn tag_workspace_open(&self, load_id: u64) -> WorkspaceProgressLabel {
+        self.progress_id.store(load_id, Ordering::Release);
         WorkspaceProgressLabel(Arc::clone(&self.progress_id))
     }
 
@@ -169,12 +168,14 @@ fn observe_progress(envelope: &Envelope, output: Option<&ProgressOutput>, progre
 #[cfg(test)]
 mod load_progress_order {
     use super::*;
+    use crate::host_state::Host;
     use crate::load_progress;
     use crate::sidecar::manager::SidecarManager;
 
     #[tokio::test]
     async fn terminal_progress_cannot_overtake_decoded_project_progress() {
-        let manager = SidecarManager::csharp(&std::env::temp_dir());
+        let host = &Host::default();
+        let manager = SidecarManager::csharp(host, &std::env::temp_dir());
         let mut receiver = manager
             .take_notification_receiver()
             .expect("the event queue");

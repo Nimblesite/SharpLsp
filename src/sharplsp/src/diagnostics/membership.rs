@@ -35,24 +35,24 @@ pub async fn reconcile(
     sidecar: &SidecarManager,
     fsharp: bool,
     sender: &crossbeam_channel::Sender<Message>,
-    vfs: &Vfs,
 ) -> Result<()> {
-    let config = crate::pull_diagnostics::state::configuration()?;
+    let host = sidecar.host();
+    let config = crate::pull_diagnostics::state::configuration(sidecar.host());
     let filter = &config.project_filter;
     let listed = crate::pull_diagnostics::paths_for_sidecar(sidecar, filter).await?;
     let keys: HashSet<String> = listed
         .iter()
         .map(|path| paths::comparison_key(path))
         .collect();
-    for uri in gate::tracked() {
-        if let Some(uri) = left(&uri, fsharp, &keys, vfs) {
-            super::clear(sender, uri)?;
+    for uri in gate::tracked(host) {
+        if let Some(uri) = left(&uri, fsharp, &keys, &sidecar.host().vfs) {
+            super::clear(host, sender, uri)?;
         }
     }
     let entered = listed.iter().filter(|_| config.solution_wide_analysis);
     for path in entered {
         let uri = paths::path_to_lsp_uri(path)?;
-        if gate::current_generation(&uri).is_none() {
+        if gate::current_generation(host, &uri).is_none() {
             super::publish_entered(sidecar, sender, &uri, path).await;
         }
     }

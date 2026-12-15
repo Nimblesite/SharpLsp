@@ -12,28 +12,25 @@ use super::*;
 /// Where the engine lands so the server finds it beside its own binary
 /// ([PROFILER-SHARED-LIBRARY-ENGINE]).
 fn install_engine_beside_server() {
-    static INSTALLED: OnceLock<()> = OnceLock::new();
-    let () = INSTALLED.get_or_init(|| {
-        let engine_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "../../target/profiler-engine/lsp-profiler-dotnet-engine{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        assert!(
-            engine_src.is_file(),
-            "build the engine first (`make _build-dotnet`): {}",
-            engine_src.display()
-        );
-        let server = built_sharplsp();
-        let dir = server.parent().expect("server directory");
-        for entry in
-            std::fs::read_dir(engine_src.parent().expect("engine dir")).expect("engine dir listing")
-        {
-            let entry = entry.expect("engine dir entry");
-            if entry.file_type().is_ok_and(|t| t.is_file()) {
-                install_atomically(&entry.path(), &dir.join(entry.file_name()));
-            }
+    let engine_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/profiler-engine/lsp-profiler-dotnet-engine{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    assert!(
+        engine_src.is_file(),
+        "build the engine first (`make _build-dotnet`): {}",
+        engine_src.display()
+    );
+    let server = built_sharplsp();
+    let dir = server.parent().expect("server directory");
+    for entry in
+        std::fs::read_dir(engine_src.parent().expect("engine dir")).expect("engine dir listing")
+    {
+        let entry = entry.expect("engine dir entry");
+        if entry.file_type().is_ok_and(|t| t.is_file()) {
+            install_atomically(&entry.path(), &dir.join(entry.file_name()));
         }
-    });
+    }
 }
 
 /// Put `from` at `to` without ever exposing a half-written file. Every nextest
@@ -63,28 +60,23 @@ fn install_atomically(from: &std::path::Path, to: &std::path::Path) {
 
 /// Build `tests/fixtures/ProfileTarget` once and return its binary.
 fn build_profile_target() -> std::path::PathBuf {
-    static BINARY: OnceLock<std::path::PathBuf> = OnceLock::new();
-    BINARY
-        .get_or_init(|| {
-            let project_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/ProfileTarget");
-            let binary = project_dir.join("bin/Release/net10.0/ProfileTarget");
-            if binary.exists() || binary.with_extension("exe").exists() {
-                return binary;
-            }
-            let output = Command::new("dotnet")
-                .args(["build", "-c", "Release", "--nologo", "-v", "q"])
-                .current_dir(&project_dir)
-                .output()
-                .expect("run dotnet build");
-            assert!(
-                output.status.success(),
-                "ProfileTarget build failed: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            binary
-        })
-        .clone()
+    let project_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ProfileTarget");
+    let binary = project_dir.join("bin/Release/net10.0/ProfileTarget");
+    if binary.exists() || binary.with_extension("exe").exists() {
+        return binary;
+    }
+    let output = Command::new("dotnet")
+        .args(["build", "-c", "Release", "--nologo", "-v", "q"])
+        .current_dir(&project_dir)
+        .output()
+        .expect("run dotnet build");
+    assert!(
+        output.status.success(),
+        "ProfileTarget build failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    binary
 }
 
 /// A running `ProfileTarget`, killed on drop.
@@ -448,7 +440,7 @@ fn an_in_flight_profiler_request_can_be_cancelled() {
         "memory.start",
     );
     let session = json!({ "memory_session_id": started["memory_session_id"] });
-    let id = next_id();
+    let id = client.next_id();
     client.send(&json!({
         "jsonrpc": "2.0",
         "id": id,

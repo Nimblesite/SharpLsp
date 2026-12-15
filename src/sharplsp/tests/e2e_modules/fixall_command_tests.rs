@@ -16,7 +16,7 @@ fn run_command(
     command: &Value,
     mut answer: impl FnMut(&mut LspClient, &Value) -> Option<Value>,
 ) -> (Value, Vec<Value>) {
-    let id = next_id();
+    let id = client.next_id();
     client.send(&json!({
         "jsonrpc": "2.0", "id": id, "method": "workspace/executeCommand",
         "params": { "command": command["command"], "arguments": command["arguments"] },

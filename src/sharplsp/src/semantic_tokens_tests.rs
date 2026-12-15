@@ -3,8 +3,8 @@
 use super::*;
 
 /// Whether the delta cache still holds tokens for `uri`.
-fn cached(uri: &str) -> bool {
-    TOKEN_CACHE.lock().unwrap().entries.contains_key(uri)
+fn cached(host: &Host, uri: &str) -> bool {
+    host.tokens.read(|cache| cache.entries.contains_key(uri))
 }
 
 /// Memory leak: every document whose tokens were ever requested kept its
@@ -13,19 +13,19 @@ fn cached(uri: &str) -> bool {
 /// starts from a full result anyway. [SHARPLSP-FEATURES-HIGHLIGHTING]
 #[test]
 fn closing_a_document_releases_its_cached_semantic_tokens() {
+    let host = &Host::default();
     let closing = "file:///leak/Closing.cs";
     let staying = "file:///leak/Staying.cs";
-    let closing_id = remember_tokens(closing, &[0, 0, 5, 1, 0, 1, 2, 3, 0, 0]).unwrap();
-    let staying_id = remember_tokens(staying, &[0, 0, 7, 2, 0]).unwrap();
+    let closing_id = remember_tokens(host, closing, &[0, 0, 5, 1, 0, 1, 2, 3, 0, 0]);
+    let staying_id = remember_tokens(host, staying, &[0, 0, 7, 2, 0]);
     assert!(
-        cached(closing),
+        cached(host, closing),
         "tokens are cached while the document is open"
     );
     assert_ne!(closing_id, staying_id, "each result gets its own id");
 
     let (server, _client) = lsp_server::Connection::memory();
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let vfs = crate::vfs::Vfs::new();
     let parsers = crate::tree_sitter_parse::TsParsers::new();
     let mut trees = crate::tree_sitter_parse::Trees::new();
     let close = lsp_server::Notification::new(
@@ -35,7 +35,7 @@ fn closing_a_document_releases_its_cached_semantic_tokens() {
     crate::notifications::handle(
         close,
         &mut crate::notifications::DocumentContext {
-            vfs: &vfs,
+            host,
             parsers: &parsers,
             trees: &mut trees,
             connection: &server,
@@ -44,13 +44,20 @@ fn closing_a_document_releases_its_cached_semantic_tokens() {
         },
     );
 
-    assert!(!cached(closing), "a closed document's tokens are released");
-    assert!(cached(staying), "other documents keep their delta baseline");
-    let cache = TOKEN_CACHE.lock().unwrap();
-    assert_eq!(
-        cache.get(staying, &staying_id),
-        Some([0, 0, 7, 2, 0].as_slice())
+    assert!(
+        !cached(host, closing),
+        "a closed document's tokens are released"
     );
+    assert!(
+        cached(host, staying),
+        "other documents keep their delta baseline"
+    );
+    host.tokens.read(|cache| {
+        assert_eq!(
+            cache.get(staying, &staying_id),
+            Some([0, 0, 7, 2, 0].as_slice())
+        );
+    });
 }
 
 #[test]

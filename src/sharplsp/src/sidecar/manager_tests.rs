@@ -5,7 +5,7 @@
 )]
 
 use super::*;
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use std::path::PathBuf;
 
 /// `command` on the process `PATH`, as [`sidecar_launch`] resolves it.
@@ -17,7 +17,8 @@ fn find_on_path(command: &str) -> Option<PathBuf> {
 #[cfg(unix)]
 #[test]
 fn ipc_path_unix_ends_with_sock_and_contains_name() {
-    let path = ipc_path("sharplsp-csharp", &PathBuf::from("/some/workspace"));
+    let host = &Host::default();
+    let path = ipc_path(host, "sharplsp-csharp", &PathBuf::from("/some/workspace"));
     assert!(
         crate::paths::has_extension(&path, &["sock"]),
         "expected path ending in '.sock', got: {path}"
@@ -65,19 +66,22 @@ fn fxhash_empty_input() {
 
 #[test]
 fn new_stores_name() {
-    let mgr = SidecarManager::new("test-sidecar", "echo", vec![], "/tmp/test.sock");
+    let host = &Host::default();
+    let mgr = SidecarManager::new(host, "test-sidecar", "echo", vec![], "/tmp/test.sock");
     assert_eq!(mgr.name(), "test-sidecar");
 }
 
 #[test]
 fn new_stores_socket_path() {
-    let mgr = SidecarManager::new("test", "echo", vec![], "/tmp/my.sock");
+    let host = &Host::default();
+    let mgr = SidecarManager::new(host, "test", "echo", vec![], "/tmp/my.sock");
     assert_eq!(mgr.socket_path, "/tmp/my.sock");
 }
 
 #[tokio::test]
 async fn shutdown_prevents_background_respawn() {
-    let manager = SidecarManager::new("test", "unused", vec![], "unused");
+    let host = &Host::default();
+    let manager = SidecarManager::new(host, "test", "unused", vec![], "unused");
 
     manager.shutdown().await;
 
@@ -88,7 +92,14 @@ async fn shutdown_prevents_background_respawn() {
 
 #[tokio::test]
 async fn health_monitor_runs_once_per_manager() {
-    let manager = Arc::new(SidecarManager::new("test", "cmd", vec![], "/tmp/test.sock"));
+    let host = &Host::default();
+    let manager = Arc::new(SidecarManager::new(
+        host,
+        "test",
+        "cmd",
+        vec![],
+        "/tmp/test.sock",
+    ));
     let first = tokio::spawn(Arc::clone(&manager).start_health_monitor());
     tokio::task::yield_now().await;
     let second = tokio::time::timeout(
@@ -103,7 +114,8 @@ async fn health_monitor_runs_once_per_manager() {
 
 #[test]
 fn name_returns_display_name() {
-    let mgr = SidecarManager::new("My Sidecar", "cmd", vec![], "/tmp/s.sock");
+    let host = &Host::default();
+    let mgr = SidecarManager::new(host, "My Sidecar", "cmd", vec![], "/tmp/s.sock");
     assert_eq!(mgr.name(), "My Sidecar");
 }
 
@@ -119,13 +131,15 @@ fn assert_language_sidecar(mgr: &SidecarManager, name: &str, socket: &str) {
 
 #[test]
 fn csharp_has_correct_name_and_socket_path() {
-    let mgr = SidecarManager::csharp(&PathBuf::from("/workspace"));
+    let host = &Host::default();
+    let mgr = SidecarManager::csharp(host, &PathBuf::from("/workspace"));
     assert_language_sidecar(&mgr, "C# (Roslyn)", "sharplsp-csharp");
 }
 
 #[test]
 fn fsharp_has_correct_name_and_socket_path() {
-    let mgr = SidecarManager::fsharp(&PathBuf::from("/workspace"));
+    let host = &Host::default();
+    let mgr = SidecarManager::fsharp(host, &PathBuf::from("/workspace"));
     assert_language_sidecar(&mgr, "F# (FCS)", "sharplsp-fsharp");
 }
 
@@ -285,7 +299,8 @@ fn sidecar_launch_uses_env_var_override() {
 /// Implements [SHARPLSP-ARCHITECTURE-SIDECARS-TIMEOUT].
 #[tokio::test]
 async fn request_times_out_and_poisons_the_transport() {
-    let manager = SidecarManager::new("test", "unused-command", vec![], "unused-endpoint");
+    let host = &Host::default();
+    let manager = SidecarManager::new(host, "test", "unused-command", vec![], "unused-endpoint");
     // In-memory pipe standing in for a sidecar that never responds. Keep
     // the far end alive — dropping it would EOF the stream and take the
     // "closed connection" path instead of the timeout path.
@@ -309,8 +324,9 @@ async fn request_times_out_and_poisons_the_transport() {
 /// Unix it silently deletes and steals the live socket.
 #[test]
 fn same_workspace_managers_get_distinct_ipc_endpoints() {
-    let first = SidecarManager::csharp(&PathBuf::from("/workspace"));
-    let second = SidecarManager::csharp(&PathBuf::from("/workspace"));
+    let host = &Host::default();
+    let first = SidecarManager::csharp(host, &PathBuf::from("/workspace"));
+    let second = SidecarManager::csharp(host, &PathBuf::from("/workspace"));
     assert_ne!(
         first.socket_path, second.socket_path,
         "managers for the same workspace must get unique IPC endpoints (GitHub #151)"
@@ -322,8 +338,9 @@ fn same_workspace_managers_get_distinct_ipc_endpoints() {
 /// fresh doomed process with zero delay.
 #[tokio::test]
 async fn spawn_failure_suppresses_immediate_respawn_with_backoff() {
+    let host = &Host::default();
     let missing = format!("sharplsp-missing-cmd-{}", std::process::id());
-    let manager = SidecarManager::new("test", &missing, vec![], "/tmp/sharplsp-backoff.sock");
+    let manager = SidecarManager::new(host, "test", &missing, vec![], "/tmp/sharplsp-backoff.sock");
 
     let first = manager.request("ping", Vec::new()).await.unwrap_err();
     assert!(
@@ -345,7 +362,8 @@ async fn spawn_failure_suppresses_immediate_respawn_with_backoff() {
 #[cfg(unix)]
 #[tokio::test]
 async fn pre_ready_exit_reports_exit_status_and_log_hint() {
-    let manager = SidecarManager::new("test", "false", vec![], "/tmp/sharplsp-eof.sock");
+    let host = &Host::default();
+    let manager = SidecarManager::new(host, "test", "false", vec![], "/tmp/sharplsp-eof.sock");
     let err = manager.request("ping", Vec::new()).await.unwrap_err();
     let message = format!("{err:#}");
     assert!(
@@ -368,7 +386,8 @@ async fn pre_ready_exit_reports_exit_status_and_log_hint() {
 /// Implements [SIDECAR-RECOVERY-BACKOFF] and [SIDECAR-IPC-TIMEOUT].
 #[tokio::test]
 async fn crash_handling_after_a_missed_ping_spares_the_replacement_connection() {
-    let manager = SidecarManager::new("test", "unused-command", vec![], "unused-endpoint");
+    let host = &Host::default();
+    let manager = SidecarManager::new(host, "test", "unused-command", vec![], "unused-endpoint");
     let (wedged, _silent_peer) = tokio::io::duplex(1024);
     *manager.transport.lock().await = Some(FramedTransport::from_stream(wedged));
     let checked = manager.connection();
@@ -422,7 +441,8 @@ async fn response_id_mismatch_and_transport_fault_disconnect_while_refusal_stays
     }
 
     async fn run_case(reply: ReplyKind, error: Option<&str>) -> (bool, bool) {
-        let manager = SidecarManager::new("test", "unused", vec![], "unused");
+        let host = &Host::default();
+        let manager = SidecarManager::new(host, "test", "unused", vec![], "unused");
         let (host_side, peer_side) = tokio::io::duplex(4096);
         *manager.transport.lock().await = Some(FramedTransport::from_stream(host_side));
         let peer_error = error.map(str::to_owned);
@@ -477,7 +497,8 @@ async fn response_id_mismatch_and_transport_fault_disconnect_while_refusal_stays
 /// preempt workspace warm-up.
 #[test]
 fn health_ping_never_preempts_workspace_warmup() {
-    let manager = SidecarManager::new("test", "unused", vec![], "unused");
+    let host = &Host::default();
+    let manager = SidecarManager::new(host, "test", "unused", vec![], "unused");
     let warmup = manager
         .preemption
         .begin(warm_up::WARM_UP, None)

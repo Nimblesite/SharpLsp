@@ -16,12 +16,14 @@ use tracing::{debug, error, info, warn};
 use crate::config::{AnalyzersConfig, SharpLspConfig};
 use crate::configuration::Configuration;
 use crate::diagnostics;
+use crate::host_state::Host;
 use crate::paths::native_paths_equal;
 use crate::pull_diagnostics::state;
 use crate::sidecar::manager::{SidecarManager, WorkspaceOpenTicket};
-use crate::vfs::Vfs;
+use crate::templates::Templates;
+use crate::workspace_targets::{languages_of, solution_languages};
 
-/// Follow-up work after `workspace/open`: analyzers, scan target, failure sink, VFS.
+/// Follow-up work after `workspace/open`: analyzers, scan target and failure sink.
 pub(crate) struct OpenFollowUp {
     /// Pushed to the sidecar once the workspace opens.
     analyzers: AnalyzersConfig,
@@ -29,15 +31,12 @@ pub(crate) struct OpenFollowUp {
     diagnostics: Option<(Sender<Message>, Vec<String>)>,
     /// Open-failure report channel (`None` when suppressed).
     report: Option<Sender<Message>>,
-    /// Consulted by the diagnostics scan so it never clobbers live edits.
-    vfs: Arc<Vfs>,
 }
 
 impl OpenFollowUp {
     /// Build follow-up actions from `config`.
     pub(crate) fn new(
         config: &SharpLspConfig,
-        vfs: &Arc<Vfs>,
         scan: Option<&Sender<Message>>,
         report: Option<&Sender<Message>>,
     ) -> Self {
@@ -48,7 +47,6 @@ impl OpenFollowUp {
             analyzers: config.analyzers.clone(),
             diagnostics,
             report: report.cloned(),
-            vfs: Arc::clone(vfs),
         }
     }
 }
@@ -60,15 +58,13 @@ pub(crate) fn start_sidecar(
     follow_up: OpenFollowUp,
     runtime: &tokio::runtime::Runtime,
 ) {
-    if let Some(sidecar) = sidecar {
-        sidecar.set_document_source(&follow_up.vfs);
-    }
     if let (Some(sidecar), Some(target)) = (sidecar, target) {
         let target = target.to_string_lossy().to_string();
-        let generation = selection_generation(&target);
+        let host = sidecar.host();
+        let generation = selection_generation(host, &target);
         let ticket = sidecar.begin_workspace_open(generation);
         let sidecar = Arc::clone(sidecar);
-        crate::explorer_cache::announce(&target);
+        crate::explorer_cache::announce(sidecar.host(), &target);
         drop(runtime.spawn(async move {
             if open_and_follow_up(&sidecar, &target, generation, ticket, follow_up).await {
                 watch(sidecar).await;
@@ -79,10 +75,10 @@ pub(crate) fn start_sidecar(
 
 /// The selection generation an open of `target` must still match when it finishes.
 /// Non-selection opens (folder or single file) are never superseded. [PERF-PROGRESSIVE-LOAD]
-fn selection_generation(target: &str) -> Option<u64> {
-    let selected = state::workspace().ok().flatten()?;
+fn selection_generation(host: &Host, target: &str) -> Option<u64> {
+    let selected = state::workspace(host).ok().flatten()?;
     native_paths_equal(&selected, target)
-        .then(|| state::workspace_generation().ok())
+        .then(|| state::workspace_generation(host).ok())
         .flatten()
 }
 
@@ -102,10 +98,13 @@ async fn open_and_follow_up(
     follow_up: OpenFollowUp,
 ) -> bool {
     // The explorer's tree is read before the compiler takes the load. [PERF-PROGRESSIVE-LOAD]
-    crate::explorer_cache::prefetch(sidecar, target, &follow_up.vfs).await;
-    let opened = open_workspace_if_current(sidecar, target, generation).await;
+    crate::explorer_cache::prefetch(sidecar, target).await;
+    let host = sidecar.host();
+    let opened = open_workspace_if_current(sidecar, target, generation, 0).await;
     ticket.release();
-    if matches!(opened, Ok(false)) || !generation.is_none_or(state::is_current_workspace) {
+    if matches!(opened, Ok(false))
+        || !generation.is_none_or(|held| state::is_current_workspace(host, held))
+    {
         return false;
     }
     sidecar.mark_workspace_open_finished();
@@ -118,18 +117,13 @@ async fn open_and_follow_up(
     }
     // The open applied the live diagnostic policy before loading. [DIAG-RESTORE]
     configure_analyzers(sidecar, &follow_up.analyzers).await;
-    if crate::pull_diagnostics::state::is_pull() {
-        crate::pull_diagnostics::state::engine_changed();
+    if state::is_pull(host) {
+        state::engine_changed(host);
         return true;
     }
     if let Some((sender, project_filter)) = follow_up.diagnostics {
         debug!("Starting solution-wide diagnostics scan");
-        diagnostics::request_solution_in_background(
-            Arc::clone(sidecar),
-            sender,
-            project_filter,
-            follow_up.vfs,
-        );
+        diagnostics::request_solution_in_background(Arc::clone(sidecar), sender, project_filter);
     }
     true
 }
@@ -158,7 +152,7 @@ pub(crate) struct OpenedWorkspace {
 /// this sidecar so the last one always wins ([DIAG-LSP-REFRESH], #494).
 #[cfg(test)]
 pub(crate) async fn open_workspace(sidecar: &SidecarManager, root: &str) -> Result<()> {
-    open_workspace_if_current(sidecar, root, None)
+    open_workspace_if_current(sidecar, root, None, 0)
         .await
         .map(|_| ())
 }
@@ -169,12 +163,15 @@ pub(crate) async fn open_workspace_if_current(
     sidecar: &SidecarManager,
     root: &str,
     generation: Option<u64>,
+    load_id: u64,
 ) -> Result<bool> {
+    let host = sidecar.host();
     let mut opened = sidecar.lock_workspace().await;
-    if !generation.is_none_or(state::is_current_workspace) {
+    if !generation.is_none_or(|held| state::is_current_workspace(host, held)) {
         return Ok(false);
     }
-    let result = if holds(&opened, root, generation) {
+    sidecar.load_for(load_id);
+    let result = if holds(host, &opened, root, generation) {
         info!(sidecar = %sidecar.name(), target = root, "Workspace already open");
         Ok(())
     } else {
@@ -190,7 +187,7 @@ pub(crate) async fn open_workspace_if_current(
 }
 
 /// Whether `opened` still holds `target` for `generation`, with unchanged restore policy and inputs.
-fn holds(opened: &OpenedWorkspace, target: &str, generation: Option<u64>) -> bool {
+fn holds(host: &Host, opened: &OpenedWorkspace, target: &str, generation: Option<u64>) -> bool {
     let succeeded = opened
         .started
         .zip(opened.settled)
@@ -199,8 +196,7 @@ fn holds(opened: &OpenedWorkspace, target: &str, generation: Option<u64>) -> boo
         (Some(held), Some(requested)) => held == requested,
         _ => true,
     };
-    let same_restore =
-        opened.auto_restore == state::configuration().ok().map(|c| c.auto_restore_on_open);
+    let same_restore = opened.auto_restore == Some(state::configuration(host).auto_restore_on_open);
     succeeded
         && same_gen
         && same_restore
@@ -221,12 +217,12 @@ pub(crate) async fn open_workspace_locked(
     opened.target = Some(target.to_owned());
     opened.started = Some(SystemTime::now());
     opened.folder_projects = crate::paths::folder_project_files(target);
-    let config = crate::pull_diagnostics::state::configuration()?;
+    let config = state::configuration(sidecar.host());
     let auto_restore = restore_stale_inputs && config.auto_restore_on_open;
     configure_diagnostics(sidecar, config.analyzers_enabled, auto_restore).await?;
     let payload = rmp_serde::to_vec(target).context("serialize workspace path")?;
     let sdk_restore = if auto_restore {
-        Some(crate::nuget::lanes::WORKSPACE_RESTORES.read().await)
+        Some(sidecar.host().nuget.workspace_restores.read().await)
     } else {
         None
     };
@@ -240,17 +236,6 @@ pub(crate) async fn open_workspace_locked(
     Ok(())
 }
 
-/// `fsharp.script_arguments`, sent to the compilers with their configuration.
-static SCRIPT_ARGUMENTS: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
-
-/// Replace the arguments scripts are checked with. [SCRIPT-FSX-ARGUMENTS]
-pub(crate) fn configure_scripts(arguments: &[String]) {
-    let mut current = SCRIPT_ARGUMENTS
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    arguments.clone_into(&mut current);
-}
-
 /// Configure diagnostic analysis without changing compiler-error visibility.
 pub(crate) async fn configure_diagnostics(
     sidecar: &SidecarManager,
@@ -259,11 +244,8 @@ pub(crate) async fn configure_diagnostics(
 ) -> Result<()> {
     // The fourth field is `server.debounce_ms`, the directive reload window
     // [SCRIPT-RELOAD]; the fifth is `fsharp.script_arguments` [SCRIPT-FSX-ARGUMENTS].
-    let debounce_ms = crate::semantic::requests::debounce_ms();
-    let scripts = SCRIPT_ARGUMENTS
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
+    let debounce_ms = sidecar.host().requests.debounce_ms.get();
+    let scripts = sidecar.host().script_arguments.get();
     let fields = (
         analyzers_enabled,
         true,
@@ -420,21 +402,21 @@ impl SolutionChoice {
     /// What the C# and F# compilers open eagerly; unused languages stay lazy
     /// ([SCRIPT-ROUTE-LAZY]). Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH],
     /// [PERF-PROGRESSIVE-LOAD], and [SIDECAR-LANGUAGE-GATE] (#662).
-    pub(crate) fn eager_targets(&self) -> [Option<&PathBuf>; 2] {
+    pub(crate) fn eager_targets(&self, host: &Host) -> [Option<&PathBuf>; 2] {
         let [csharp, fsharp] = self.workspace_targets();
-        let (roslyn, fcs) = self.languages();
+        let (roslyn, fcs) = self.languages(&host.templates);
         [csharp.filter(|_| roslyn), fsharp.filter(|_| fcs)]
     }
 
     /// Which languages the active target needs: (C#, F#). [SIDECAR-LANGUAGE-GATE]
-    fn languages(&self) -> (bool, bool) {
+    fn languages(&self, templates: &Templates) -> (bool, bool) {
         self.configured().map_or_else(
             || {
                 self.root
                     .as_deref()
-                    .map_or((false, false), crate::workspace_targets::languages_of)
+                    .map_or((false, false), |root| languages_of(root, templates))
             },
-            |sln| crate::workspace_targets::solution_languages(sln, self.root.as_deref()),
+            |sln| solution_languages(sln, self.root.as_deref(), templates),
         )
     }
 
@@ -447,9 +429,9 @@ impl SolutionChoice {
     /// solution takes effect live without stranding an in-flight F# open.
     pub(crate) fn settings_changed(
         &mut self,
+        host: &Host,
         configuration: &Configuration,
         compilers: [Option<&Arc<SidecarManager>>; 2],
-        vfs: &Arc<Vfs>,
         runtime: &tokio::runtime::Runtime,
     ) {
         if compilers.iter().all(Option::is_none) {
@@ -458,16 +440,16 @@ impl SolutionChoice {
         let Some((target, config)) = self.moved(configuration) else {
             return;
         };
-        if let Err(error) = state::select_workspace(&target.to_string_lossy()) {
+        if let Err(error) = state::select_workspace(host, &target.to_string_lossy()) {
             warn!(%error, "Chosen solution not recorded for diagnostics");
         }
-        let (roslyn, fcs) = self.languages();
+        let (roslyn, fcs) = self.languages(&host.templates);
         for (sidecar, lang, report) in [
             (compilers[0], roslyn, self.report()),
             (compilers[1], fcs, None),
         ] {
             if let Some(sidecar) = crate::solution_load::wanted(sidecar, lang) {
-                let follow_up = OpenFollowUp::new(&config, vfs, Some(&self.client), report);
+                let follow_up = OpenFollowUp::new(&config, Some(&self.client), report);
                 start_sidecar(Some(sidecar), Some(&target), follow_up, runtime);
             }
         }

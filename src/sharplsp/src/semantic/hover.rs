@@ -8,19 +8,19 @@ use tracing::{debug, warn};
 
 use super::Route;
 use super::navigation::memoized;
+use crate::host_state::Host;
 use crate::utils::{SidecarPositionReq, request_sidecar};
-use crate::vfs::Vfs;
 
 /// The LSP method this module answers and memoizes under.
 const METHOD: &str = "textDocument/hover";
 
 /// Handle `textDocument/hover` via the language sidecar, memoized. [HOVER-CACHING]
-pub fn handle_hover(req: Request, vfs: &Vfs, route: Route) -> Result<serde_json::Value> {
+pub fn handle_hover(host: &Host, req: Request, route: Route) -> Result<serde_json::Value> {
     if route.primary.is_none() {
         warn!("Hover: no sidecar available");
         return Ok(serde_json::Value::Null);
     }
-    memoized(req, vfs, METHOD, move |req| {
+    memoized(host, req, METHOD, move |req| {
         ask(req, &route).map(|value| (value, true))
     })
 }

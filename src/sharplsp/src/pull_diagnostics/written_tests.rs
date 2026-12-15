@@ -30,13 +30,15 @@ mod contract {
 
     #[test]
     fn a_project_file_the_host_writes_is_announced_as_a_watched_change() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
-        let compiler = Fake::connect(&runtime, answering(empty()));
-        shutdown()?;
+        let compiler = Fake::connect(host, &runtime, answering(empty()));
+        shutdown(host);
         let capabilities: lsp_types::ClientCapabilities =
             serde_json::from_value(json!({"textDocument":{"diagnostic":{}}}))?;
         let (sender, _client) = crossbeam_channel::unbounded();
         initialize(
+            host,
             &capabilities,
             &DiagnosticsConfig::default(),
             &runtime,
@@ -50,15 +52,15 @@ mod contract {
         let project = project.to_string_lossy().into_owned();
 
         // Interaction 1 — before the dispatch queue exists, there is nobody to tell.
-        crate::pull_diagnostics::monitor::written(&[project.as_str()])?;
+        crate::pull_diagnostics::monitor::written(host, &[project.as_str()])?;
 
         // Interaction 2 — once it exists, the write is one Changed event for the project.
         let (inbound, queue) = crossbeam_channel::unbounded();
-        with_session(|session| {
+        with_session(host, |session| {
             session.inbound = Some(inbound);
             Ok(())
         })?;
-        crate::pull_diagnostics::monitor::written(&[project.as_str()])?;
+        crate::pull_diagnostics::monitor::written(host, &[project.as_str()])?;
         let notes = announced(&queue);
         assert_eq!(notes.len(), 1, "one notification per write");
         assert_eq!(
@@ -72,8 +74,9 @@ mod contract {
         );
 
         // Interaction 3 — writing nothing announces nothing.
-        crate::pull_diagnostics::monitor::written(&[])?;
+        crate::pull_diagnostics::monitor::written(host, &[])?;
         assert!(announced(&queue).is_empty(), "no paths, no notification");
-        shutdown()
+        shutdown(host);
+        Ok(())
     }
 }

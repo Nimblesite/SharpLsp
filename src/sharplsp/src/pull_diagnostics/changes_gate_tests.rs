@@ -14,34 +14,35 @@ use serde_json::json;
 
 use super::contract::{graph, pull_session_over, select_and_open};
 use super::reopen;
+use crate::host_state::Host;
 use crate::paths;
 use crate::pull_diagnostics::state;
 use crate::sidecar::fake_compiler::{Fake, answering, empty};
 use crate::tree_sitter_parse::LangId;
-use crate::vfs::Vfs;
 use crate::workspace_open::open_workspace_if_current;
 
 const BOUND: Duration = Duration::from_secs(2);
 
 /// Build a fake compiler holding one open document in VFS and an opened solution.
 fn opened_compiler_with_overlay(
+    host: &Host,
     runtime: &tokio::runtime::Runtime,
-) -> Result<(tempfile::TempDir, Fake, Arc<Vfs>, String, String)> {
+) -> Result<(tempfile::TempDir, Fake, String, String)> {
     let dir = tempfile::tempdir()?;
     let source = dir.path().join("Owned.cs").to_string_lossy().into_owned();
     let project = dir.path().join("App.csproj").to_string_lossy().into_owned();
     let workspace = dir.path().join("A.sln").to_string_lossy().into_owned();
     let compiler = Fake::connect_as(
+        host,
         runtime,
         LangId::CSharp,
         answering(graph(&[(&source, &project)])),
     );
-    pull_session_over(runtime, [Some(&compiler.manager), None])?;
-    let vfs = Arc::new(Vfs::new());
-    vfs.open(paths::path_to_lsp_uri(&source)?, 1, "class Owned {}".into());
-    compiler.manager.set_document_source(&vfs);
-    select_and_open(runtime, &compiler, &workspace)?;
-    Ok((dir, compiler, vfs, source, workspace))
+    pull_session_over(host, runtime, [Some(&compiler.manager), None])?;
+    host.vfs
+        .open(paths::path_to_lsp_uri(&source)?, 1, "class Owned {}".into());
+    select_and_open(host, runtime, &compiler, &workspace)?;
+    Ok((dir, compiler, source, workspace))
 }
 
 /// Holding a concurrent `begin_workspace_open` ticket while waiting on `lock_workspace()`
@@ -49,23 +50,23 @@ fn opened_compiler_with_overlay(
 /// [PERF-PROGRESSIVE-LOAD] [DIAG-LSP-REFRESH]
 #[test]
 fn reopen_completes_without_deadlock_when_solution_switch_holds_open_ticket() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
-    let (dir, compiler, vfs, source, _first) = opened_compiler_with_overlay(&runtime)?;
+    let (dir, compiler, source, _first) = opened_compiler_with_overlay(host, &runtime)?;
     let second = dir.path().join("B.sln").to_string_lossy().into_owned();
-    let generation = state::select_workspace_with_generation(&second)?;
+    let generation = state::select_workspace_with_generation(host, &second)?;
     let ticket = compiler.manager.begin_workspace_open(Some(generation));
     let mark = compiler.mark()?;
 
     // Hold `ticket` for the entire `reopen()` call — exactly what happens when
     // `sharplsp/loadSolution` holds its ticket while blocked on `lock_workspace()`.
     // This deterministically exercises both `graph()` and overlay replay under the lock.
-    let reopen_res = runtime.block_on(async {
-        tokio::time::timeout(BOUND, reopen(&compiler.manager, &vfs, true)).await
-    });
+    let reopen_res = runtime
+        .block_on(async { tokio::time::timeout(BOUND, reopen(&compiler.manager, true)).await });
     reopen_res.expect("reopen must not deadlock on concurrent open ticket")?;
 
     let switch_res = runtime.block_on(async {
-        let res = open_workspace_if_current(&compiler.manager, &second, Some(generation)).await;
+        let res = open_workspace_if_current(&compiler.manager, &second, Some(generation), 0).await;
         drop(ticket);
         res
     })?;
@@ -89,12 +90,17 @@ fn reopen_completes_without_deadlock_when_solution_switch_holds_open_ticket() ->
 /// [PERF-PROGRESSIVE-LOAD] [SIDECAR-IPC-DRIVER]
 #[test]
 fn advancing_selection_wakes_already_parked_open_gate_waiters() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
-    let csharp = Fake::connect_as(&runtime, LangId::CSharp, Arc::new(|_, _| empty()));
-    let fsharp = Fake::connect_as(&runtime, LangId::FSharp, Arc::new(|_, _| empty()));
-    pull_session_over(&runtime, [Some(&csharp.manager), Some(&fsharp.manager)])?;
+    let csharp = Fake::connect_as(host, &runtime, LangId::CSharp, Arc::new(|_, _| empty()));
+    let fsharp = Fake::connect_as(host, &runtime, LangId::FSharp, Arc::new(|_, _| empty()));
+    pull_session_over(
+        host,
+        &runtime,
+        [Some(&csharp.manager), Some(&fsharp.manager)],
+    )?;
 
-    let gen1 = state::select_workspace_with_generation("/w/Mixed.sln")?;
+    let gen1 = state::select_workspace_with_generation(host, "/w/Mixed.sln")?;
     let _held_obsolete_ticket = fsharp.manager.begin_workspace_open(Some(gen1));
 
     let answer = runtime.block_on(async {
@@ -109,7 +115,7 @@ fn advancing_selection_wakes_already_parked_open_gate_waiters() -> Result<()> {
             "hover must wait while gen1 is still current"
         );
         // Switch selection without touching fsharp's held obsolete ticket.
-        let gen2 = state::select_workspace_with_generation("/w/CSharpOnly.sln")?;
+        let gen2 = state::select_workspace_with_generation(host, "/w/CSharpOnly.sln")?;
         assert_ne!(gen2, gen1, "selection generation advanced");
         tokio::time::timeout(BOUND, parked)
             .await
@@ -124,9 +130,10 @@ fn advancing_selection_wakes_already_parked_open_gate_waiters() -> Result<()> {
 /// leak `state::loading() == true` for the rest of the connection. [DIAG-TRUTH-GUARANTEES]
 #[test]
 fn failed_load_solution_selection_does_not_leak_loading_counter() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
-    let compiler = Fake::connect_as(&runtime, LangId::CSharp, Arc::new(|_, _| empty()));
-    state::shutdown()?;
+    let compiler = Fake::connect_as(host, &runtime, LangId::CSharp, Arc::new(|_, _| empty()));
+    state::shutdown(host);
     let (client, server) = lsp_server::Connection::memory();
     let dir = tempfile::tempdir()?;
     let sln = dir.path().join("Broken.slnx");
@@ -137,16 +144,16 @@ fn failed_load_solution_selection_does_not_leak_loading_counter() -> Result<()> 
         json!({ "solutionPath": sln }),
     );
     let result = crate::solution_load::handle(
+        host,
         req,
         &runtime,
         [Some(&compiler.manager), None],
         &server,
-        &Arc::new(Vfs::new()),
     );
     drop(client);
     assert!(result.is_err(), "stopped session rejects selection");
     assert!(
-        !state::loading(),
+        !state::loading(host),
         "failed loadSolution must roll back LOADS instead of leaking loading() == true"
     );
     Ok(())
@@ -166,6 +173,7 @@ fn wait_until(condition: impl Fn() -> bool, reason: &str) {
 /// solution holds F# projects. [PERF-PROGRESSIVE-LOAD] [CONFIG-RESOLUTION-LIVE]
 #[test]
 fn settings_changed_reopens_fsharp_and_never_strands_inflight_startup_open() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = tempfile::tempdir()?;
     let cs_sln = dir.path().join("CSharpOnly.slnx");
@@ -181,10 +189,13 @@ fn settings_changed_reopens_fsharp_and_never_strands_inflight_startup_open() -> 
     let cs_str = cs_sln.to_string_lossy().into_owned();
     let mixed_str = mixed_sln.to_string_lossy().into_owned();
 
-    let csharp = Fake::connect_as(&runtime, LangId::CSharp, Arc::new(|_, _| empty()));
-    let fsharp = Fake::connect_as(&runtime, LangId::FSharp, Arc::new(|_, _| empty()));
-    pull_session_over(&runtime, [Some(&csharp.manager), Some(&fsharp.manager)])?;
-    let vfs = Arc::new(Vfs::new());
+    let csharp = Fake::connect_as(host, &runtime, LangId::CSharp, Arc::new(|_, _| empty()));
+    let fsharp = Fake::connect_as(host, &runtime, LangId::FSharp, Arc::new(|_, _| empty()));
+    pull_session_over(
+        host,
+        &runtime,
+        [Some(&csharp.manager), Some(&fsharp.manager)],
+    )?;
     let (client, _rx) = crossbeam_channel::unbounded();
     let mut configuration = crate::configuration::Configuration::new(dir.path().to_path_buf());
     let initial_config = configuration.config()?;
@@ -198,18 +209,18 @@ fn settings_changed_reopens_fsharp_and_never_strands_inflight_startup_open() -> 
 
     // 1. Startup selects the folder and spawns F#'s gen=1 open while paused behind lock_workspace.
     let root = dir.path().to_path_buf();
-    state::select_workspace(&root.to_string_lossy())?;
+    state::select_workspace(host, &root.to_string_lossy())?;
     let hold_fsharp = runtime.block_on(fsharp.manager.lock_workspace());
-    let follow_up = crate::workspace_open::OpenFollowUp::new(&initial_config, &vfs, None, None);
+    let follow_up = crate::workspace_open::OpenFollowUp::new(&initial_config, None, None);
     crate::workspace_open::start_sidecar(Some(&fsharp.manager), Some(&root), follow_up, &runtime);
     assert!(fsharp.manager.loading_workspace());
 
     // 2. Live config moves to CSharpOnly.slnx while F#'s gen=1 open is still in flight.
     configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"CSharpOnly.slnx"}}}))?;
     choice.settings_changed(
+        host,
         &configuration,
         [Some(&csharp.manager), Some(&fsharp.manager)],
-        &vfs,
         &runtime,
     );
     drop(hold_fsharp);
@@ -231,9 +242,9 @@ fn settings_changed_reopens_fsharp_and_never_strands_inflight_startup_open() -> 
     let fs_mark = fsharp.mark()?;
     configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"Mixed.slnx"}}}))?;
     choice.settings_changed(
+        host,
         &configuration,
         [Some(&csharp.manager), Some(&fsharp.manager)],
-        &vfs,
         &runtime,
     );
     wait_until(

@@ -1,14 +1,14 @@
 //! Diagnostic presentation policy. Implements [DIAG-CONFIG].
 
-use anyhow::Result;
 use lsp_types::Diagnostic;
 
 use crate::config::DiagnosticsConfig;
+use crate::host_state::Host;
 
 /// Read the authoritative session policy without retaining another configuration copy.
-pub(super) fn configured(diagnostics: Vec<Diagnostic>) -> Result<Vec<Diagnostic>> {
-    let config = crate::pull_diagnostics::state::configuration()?;
-    Ok(apply(diagnostics.into_iter(), &config))
+pub(super) fn configured(host: &Host, diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let config = crate::pull_diagnostics::state::configuration(host);
+    apply(diagnostics.into_iter(), &config)
 }
 
 /// Filter before limiting each file, preserving compiler order and unlimited zero.

@@ -26,7 +26,7 @@ fn by_path(tree: &Value) -> BTreeMap<String, Value> {
 
 /// Send `requests` back to back, then read every answer, by request id.
 fn burst(client: &mut LspClient, requests: &[(&str, Value)]) -> BTreeMap<i64, Value> {
-    let ids: Vec<i32> = requests.iter().map(|_| next_id()).collect();
+    let ids: Vec<i32> = requests.iter().map(|_| client.next_id()).collect();
     for (id, (method, params)) in ids.iter().zip(requests) {
         client.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
     }

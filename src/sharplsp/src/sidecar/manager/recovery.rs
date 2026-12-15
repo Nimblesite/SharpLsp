@@ -2,8 +2,8 @@
 //! Implements [DIAG-TRUTH-GUARANTEES]; computed diagnostics remain solely in Salsa.
 
 use std::collections::HashSet;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -17,7 +17,6 @@ use crate::pull_diagnostics::DiagnosticDocument;
 use crate::semantic::SidecarDidChangeReq;
 use crate::sidecar::transport::FramedTransport;
 use crate::tree_sitter_parse::LangId;
-use crate::vfs::Vfs;
 
 /// Only desired workspace/policy inputs are retained; editor text stays in VFS.
 #[derive(Clone, Default)]
@@ -30,15 +29,13 @@ struct Inputs {
     diagnostics: Option<Vec<u8>>,
 }
 
-/// Bounded metadata inputs and weak access to the authoritative editor inputs.
+/// Bounded metadata inputs; editor text is read from the root's VFS.
 #[derive(Default)]
 pub(super) struct SessionInputs {
     /// Independent metadata and heartbeats cannot satisfy deferred bootstrap. [SIDECAR-RECOVERY-METADATA]
     pending: AtomicBool,
     /// Three replaceable protocol inputs, never computed semantic results.
     inputs: Mutex<Inputs>,
-    /// The existing VFS owns all editor text and document lifetimes.
-    documents: OnceLock<Weak<Vfs>>,
     /// Only the paths to reconcile, coalesced while a solution holds the compiler.
     pending_editor_paths: Mutex<HashSet<String>>,
 }
@@ -97,11 +94,6 @@ pub(super) fn workspace_independent(method: &str) -> bool {
 }
 
 impl SidecarManager {
-    /// Retain weak access to the single authoritative editor document store.
-    pub(crate) fn set_document_source(&self, vfs: &Arc<Vfs>) {
-        let _source = self.session.documents.get_or_init(|| Arc::downgrade(vfs));
-    }
-
     /// Let the host parse and accept edits while the compiler opens a workspace.
     /// The next compiler request reconciles the path from the VFS. [PERF-PROGRESSIVE-LOAD]
     pub(crate) fn defer_editor_update(&self, path: &str) -> bool {
@@ -157,7 +149,7 @@ impl SidecarManager {
         let progress_label = connection
             .as_ref()
             .filter(|_| method == "workspace/open")
-            .map(FramedTransport::tag_workspace_open);
+            .map(|transport| transport.tag_workspace_open(self.load_id()));
         let response = self
             .exchange_cancellable(connection, method, payload, budget, cancel)
             .await;
@@ -173,12 +165,8 @@ impl SidecarManager {
         &self,
         connection: &mut Option<FramedTransport>,
     ) -> Result<()> {
-        let Some(documents) = self.session.documents.get().and_then(Weak::upgrade) else {
-            return Ok(());
-        };
         for file_path in self.session.take_editor_paths()? {
-            self.reconcile_editor_path(connection, &documents, file_path)
-                .await?;
+            self.reconcile_editor_path(connection, file_path).await?;
         }
         Ok(())
     }
@@ -187,10 +175,9 @@ impl SidecarManager {
     async fn reconcile_editor_path(
         &self,
         connection: &mut Option<FramedTransport>,
-        documents: &Vfs,
         file_path: String,
     ) -> Result<()> {
-        let (method, text) = match documents.get_content_for_path_canonical(&file_path) {
+        let (method, text) = match self.host.vfs.get_content_for_path_canonical(&file_path) {
             Some(text) => ("textDocument/didChange", Ok(text)),
             None => ("textDocument/didClose", std::fs::read_to_string(&file_path)),
         };
@@ -253,7 +240,7 @@ impl SidecarManager {
         // A pull that failed while the compiler was down is never asked again
         // by the client on its own: the restored compiler is a changed engine,
         // so the editor is told to pull again. [DIAG-TRUTH-GUARANTEES]
-        crate::pull_diagnostics::state::engine_changed();
+        crate::pull_diagnostics::state::engine_changed(&self.host);
         Ok(())
     }
 
@@ -329,15 +316,15 @@ impl SidecarManager {
         connection: &mut Option<FramedTransport>,
         selected: bool,
     ) -> Result<()> {
-        let Some(documents) = self.session.documents.get().and_then(Weak::upgrade) else {
+        if self.host.vfs.iter().next().is_none() {
             return Ok(());
-        };
+        }
         let scope = if selected {
             Some(self.workspace_overlay_scope(connection).await?)
         } else {
             None
         };
-        let overlays = self.replayed_overlays(&documents, scope.as_ref());
+        let overlays = self.replayed_overlays(scope.as_ref());
         debug!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
         for overlay in &overlays {
             self.replay_overlay(connection, "textDocument/didChange", overlay)
@@ -355,15 +342,11 @@ impl SidecarManager {
 
     /// The buffers the workspace lists, or every one when nothing was selected;
     /// a project-less selection adds each buffer no project owns.
-    fn replayed_overlays(
-        &self,
-        vfs: &Vfs,
-        scope: Option<&HashSet<String>>,
-    ) -> Vec<SidecarDidChangeReq> {
+    fn replayed_overlays(&self, scope: Option<&HashSet<String>>) -> Vec<SidecarDidChangeReq> {
         let Some(listed) = scope.filter(|listed| self.projectless(listed)) else {
-            return self.overlay_snapshot(vfs, scope);
+            return self.overlay_snapshot(scope);
         };
-        self.overlay_snapshot(vfs, None)
+        self.overlay_snapshot(None)
             .into_iter()
             .filter(|overlay| {
                 listed.contains(&paths::comparison_key(&overlay.file_path))
@@ -441,10 +424,11 @@ impl SidecarManager {
     /// Clone only open inputs owned by this language engine for this replay.
     pub(crate) fn overlay_snapshot(
         &self,
-        vfs: &Vfs,
         scope: Option<&HashSet<String>>,
     ) -> Vec<SidecarDidChangeReq> {
-        vfs.iter()
+        self.host
+            .vfs
+            .iter()
             .filter(|document| self.owns_document(document.key()))
             .filter_map(
                 |document| match crate::paths::uri_to_path(document.key().as_str()) {
@@ -467,7 +451,7 @@ impl SidecarManager {
     /// Projected Razor buffers use Roslyn; F# buffers use FCS.
     fn owns_document(&self, uri: &lsp_types::Uri) -> bool {
         matches!(
-            (self.language, LangId::from_uri(uri)),
+            (self.language, LangId::from_uri(uri, &self.host.templates)),
             (Some(LangId::FSharp), Some(LangId::FSharp))
                 | (
                     Some(LangId::CSharp),

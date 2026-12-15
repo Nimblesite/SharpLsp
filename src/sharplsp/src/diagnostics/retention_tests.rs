@@ -14,13 +14,15 @@ fn placeholder() -> Vec<Diagnostic> {
     }]
 }
 
-/// Whether either push-gate map still holds `uri`.
-fn retained(uri: &Uri) -> (bool, bool) {
+/// Whether either part of the push gate still holds `uri`.
+fn retained(host: &Host, uri: &Uri) -> (bool, bool) {
     let key = uri.as_str();
-    (
-        PUSH_GENERATIONS.iter().any(|entry| entry.key() == key),
-        PROVISIONAL_PUBLISHED.iter().any(|entry| entry.key() == key),
-    )
+    host.gate.read(|gate| {
+        (
+            gate.newest.contains_key(key),
+            gate.provisional.contains(key),
+        )
+    })
 }
 
 /// Memory leak: every document ever pushed kept a generation counter and a
@@ -28,6 +30,7 @@ fn retained(uri: &Uri) -> (bool, bool) {
 /// left behind by a solution switch stayed resident after it closed.
 #[test]
 fn closed_documents_leave_nothing_in_the_push_gate() {
+    let host = &Host::default();
     let (sender, receiver) = crossbeam_channel::unbounded();
     let uris: Vec<Uri> = (0..DOCUMENTS)
         .map(|n| {
@@ -38,32 +41,32 @@ fn closed_documents_leave_nothing_in_the_push_gate() {
         .collect();
 
     for uri in &uris {
-        let generation = next_generation(uri);
-        assert!(publish_if_current(&sender, uri, generation, placeholder()).unwrap());
+        let generation = next_generation(host, uri);
+        assert!(publish_if_current(host, &sender, uri, generation, placeholder()).unwrap());
         assert!(
-            published_set_is_provisional(uri),
+            published_set_is_provisional(host, uri),
             "an open placeholder set is provisional"
         );
-        clear(&sender, uri.clone()).unwrap();
+        clear(host, &sender, uri.clone()).unwrap();
         assert!(
-            !published_set_is_provisional(uri),
+            !published_set_is_provisional(host, uri),
             "a cleared document has nothing provisional"
         );
         assert!(
-            !is_current(uri, generation),
+            !is_current(host, uri, generation),
             "a fetch begun before the close must never publish"
         );
     }
 
     let kept: Vec<&Uri> = uris
         .iter()
-        .filter(|uri| retained(uri) != (false, false))
+        .filter(|uri| retained(host, uri) != (false, false))
         .collect();
     assert!(
         kept.is_empty(),
         "{} of {DOCUMENTS} closed documents are still held, first {:?}",
         kept.len(),
-        kept.first().map(|uri| (uri.as_str(), retained(uri)))
+        kept.first().map(|uri| (uri.as_str(), retained(host, uri)))
     );
     assert_eq!(
         receiver.len(),
@@ -76,21 +79,25 @@ fn closed_documents_leave_nothing_in_the_push_gate() {
 /// match the reopened document's first generation and publish stale results.
 #[test]
 fn a_reopened_document_never_reuses_a_closed_generation() {
+    let host = &Host::default();
     let (sender, _receiver) = crossbeam_channel::unbounded();
     let uri: Uri = "file:///tmp/slsp-retention/Reopened.cs".parse().unwrap();
 
-    let before_close = next_generation(&uri);
-    clear(&sender, uri.clone()).unwrap();
-    let reopened = next_generation(&uri);
+    let before_close = next_generation(host, &uri);
+    clear(host, &sender, uri.clone()).unwrap();
+    let reopened = next_generation(host, &uri);
 
     assert_ne!(reopened, before_close, "generations are never reused");
-    assert!(is_current(&uri, reopened), "the reopened push is current");
     assert!(
-        !publish_if_current(&sender, &uri, before_close, placeholder()).unwrap(),
+        is_current(host, &uri, reopened),
+        "the reopened push is current"
+    );
+    assert!(
+        !publish_if_current(host, &sender, &uri, before_close, placeholder()).unwrap(),
         "the pre-close fetch is superseded"
     );
     assert!(
-        !published_set_is_provisional(&uri),
+        !published_set_is_provisional(host, &uri),
         "nothing stale published"
     );
 }
@@ -104,8 +111,9 @@ async fn superseding_push_generation_cancels_in_flight_diagnostics_check() {
     use crate::sidecar::transport::FramedTransport;
     use std::time::Duration;
 
-    let (host, peer) = tokio::io::duplex(64 * 1024);
-    let manager = Arc::new(SidecarManager::connected_to_stream_for_tests(host).await);
+    let host = &Host::default();
+    let (stream, peer) = tokio::io::duplex(64 * 1024);
+    let manager = Arc::new(SidecarManager::connected_to_stream_for_tests(host, stream).await);
     let mut compiler = FramedTransport::from_stream(peer);
     let mut notices = compiler.take_notifications().unwrap();
     let (sender, receiver) = crossbeam_channel::unbounded();
@@ -178,5 +186,5 @@ async fn superseding_push_generation_cancels_in_flight_diagnostics_check() {
         Message::Notification(n) => assert_eq!(n.method, "textDocument/publishDiagnostics"),
         other => panic!("expected publishDiagnostics, got {other:?}"),
     }
-    clear(&sender, uri).unwrap();
+    clear(host, &sender, uri).unwrap();
 }

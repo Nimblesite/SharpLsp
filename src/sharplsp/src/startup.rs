@@ -8,8 +8,8 @@ use lsp_server::{Connection, Message};
 use lsp_types::{ClientCapabilities, InitializeParams};
 use tracing::{info, warn};
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 use crate::workspace_open::OpenFollowUp;
 
 use crate::{
@@ -19,12 +19,15 @@ use crate::{
 
 /// Answer `initialize` by hand: capabilities depend on what the client itself
 /// supports, so `Connection::initialize` is not used.
-pub(crate) fn initialize_connection(connection: &Connection) -> Result<InitializeParams> {
+pub(crate) fn initialize_connection(
+    host: &Host,
+    connection: &Connection,
+) -> Result<InitializeParams> {
     let (initialize_id, raw_params) = connection.initialize_start()?;
     let init_params: InitializeParams = lspkit_server::capabilities::decode_initialize(raw_params)
         .context("deserialize InitializeParams")?;
     let server_capabilities = capabilities::build(&init_params.capabilities);
-    target_framework::remember_client(&init_params.capabilities);
+    target_framework::remember_client(host, &init_params.capabilities);
     let capabilities_json = serde_json::json!({
         "capabilities": serde_json::to_value(server_capabilities).context("serialize capabilities")?,
     });
@@ -105,10 +108,10 @@ pub(crate) fn load_configuration(
 
 /// The handles every start-up phase shares once the runtime exists.
 pub(crate) struct HostHandles<'a> {
+    /// The root of the host state.
+    pub(crate) state: &'a Host,
     /// The async runtime the sidecar IPC and pumps run on.
     pub(crate) runtime: &'a tokio::runtime::Runtime,
-    /// The shared VFS the diagnostics passes consult.
-    pub(crate) vfs: &'a Arc<Vfs>,
     /// The client's outgoing message channel.
     pub(crate) sender: &'a crossbeam_channel::Sender<Message>,
     /// The C# sidecar manager, when C# is enabled.
@@ -119,35 +122,35 @@ pub(crate) struct HostHandles<'a> {
 
 /// Start `start`'s sidecar under `root` when its language is enabled.
 pub(crate) fn enabled_sidecar(
+    host: &Host,
     enabled: bool,
     root: &Path,
-    start: impl FnOnce(&Path) -> SidecarManager,
+    start: impl FnOnce(&Host, &Path) -> SidecarManager,
 ) -> Option<Arc<SidecarManager>> {
-    enabled.then(|| Arc::new(start(root)))
+    enabled.then(|| Arc::new(start(host, root)))
 }
 
 /// Start pull-diagnostics state, the vulnerability advisory feed and the
 /// sidecar event pumps.
 pub(crate) fn start_diagnostic_pumps(
-    host: &HostHandles<'_>,
+    handles: &HostHandles<'_>,
     capabilities: &ClientCapabilities,
     config: &config::SharpLspConfig,
 ) -> Result<()> {
+    let host = handles.state;
     pull_diagnostics::state::initialize(
+        host,
         capabilities,
         &config.diagnostics,
-        host.runtime,
-        [host.csharp, host.fsharp],
-        host.sender.clone(),
+        handles.runtime,
+        [handles.csharp, handles.fsharp],
+        handles.sender.clone(),
     )?;
-    nuget::vulnerability::configure(&config.nuget.vulnerabilities);
-    nuget::vulnerability::attach_documents(host.vfs);
-    crate::templates::configure(&config.templates.extensions);
+    nuget::vulnerability::configure(host, &config.nuget.vulnerabilities);
     pull_diagnostics::events::start(
-        [host.fsharp, host.csharp],
-        host.runtime,
-        host.sender,
-        host.vfs,
+        [handles.fsharp, handles.csharp],
+        handles.runtime,
+        handles.sender,
     );
     Ok(())
 }
@@ -162,23 +165,23 @@ pub(crate) fn start_diagnostic_pumps(
 /// the root holds candidates. A project-only root still opens normally.
 /// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH] [PERF-PROGRESSIVE-LOAD].
 pub(crate) fn open_workspaces(
-    host: &HostHandles<'_>,
+    handles: &HostHandles<'_>,
     workspace_root: Option<&Path>,
     options: Option<&serde_json::Value>,
     config: &config::SharpLspConfig,
 ) -> Result<workspace_open::SolutionChoice> {
-    crate::solution_load::configure_live_analyzers(&config.analyzers);
+    let host = handles.state;
     let picker = workspace_open::client_picks_solution(options);
     let solution = workspace_open::SolutionChoice::new(
         workspace_root,
         workspace_open::client_solution(options),
         config,
-        host.sender,
+        handles.sender,
         !picker,
     );
     let target = solution.diagnostics_target().map(PathBuf::as_path);
     if let Some(target) = target {
-        pull_diagnostics::state::select_workspace(&target.to_string_lossy())?;
+        pull_diagnostics::state::select_workspace(host, &target.to_string_lossy())?;
     }
     let picker_waits = picker
         && target == workspace_root
@@ -186,31 +189,31 @@ pub(crate) fn open_workspaces(
     let targets = if picker_waits {
         [None, None]
     } else {
-        solution.eager_targets()
+        solution.eager_targets(host)
     };
-    start_eager_opens(host, config, targets, solution.report());
+    start_eager_opens(handles, config, targets, solution.report());
     Ok(solution)
 }
 
 /// Tell both sidecars to open their eager targets; only the C# open reports
 /// solution failures back to the client.
 pub(crate) fn start_eager_opens(
-    host: &HostHandles<'_>,
+    handles: &HostHandles<'_>,
     config: &config::SharpLspConfig,
     [csharp_target, fsharp_target]: [Option<&PathBuf>; 2],
     report: Option<&crossbeam_channel::Sender<Message>>,
 ) {
     workspace_open::start_sidecar(
-        host.csharp,
+        handles.csharp,
         csharp_target,
-        OpenFollowUp::new(config, host.vfs, Some(host.sender), report),
-        host.runtime,
+        OpenFollowUp::new(config, Some(handles.sender), report),
+        handles.runtime,
     );
     workspace_open::start_sidecar(
-        host.fsharp,
+        handles.fsharp,
         fsharp_target,
-        OpenFollowUp::new(config, host.vfs, Some(host.sender), None),
-        host.runtime,
+        OpenFollowUp::new(config, Some(handles.sender), None),
+        handles.runtime,
     );
 }
 
@@ -220,7 +223,7 @@ pub(crate) fn start_host_services(
     session: SessionConfig,
     solution: workspace_open::SolutionChoice,
     connection: &Connection,
-    host: &HostHandles<'_>,
+    handles: &HostHandles<'_>,
 ) -> HostServices {
     let profiler_root = session.root.as_deref().unwrap_or(&session.fallback_root);
     host_services(
@@ -229,7 +232,7 @@ pub(crate) fn start_host_services(
         solution,
         &session.config,
         connection,
-        host.runtime,
+        handles.runtime,
     )
 }
 
@@ -238,7 +241,7 @@ pub(crate) fn start_host_services(
 pub(crate) fn watch_workspace_folders(
     init_params: &InitializeParams,
     services: &mut HostServices,
-    host: &HostHandles<'_>,
+    handles: &HostHandles<'_>,
 ) {
     let Some(folders) = &init_params.workspace_folders else {
         return;
@@ -247,23 +250,25 @@ pub(crate) fn watch_workspace_folders(
         .iter()
         .filter_map(|folder| paths::uri_to_path(folder.uri.as_str()).ok())
         .collect();
-    services.builds.replace(&targets, host.runtime, host.sender);
+    services
+        .builds
+        .replace(&targets, handles.runtime, handles.sender);
 }
 
 /// Stop everything in order: the host services and sidecars, the diagnostics
 /// state, the runtime, then the connection — so the writer thread's channel
 /// closes and `io_threads.join()` completes.
 pub(crate) fn shutdown_host(
+    host: &Host,
     runtime: tokio::runtime::Runtime,
     services: HostServices,
     csharp_event_pump: Option<tokio::task::JoinHandle<()>>,
-    csharp: Option<&Arc<SidecarManager>>,
-    fsharp: Option<&Arc<SidecarManager>>,
+    compilers: [Option<&Arc<SidecarManager>>; 2],
     connection: Connection,
     io_threads: lsp_server::IoThreads,
 ) -> Result<()> {
-    shutdown_services(&runtime, services, csharp_event_pump, csharp, fsharp);
-    pull_diagnostics::state::shutdown()?;
+    shutdown_services(&runtime, services, csharp_event_pump, compilers);
+    pull_diagnostics::state::shutdown(host);
     drop(runtime);
     drop(connection);
     io_threads.join()?;
@@ -279,8 +284,7 @@ pub(crate) fn shutdown_services(
     runtime: &tokio::runtime::Runtime,
     services: HostServices,
     csharp_event_pump: Option<tokio::task::JoinHandle<()>>,
-    csharp: Option<&Arc<SidecarManager>>,
-    fsharp: Option<&Arc<SidecarManager>>,
+    [csharp, fsharp]: [Option<&Arc<SidecarManager>>; 2],
 ) {
     if let Some(event_pump) = csharp_event_pump {
         event_pump.abort();

@@ -248,7 +248,7 @@ impl<'a> Session<'a> {
 
     /// Preserve canonical framing when a client supplies its last real compiler identity.
     fn begin_params(&mut self, method: &str, params: Value) -> i32 {
-        let id = next_id();
+        let id = self.client.next_id();
         self.client.send(&with_member(
             json!({"jsonrpc":"2.0","id":id,"method":method}),
             "params",

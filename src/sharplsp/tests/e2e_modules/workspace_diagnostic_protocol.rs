@@ -40,7 +40,7 @@ fn an_edit_supersedes_a_streamed_workspace_scan_without_mislabeling_old_truth() 
     let mut client = initialized(&workspace);
     let mut traffic = Vec::new();
     workspace_diagnostic_session::warm_clean_documents(&workspace, &mut client, &mut traffic);
-    let scan_id = next_id();
+    let scan_id = client.next_id();
     client.send(
         &json!({"jsonrpc":"2.0","id":scan_id,"method":"workspace/diagnostic",
         "params":{"previousResultIds":[],"partialResultToken":"cancelled-scan"}}),
@@ -77,7 +77,8 @@ fn malformed_pulls_and_unknown_cancellations_do_not_poison_real_compiler_session
         ),
     ] {
         assert_invalid(&mut client, method, params, &mut traffic);
-        client.notify("$/cancelRequest", json!({"id":next_id()}));
+        let unknown = client.next_id();
+        client.notify("$/cancelRequest", json!({"id": unknown}));
         let uri = path_to_file_uri(&workspace.root.join("Core/Broken.cs"));
         assert_fresh(&mut client, &uri, &mut traffic);
     }

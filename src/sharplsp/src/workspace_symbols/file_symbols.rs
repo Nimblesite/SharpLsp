@@ -8,20 +8,20 @@ use anyhow::{Context, Result};
 use tree_sitter::Node;
 
 use super::{FileSymbol, SymbolNode, SymbolRange};
+use crate::host_state::Host;
 use crate::syntax::collect_declarations;
 use crate::tree_sitter_parse::{LangId, TsParsers, parse_file};
 use crate::utils::usize_to_u32;
-use crate::vfs::Vfs;
 
 /// Extract a file's symbols, dispatching by language: tree-sitter for C#, the
 /// FCS sidecar's batched answer for F#.
 pub(super) fn file_symbols(
     file_path: &str,
     parsers: &TsParsers,
-    vfs: &Vfs,
+    host: &Host,
     fsharp: &super::FSharpSymbols,
 ) -> Result<FileSymbol> {
-    match LangId::from_path(Path::new(file_path)) {
+    match LangId::from_path(Path::new(file_path), &host.templates) {
         Some(LangId::FSharp) => {
             let items = fsharp
                 .get(file_path)
@@ -31,7 +31,7 @@ pub(super) fn file_symbols(
                 symbols: items.iter().map(map_sidecar_symbol).collect(),
             })
         }
-        _ => parse_file_symbols(file_path, parsers, vfs),
+        _ => parse_file_symbols(file_path, parsers, host),
     }
 }
 
@@ -58,8 +58,8 @@ fn map_sidecar_symbol(item: &crate::document_symbols::SidecarDocumentSymbol) -> 
 /// Parse a single source file and extract symbols.
 /// Prefers VFS content (unsaved buffer) over disk for open documents.
 /// Implements [SE-LIVE-BUFFER].
-fn parse_file_symbols(file_path: &str, parsers: &TsParsers, vfs: &Vfs) -> Result<FileSymbol> {
-    let (source, tree) = parse_file(file_path, parsers, vfs)?;
+fn parse_file_symbols(file_path: &str, parsers: &TsParsers, host: &Host) -> Result<FileSymbol> {
+    let (source, tree) = parse_file(file_path, parsers, host)?;
 
     let symbols = collect_declarations(tree.root_node(), source.as_bytes(), &node_to_symbol);
     let symbols = top_level_program(tree.root_node())

@@ -15,6 +15,7 @@ use lsp_types::{
     LinkedEditingRanges, Position, Range, SelectionRangeParams, TextDocumentIdentifier, Uri,
 };
 
+use crate::host_state::Host;
 use crate::semantic::SidecarLocationListResult;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::LangId;
@@ -37,19 +38,19 @@ struct HtmlProjectionParams {
 }
 
 /// Whether `uri` names a Razor document.
-pub fn is_razor(uri: &Uri) -> bool {
-    LangId::from_uri(uri) == Some(LangId::Razor)
+pub fn is_razor(host: &Host, uri: &Uri) -> bool {
+    LangId::from_uri(uri, &host.templates) == Some(LangId::Razor)
 }
 
 /// Whether a completion request was triggered by a Razor-only character in a
 /// document that is not Razor, so it can answer `null` without a sidecar.
-pub fn is_markup_trigger_outside_razor(params: &CompletionParams) -> bool {
+pub fn is_markup_trigger_outside_razor(host: &Host, params: &CompletionParams) -> bool {
     let triggered_by_markup = params
         .context
         .as_ref()
         .and_then(|context| context.trigger_character.as_deref())
         .is_some_and(|character| MARKUP_TRIGGERS.contains(&character));
-    triggered_by_markup && !is_razor(&params.text_document_position.text_document.uri)
+    triggered_by_markup && !is_razor(host, &params.text_document_position.text_document.uri)
 }
 
 /// Handle `textDocument/foldingRange` for a Razor document via the C# sidecar.
@@ -246,30 +247,31 @@ mod tests {
     /// documents answer at once. [RAZOR-ARCHITECTURE-ROUTING]
     #[test]
     fn markup_triggers_short_circuit_only_outside_razor() {
-        assert!(is_markup_trigger_outside_razor(&completion(
-            "file:///a/Program.cs",
-            Some("<")
-        )));
-        assert!(is_markup_trigger_outside_razor(&completion(
-            "file:///a/Lib.fs",
-            Some("@")
-        )));
-        assert!(!is_markup_trigger_outside_razor(&completion(
-            "file:///a/Board.razor",
-            Some("<")
-        )));
-        assert!(!is_markup_trigger_outside_razor(&completion(
-            "file:///a/Index.cshtml",
-            Some("@")
-        )));
-        assert!(!is_markup_trigger_outside_razor(&completion(
-            "file:///a/Program.cs",
-            Some(".")
-        )));
-        assert!(!is_markup_trigger_outside_razor(&completion(
-            "file:///a/Program.cs",
-            None
-        )));
+        let host = &Host::default();
+        assert!(is_markup_trigger_outside_razor(
+            host,
+            &completion("file:///a/Program.cs", Some("<"))
+        ));
+        assert!(is_markup_trigger_outside_razor(
+            host,
+            &completion("file:///a/Lib.fs", Some("@"))
+        ));
+        assert!(!is_markup_trigger_outside_razor(
+            host,
+            &completion("file:///a/Board.razor", Some("<"))
+        ));
+        assert!(!is_markup_trigger_outside_razor(
+            host,
+            &completion("file:///a/Index.cshtml", Some("@"))
+        ));
+        assert!(!is_markup_trigger_outside_razor(
+            host,
+            &completion("file:///a/Program.cs", Some("."))
+        ));
+        assert!(!is_markup_trigger_outside_razor(
+            host,
+            &completion("file:///a/Program.cs", None)
+        ));
     }
 
     /// A projection answers `{ text }`; a document no project lists answers

@@ -7,3 +7,17 @@ allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-panic-in-tests = true
 allow-unwrap-in-tests = true
+
+# No global state: mutable state lives in signals of the root object.
+# `host_state_tests.rs` refuses the `static` items clippy cannot. [SHARPLSP-ARCHITECTURE-STATE]
+disallowed-types = [
+    { path = "std::sync::OnceLock", reason = "state lives in HostState [SHARPLSP-ARCHITECTURE-STATE]" },
+    { path = "std::sync::LazyLock", reason = "state lives in HostState [SHARPLSP-ARCHITECTURE-STATE]" },
+    { path = "std::cell::OnceCell", reason = "state lives in HostState [SHARPLSP-ARCHITECTURE-STATE]" },
+    { path = "std::cell::LazyCell", reason = "state lives in HostState [SHARPLSP-ARCHITECTURE-STATE]" },
+    { path = "std::sync::Once", reason = "state lives in HostState [SHARPLSP-ARCHITECTURE-STATE]" },
+]
+disallowed-macros = [
+    { path = "std::thread_local", reason = "state lives in HostState [SHARPLSP-ARCHITECTURE-STATE]" },
+    { path = "tokio::task_local", reason = "state lives in HostState [SHARPLSP-ARCHITECTURE-STATE]" },
+]

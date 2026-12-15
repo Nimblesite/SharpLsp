@@ -21,9 +21,9 @@ use tracing::{debug, error};
 use crate::diagnostic_publish::{
     converge_provisional_publication, republish_open_diagnostics, sidecar_for_uri,
 };
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
-use crate::vfs::Vfs;
 use crate::{
     call_hierarchy, code_actions, document_symbols, handlers, hierarchy, nuget, razor, semantic,
     solution_load, target_framework, type_hierarchy, workspace_symbol_query,
@@ -36,8 +36,8 @@ use custom::handle_custom_request;
 /// What every route reads besides the request itself.
 #[derive(Clone, Copy)]
 pub(crate) struct RequestContext<'a> {
-    /// The shared document store.
-    pub(crate) vfs: &'a Arc<Vfs>,
+    /// The root of the host state.
+    pub(crate) host: &'a Host,
     /// The tree-sitter parsers.
     pub(crate) parsers: &'a TsParsers,
     /// The cached syntax trees of open documents.
@@ -59,25 +59,28 @@ type Routed = std::result::Result<Result<serde_json::Value>, Request>;
 
 /// Answer `req` inside its telemetry span, recording its duration and outcome.
 pub(crate) fn answer(req: Request, ctx: RequestContext<'_>) -> Result<()> {
+    let host = ctx.host;
     let (method, started) = (req.method.clone(), std::time::Instant::now());
-    let answered = crate::telemetry::request_span(&method).in_scope(|| handle_request(req, ctx));
-    crate::telemetry::record_request(&method, started.elapsed(), answered.is_ok());
+    let answered =
+        crate::telemetry::request_span(host, &method).in_scope(|| handle_request(req, ctx));
+    crate::telemetry::record_request(host, &method, started.elapsed(), answered.is_ok());
     answered
 }
 
 /// Dispatch an incoming LSP request to the appropriate handler.
 fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
+    let host = ctx.host;
     let (runtime, sender) = (ctx.runtime, &ctx.connection.sender);
     // Fix all waits on the user, so it answers from its own task. [FIXALL-LSP]
     let sidecars = [ctx.csharp, ctx.fsharp];
-    if code_actions::command::dispatch(&req, runtime, sidecars, ctx.vfs, sender) {
+    if code_actions::command::dispatch(host, &req, runtime, sidecars, sender) {
         return Ok(());
     }
     // Vulnerable-package fixes and fix-all run off the request loop (#651, #650).
-    if nuget::vulnerability::fix_all::dispatch(&req, runtime, sidecars, ctx.vfs, sender) {
+    if nuget::vulnerability::fix_all::dispatch(host, &req, runtime, sidecars, sender) {
         return Ok(());
     }
-    if nuget::vulnerability::command::dispatch(&req, runtime, sidecars, sender) {
+    if nuget::vulnerability::command::dispatch(host, &req, runtime, sidecars, sender) {
         return Ok(());
     }
     if ctx.explorer.take(&req) {
@@ -92,6 +95,7 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
     // [SCRIPT-FILEBASED-REFERENCES-FALLBACK], [DIAG-PUSH-GATE]
     if result.is_ok() && reveals_semantic_state(&method) {
         converge_provisional_publication(
+            host,
             document_uri.as_ref(),
             runtime.handle(),
             ctx.csharp,
@@ -106,7 +110,8 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
 /// Hand `req` to the first route that owns its method; the sidecar that owns
 /// the request's document serves every semantic route.
 fn route(req: Request, ctx: RequestContext<'_>) -> Result<serde_json::Value> {
-    let sidecar = pick_sidecar(&req, ctx.csharp, ctx.fsharp);
+    let host = ctx.host;
+    let sidecar = pick_sidecar(host, &req, ctx.csharp, ctx.fsharp);
     syntax_route(req, ctx, sidecar)
         .or_else(|req| semantic_route(req, ctx, sidecar))
         .or_else(|req| hierarchy_route(req, ctx, sidecar))
@@ -126,24 +131,24 @@ fn syntax_route(
     ctx: RequestContext<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Routed {
+    let host = ctx.host;
     let RequestContext {
-        vfs,
         parsers,
         trees,
         runtime,
         csharp,
         ..
     } = ctx;
-    let razor = request_lang(&req) == Some(LangId::Razor);
+    let razor = request_lang(host, &req) == Some(LangId::Razor);
     Ok(match req.method.as_str() {
-        DocumentSymbolRequest::METHOD => match request_lang(&req) {
+        DocumentSymbolRequest::METHOD => match request_lang(host, &req) {
             Some(LangId::FSharp) if sidecar.is_some_and(|engine| engine.loading_workspace()) => {
-                handlers::handle_document_symbols(req, vfs, parsers, trees)
+                handlers::handle_document_symbols(host, req, parsers, trees)
             }
             Some(LangId::FSharp | LangId::Razor) => {
                 document_symbols::handle_via_sidecar(req, runtime, sidecar)
             }
-            _ => handlers::handle_document_symbols(req, vfs, parsers, trees),
+            _ => handlers::handle_document_symbols(host, req, parsers, trees),
         },
         FoldingRangeRequest::METHOD if razor => razor::handle_folding_ranges(req, runtime, csharp),
         SelectionRangeRequest::METHOD if razor => {
@@ -152,12 +157,12 @@ fn syntax_route(
         LinkedEditingRange::METHOD if razor => {
             razor::handle_linked_editing_range(req, runtime, csharp)
         }
-        FoldingRangeRequest::METHOD => handlers::handle_folding_ranges(req, vfs, parsers, trees),
+        FoldingRangeRequest::METHOD => handlers::handle_folding_ranges(host, req, parsers, trees),
         SelectionRangeRequest::METHOD => {
-            handlers::handle_selection_ranges(req, vfs, parsers, trees)
+            handlers::handle_selection_ranges(host, req, parsers, trees)
         }
         LinkedEditingRange::METHOD => {
-            handlers::handle_linked_editing_range(req, vfs, parsers, trees)
+            handlers::handle_linked_editing_range(host, req, parsers, trees)
         }
         _ => return Err(req),
     })
@@ -171,7 +176,8 @@ fn semantic_route(
     ctx: RequestContext<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Routed {
-    let RequestContext { vfs, runtime, .. } = ctx;
+    let host = ctx.host;
+    let runtime = ctx.runtime;
     Ok(match req.method.as_str() {
         ResolveCompletionItem::METHOD => {
             semantic::completion::handle_completion_resolve(req, runtime, sidecar)
@@ -181,7 +187,7 @@ fn semantic_route(
             semantic::rename::handle_prepare_rename(req, runtime, sidecar)
         }
         CodeActionResolveRequest::METHOD => {
-            code_actions::handle_code_action_resolve(req, runtime, sidecar, vfs)
+            code_actions::handle_code_action_resolve(host, req, runtime, sidecar)
         }
         _ => return Err(req),
     })
@@ -229,8 +235,8 @@ fn workspace_route(
     ctx: RequestContext<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Routed {
+    let host = ctx.host;
     let RequestContext {
-        vfs,
         parsers,
         connection,
         runtime,
@@ -240,17 +246,17 @@ fn workspace_route(
     } = ctx;
     Ok(match req.method.as_str() {
         WorkspaceSymbolRequest::METHOD => {
-            workspace_symbol_query::handle(req, parsers, vfs, runtime, fsharp)
+            workspace_symbol_query::handle(host, req, parsers, runtime, fsharp)
         }
         "sharplsp/targetFramework" => target_framework::handle_get(req, runtime, sidecar),
         "sharplsp/setTargetFramework" => target_framework::handle_set(req, runtime, sidecar)
             .and_then(|switched| {
-                crate::semantic_memo::memo().invalidate();
-                republish_open_diagnostics(vfs, runtime, csharp, fsharp, connection);
-                switched.announce(&connection.sender)
+                host.memo.invalidate();
+                republish_open_diagnostics(host, runtime, csharp, fsharp, connection);
+                switched.announce(host, &connection.sender)
             }),
         "sharplsp/loadSolution" => {
-            solution_load::handle(req, runtime, [csharp, fsharp], connection, vfs)
+            solution_load::handle(host, req, runtime, [csharp, fsharp], connection)
         }
         _ => return Err(req),
     })
@@ -326,11 +332,12 @@ pub(crate) fn settled_without_compiler(req: &Request, trees: &Trees) -> Option<s
 
 /// Pick the correct sidecar (C# or F#) based on the request's document URI.
 pub(crate) fn pick_sidecar<'a>(
+    host: &Host,
     req: &Request,
     csharp: Option<&'a Arc<SidecarManager>>,
     fsharp: Option<&'a Arc<SidecarManager>>,
 ) -> Option<&'a Arc<SidecarManager>> {
-    extract_document_uri(req).map_or(csharp, |uri| sidecar_for_uri(&uri, csharp, fsharp))
+    extract_document_uri(req).map_or(csharp, |uri| sidecar_for_uri(host, &uri, csharp, fsharp))
 }
 
 /// Pick primary + fallback sidecar for cross-language navigation.
@@ -338,6 +345,7 @@ pub(crate) fn pick_sidecar<'a>(
 /// Primary is chosen by document language. Fallback is the other sidecar,
 /// used when the primary can't resolve the symbol (cross-language reference).
 pub(crate) fn pick_sidecar_with_fallback<'a>(
+    host: &Host,
     req: &Request,
     csharp: Option<&'a Arc<SidecarManager>>,
     fsharp: Option<&'a Arc<SidecarManager>>,
@@ -346,7 +354,10 @@ pub(crate) fn pick_sidecar_with_fallback<'a>(
     Option<&'a Arc<SidecarManager>>,
 ) {
     let uri = extract_document_uri(req);
-    let (primary, fallback) = match uri.as_ref().map(crate::document_kind::Engine::of_uri) {
+    let (primary, fallback) = match uri
+        .as_ref()
+        .map(|uri| crate::document_kind::Engine::of_uri(uri, &host.templates))
+    {
         Some(Some(crate::document_kind::Engine::FSharp)) => (fsharp, csharp),
         Some(Some(crate::document_kind::Engine::CSharp)) | None => (csharp, fsharp),
         Some(None) => (None, None),
@@ -374,8 +385,8 @@ fn extract_document_uri(req: &Request) -> Option<Uri> {
 }
 
 /// The language of the document a request targets (by file extension).
-fn request_lang(req: &Request) -> Option<LangId> {
-    extract_document_uri(req).and_then(|uri| LangId::from_uri(&uri))
+fn request_lang(host: &Host, req: &Request) -> Option<LangId> {
+    extract_document_uri(req).and_then(|uri| LangId::from_uri(&uri, &host.templates))
 }
 
 /// Parse `params.<outer>.uri` into a [`Uri`], if present and valid.
