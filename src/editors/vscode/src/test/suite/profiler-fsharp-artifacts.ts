@@ -10,7 +10,8 @@ export function isFile(file: string | undefined, name: string): boolean {
   return file !== undefined && path.basename(comparablePath(file)) === comparablePath(name);
 }
 
-interface Speedscope {
+/** What an exported speedscope file says each sample stood for. */
+export interface Speedscope {
   shared: { frames: { name: string; file?: string; line?: number }[] };
   profiles: { samples: number[][]; weights: number[] }[];
 }
@@ -28,10 +29,15 @@ function readJson(file: string | undefined, what: string): unknown {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
+/** The speedscope document exported to `file`. */
+export function readSpeedscope(file: string | undefined): Speedscope {
+  return readJson(file, 'the speedscope profile') as Speedscope;
+}
+
 /** [PROF-EXPORT]: all three artifacts exist, validate, and carry the F# function. */
 export function assertArtifacts(result: ProfileResult, identifier: string, file: string): void {
   assert.equal(result.exportError, undefined, `no export error: ${result.exportError}`);
-  const speedscope = readJson(result.outputFile, 'the speedscope profile') as Speedscope;
+  const speedscope = readSpeedscope(result.outputFile);
   const { frames } = speedscope.shared;
   const keysSeen = frames.map((f) => `${f.name}|${f.file ?? ''}|${f.line ?? ''}`);
   assert.equal(new Set(keysSeen).size, keysSeen.length, 'frames are deduplicated');
