@@ -24,6 +24,10 @@ import * as assert from 'node:assert/strict';
 import { errorMessage } from './profiler-ui-caught-error';
 import { lspClient, profilerStore } from './profiler-kit';
 import { setupLspTestSuite as setupSharpLspSuite } from './test-helpers';
+import {
+  closeAllEditors,
+  removeTestDir,
+} from '@nimblesite/lsp-profiler-ui/out/src/testing/webview-contract-helpers';
 
 export { EXTENSION_ID } from './test-helpers';
 export { POLL_INTERVAL_MS, WAIT_MS } from '@nimblesite/lsp-profiler-ui/out/src/timeouts';
@@ -381,8 +385,4 @@ export {
   type PollOptions,
   removeTestDir,
   closeAllEditors,
-} from '@nimblesite/lsp-profiler-ui/out/src/testing/webview-contract-helpers';
-import {
-  closeAllEditors,
-  removeTestDir,
 } from '@nimblesite/lsp-profiler-ui/out/src/testing/webview-contract-helpers';

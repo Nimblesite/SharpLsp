@@ -39,6 +39,53 @@ import {
   sendWebviewMessage,
   VIRTUAL_PROJECT,
 } from './nuget-browser-kit';
+import { buildHtml, esc, escAttr } from '../../nuget-browser/html.js';
+import type { RenderState } from '../../nuget-browser/html.js';
+import {
+  fetchInstalled,
+  fetchTargets,
+  fetchVersions,
+  installPackage,
+  searchPackages,
+  uninstallPackage,
+} from '../../nuget-browser/lsp.js';
+import {
+  applyOptimisticInstall,
+  applyOptimisticUninstall,
+  buildInstallToast,
+  buildUninstallToast,
+  enrichPackageMetadata,
+  fetchInstalledMetadata,
+  findOrSynthesizePackage,
+  revertOptimisticInstall,
+  revertOptimisticUninstall,
+} from '../../nuget-browser/mutate.js';
+import {
+  LAST_TARGET_KEY,
+  computeWorkspaceRoot,
+  loadTargetsWithDefaults,
+  persistTargetSelection,
+  synthesizeFallback,
+} from '../../nuget-browser/target-store.js';
+import {
+  installKey,
+  restoreKey,
+  uninstallKey,
+  updateKey,
+  type LoadingKey,
+} from '../../nuget-browser/types.js';
+import type {
+  NuGetInstalledResponse,
+  NuGetMutationResponse,
+  NuGetSearchResponse,
+  NuGetSearchResult,
+  NuGetTarget,
+  NuGetTargetsResponse,
+  NuGetUpdatePreview,
+  NuGetVersionsResponse,
+  RestoreProgressParams,
+} from '../../nuget-browser/types.js';
+import { testApp } from './app-kit.js';
 
 interface SharpLspApiForNuGetTests {
   readonly getLspClient: () => LanguageClient | undefined;
@@ -823,54 +870,6 @@ suite('NuGet Browser', () => {
 // Direct unit coverage of the nuget-browser submodules + the panel
 // driven by a FAKE LanguageClient (no real LSP server required).
 // ════════════════════════════════════════════════════════════════
-
-import { buildHtml, esc, escAttr } from '../../nuget-browser/html.js';
-import type { RenderState } from '../../nuget-browser/html.js';
-import {
-  fetchInstalled,
-  fetchTargets,
-  fetchVersions,
-  installPackage,
-  searchPackages,
-  uninstallPackage,
-} from '../../nuget-browser/lsp.js';
-import {
-  applyOptimisticInstall,
-  applyOptimisticUninstall,
-  buildInstallToast,
-  buildUninstallToast,
-  enrichPackageMetadata,
-  fetchInstalledMetadata,
-  findOrSynthesizePackage,
-  revertOptimisticInstall,
-  revertOptimisticUninstall,
-} from '../../nuget-browser/mutate.js';
-import {
-  LAST_TARGET_KEY,
-  computeWorkspaceRoot,
-  loadTargetsWithDefaults,
-  persistTargetSelection,
-  synthesizeFallback,
-} from '../../nuget-browser/target-store.js';
-import {
-  installKey,
-  restoreKey,
-  uninstallKey,
-  updateKey,
-  type LoadingKey,
-} from '../../nuget-browser/types.js';
-import type {
-  NuGetInstalledResponse,
-  NuGetMutationResponse,
-  NuGetSearchResponse,
-  NuGetSearchResult,
-  NuGetTarget,
-  NuGetTargetsResponse,
-  NuGetUpdatePreview,
-  NuGetVersionsResponse,
-  RestoreProgressParams,
-} from '../../nuget-browser/types.js';
-import { testApp } from './app-kit.js';
 
 // ── Fixtures ────────────────────────────────────────────────────
 
