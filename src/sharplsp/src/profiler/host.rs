@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::profiler::dotnet::{DotNetConfig, DotNetRuntime};
 use async_trait::async_trait;
 use lsp_profiler::commands;
-use lsp_profiler::{ProfilerConfig, ProfilerEvents, ProfilerService};
+use lsp_profiler::{ProfilerConfig, ProfilerError, ProfilerEvents, ProfilerService};
 use lsp_server::{Message, Notification, Request, RequestId, Response};
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -205,7 +205,7 @@ fn refuse(
     sender: &crossbeam_channel::Sender<Message>,
 ) {
     warn!(method, reason, "profiler request refused");
-    let error = lsp_profiler::ProfilerError::InvalidParams(reason.to_owned());
+    let error = ProfilerError::InvalidParams(reason.to_owned());
     let code = i32::try_from(error.code()).unwrap_or(-32000);
     if sender
         .send(Message::Response(Response::new_err(
@@ -217,6 +217,20 @@ fn refuse(
     {
         warn!(method, "profiler response dropped: connection closed");
     }
+}
+
+/// Run one profiler method. The response carries a report's diagnostics to the
+/// editor, so the service's own copy, kept for hosts that pull them, is evicted:
+/// one per finished session would otherwise stay for the server's lifetime.
+/// [PROFILER-SHARED-LIBRARY-HOST]
+pub(super) async fn answer(
+    service: &ProfilerService,
+    method: &str,
+    params: Value,
+) -> Result<Value, ProfilerError> {
+    let result = service.handle(method, params).await;
+    service.clear_all_diagnostics().await;
+    result
 }
 
 /// Emit exactly one response after completion or cancellation.
@@ -232,7 +246,7 @@ async fn complete(
     let response = tokio::select! {
         biased;
         _ = &mut cancelled => Response::new_err(id, REQUEST_CANCELLED, "profiler operation cancelled".to_owned()),
-        result = service.handle(method, params) => match result {
+        result = answer(&service, method, params) => match result {
             Ok(value) => Response::new_ok(id, value),
             Err(error) => {
                 let code = i32::try_from(error.code()).unwrap_or(-32000);

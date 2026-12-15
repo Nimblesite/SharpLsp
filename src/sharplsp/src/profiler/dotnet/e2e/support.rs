@@ -140,10 +140,9 @@ pub fn service(output_dir: PathBuf) -> ProfilerService {
     ProfilerService::new(vec![Arc::new(runtime)], config, Arc::new(Silent))
 }
 
-/// Call a wire method, failing the test on an error.
+/// Call a wire method as the host does, failing the test on an error.
 pub async fn call(service: &ProfilerService, method: &str, params: Value) -> Value {
-    service
-        .handle(method, params)
+    crate::profiler::host::answer(service, method, params)
         .await
         .unwrap_or_else(|error| panic!("{method} failed: {error}"))
 }
