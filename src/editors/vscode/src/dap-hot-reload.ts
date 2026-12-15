@@ -10,9 +10,9 @@ import { directoryOf, hasExtension, isLexicallyWithin, joinPath, resolvePath } f
 import * as vscode from 'vscode';
 import type { DapMessage } from './dap-emulate';
 import { error, traceInfo } from './log';
-import * as state from './state';
 import { RAZOR_LANGUAGES } from './razor-html';
 import { getErrorMessage, isRecord, removeDirRecursive } from './utils';
+import type { App } from './app.js';
 
 /** The languages whose saves this pipeline owns: C# and Razor ([RAZOR-HOT-RELOAD]). */
 const OWNED_LANGUAGES: readonly string[] = ['csharp', ...RAZOR_LANGUAGES];
@@ -80,7 +80,10 @@ export class DapHotReload implements vscode.Disposable {
   private pauseWaiter: ((threadId: number | undefined) => void) | undefined;
   private readonly saves: vscode.Disposable;
 
-  constructor(private readonly host: HotReloadHost) {
+  constructor(
+    private readonly app: App,
+    private readonly host: HotReloadHost,
+  ) {
     this.saves = vscode.workspace.onDidSaveTextDocument((document) => {
       this.onSaved(document);
     });
@@ -154,14 +157,14 @@ export class DapHotReload implements vscode.Disposable {
     void this.updateQueue
       .catch(() => undefined)
       .finally(() => {
-        removeDirectory(directory);
+        removeDirectory(this.app, directory);
       });
     this.endSession();
   }
 
   /** Release the sidecar's Roslyn baseline; safe to call at most once. */
   private endSession(): void {
-    const lsp = state.client.value;
+    const lsp = this.app.client.value;
     if (lsp === undefined || this.session === undefined) return;
     const sessionId = this.session.sessionId;
     this.session = undefined;
@@ -249,7 +252,7 @@ export class DapHotReload implements vscode.Disposable {
       this.endSession();
       return;
     }
-    traceInfo(`[hot-reload] baseline ready for ${this.projectPath}`);
+    traceInfo(this.app, `[hot-reload] baseline ready for ${this.projectPath}`);
   }
 
   private async update(documents: SavedDocument[]): Promise<void> {
@@ -275,7 +278,7 @@ export class DapHotReload implements vscode.Disposable {
   }
 
   private async request(params: Record<string, unknown>): Promise<HotReloadResponse> {
-    const lsp = state.client.value;
+    const lsp = this.app.client.value;
     if (lsp === undefined) throw new Error('the SharpLsp language client is unavailable');
     return await lsp.sendRequest<HotReloadResponse>('sharplsp/hotReload', params);
   }
@@ -283,11 +286,11 @@ export class DapHotReload implements vscode.Disposable {
   /** Act on one sidecar verdict: apply-and-commit, refuse, or wait. */
   private async deliver(response: HotReloadResponse): Promise<void> {
     const count = String(response.updates.length);
-    traceInfo(`[hot-reload] ${response.status}: ${count} update(s)`);
+    traceInfo(this.app, `[hot-reload] ${response.status}: ${count} update(s)`);
     if (response.status === 'notCompilable') {
       // The editor's live diagnostics already name every error; the edit
       // simply waits for a compilable save.
-      traceInfo(`[hot-reload] waiting: ${response.diagnostics.join('; ')}`);
+      traceInfo(this.app, `[hot-reload] waiting: ${response.diagnostics.join('; ')}`);
       return;
     }
     if (response.status === 'restartRequired') {
@@ -330,7 +333,7 @@ export class DapHotReload implements vscode.Disposable {
       );
       return;
     }
-    traceInfo('[hot-reload] committed');
+    traceInfo(this.app, '[hot-reload] committed');
     this.host.invalidateMetadataCaches?.();
   }
 
@@ -339,7 +342,7 @@ export class DapHotReload implements vscode.Disposable {
     try {
       await this.request({ action: 'discard', sessionId: this.sessionId() });
     } catch (discardFailure: unknown) {
-      error(`[hot-reload] discard failed: ${getErrorMessage(discardFailure)}`);
+      error(this.app, `[hot-reload] discard failed: ${getErrorMessage(discardFailure)}`);
     }
     if (issued) {
       this.breakSession(getErrorMessage(cause));
@@ -350,7 +353,7 @@ export class DapHotReload implements vscode.Disposable {
 
   private breakSession(reason: string): void {
     this.broken = true;
-    error(`[hot-reload] session latched broken: ${reason}`);
+    error(this.app, `[hot-reload] session latched broken: ${reason}`);
     this.show(
       `Hot reload can no longer update this process: ${reason}. Restart the debug session.`,
     );
@@ -414,7 +417,7 @@ export class DapHotReload implements vscode.Disposable {
       progress.issued = true;
       await this.requestApplyDeltas(assemblyName, files);
     } finally {
-      await removeFiles(files);
+      await removeFiles(this.app, files);
     }
   }
 
@@ -439,7 +442,7 @@ export class DapHotReload implements vscode.Disposable {
 
   /** Log ALWAYS; toast each distinct message once, never after dispose. */
   private warn(message: string): void {
-    error(`[hot-reload] ${message}`);
+    error(this.app, `[hot-reload] ${message}`);
     this.show(message);
   }
 
@@ -469,10 +472,10 @@ async function writeDeltaFiles(prefix: string, update: HotReloadDelta): Promise<
   return files;
 }
 
-async function removeFiles(files: DeltaFiles): Promise<void> {
+async function removeFiles(app: App, files: DeltaFiles): Promise<void> {
   await Promise.all(
     Object.values(files).map(async (file) => {
-      await removeDeltaFile(file);
+      await removeDeltaFile(app, file);
     }),
   );
 }
@@ -488,7 +491,7 @@ async function removeFiles(files: DeltaFiles): Promise<void> {
  * previous behaviour let this race escape `applyDelta`, which made `applyAll`
  * treat an already-applied update as a failure and latch the session broken.
  */
-async function removeDeltaFile(file: string): Promise<void> {
+async function removeDeltaFile(app: App, file: string): Promise<void> {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       await fs.promises.rm(file, { force: true });
@@ -504,7 +507,7 @@ async function removeDeltaFile(file: string): Promise<void> {
     }
   }
   // Still locked after the retries; leave it for dispose-time directory removal.
-  traceInfo(`[hot-reload] delta file still locked, deferred cleanup: ${file}`);
+  traceInfo(app, `[hot-reload] delta file still locked, deferred cleanup: ${file}`);
 }
 
 function isFileLockError(cause: unknown): boolean {
@@ -513,10 +516,10 @@ function isFileLockError(cause: unknown): boolean {
   return code === 'EBUSY' || code === 'EPERM';
 }
 
-function removeDirectory(directory: string | undefined): void {
+function removeDirectory(app: App, directory: string | undefined): void {
   if (directory === undefined) return;
   const removed = removeDirRecursive(directory);
-  if (!removed.ok) error(`[hot-reload] ${removed.error}`);
+  if (!removed.ok) error(app, `[hot-reload] ${removed.error}`);
 }
 
 function findOwningProject(args: Record<string, unknown>): string | undefined {

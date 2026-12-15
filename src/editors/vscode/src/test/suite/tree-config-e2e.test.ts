@@ -65,6 +65,8 @@ import {
   labelledSymbol,
   requireNodeWhere,
 } from './tree-node-kit';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 // ── Shared tree-node shape (the real ExplorerNode, viewed structurally) ──────
 
@@ -108,8 +110,8 @@ function qualified(node: TreeNode): string {
 }
 
 /** The non-symbol tooltip `node` renders, if any (symbol nodes render via LSP hover). */
-function tooltipOf(node: TreeNode): vscode.MarkdownString | undefined {
-  return buildNonSymbolTooltip(node as never);
+function tooltipOf(app: App, node: TreeNode): vscode.MarkdownString | undefined {
+  return buildNonSymbolTooltip(app, node as never);
 }
 
 /** Load `slnPath`, refresh, and poll until a node labelled `label` appears in the tree. */
@@ -161,7 +163,7 @@ function liveExplorer(): RevealProvider {
  * and its sort order restored after the last test so the next suite starts
  * from a clean tree.
  */
-function useFixtureTree(prefix: string, assign?: (provider: Provider) => void): void {
+function useFixtureTree(app: App, prefix: string, assign?: (provider: Provider) => void): void {
   let tmpDir = '';
   let provider: Provider | undefined;
   suiteSetup(async function () {
@@ -173,7 +175,7 @@ function useFixtureTree(prefix: string, assign?: (provider: Provider) => void): 
   });
   suiteTeardown(async () => {
     provider?.clear();
-    state.sortOrder.value = SortOrder.Alphabetical;
+    app.sortOrder.value = SortOrder.Alphabetical;
     await closeAllEditors();
     teardownLspTestSuite(tmpDir);
   });
@@ -184,9 +186,10 @@ function useFixtureTree(prefix: string, assign?: (provider: Provider) => void): 
 // ─────────────────────────────────────────────────────────────────
 
 suite('Tree E2E — real fixture solution walk', () => {
+  const app = testApp();
   let provider: Provider;
 
-  useFixtureTree('tree-walk-', (loaded) => {
+  useFixtureTree(app, 'tree-walk-', (loaded) => {
     provider = loaded;
   });
 
@@ -349,6 +352,7 @@ suite('Tree E2E — real fixture solution walk', () => {
 // ─────────────────────────────────────────────────────────────────
 
 suite('Tree Tooltip E2E — non-symbol tooltips and context-value mapping', () => {
+  const app = testApp();
   let tmpDir: string;
   let provider: Provider;
 
@@ -424,7 +428,7 @@ suite('Tree Tooltip E2E — non-symbol tooltips and context-value mapping', () =
       'a nugetPackage node must exist',
     );
 
-    const tooltip = tooltipOf(pkg);
+    const tooltip = tooltipOf(app, pkg);
     assert.ok(tooltip instanceof vscode.MarkdownString, 'package tooltip must be a MarkdownString');
     assertContainsAll(
       tooltip.value,
@@ -438,14 +442,18 @@ suite('Tree Tooltip E2E — non-symbol tooltips and context-value mapping', () =
 
     // Solution, project, and a class are all non-tooltip kinds here.
     const solution = requireAt(roots, 0, 'the solution root');
-    assert.strictEqual(tooltipOf(solution), undefined, 'solution node has no non-symbol tooltip');
+    assert.strictEqual(
+      tooltipOf(app, solution),
+      undefined,
+      'solution node has no non-symbol tooltip',
+    );
 
     const project = requireNodeWhere(
       roots,
       (node) => node.contextValue === 'project',
       'a project node must exist',
     );
-    assert.strictEqual(tooltipOf(project), undefined);
+    assert.strictEqual(tooltipOf(app, project), undefined);
 
     const programClass = requireNodeWhere(
       roots,
@@ -453,7 +461,7 @@ suite('Tree Tooltip E2E — non-symbol tooltips and context-value mapping', () =
       'Program class node must exist',
     );
     assert.strictEqual(
-      tooltipOf(programClass),
+      tooltipOf(app, programClass),
       undefined,
       'class node has no non-symbol tooltip (handled by hover)',
     );
@@ -478,6 +486,7 @@ suite('Tree Tooltip E2E — non-symbol tooltips and context-value mapping', () =
 // ─────────────────────────────────────────────────────────────────
 
 suite('State E2E — reactive sort signals drive tree order', () => {
+  const app = testApp();
   let tmpDir: string;
   let provider: Provider;
   let originalSort: SortOrder;
@@ -487,20 +496,20 @@ suite('State E2E — reactive sort signals drive tree order', () => {
     const result = await setupLspTestSuite('tree-sort-');
     tmpDir = result.tmpDir;
     provider = getProvider();
-    originalSort = state.sortOrder.value;
+    originalSort = app.sortOrder.value;
     await loadFixtureSolution(provider);
   });
 
   suiteTeardown(async () => {
     // RESTORE the sort order touched by these flows.
-    state.sortOrder.value = originalSort;
+    app.sortOrder.value = originalSort;
     provider.clear();
     await closeAllEditors();
     teardownLspTestSuite(tmpDir);
   });
 
   teardown(() => {
-    state.sortOrder.value = SortOrder.Alphabetical;
+    app.sortOrder.value = SortOrder.Alphabetical;
   });
 
   /** Member sortNames under the Calculator class for the current sort order. */
@@ -520,15 +529,15 @@ suite('State E2E — reactive sort signals drive tree order', () => {
   });
 
   test('cycleSortOrder advances the reactive signal and an effect observes every hop', () => {
-    state.sortOrder.value = SortOrder.Natural;
+    app.sortOrder.value = SortOrder.Natural;
     const observed: SortOrder[] = [];
     const dispose = effect(() => {
-      observed.push(state.sortOrder.value);
+      observed.push(app.sortOrder.value);
     });
     try {
-      state.cycleSortOrder(); // → alphabetical
-      state.cycleSortOrder(); // → accessibility
-      state.cycleSortOrder(); // → natural (full ring)
+      state.cycleSortOrder(app); // → alphabetical
+      state.cycleSortOrder(app); // → accessibility
+      state.cycleSortOrder(app); // → natural (full ring)
     } finally {
       dispose();
     }
@@ -537,15 +546,15 @@ suite('State E2E — reactive sort signals drive tree order', () => {
       [SortOrder.Natural, SortOrder.Alphabetical, SortOrder.Accessibility, SortOrder.Natural],
       'effect re-runs once per signal hop, seeing the full cycle',
     );
-    assert.strictEqual(state.sortOrder.value, SortOrder.Natural, 'three hops return to start');
+    assert.strictEqual(app.sortOrder.value, SortOrder.Natural, 'three hops return to start');
   });
 
   test('switching to alphabetical sorts Calculator members; natural restores source order', () => {
-    state.sortOrder.value = SortOrder.Natural;
+    app.sortOrder.value = SortOrder.Natural;
     const natural = calculatorMemberNames();
     assert.ok(natural.length >= 2, 'Calculator must expose multiple members');
 
-    state.sortOrder.value = SortOrder.Alphabetical;
+    app.sortOrder.value = SortOrder.Alphabetical;
     const alphabetical = calculatorMemberNames();
     const expected = [...alphabetical].sort((a, b) => a.localeCompare(b));
     assert.deepStrictEqual(
@@ -563,8 +572,8 @@ suite('State E2E — reactive sort signals drive tree order', () => {
 
     // The driving signal really changed the tree: switching back to natural and
     // forward to alphabetical is idempotent for the alphabetical projection.
-    state.sortOrder.value = SortOrder.Natural;
-    state.sortOrder.value = SortOrder.Alphabetical;
+    app.sortOrder.value = SortOrder.Natural;
+    app.sortOrder.value = SortOrder.Alphabetical;
     assert.deepStrictEqual(calculatorMemberNames(), alphabetical, 'sort is deterministic');
   });
 
@@ -583,15 +592,15 @@ suite('State E2E — reactive sort signals drive tree order', () => {
     // solutionPath is a correct no-op under the signal's Object.is change-detection
     // (signals.ts) and emits nothing — so we must drive a real change to observe
     // the contract. This also makes the test independent of suite execution order.
-    state.clear();
+    state.clear(app);
     const pathHistory: (string | undefined)[] = [];
     const stateHistory: string[] = [];
-    const disposePath = state.solutionPath.subscribe((value) => pathHistory.push(value));
-    const disposeState = state.symbolsState.subscribe((value) => stateHistory.push(value.kind));
+    const disposePath = app.solutionPath.subscribe((value) => pathHistory.push(value));
+    const disposeState = app.symbolsState.subscribe((value) => stateHistory.push(value.kind));
     try {
-      await state.loadSolution(FIXTURE_SLN);
+      await state.loadSolution(app, FIXTURE_SLN);
       assert.strictEqual(
-        state.solutionPath.value,
+        app.solutionPath.value,
         FIXTURE_SLN,
         'loadSolution sets solutionPath to the fixture solution (deterministic)',
       );
@@ -601,41 +610,41 @@ suite('State E2E — reactive sort signals drive tree order', () => {
       );
       // With no LSP client attached, the refresh inside loadSolution settles empty.
       assert.strictEqual(
-        state.symbolsState.value.kind,
+        app.symbolsState.value.kind,
         'empty',
         'a client-less loadSolution refresh settles symbolsState to empty',
       );
 
-      state.clear();
+      state.clear(app);
       // clear() drives solutionPath -> undefined and symbolsState -> empty.
-      assert.strictEqual(state.solutionPath.value, undefined, 'clear() unsets solutionPath');
-      assert.strictEqual(state.symbolsState.value.kind, 'empty', 'clear() empties symbolsState');
+      assert.strictEqual(app.solutionPath.value, undefined, 'clear() unsets solutionPath');
+      assert.strictEqual(app.symbolsState.value.kind, 'empty', 'clear() empties symbolsState');
       assert.ok(pathHistory.includes(undefined), 'clear() drove solutionPath to undefined');
       assert.ok(stateHistory.includes('empty'), 'clear() drove symbolsState to empty');
     } finally {
       disposePath();
       disposeState();
-      state.clear();
+      state.clear(app);
     }
   });
 
   test('refresh() re-runs without changing the loaded solution path', async () => {
-    await state.loadSolution(FIXTURE_SLN);
-    assert.strictEqual(state.solutionPath.value, FIXTURE_SLN, 'solution loaded before refresh');
+    await state.loadSolution(app, FIXTURE_SLN);
+    assert.strictEqual(app.solutionPath.value, FIXTURE_SLN, 'solution loaded before refresh');
 
-    await state.refresh();
+    await state.refresh(app);
     assert.strictEqual(
-      state.solutionPath.value,
+      app.solutionPath.value,
       FIXTURE_SLN,
       'refresh keeps the same loaded solution path',
     );
     // Client-less refresh keeps symbolsState empty rather than throwing.
     assert.strictEqual(
-      state.symbolsState.value.kind,
+      app.symbolsState.value.kind,
       'empty',
       'a client-less refresh settles symbolsState to empty',
     );
-    state.clear();
+    state.clear(app);
   });
 });
 
@@ -1042,7 +1051,8 @@ suite('Solution / Result / Platform / Channel E2E', () => {
 // ─────────────────────────────────────────────────────────────────
 
 suite('Tree Reveal E2E — active-editor parent chain', () => {
-  useFixtureTree('tree-reveal-');
+  const app = testApp();
+  useFixtureTree(app, 'tree-reveal-');
 
   test('findNodeForUri resolves a Calculator node and getParent walks up to the solution root', () => {
     const calcUri = vscode.Uri.file(path.join(FIXTURE_DIR, 'Calculator.cs')).toString();

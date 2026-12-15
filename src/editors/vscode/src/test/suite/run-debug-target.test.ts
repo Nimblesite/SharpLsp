@@ -55,8 +55,10 @@ import { comparablePath, openCSharpFile, openFSharpFile } from './test-helpers';
 import { DOTNET_CLI_MS, QUIET_MS } from './test-timeouts';
 import { type UiStubs } from './ui-stubs';
 import { useRunDebugCase } from './run-debug-case';
+import { testApp } from './app-kit.js';
 
 suite('Run/Debug launch target — [DEBUG-FEATURES-LAUNCH-TARGET] + [SCRIPT-CONE]', () => {
+  const app = testApp();
   let tmpDir: string;
   let stubs: UiStubs;
   let sessions: DebugSessionRecorder;
@@ -109,13 +111,17 @@ suite('Run/Debug launch target — [DEBUG-FEATURES-LAUNCH-TARGET] + [SCRIPT-CONE
     for (const lang of LANGS) {
       await clearFocus();
       const root = path.join(tmpDir, lang.tag);
-      const app = lang.console(path.join(root, 'src', 'App'), `${lang.tag}App`);
-      assert.strictEqual(path.extname(app.projectFile), lang.projectExt, 'a real project file');
-      const appDll = await assertNestedTarget(root, app, q);
-      await assertBareF5Agrees(root, appDll, `B18 ${lang.projectExt} bare F5`);
+      const appProject = lang.console(path.join(root, 'src', 'App'), `${lang.tag}App`);
+      assert.strictEqual(
+        path.extname(appProject.projectFile),
+        lang.projectExt,
+        'a real project file',
+      );
+      const appDll = await assertNestedTarget(app, root, appProject, q);
+      await assertBareF5Agrees(app, root, appDll, `B18 ${lang.projectExt} bare F5`);
       const worker = lang.console(path.join(root, 'src', 'Worker'), `${lang.tag}Worker`);
-      const workerDll = await assertFocusFlips(root, app, worker, appDll);
-      const backDll = await assertFocusFlips(root, worker, app, workerDll);
+      const workerDll = await assertFocusFlips(app, root, appProject, worker, appDll);
+      const backDll = await assertFocusFlips(app, root, worker, appProject, workerDll);
       assert.strictEqual(comparablePath(backDll), comparablePath(appDll), 'B19: App comes back');
       assert.notStrictEqual(comparablePath(backDll), comparablePath(workerDll), 'B19: not sticky');
       assert.deepStrictEqual(
@@ -146,7 +152,7 @@ suite('Run/Debug launch target — [DEBUG-FEATURES-LAUNCH-TARGET] + [SCRIPT-CONE
       const decoyThere = fs.existsSync(layout.decoy.projectFile);
       assert.ok(decoyThere, `${lang.tag}: without the decoy nothing is proved`);
       assert.ok(fs.existsSync(layout.note), `${lang.tag}: the projectless doc exists`);
-      await assertConeStops(layout, q, `B21/B22/B23 ${lang.projectExt}`);
+      await assertConeStops(app, layout, q, `B21/B22/B23 ${lang.projectExt}`);
     }
   });
 
@@ -165,7 +171,7 @@ suite('Run/Debug launch target — [DEBUG-FEATURES-LAUNCH-TARGET] + [SCRIPT-CONE
         `${lang.tag}: both projects share one directory`,
       );
       assert.strictEqual(comparablePath(alpha.dir), comparablePath(zeta.dir), 'one directory');
-      await assertAmbiguityPrompts(dir, names, zeta, q);
+      await assertAmbiguityPrompts(app, dir, names, zeta, q);
     }
   });
 
@@ -173,7 +179,7 @@ suite('Run/Debug launch target — [DEBUG-FEATURES-LAUNCH-TARGET] + [SCRIPT-CONE
   test('a class library is refused while a console project resolves, in C# and F#', async function () {
     this.timeout(DOTNET_CLI_MS);
     for (const lang of LANGS) {
-      await assertLibraryRefused(path.join(tmpDir, lang.tag), lang, q);
+      await assertLibraryRefused(app, path.join(tmpDir, lang.tag), lang, q);
     }
   });
 

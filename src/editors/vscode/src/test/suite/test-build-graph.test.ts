@@ -7,7 +7,6 @@ import { joinPath, samePath } from '../../paths';
 import { findCoberturaFiles, parseCoberturaXml } from '../../test-coverage';
 import { FrameworkIndex } from '../../test-frameworks';
 import { projectsOfTests, runAssemblies } from '../../test-framework-runs';
-import * as state from '../../state';
 import { listLocatedTests } from '../../test-source-locations';
 import { runnersFor, runRouted } from '../../test-run-routes';
 import type { CachedTestResult } from '../../testing';
@@ -32,6 +31,8 @@ import { assertFailed, assertPassed, cachedFor, runIds } from './test-explorer-o
 import { COVERAGE_DIR_NAME, COVERLET_PACKAGE, MTP_CODE_COVERAGE } from './test-coverage-fixtures';
 import { removeDirRecursive } from './test-helpers';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 const LIBRARY =
   'namespace GraphLib; public static class Value { public static int Current() => 1; }';
@@ -81,10 +82,10 @@ async function runGraphProfile(
 }
 
 /** A coverage gesture must report the actual referenced library that was executed. */
-function assertGraphCoverage(root: string, libraryFile: string): void {
+function assertGraphCoverage(app: App, root: string, libraryFile: string): void {
   const reports = findCoberturaFiles(joinPath(root, COVERAGE_DIR_NAME));
   assert.equal(reports.length, 1, 'only the selected project collects coverage');
-  const files = reports.flatMap(parseCoberturaXml);
+  const files = reports.flatMap((filePath) => parseCoberturaXml(app, filePath));
   assert.ok(
     files.some(
       (file) => samePath(file.uri.fsPath, libraryFile) && file.statementCoverage.covered > 0,
@@ -94,13 +95,14 @@ function assertGraphCoverage(root: string, libraryFile: string): void {
 }
 
 suite('Incremental test build graph', () => {
+  const app = testApp();
   for (const runner of ['VSTest', 'MTP', 'MTP opt-in'] as const) {
     for (const fixture of CASES) {
       test(`${runner} ${fixture.language}: selected graph stays fresh without compiling an unrelated broken project`, async function () {
         this.timeout(FIXTURE_BUILD_MS);
         const { api, root } = await activateWithScratch('slsp-test-graph-');
-        const previous = state.client.value;
-        state.client.value = api.getLspClient();
+        const previous = app.client.value;
+        app.client.value = api.getLspClient();
         try {
           if (runner === 'MTP opt-in') writeMtpGlobalJson(root);
           const packages =
@@ -141,7 +143,7 @@ suite('Incremental test build graph', () => {
           const selected = joinPath(selectedRoot, fixture.project);
           const solution = await createSolution(root, 'Graph', [library, selected, other]);
           const counter = writeBuildCounter(root);
-          const listing = await listLocatedTests(solution);
+          const listing = await listLocatedTests(app, solution);
           assert.equal(listing.ok, true, listing.warnings.join('\n'));
           assert.ok(listing.names.includes(fixture.id), 'selection came from real discovery');
           const runners = runnersFor([listing]);
@@ -157,7 +159,7 @@ suite('Incremental test build graph', () => {
           await discoverSolution(api, solution, [fixture.id, 'Other.Unselected'], DOTNET_CLI_MS);
           await api.testController.whenIdle();
           const run = async () =>
-            await runRouted(runners, [fixture.id], root, { target: solution });
+            await runRouted(app, runners, [fixture.id], root, { target: solution });
           const assembly = joinPath(selectedRoot, 'bin', 'Debug', 'net10.0', 'Selected.dll');
           const stamp = fs.statSync(assembly).mtimeMs;
           fs.writeFileSync(
@@ -185,6 +187,7 @@ suite('Incremental test build graph', () => {
           assert.equal(fs.statSync(assembly).mtimeMs, stamp, 'the Run gesture stays incremental');
           if (runner === 'VSTest') {
             const framework = await runAssemblies(
+              app,
               ['net10.0'],
               [fixture.id],
               root,
@@ -218,7 +221,7 @@ suite('Incremental test build graph', () => {
             'project references participate in the incremental build',
           );
           await runGraphProfile(api, fixture.id, vscode.TestRunProfileKind.Coverage, 'failed');
-          assertGraphCoverage(root, joinPath(libraryRoot, 'Value.cs'));
+          assertGraphCoverage(app, root, joinPath(libraryRoot, 'Value.cs'));
           fs.writeFileSync(joinPath(libraryRoot, 'Value.cs'), 'deliberately broken dependency');
           const broken = await run();
           assert.equal(
@@ -239,13 +242,13 @@ suite('Incremental test build graph', () => {
           assert.equal(repaired.results.get(fixture.id)?.outcome, 'passed', repaired.output);
           assert.equal(repaired.failure, undefined, 'a repaired dependency can run again');
           await runGraphProfile(api, fixture.id, vscode.TestRunProfileKind.Coverage, 'passed');
-          assertGraphCoverage(root, joinPath(libraryRoot, 'Value.cs'));
+          assertGraphCoverage(app, root, joinPath(libraryRoot, 'Value.cs'));
           assert.ok(
             !buildsLogged(counter).includes('Unrelated'),
             'unrelated graph stays excluded across every run',
           );
         } finally {
-          state.client.value = previous;
+          app.client.value = previous;
           await teardownFixtureSolution(api, root, removeDirRecursive);
         }
       });

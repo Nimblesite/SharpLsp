@@ -26,6 +26,7 @@ import { assertCommandRegistered, invokeCommand } from './run-debug-kit';
 import { removeDirRecursive, mustHave } from './test-helpers';
 import { DOTNET_CLI_MS } from './test-timeouts';
 import { recordProgress } from './progress-kit';
+import { testApp } from './app-kit.js';
 
 /** The command the Solution Explorer's Build menu item names ([SE-ACTIONS-BUILD]). */
 const CMD_BUILD = 'sharplsp.build';
@@ -44,6 +45,7 @@ function recordBuildExit(): { readonly endedAt: number[]; restore: () => void } 
 }
 
 suite('Solution Explorer build presentation [SE-ACTIONS-BUILD]', () => {
+  const app = testApp();
   let caseDir: string;
 
   setup(() => {
@@ -60,7 +62,7 @@ suite('Solution Explorer build presentation [SE-ACTIONS-BUILD]', () => {
     // 1 — the user right-clicks TestFixtures.sln in the Solution Explorer and
     //     picks Build. That node supplies the .sln; the task carries the rest.
     const solution = path.join(caseDir, 'TestFixtures.sln');
-    const build = createBuildTask('build', 'Build', solution);
+    const build = createBuildTask(app, 'build', 'Build', solution);
     const shown = build.presentationOptions;
     const invisible = 'Silent never reveals the terminal: the user sees no output at all';
     assert.strictEqual(shown.reveal, vscode.TaskRevealKind.Always, invisible);
@@ -71,7 +73,7 @@ suite('Solution Explorer build presentation [SE-ACTIONS-BUILD]', () => {
     assert.strictEqual(build.definition.target, solution, 'the solution node picks the target');
 
     // 2 — the same is true of Rebuild and Clean, which sit in the same menu group.
-    const dispatched = VERBS.map((verb) => createBuildTask(verb, verb, solution));
+    const dispatched = VERBS.map((verb) => createBuildTask(app, verb, verb, solution));
     assert.deepStrictEqual(
       dispatched.map((task) => task.presentationOptions.reveal),
       dispatched.map(() => vscode.TaskRevealKind.Always),
@@ -84,7 +86,7 @@ suite('Solution Explorer build presentation [SE-ACTIONS-BUILD]', () => {
     );
 
     // 3 — and of the tasks offered in Run Task, which is the same dispatch path.
-    const provided = new SharpLspBuildTaskProvider().provideTasks();
+    const provided = new SharpLspBuildTaskProvider(app).provideTasks();
     assert.strictEqual(provided.length, 3, 'build, rebuild and clean are offered');
     assert.deepStrictEqual(
       provided.map((task) => task.presentationOptions.reveal),

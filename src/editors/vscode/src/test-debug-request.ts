@@ -19,6 +19,7 @@ import { projectsOfTests, runAssemblies, type ControllerAccess } from './test-fr
 import type { MtpRunPlan } from './test-listing-model';
 import { reportAll, reportDebugOutcome } from './test-reporting';
 import { filterIdsFor, runCwd } from './test-targets';
+import type { App } from './app.js';
 
 /** What a Debug request needs from the controller, read at request time. */
 export interface DebugRequestHost extends ControllerAccess {
@@ -29,6 +30,7 @@ export interface DebugRequestHost extends ControllerAccess {
 
 /** Run one Debug request end to end. */
 export async function debugRequest(
+  app: App,
   host: DebugRequestHost,
   request: vscode.TestRunRequest,
   token: vscode.CancellationToken,
@@ -40,8 +42,8 @@ export async function debugRequest(
     selected.map((test) => test.id),
     host.frameworks,
   );
-  const tests = refuseNetFrameworkOnly(run, selected, plan.refused, host.frameworks);
-  const cwd = runCwd();
+  const tests = refuseNetFrameworkOnly(app, run, selected, plan.refused, host.frameworks);
+  const cwd = runCwd(app);
   if (cwd === undefined || tests.length === 0) {
     // No cache writes: a debug gesture must never fabricate a run result.
     if (cwd === undefined)
@@ -52,7 +54,9 @@ export async function debugRequest(
   for (const test of tests) run.started(test);
   const ids = plan.refused.length > 0 ? tests.map((test) => test.id) : filterIdsFor(request, tests);
   await debugSelectedTests(
+    app,
     debugHost(
+      app,
       host,
       plan.frameworks,
       tests.map((test) => test.id),
@@ -70,6 +74,7 @@ export async function debugRequest(
  * project; return the rest.
  */
 function refuseNetFrameworkOnly(
+  app: App,
   run: vscode.TestRun,
   selected: readonly vscode.TestItem[],
   refused: readonly string[],
@@ -78,7 +83,7 @@ function refuseNetFrameworkOnly(
   const logged = new Set<string>();
   for (const test of selected.filter((each) => refused.includes(each.id))) {
     const refusal = netFrameworkDebugRefusal(index.projectOf(test.id) ?? test.id);
-    if (!logged.has(refusal)) info(`Test debug: ${refusal}`);
+    if (!logged.has(refusal)) info(app, `Test debug: ${refusal}`);
     logged.add(refusal);
     run.errored(test, new vscode.TestMessage(refusal));
   }
@@ -91,6 +96,7 @@ function refuseNetFrameworkOnly(
  * Framework host; otherwise each test goes to the runner that discovered it.
  */
 function debugHost(
+  app: App,
   host: DebugRequestHost,
   frameworks: readonly string[] | undefined,
   selected: readonly string[],
@@ -101,7 +107,7 @@ function debugHost(
     runSelection: async (ids, cwd, options) =>
       frameworks === undefined
         ? await host.dispatch(ids, cwd, options)
-        : await runAssemblies(frameworks, ids, cwd, { ...options, debug: true }, projects),
+        : await runAssemblies(app, frameworks, ids, cwd, { ...options, debug: true }, projects),
     // Run-only reporting: a debug run neither caches results nor announces a
     // results change — the last real run's outcome stands.
     finish: (run, tests, outcome) => {

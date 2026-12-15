@@ -64,6 +64,7 @@ import {
   runExactSelection,
   selectionFor,
 } from './test-explorer-matrix-kit';
+import { testApp } from './app-kit.js';
 const FSX = fixtureFor('xunit-fsharp');
 
 /** The idiomatic F# backtick fact whose xUnit FQN literally contains spaces. */
@@ -113,6 +114,7 @@ function assertFreshKeysOnly(api: SharpLspExtensionApi, why: string, leavesWhy: 
 }
 
 suite('Test Explorer e2e — run profiles, outcome attribution and coverage', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let slnPath: string;
@@ -574,7 +576,7 @@ suite('Test Explorer e2e — run profiles, outcome attribution and coverage', ()
       fs.readFileSync(report, 'utf8').includes('<coverage'),
       'the report really is Cobertura XML',
     );
-    const files = reports.flatMap((each) => parseCoberturaXml(each));
+    const files = reports.flatMap((each) => parseCoberturaXml(app, each));
     // An empty <packages/> is the tell that nothing the run LOADED was
     // instrumented, so name the report in the failure rather than just the count.
     assert.ok(
@@ -608,7 +610,7 @@ suite('Test Explorer e2e — run profiles, outcome attribution and coverage', ()
     }
     const first = files[0];
     assert.ok(first, 'the first FileCoverage is readable');
-    const details = loadDetailedCoverage(first);
+    const details = loadDetailedCoverage(app, first);
     assert.strictEqual(
       details.length,
       first.statementCoverage.total,

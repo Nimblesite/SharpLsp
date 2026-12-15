@@ -27,7 +27,7 @@ const LISTING_HEADER = 'The following Tests are available:';
 const NAME_INDENT = '    ';
 
 /** What a line written by the listing itself, not by the build, starts with. */
-const LISTING_OPENERS = [NAME_INDENT, LISTING_HEADER, ASSEMBLY_BANNER];
+const LISTING_OPENERS = [NAME_INDENT, LISTING_HEADER, ASSEMBLY_BANNER] as const;
 
 /** Lower-cased prefixes of VSTest/MSBuild output lines that are never tests. */
 const NOISE_PREFIXES = [
@@ -47,10 +47,10 @@ const NOISE_PREFIXES = [
   'restore complete',
   'build succeeded',
   'build started',
-];
+] as const;
 
 /** Punctuation a display name never contains but a diagnostic or stack frame does. */
-const NON_NAME_CHARACTERS = ['\\', '/', ':', '(', ')', ',', '"', "'", '<', '>', '='];
+const NON_NAME_CHARACTERS = ['\\', '/', ':', '(', ')', ',', '"', "'", '<', '>', '='] as const;
 
 /**
  * Punctuation that disqualifies a trailing `(...)` from being a test-case
@@ -62,7 +62,7 @@ const NON_NAME_CHARACTERS = ['\\', '/', ':', '(', ')', ',', '"', "'", '<', '>', 
  * scope marker or nested parenthesis means the line is a diagnostic that merely
  * happens to end in `)`.
  */
-const NON_ARGUMENT_CHARACTERS = ['\\', '/', ':', '(', ')', '<', '>', '='];
+const NON_ARGUMENT_CHARACTERS = ['\\', '/', ':', '(', ')', '<', '>', '='] as const;
 
 /** A managed stack frame starts with this, and is otherwise dotted-identifier shaped. */
 const STACK_FRAME_PREFIX = 'at ';

@@ -11,6 +11,7 @@
 
 import * as vscode from 'vscode';
 import { loadDetailedCoverage } from './test-coverage.js';
+import type { App } from './app.js';
 
 /** One profile's handler, as VS Code invokes it. */
 export type RunProfileHandler = (
@@ -27,6 +28,7 @@ export interface RunProfileHandlers {
 
 /** Register the three profiles and return them in display order. */
 export function registerRunProfiles(
+  app: App,
   controller: vscode.TestController,
   handlers: RunProfileHandlers,
 ): vscode.TestRunProfile[] {
@@ -43,6 +45,6 @@ export function registerRunProfiles(
   );
   coverage.loadDetailedCoverage =
     // eslint-disable-next-line @typescript-eslint/require-await -- VS Code API requires Thenable return while promise-function-async requires async on Promise-returning callbacks
-    async (_run, fileCoverage, _token) => loadDetailedCoverage(fileCoverage);
+    async (_run, fileCoverage, _token) => loadDetailedCoverage(app, fileCoverage);
   return [run, debug, coverage];
 }

@@ -38,6 +38,7 @@ import { parseFailureMessage, parseRunSummary, type TestRunSummary } from './tes
 import { isRunError, refusedSelection, type TrxRunInfo, type TrxTestResult } from './test-trx.js';
 import { collectReport, trxFiles } from './test-trx-collect.js';
 import { removeDirRecursive } from './utils.js';
+import type { App } from './app.js';
 
 /** What one `dotnet test` invocation produced. */
 export interface TestRunOutcome {
@@ -127,8 +128,8 @@ export function cancelled(token: vscode.CancellationToken): boolean {
 }
 
 /** The knobs one batched, cancellable run hands to `dotnet test`. */
-export function runOptions(request: RunInvocation, signal: AbortSignal): TestRunOptions {
-  const target = runTarget();
+export function runOptions(app: App, request: RunInvocation, signal: AbortSignal): TestRunOptions {
+  const target = runTarget(app);
   return {
     coverage: request.coverage,
     signal,
@@ -142,6 +143,7 @@ export function runOptions(request: RunInvocation, signal: AbortSignal): TestRun
 
 /** Run `testIds` (all tests when empty) in `cwd` and report per-test outcomes. */
 export async function runTests(
+  app: App,
   testIds: readonly string[],
   cwd: string,
   options: TestRunOptions = {},
@@ -149,7 +151,7 @@ export async function runTests(
   const owned = options.resultsDirectory === undefined;
   const resultsDirectory = options.resultsDirectory ?? freshTempDir();
   try {
-    return await runInto(testIds, cwd, resultsDirectory, options);
+    return await runInto(app, testIds, cwd, resultsDirectory, options);
   } finally {
     if (owned) removeDirRecursive(resultsDirectory);
   }
@@ -180,6 +182,7 @@ function freshTempDir(): string {
  * name — slower, but correct, and only ever on the adapter's say-so.
  */
 async function runInto(
+  app: App,
   testIds: readonly string[],
   cwd: string,
   resultsDirectory: string,
@@ -192,7 +195,7 @@ async function runInto(
     // ⏹ between batches: stop starting new invocations; what already ran is a
     // truncated account the caller drops (see `cancelled` re-checks upstream).
     if (options.signal?.aborted === true) break;
-    const one = await runBatch(batch, cwd, resultsDirectory, options);
+    const one = await runBatch(app, batch, cwd, resultsDirectory, options);
     merged = merged === undefined ? one : mergeRuns(merged, one);
   }
   return (
@@ -211,19 +214,21 @@ async function runInto(
 
 /** One filter batch: the invocation, plus its unfiltered recovery attempt. */
 async function runBatch(
+  app: App,
   testIds: readonly string[],
   cwd: string,
   resultsDirectory: string,
   options: TestRunOptions,
 ): Promise<TestRunOutcome> {
-  const filtered = await invoke(testIds, cwd, resultsDirectory, options);
+  const filtered = await invoke(app, testIds, cwd, resultsDirectory, options);
   if (!earnsUnfilteredRetry(filtered, testIds, options)) return filtered;
-  const unfiltered = await invoke([], cwd, resultsDirectory, options);
+  const unfiltered = await invoke(app, [], cwd, resultsDirectory, options);
   return mergeRuns(filtered, unfiltered);
 }
 
 /** One `dotnet test` invocation into `resultsDirectory`. */
 async function invoke(
+  app: App,
   testIds: readonly string[],
   cwd: string,
   resultsDirectory: string,
@@ -233,15 +238,15 @@ async function invoke(
   const before = new Set(trxFiles(resultsDirectory));
   const args = [
     ...runArgs(testIds, resultsDirectory, options),
-    ...(await testConfigurationArgs(options.target ?? cwd)),
+    ...(await testConfigurationArgs(app, options.target ?? cwd)),
   ];
   const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
-  const meta = testRunMeta(testIds, cwd, args, options, timeoutMs);
-  info(JSON.stringify({ event: 'testRun', state: 'started', ...meta }));
+  const meta = testRunMeta(app, testIds, cwd, args, options, timeoutMs);
+  info(app, JSON.stringify({ event: 'testRun', state: 'started', ...meta }));
   const started = Date.now();
-  const run = await runDotnet(args, cwd, timeoutMs, options.signal, options.hooks);
+  const run = await runDotnet(app, args, cwd, timeoutMs, options.signal, options.hooks);
   const durationMs = Date.now() - started;
-  logTestRunFinished(meta, run, durationMs);
+  logTestRunFinished(app, meta, run, durationMs);
   return outcomeOf(run, resultsDirectory, before, durationMs);
 }
 
@@ -255,6 +260,7 @@ interface TestRunMeta {
 }
 
 function testRunMeta(
+  app: App,
   testIds: readonly string[],
   cwd: string,
   args: readonly string[],
@@ -265,14 +271,15 @@ function testRunMeta(
     phase: testIds.length === 0 ? 'unfiltered' : 'filtered',
     target: options.target ?? cwd,
     frameworks: options.frameworks ?? [],
-    command: formatCommand(currentDotnetExecutable(), args),
+    command: formatCommand(currentDotnetExecutable(app), args),
     timeoutMs,
   };
 }
 
-function logTestRunFinished(meta: TestRunMeta, run: DotnetRun, durationMs: number): void {
+function logTestRunFinished(app: App, meta: TestRunMeta, run: DotnetRun, durationMs: number): void {
   const announcedTfms = [...new Set(parseAnnouncedFrameworks(run.stdout).values())];
   info(
+    app,
     JSON.stringify({
       event: 'testRun',
       state: 'finished',

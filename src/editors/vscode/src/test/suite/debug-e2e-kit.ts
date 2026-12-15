@@ -12,6 +12,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
 import * as vscode from 'vscode';
+import type { App } from '../../app.js';
 import { SharpLspLaunchProvider } from '../../debug.js';
 import {
   DEBUG_TYPE_ID,
@@ -44,7 +45,9 @@ const realFs = createRequire(__filename)('node:fs') as typeof fs;
 /** Frameworks no surface may still name once the resolver settled on `TFM`. */
 const STALE_FRAMEWORKS: readonly string[] = ['net6.0', 'net7.0', 'net8.0', 'net9.0'];
 
-export const provider = new SharpLspLaunchProvider();
+export function provider(app: App): SharpLspLaunchProvider {
+  return new SharpLspLaunchProvider(app);
+}
 
 /** Per-test fixtures shared by both suites in this file. */
 export interface Harness {
@@ -84,23 +87,28 @@ export function useHarness(prefix: string): () => Harness {
 
 /** Resolve through the provider, failing loudly when it prevents the session. */
 export async function resolveConfig(
+  app: App,
   folder: vscode.WorkspaceFolder,
   config: vscode.DebugConfiguration,
 ): Promise<vscode.DebugConfiguration> {
-  const result = await provider.resolveDebugConfiguration(folder, config);
+  const result = await provider(app).resolveDebugConfiguration(folder, config);
   assert.ok(result, 'a folder holding one runnable project must yield a config, not a refusal');
   return result;
 }
 
 /** Assert the provider tolerates `config`; F5 must never surface a TypeError. */
 export async function assertResolves(
+  app: App,
   folder: vscode.WorkspaceFolder,
   config: vscode.DebugConfiguration,
   why: string,
 ): Promise<void> {
   // Resolution is async, so a synchronous doesNotThrow would pass on a rejected
   // promise — the exact failure this guards.
-  await assert.doesNotReject(async () => provider.resolveDebugConfiguration(folder, config), why);
+  await assert.doesNotReject(
+    async () => provider(app).resolveDebugConfiguration(folder, config),
+    why,
+  );
 }
 
 /** Compare two filesystem paths with case/separator normalisation. */
@@ -190,9 +198,10 @@ export async function countScans<T>(
 
 /** Generate configurations for `folder`, typed as the array they must be. */
 export async function provideFor(
+  app: App,
   folder: vscode.WorkspaceFolder,
 ): Promise<vscode.DebugConfiguration[]> {
-  return provider.provideDebugConfigurations(folder);
+  return provider(app).provideDebugConfigurations(folder);
 }
 
 /** The `env` an eligible `Project` launch profile in these suites declares. */
@@ -215,12 +224,17 @@ export function userConfig(
  * user wrote is never rewritten by the resolver, so it must come back verbatim.
  */
 export async function resolveExplicitProgram(
+  app: App,
   folder: vscode.WorkspaceFolder,
   project: ConsoleProject,
   why: string,
 ): Promise<vscode.DebugConfiguration> {
   const chosen = handPickedProgram(project);
-  const resolved = await resolveConfig(folder, userConfig('Mine', 'launch', { program: chosen }));
+  const resolved = await resolveConfig(
+    app,
+    folder,
+    userConfig('Mine', 'launch', { program: chosen }),
+  );
   assert.strictEqual(resolved.program, chosen, why);
   return resolved;
 }

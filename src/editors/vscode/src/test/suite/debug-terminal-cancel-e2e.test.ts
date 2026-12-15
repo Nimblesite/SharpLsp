@@ -9,6 +9,7 @@ import { LiveRouter } from './debug-router-kit';
 import { useDebuggee, debugTest } from './debug-suite-kit';
 import { pollUntilResult } from './test-helpers';
 import { DEBUG_SESSION_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 /** The actual terminal request emitted by the live adapter router. */
 function terminalRequest(driver: LiveRouter): DapMessage {
@@ -29,6 +30,7 @@ function assertCancelledSession(driver: LiveRouter): void {
 
 for (const language of ['fsharp', 'csharp'] as const) {
   suite(`Pending terminal cancellation — ${language}`, () => {
+    const app = testApp();
     const debuggee = useDebuggee(`debug-cancel-${language}-`, language);
     // VS Code sends function then exception breakpoints before configurationDone;
     // each one arriving during the respawn is owed exactly one answer.
@@ -41,7 +43,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
         `terminal fallback answers configuration received during respawn exactly once (first: ${configureFirst.join(', ') || 'none'})`,
         debuggee,
         async () => {
-          const driver = new LiveRouter();
+          const driver = new LiveRouter(app);
           const { fixture } = debuggee();
           try {
             await driver.request('initialize', { supportsRunInTerminalRequest: true });
@@ -109,7 +111,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
     for (const console of ['externalTerminal', 'integratedTerminal']) {
       for (const command of ['terminate', 'disconnect']) {
         debugTest(`${command} ends ${console} before its client responds`, debuggee, async () => {
-          const driver = new LiveRouter();
+          const driver = new LiveRouter(app);
           const { fixture } = debuggee();
           try {
             assert.equal(
@@ -164,7 +166,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       'a late terminal PID is ended without resurrecting a disposed session',
       debuggee,
       async () => {
-        const driver = new LiveRouter();
+        const driver = new LiveRouter(app);
         const { fixture } = debuggee();
         const child = spawn('dotnet', [fixture.dll, MODE.wait], {
           cwd: fixture.dir,

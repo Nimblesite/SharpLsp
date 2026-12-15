@@ -35,6 +35,8 @@ import { assertPassed, cachedFor, itemsFor } from './test-explorer-outcome-asser
 import { assertContainsAll } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
 import { useScratchSuite } from './test-explorer-harness';
+import { testApp } from './app-kit.js';
+import type { App } from '../../app.js';
 
 const PROJECT = 'BatchMtpFs';
 const MODULE = 'Fs.BatchMtp.Fixtures';
@@ -91,14 +93,15 @@ function batchSource(): string {
 }
 
 /** The plan's one module, asserted present. */
-async function batchModule(sln: string, root: string): Promise<MtpModuleRun> {
-  const listing = await listMtpTests(sln, root);
+async function batchModule(app: App, sln: string, root: string): Promise<MtpModuleRun> {
+  const listing = await listMtpTests(app, sln, root);
   const module = listing.mtp?.modules.find((candidate) => candidate.modulePath.includes(PROJECT));
   assert.ok(module, `the ${PROJECT} module must be in the run plan`);
   return module;
 }
 
 suite('Test Explorer e2e — Microsoft.Testing.Platform selections past one invocation', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let slnPath: string;
@@ -119,7 +122,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform selections past one invo
 
   test('a refusal in a LATER batch is still retried, whatever an earlier batch reported', async function () {
     this.timeout(FIXTURE_BUILD_MS);
-    const module = await batchModule(slnPath, root);
+    const module = await batchModule(app, slnPath, root);
 
     // 1. The shape that hides the refusal: several batches, the refused uid in
     //    the LAST one only, after a batch the module will accept.
@@ -151,7 +154,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform selections past one invo
     assert.ok(!last.includes('--no-progress'), 'MTP 2.3 warns on every run that uses it');
 
     // 2. The run recovers EVERY test of the refused batch, with its real verdict.
-    const outcome = await runMtpTests({ modules: [module] }, ids, root);
+    const outcome = await runMtpTests(app, { modules: [module] }, ids, root);
     assert.equal(outcome.retriedUnfiltered, true, 'the refused batch must earn the retry');
     const missing = ids.filter((id) => !outcome.results.has(id));
     assert.deepStrictEqual(
@@ -195,12 +198,14 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform selections past one invo
     // reference Microsoft.Testing.Extensions.CodeCoverage exits with code 5 and
     // reports no test at all. The message must say what to add, exactly as the
     // TRX message does, or every test shows a result with no cause.
-    const module = await batchModule(slnPath, root);
+    const module = await batchModule(app, slnPath, root);
     // A test NUnit accepts, so the only thing wrong with the run is coverage.
     const plain = LONG_IDS[0] ?? '';
 
     // 1. The run itself names the package and the module.
-    const outcome = await runMtpTests({ modules: [module] }, [plain], root, { coverage: true });
+    const outcome = await runMtpTests(app, { modules: [module] }, [plain], root, {
+      coverage: true,
+    });
     const failure = outcome.failure ?? '';
     assert.match(failure, /Microsoft\.Testing\.Extensions\.CodeCoverage/, `got: ${failure}`);
     assert.ok(failure.includes(`${PROJECT}.dll`), `and names the module: ${failure}`);

@@ -6,6 +6,7 @@ import * as assert from 'node:assert/strict';
 import type { DapMessage } from '../../dap-emulate';
 import { HandleNamespace } from '../../dap-namespace';
 import { StackDelivery, type StackHost } from '../../dap-stack';
+import { testApp } from './app-kit.js';
 
 /** The paused async method's physical frame, as netcoredbg names it. */
 const LEAF = 'StepTarget.Program.<LeafAsync>d__0.MoveNext()';
@@ -65,9 +66,10 @@ async function settle(): Promise<void> {
 }
 
 suite('DAP router — async stack reconstruction retries', () => {
+  const app = testApp();
   test('a walk that recovered nothing is walked again by the next stackTrace', async () => {
     const adapter = new RefusingAdapter();
-    const delivery = new StackDelivery(adapter, new HandleNamespace());
+    const delivery = new StackDelivery(app, adapter, new HandleNamespace(app));
     delivery.onLaunch({ cwd: '/work' });
     assert.ok(
       delivery.interceptStop(stopped('entry')),

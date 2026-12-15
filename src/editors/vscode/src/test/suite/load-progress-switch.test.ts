@@ -9,35 +9,38 @@ import * as state from '../../state.js';
 import { recordProgress } from './progress-kit';
 import { pollUntilResult, removeDirRecursive } from './test-helpers';
 import { SETTLE_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 suite('Solution Explorer progress across live selection changes', () => {
+  const app = testApp();
   test('a new active solution gets a fresh native progress bar', async () => {
     const root = fs.mkdtempSync(joinPath(os.tmpdir(), 'slsp-bar-switch-'));
     const first = joinPath(root, 'ProgressSwitchFirst.slnx');
     const second = joinPath(root, 'ProgressSwitchSecond.slnx');
     for (const solution of [first, second]) fs.writeFileSync(solution, '<Solution />');
-    state.clear();
+    state.clear(app);
     const native = recordProgress();
     const solutionBars = (name: string) =>
       native.calls.filter((call) =>
         call.reports.some((report) => report.message === `Loading ${name}…`),
       );
     const bar = wireLoadProgressBar(
-      state.loadPhase,
-      state.loadProgress,
-      state.pendingLoadLanguages,
-      state.solutionPath,
+      app,
+      app.loadPhase,
+      app.loadProgress,
+      app.pendingLoadLanguages,
+      app.solutionPath,
     );
     try {
-      state.prepareSolutionSwitch(first);
-      state.beginLoading(first);
+      state.prepareSolutionSwitch(app, first);
+      state.beginLoading(app, first);
       const firstBar = await pollUntilResult(
         () => Promise.resolve(solutionBars('ProgressSwitchFirst.slnx')[0]),
         (call) => call !== undefined,
         SETTLE_MS,
       );
       assert.ok(firstBar);
-      state.recordLoadProgress({
+      state.recordLoadProgress(app, {
         solutionPath: first,
         language: 'fsharp',
         phase: 'loaded',
@@ -53,8 +56,8 @@ suite('Solution Explorer progress across live selection changes', () => {
         ),
       );
 
-      state.prepareSolutionSwitch(second);
-      const phase = state.beginLoading(second);
+      state.prepareSolutionSwitch(app, second);
+      const phase = state.beginLoading(app, second);
       const secondBar = await pollUntilResult(
         () => Promise.resolve(solutionBars('ProgressSwitchSecond.slnx')[0]),
         (call) => call !== undefined,
@@ -78,14 +81,14 @@ suite('Solution Explorer progress across live selection changes', () => {
         progress.report({ message: 'Checking packages…' });
       });
 
-      state.recordLoadProgress({
+      state.recordLoadProgress(app, {
         solutionPath: second,
         language: 'fsharp',
         phase: 'ready',
         done: 0,
         total: 0,
       });
-      state.endLoadPhase(phase);
+      state.endLoadPhase(app, phase);
       await pollUntilResult(
         () => Promise.resolve(secondBar.settledAt),
         (settled) => settled !== undefined,
@@ -96,7 +99,7 @@ suite('Solution Explorer progress across live selection changes', () => {
     } finally {
       bar.dispose();
       native.restore();
-      state.clear();
+      state.clear(app);
       removeDirRecursive(root);
     }
   });

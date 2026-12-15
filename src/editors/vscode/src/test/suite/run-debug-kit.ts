@@ -21,6 +21,7 @@ import { findNetcoredbg, getNetcoredbgCandidates, SharpLspLaunchProvider } from 
 import { getErrorMessage } from '../../utils';
 import { EXTENSION_ID, eq, pollUntilResult, sleep } from './test-helpers';
 import { DEBUG_SESSION_MS, QUIET_MS } from './test-timeouts';
+import type { App } from '../../app.js';
 
 /** Registered by the extension today. */
 export const CMD_DEBUG_PROGRAM = 'sharplsp.debugProgram';
@@ -162,11 +163,15 @@ export interface ProviderResolution {
  * unattributed TypeError in the mocha report.
  */
 export async function resolveThroughProvider(
+  app: App,
   folder: vscode.WorkspaceFolder,
   config: vscode.DebugConfiguration,
 ): Promise<ProviderResolution> {
   try {
-    const resolved = await new SharpLspLaunchProvider().resolveDebugConfiguration(folder, config);
+    const resolved = await new SharpLspLaunchProvider(app).resolveDebugConfiguration(
+      folder,
+      config,
+    );
     return { config: resolved ?? undefined, error: '' };
   } catch (error) {
     return { config: undefined, error: error instanceof Error ? error.message : String(error) };
@@ -175,12 +180,13 @@ export async function resolveThroughProvider(
 
 /** Focus `file`, then resolve the bare F5 configuration and assert it did not throw. */
 export async function focusAndResolve(
+  app: App,
   folder: vscode.WorkspaceFolder,
   file: string,
   total: string,
 ): Promise<vscode.DebugConfiguration | undefined> {
   await focusDocument(file);
-  const resolved = await resolveThroughProvider(folder, emptyF5Config());
+  const resolved = await resolveThroughProvider(app, folder, emptyF5Config());
   eq(resolved.error, '', total);
   return resolved.config;
 }

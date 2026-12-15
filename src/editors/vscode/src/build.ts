@@ -4,7 +4,8 @@ import { CMD_BUILD, CMD_REBUILD, CMD_CLEAN } from './constants';
 import { currentDotnetExecutable } from './dotnet-process';
 import { describeSdkPinFailure } from './dotnetRuntime.js';
 import { info } from './log';
-import { buildCompleted } from './state';
+
+import type { App } from './app.js';
 
 const diagnosticCollection = vscode.languages.createDiagnosticCollection('sharplsp-build');
 
@@ -17,6 +18,8 @@ const diagnosticCollection = vscode.languages.createDiagnosticCollection('sharpl
  * Implements [DEBUG-FEATURES-LAUNCH-BUILD].
  */
 export class SharpLspBuildTaskProvider implements vscode.TaskProvider {
+  constructor(private readonly app: App) {}
+
   public static readonly Type = 'sharplsp-build';
 
   /** The task source, and so the `<source>: <name>` a preLaunchTask names. */
@@ -24,9 +27,9 @@ export class SharpLspBuildTaskProvider implements vscode.TaskProvider {
 
   public provideTasks(): vscode.Task[] {
     return [
-      createBuildTask('build', 'Build'),
-      createBuildTask('rebuild', 'Rebuild'),
-      createBuildTask('clean', 'Clean'),
+      createBuildTask(this.app, 'build', 'Build'),
+      createBuildTask(this.app, 'rebuild', 'Rebuild'),
+      createBuildTask(this.app, 'clean', 'Clean'),
     ];
   }
 
@@ -35,7 +38,7 @@ export class SharpLspBuildTaskProvider implements vscode.TaskProvider {
     if (command.length === 0) {
       return undefined;
     }
-    return createBuildTask(command, task.name);
+    return createBuildTask(this.app, command, task.name);
   }
 }
 
@@ -54,9 +57,14 @@ export const BUILD_PROBLEM_MATCHER = '$sharplsp-msCompile';
  * a shell metacharacter is passed as one argv entry rather than re-parsed by the
  * user's shell, and the command and arguments stay readable on the task itself.
  */
-export function createBuildTask(command: string, label: string, target?: string): vscode.Task {
+export function createBuildTask(
+  app: App,
+  command: string,
+  label: string,
+  target?: string,
+): vscode.Task {
   const execution = new vscode.ProcessExecution(
-    currentDotnetExecutable(),
+    currentDotnetExecutable(app),
     dotnetArgs(command, target),
   );
   const task = new vscode.Task(
@@ -185,15 +193,15 @@ export function diagnoseBuildFailure(
 }
 
 /** Show the SDK-pin diagnosis for a build that exited non-zero, if that was the cause. */
-async function reportBuildFailure(event: vscode.TaskProcessEndEvent): Promise<void> {
+async function reportBuildFailure(app: App, event: vscode.TaskProcessEndEvent): Promise<void> {
   if (event.execution.task.source !== SharpLspBuildTaskProvider.Source) return;
   const diagnosis = diagnoseBuildFailure(
     event.exitCode,
-    currentDotnetExecutable(),
+    currentDotnetExecutable(app),
     vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
   );
   if (diagnosis === undefined) return;
-  info(`build failed with exit code ${String(event.exitCode)}: ${diagnosis}`);
+  info(app, `build failed with exit code ${String(event.exitCode)}: ${diagnosis}`);
   await vscode.window.showErrorMessage(`SharpLsp could not build: ${diagnosis}`);
 }
 
@@ -203,7 +211,7 @@ interface BuildTarget {
 }
 
 /** Register build commands and task provider. */
-export function registerBuildCommands(context: vscode.ExtensionContext): void {
+export function registerBuildCommands(app: App, context: vscode.ExtensionContext): void {
   context.subscriptions.push(diagnosticCollection);
   context.subscriptions.push(
     vscode.tasks.onDidEndTaskProcess((event) => {
@@ -214,26 +222,26 @@ export function registerBuildCommands(context: vscode.ExtensionContext): void {
         (definition.command === 'build' || definition.command === 'rebuild') &&
         event.exitCode === 0
       ) {
-        buildCompleted.value += 1;
+        app.buildCompleted.value += 1;
       }
-      void reportBuildFailure(event);
+      void reportBuildFailure(app, event);
     }),
   );
   context.subscriptions.push(
     vscode.tasks.registerTaskProvider(
       SharpLspBuildTaskProvider.Type,
-      new SharpLspBuildTaskProvider(),
+      new SharpLspBuildTaskProvider(app),
     ),
   );
   context.subscriptions.push(
     vscode.commands.registerCommand(CMD_BUILD, async (node?: BuildTarget) => {
-      await runDotnetTask('build', 'Build', node);
+      await runDotnetTask(app, 'build', 'Build', node);
     }),
     vscode.commands.registerCommand(CMD_REBUILD, async (node?: BuildTarget) => {
-      await runDotnetTask('rebuild', 'Rebuild', node);
+      await runDotnetTask(app, 'rebuild', 'Rebuild', node);
     }),
     vscode.commands.registerCommand(CMD_CLEAN, async (node?: BuildTarget) => {
-      await runDotnetTask('clean', 'Clean', node);
+      await runDotnetTask(app, 'clean', 'Clean', node);
     }),
   );
 }
@@ -247,14 +255,15 @@ export function registerBuildCommands(context: vscode.ExtensionContext): void {
  * the command line of the terminal copy could be observed.
  */
 export async function runDotnetTask(
+  app: App,
   command: string,
   label: string,
   node?: BuildTarget,
 ): Promise<void> {
   const target = targetFromNode(node);
-  info(`Running dotnet ${command}${target === undefined ? '' : ` for ${target}`}`);
+  info(app, `Running dotnet ${command}${target === undefined ? '' : ` for ${target}`}`);
   if (command === 'clean') diagnosticCollection.clear();
-  const task = createBuildTask(command, label, target);
+  const task = createBuildTask(app, command, label, target);
   await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: progressTitle(command, target) },
     async () => {

@@ -35,9 +35,11 @@ import {
   assertAnswered,
   useStub,
 } from './dap-stub-kit';
+import { testApp } from './app-kit.js';
 
 suite('An adapter that stops answering the request to stop', () => {
-  const start = useStub('sharplsp-wedge-');
+  const app = testApp();
+  const start = useStub(app, 'sharplsp-wedge-');
 
   test('terminate that is answered but never honoured still ends the session', () =>
     withDriver(start, BEHAVIOUR.wedge, async (driver) => {
@@ -181,7 +183,8 @@ suite('An adapter that stops answering the request to stop', () => {
 // that list on its own, so the Call Stack panel logged an error for a list one
 // round trip away (#508). Implements [DEBUG-ADAPTER-GAPS].
 suite('An adapter that cancels a threads request under a resume', () => {
-  const start = useStub('sharplsp-threads-');
+  const app = testApp();
+  const start = useStub(app, 'sharplsp-threads-');
 
   test('the cancelled threads request is asked again and the client gets the list', () =>
     withDriver(start, BEHAVIOUR.cancelThreads, async (driver) => {
@@ -213,7 +216,8 @@ suite('An adapter that cancels a threads request under a resume', () => {
 // frame — and splice it into the reply before the client sees it. Implements
 // [DEBUG-ADAPTER-GAPS].
 suite('An adapter that answers exceptionInfo without the message', () => {
-  const start = useStub('sharplsp-exception-');
+  const app = testApp();
+  const start = useStub(app, 'sharplsp-exception-');
 
   /** The reply's `details`, the part of the reply the panel shows. */
   const detailsOf = (message: DapMessage): Record<string, unknown> =>

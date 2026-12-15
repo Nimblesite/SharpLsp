@@ -1,120 +1,42 @@
-/** Minimal reactive signals for centralized state management. */
+/** Reactive signals: the only holder of mutable extension state ([SHARPLSP-ARCHITECTURE-STATE]). */
+import { Signal as CoreSignal } from '@preact/signals-core';
 
-type Listener<T> = (value: T) => void;
-
-/**
- * Tracked signals during an active effect run. Each signal registers itself
- * via the `trackable` hook passed to `trackRead`, which records a subscribe
- * closure capable of re-running the effect.
- */
-interface Trackable {
-  readonly subscribeUntyped: (onChange: () => void) => () => void;
-}
+export { effect } from '@preact/signals-core';
 
 /**
- * Reactive value container that notifies subscribers when the value changes.
- * Uses Object.is equality — primitives skip no-op updates, reference types
- * always notify since each new object is a distinct reference.
+ * A value whose readers re-run when it changes.
+ *
+ * Adds two things to the core signal: `subscribe` reports changes only, never
+ * the value already held, and `notify` announces a mutation made in place.
  */
-export class Signal<T> implements Trackable {
-  private readonly listeners = new Set<Listener<T>>();
-  private current: T;
+export class Signal<T> extends CoreSignal<T> {
+  private readonly mutations = new CoreSignal(0);
 
-  constructor(initial: T) {
-    this.current = initial;
+  public override get value(): T {
+    this.trackMutations();
+    return super.value;
   }
 
-  public get value(): T {
-    trackRead(this);
-    return this.current;
+  public override set value(next: T) {
+    super.value = next;
   }
 
-  public set value(next: T) {
-    if (Object.is(this.current, next)) return;
-    this.current = next;
-    for (const listener of [...this.listeners]) {
-      listener(next);
-    }
-  }
-
-  /** Read the current value without subscribing the active `effect()`. */
-  public peek(): T {
-    return this.current;
-  }
-
-  /** Subscribe to value changes. Returns a dispose function. */
-  public subscribe(listener: Listener<T>): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-
-  /**
-   * Subscribe without receiving the new value. Used by `effect()` — keeps
-   * the public `subscribe` typed while letting the tracker avoid `unknown`.
-   */
-  public subscribeUntyped(onChange: () => void): () => void {
-    return this.subscribe(() => {
-      onChange();
+  /** Call `listener` with each later value. Returns a dispose function. */
+  public override subscribe(listener: (value: T) => void): () => void {
+    let reports = false;
+    const stop = super.subscribe((value) => {
+      if (reports) listener(value);
     });
+    reports = true;
+    return stop;
   }
 
-  /** Force-notify listeners even if value is Object.is-equal (for mutable collections). */
+  private trackMutations(): number {
+    return this.mutations.value;
+  }
+
+  /** Re-run every reader although the held object is the same one. */
   public notify(): void {
-    for (const listener of [...this.listeners]) {
-      listener(this.current);
-    }
+    this.mutations.value = this.mutations.peek() + 1;
   }
-}
-
-// ── Dependency tracking for effect() ───────────────────────────────
-
-let activeTracker: Set<Trackable> | undefined;
-
-function trackRead(signal: Trackable): void {
-  activeTracker?.add(signal);
-}
-
-/**
- * Run `fn` immediately, record every Signal read during the call, and re-run
- * `fn` whenever any of those signals change. Returns a dispose function that
- * cancels all subscriptions. Re-runs re-track dependencies — signals not read
- * on a subsequent run stop triggering.
- */
-export function effect(fn: () => void): () => void {
-  let disposers: (() => void)[] = [];
-  let disposed = false;
-  let running = false;
-
-  const run = (): void => {
-    if (disposed || running) return;
-    running = true;
-    for (const d of disposers) d();
-    disposers = [];
-    const deps = new Set<Trackable>();
-    const prev = activeTracker;
-    activeTracker = deps;
-    try {
-      fn();
-    } finally {
-      activeTracker = prev;
-      running = false;
-    }
-    for (const dep of deps) {
-      disposers.push(
-        dep.subscribeUntyped(() => {
-          run();
-        }),
-      );
-    }
-  };
-
-  run();
-
-  return () => {
-    disposed = true;
-    for (const d of disposers) d();
-    disposers = [];
-  };
 }

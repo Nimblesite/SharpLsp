@@ -11,6 +11,7 @@ import { netFrameworkDebugRefusal } from './test-frameworks.js';
 import type { MtpModuleRun } from './test-listing-model.js';
 import { rejectedMtpOption } from './test-mtp.js';
 import { rejectedXunitOption, xunitRunArgs, type MtpCli } from './test-mtp-cli.js';
+import type { App } from './app.js';
 
 type Reporter = 'trx' | 'xunit-trx';
 
@@ -73,9 +74,9 @@ export function startedModules(
  * A refused module's outcome: nothing ran, and the refusal is its failure.
  * Log this constructed refusal once; settlement never logs arbitrary failure content.
  */
-export function refusedOutcome(module: MtpModuleRun): TestRunOutcome {
+export function refusedOutcome(app: App, module: MtpModuleRun): TestRunOutcome {
   const refusal = netFrameworkDebugRefusal(fileNameOf(module.modulePath));
-  info(`Test debug: ${refusal}`);
+  info(app, `Test debug: ${refusal}`);
   return {
     results: new Map(),
     summary: undefined,
@@ -93,6 +94,7 @@ export function refusedOutcome(module: MtpModuleRun): TestRunOutcome {
  * `dotnet exec`, which needs no apphost and no execute bit. Never rejects.
  */
 export async function runModule(
+  app: App,
   modulePath: string,
   moduleArgs: readonly string[],
   cwd: string,
@@ -101,11 +103,11 @@ export async function runModule(
   const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
   const { signal, hooks } = options;
   if (!isNetFrameworkModule(modulePath)) {
-    return await runDotnet(['exec', modulePath, ...moduleArgs], cwd, timeoutMs, signal, hooks);
+    return await runDotnet(app, ['exec', modulePath, ...moduleArgs], cwd, timeoutMs, signal, hooks);
   }
   const refusal = netFrameworkRefusal(modulePath);
   if (refusal === undefined)
-    return await runProcess(modulePath, moduleArgs, cwd, timeoutMs, signal, hooks);
+    return await runProcess(app, modulePath, moduleArgs, cwd, timeoutMs, signal, hooks);
   return {
     stdout: '',
     stderr: '',
@@ -190,9 +192,9 @@ function moduleRunArgs(
 }
 
 /** A rejected optional reporter must not make a runnable xUnit project fail. */
-export async function runReported(invocation: MtpInvocation): Promise<DotnetRun> {
-  if (invocation.cli === 'xunit') return await runXunit(invocation);
-  const standard = await runReporter(invocation, 'trx');
+export async function runReported(app: App, invocation: MtpInvocation): Promise<DotnetRun> {
+  if (invocation.cli === 'xunit') return await runXunit(app, invocation);
+  const standard = await runReporter(app, invocation, 'trx');
   const { options } = invocation;
   if (options.debug === true || options.signal?.aborted === true) return standard;
   // A module no listing classified refused every MTP option in its OWN voice —
@@ -200,12 +202,12 @@ export async function runReported(invocation: MtpInvocation): Promise<DotnetRun>
   // own console beats reporting runnable tests as not run; a module that
   // refuses that too keeps the MTP diagnosis.
   if (refusedNatively(standard)) {
-    const native = await runXunit({ ...invocation, cli: 'xunit' });
+    const native = await runXunit(app, { ...invocation, cli: 'xunit' });
     return refusedNatively(native) ? standard : native;
   }
   if (!refusedReporter(standard, '--report-trx')) return standard;
   // Command-line validation ran no tests. Keep the selection and report name.
-  const fallback = await runReporter(invocation, 'xunit-trx');
+  const fallback = await runReporter(app, invocation, 'xunit-trx');
   return refusedReporter(fallback, '--report-xunit-trx') ? standard : fallback;
 }
 
@@ -223,19 +225,27 @@ function refusedNatively(run: DotnetRun): boolean {
  * forward — the collection request is answered by a log entry, never by a
  * refused command line that would fail a run that could have run (#581).
  */
-async function runXunit(invocation: MtpInvocation): Promise<DotnetRun> {
+async function runXunit(app: App, invocation: MtpInvocation): Promise<DotnetRun> {
   const { modulePath, uids, resultsDirectory, cwd, options, trxName } = invocation;
   if (options.coverage === true)
     info(
+      app,
       `${fileNameOf(modulePath)} runs the xunit.v3 console, which collects no coverage; ` +
         'Run with Coverage reports the run without a coverage report',
     );
   if (options.debug === true)
     info(
+      app,
       `${fileNameOf(modulePath)} runs the xunit.v3 console, which announces no test host ` +
         'pid for a debugger to attach; the selection runs without one ([TEST-MTP-DEBUG])',
     );
-  return await runModule(modulePath, xunitRunArgs(uids, resultsDirectory, trxName), cwd, options);
+  return await runModule(
+    app,
+    modulePath,
+    xunitRunArgs(uids, resultsDirectory, trxName),
+    cwd,
+    options,
+  );
 }
 
 /** Missing reporters on other frameworks keep the original package diagnosis. */
@@ -244,9 +254,13 @@ function refusedReporter(run: DotnetRun, option: string): boolean {
 }
 
 /** Both reporter attempts share cancellation, hooks, coverage, and literal UIDs. */
-async function runReporter(invocation: MtpInvocation, reporter: Reporter): Promise<DotnetRun> {
+async function runReporter(
+  app: App,
+  invocation: MtpInvocation,
+  reporter: Reporter,
+): Promise<DotnetRun> {
   const { modulePath, uids, resultsDirectory, cwd, options, trxName } = invocation;
   const report = reportFor(modulePath, options, reporter);
   const args = moduleRunArgs(uids, resultsDirectory, options, trxName, report);
-  return await runModule(modulePath, args, cwd, options);
+  return await runModule(app, modulePath, args, cwd, options);
 }

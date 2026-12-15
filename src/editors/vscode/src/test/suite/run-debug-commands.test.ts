@@ -64,6 +64,7 @@ import {
 } from './test-helpers';
 import { DEBUG_TEST_MS, DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { installUiStubs, type UiStubs } from './ui-stubs';
+import { testApp } from './app-kit.js';
 
 // This suite is assertion-dense by design and AGENTS.md caps a file at 500 LOC,
 // so the three assert forms it uses are bound once instead of being spelled out
@@ -189,6 +190,7 @@ function assertReadableRefusal(messages: readonly string[], index: number, which
 }
 
 suite('Run and Debug commands — the F5 / Ctrl+F5 gestures', () => {
+  const app = testApp();
   let workspaceRoot: string;
   let scratchDir: string;
   let appA: ConsoleProject;
@@ -299,7 +301,7 @@ suite('Run and Debug commands — the F5 / Ctrl+F5 gestures', () => {
     assertAbsent(bare, 'type', 'is absent on the no-launch.json path'); // B08
     assertAbsent(bare, 'request', 'is absent; reading .length off it throws'); // B08
     assertAbsent(bare, 'name', 'is absent; reading .length off it throws'); // B08
-    const direct = await resolveThroughProvider(fakeFolder(workspaceRoot), bare);
+    const direct = await resolveThroughProvider(app, fakeFolder(workspaceRoot), bare);
     eq(direct.error, '', 'the provider MUST NOT throw for the bare F5 configuration'); // B08
     eq(direct.config?.type, DEBUG_TYPE_ID, 'and it must fill in a non-empty type'); // B08
 
@@ -407,6 +409,7 @@ suite('Run and Debug commands — the F5 / Ctrl+F5 gestures', () => {
     // Interaction 1 — focus B, then resolve the SAME document through the
     // provider F5 uses. Both surfaces must agree; there is one resolver.
     const configB = await focusAndResolve(
+      app,
       folder,
       appB.sourceFile,
       'the provider MUST NOT throw for the bare F5 configuration',
@@ -428,6 +431,7 @@ suite('Run and Debug commands — the F5 / Ctrl+F5 gestures', () => {
     // Interaction 3 — stop, then focus the OTHER project.
     await stopAndSettle(recorder, sessionB.id);
     const configA = await focusAndResolve(
+      app,
       folder,
       appA.sourceFile,
       'the provider must stay total across a focus change',

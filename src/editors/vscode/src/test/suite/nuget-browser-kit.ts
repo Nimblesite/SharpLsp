@@ -14,6 +14,7 @@ import * as vscode from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
 import { NuGetBrowserPanel } from '../../nuget-browser.js';
 import { type NuGetInstalledResponse, type NuGetSearchResult } from '../../nuget-browser/types.js';
+import type { App } from '../../app.js';
 
 /** A workspace-state-backed `ExtensionContext` with an in-memory store. */
 export function fakeContextWithStore(): vscode.ExtensionContext {
@@ -34,18 +35,25 @@ export function fakeContextWithStore(): vscode.ExtensionContext {
 export const VIRTUAL_PROJECT = '/virtual/nonexistent/Fake.csproj';
 
 /** Disposes the current panel singleton so the next `open()` builds a fresh one. */
-export function resetPanelSingleton(): void {
-  NuGetBrowserPanel.open(fakeContextWithStore(), VIRTUAL_PROJECT, 'x', () => undefined).dispose();
+export function resetPanelSingleton(app: App): void {
+  NuGetBrowserPanel.open(
+    app,
+    fakeContextWithStore(),
+    VIRTUAL_PROJECT,
+    'x',
+    () => undefined,
+  ).dispose();
 }
 
 /** Resets the panel singleton, then opens a fresh panel backed by `getClient`. */
 export function openFreshPanel(
+  app: App,
   projectPath: string,
   name: string,
   getClient: () => LanguageClient | undefined,
 ): NuGetBrowserPanel {
-  resetPanelSingleton();
-  return NuGetBrowserPanel.open(fakeContextWithStore(), projectPath, name, getClient);
+  resetPanelSingleton(app);
+  return NuGetBrowserPanel.open(app, fakeContextWithStore(), projectPath, name, getClient);
 }
 
 /** An installed list whose only entry is `id` pinned at `version`. */

@@ -1,8 +1,8 @@
 // Implements [TUTORIAL-PROGRESS]: the single source of truth for what the user has done.
-import { Signal } from '../signals.js';
 import { isRecord } from '../utils.js';
 import type { TutorialProgress, TutorialStep } from './model.generated.js';
 import { ACTIONS, ALL_STEPS, LANGUAGES, type LanguageKind, stepKey, stepsOf } from './steps.js';
+import type { App } from '../app.js';
 
 export const EMPTY_PROGRESS: TutorialProgress = { done: [] };
 
@@ -44,13 +44,10 @@ export function stepStates(
   return ALL_STEPS.map((step) => ({ step, done: isDone(progress, step) }));
 }
 
-/** The live progress. Written only through `record` and `resetProgress`. */
-export const progress = new Signal<TutorialProgress>(EMPTY_PROGRESS);
-
-export function record(step: TutorialStep): void {
-  progress.value = withStep(progress.value, step);
+export function record(app: App, step: TutorialStep): void {
+  app.tutorialProgress.value = withStep(app.tutorialProgress.value, step);
 }
 
-export function resetProgress(): void {
-  progress.value = EMPTY_PROGRESS;
+export function resetProgress(app: App): void {
+  app.tutorialProgress.value = EMPTY_PROGRESS;
 }

@@ -11,8 +11,8 @@ import * as vscode from 'vscode';
 import { CMD_REFRESH_EXPLORER } from './constants.js';
 import { info } from './log.js';
 import { directoryOf, fileNameOf, hasExtension, joinPath, portableRelativePath } from './paths';
-import * as state from './state.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 /** Where the new Compile item lands relative to the anchor file. */
 export type CompilePosition = 'default' | 'before' | 'after';
@@ -41,11 +41,12 @@ export interface AddCompileItemResponse {
 
 /** Ask the host to insert a `<Compile>` item ([SE-ADD-FILE-REQUEST]). */
 export async function insertCompileItem(
+  app: App,
   params: AddCompileItemParams,
 ): Promise<AddCompileItemResponse | undefined> {
-  const client = state.client.value;
+  const client = app.client.value;
   if (client === undefined) {
-    info('addCompileItem skipped: no language client');
+    info(app, 'addCompileItem skipped: no language client');
     return undefined;
   }
   return await client.sendRequest<AddCompileItemResponse>(
@@ -107,11 +108,11 @@ interface Target {
 }
 
 /** The `sharplsp.addFSharpSourceFile` command handler. */
-export async function addFSharpSourceFile(node?: NodeLike): Promise<void> {
+export async function addFSharpSourceFile(app: App, node?: NodeLike): Promise<void> {
   try {
     const target = await resolveTarget(node);
     if (target === undefined) return;
-    await addFileInteractive(target);
+    await addFileInteractive(app, target);
   } catch (err) {
     void vscode.window.showErrorMessage(`Add F# Source File failed: ${getErrorMessage(err)}`);
   }
@@ -165,8 +166,8 @@ interface CompileItemsResponse {
  * Where a new file goes without an anchor: beside the project's LAST Compile
  * item, where its sources live, else beside the project file. [SE-ADD-FILE-COMMAND]
  */
-async function sourceFolderOf(projectPath: string): Promise<string> {
-  const client = state.client.value;
+async function sourceFolderOf(app: App, projectPath: string): Promise<string> {
+  const client = app.client.value;
   const fallback = directoryOf(projectPath);
   if (client === undefined) return fallback;
   try {
@@ -177,17 +178,17 @@ async function sourceFolderOf(projectPath: string): Promise<string> {
     const last = items.at(-1);
     return last === undefined ? fallback : directoryOf(last);
   } catch (err) {
-    info(`Compile items unavailable for ${fileNameOf(projectPath)}: ${getErrorMessage(err)}`);
+    info(app, `Compile items unavailable for ${fileNameOf(projectPath)}: ${getErrorMessage(err)}`);
     return fallback;
   }
 }
 
 /** Prompt, create the files, insert them into compile order, open the .fs. */
-async function addFileInteractive(target: Target): Promise<void> {
+async function addFileInteractive(app: App, target: Target): Promise<void> {
   const folder =
     target.anchorFile !== undefined
       ? directoryOf(target.anchorFile)
-      : await sourceFolderOf(target.projectPath);
+      : await sourceFolderOf(app, target.projectPath);
   const name = await promptName(folder);
   if (name === undefined) return;
 
@@ -201,7 +202,7 @@ async function addFileInteractive(target: Target): Promise<void> {
   const files = extensions.map((ext) => joinPath(folder, `${name}${ext}`));
 
   await createFiles(files, name);
-  const inserted = await insertIntoProject(target, files, position);
+  const inserted = await insertIntoProject(app, target, files, position);
   if (!inserted) return;
 
   await vscode.commands.executeCommand(CMD_REFRESH_EXPLORER);
@@ -258,6 +259,7 @@ async function createFiles(files: readonly string[], name: string): Promise<void
  * host edit is idempotent, so a retry after partial failure is safe.
  */
 async function insertIntoProject(
+  app: App,
   target: Target,
   files: readonly string[],
   position: CompilePosition,
@@ -269,7 +271,7 @@ async function insertIntoProject(
       : undefined;
 
   for (const include of pairInsertOrder(includes, position)) {
-    const response = await insertCompileItem({
+    const response = await insertCompileItem(app, {
       projectPath: target.projectPath,
       include,
       anchorInclude,
@@ -283,6 +285,7 @@ async function insertIntoProject(
     }
   }
   info(
+    app,
     `Added ${String(files.length)} F# source file(s) to ${fileNameOf(target.projectPath)} (${position})`,
   );
   return true;
@@ -296,15 +299,19 @@ async function insertIntoProject(
  * old "does the csproj contain <Compile Include=" string probe is gone — the
  * MSBuild DOM decides, never text matching.
  */
-export async function addFileToNearestProject(filePath: string, pattern: string): Promise<void> {
+export async function addFileToNearestProject(
+  app: App,
+  filePath: string,
+  pattern: string,
+): Promise<void> {
   try {
     const dir = directoryOf(filePath);
     const projects = await vscode.workspace.findFiles(new vscode.RelativePattern(dir, pattern));
     for (const project of projects) {
-      if (await addToProjectIfExplicit(project.fsPath, filePath)) return;
+      if (await addToProjectIfExplicit(app, project.fsPath, filePath)) return;
     }
   } catch (err) {
-    info(`Auto-add to project skipped: ${getErrorMessage(err)}`);
+    info(app, `Auto-add to project skipped: ${getErrorMessage(err)}`);
   }
 }
 
@@ -323,16 +330,20 @@ async function stillExists(filePath: string): Promise<boolean> {
  * removed before its add lands is never added to whichever project now sits
  * beside it (#540).
  */
-async function addToProjectIfExplicit(projectPath: string, filePath: string): Promise<boolean> {
+async function addToProjectIfExplicit(
+  app: App,
+  projectPath: string,
+  filePath: string,
+): Promise<boolean> {
   if (!(await stillExists(filePath))) {
-    info(`Auto-add skipped: ${fileNameOf(filePath)} no longer exists`);
+    info(app, `Auto-add skipped: ${fileNameOf(filePath)} no longer exists`);
     return true;
   }
-  const response = await insertCompileItem({
+  const response = await insertCompileItem(app, {
     projectPath,
     include: fileNameOf(filePath),
   });
   if (response?.modified !== true) return false;
-  info(`Auto-added ${fileNameOf(filePath)} to ${fileNameOf(projectPath)}`);
+  info(app, `Auto-added ${fileNameOf(filePath)} to ${fileNameOf(projectPath)}`);
   return true;
 }

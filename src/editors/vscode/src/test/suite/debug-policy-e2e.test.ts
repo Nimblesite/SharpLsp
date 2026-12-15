@@ -5,16 +5,18 @@ import { useDebuggee, debugTest } from './debug-suite-kit';
 import { withRouter } from './debug-router-kit';
 import { isRecord, recordList } from '../../dap-emulate';
 import { comparablePath } from './test-helpers';
+import { testApp } from './app-kit.js';
 
 for (const language of ['fsharp', 'csharp'] as const) {
   suite(`Shared debugger policy on ${language}`, () => {
+    const app = testApp();
     const debuggee = useDebuggee(`debug-policy-${language}-`, language);
 
     debugTest(
       'a framework exception can be inspected at the user boundary without losing exception details',
       debuggee,
       async () => {
-        await withRouter(async (driver) => {
+        await withRouter(app, async (driver) => {
           const fixture = debuggee().fixture;
           await driver.launch(fixture, MODE.missingAssembly, {
             break_on: 'all',
@@ -38,7 +40,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       'all breaks on a caught exception and continue still reaches normal exit',
       debuggee,
       async () => {
-        await withRouter(async (driver) => {
+        await withRouter(app, async (driver) => {
           await driver.launch(debuggee().fixture, MODE.caught, { break_on: 'all' });
           const threadId = await driver.exceptionStop();
           const info = await driver.request('exceptionInfo', { threadId });
@@ -55,7 +57,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       'ignored caught exceptions run to completion under break on all',
       debuggee,
       async () => {
-        await withRouter(async (driver) => {
+        await withRouter(app, async (driver) => {
           await driver.launch(debuggee().fixture, MODE.caught, {
             break_on: 'all',
             ignore: [UNHANDLED_TYPE, CAUGHT_TYPE],

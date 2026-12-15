@@ -54,7 +54,7 @@ import {
 import { comparablePath } from '../test-helpers';
 import { FIXTURE_BUILD_MS } from '../test-timeouts';
 import { spyOnDiscover } from '../test-discovery-spy';
-import * as state from '../../../state.js';
+import { testApp } from '../app-kit.js';
 
 /** A project with no test framework: it builds and lists nothing. */
 const EMPTY_PROJECT_XML =
@@ -218,6 +218,7 @@ async function runAndAssertVerdicts(
 }
 
 suite('Test Explorer e2e — a VSTest folder and an MTP folder in one workspace', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let vstestDir: string;
   let mtpDir: string;
@@ -284,7 +285,7 @@ suite('Test Explorer e2e — a VSTest folder and an MTP folder in one workspace'
         .map((root) => root.label);
 
     // 1. Nothing buildable: no target, no false "Test discovery failed" row.
-    assert.deepStrictEqual(discoveryTargets(), both, 'an empty folder is no target');
+    assert.deepStrictEqual(discoveryTargets(app), both, 'an empty folder is no target');
     assert.deepStrictEqual(errorRows(), [], 'and it paints no error row');
     assert.deepStrictEqual(
       sorted(collectLeafIds(api.testController.items)),
@@ -296,34 +297,38 @@ suite('Test Explorer e2e — a VSTest folder and an MTP folder in one workspace'
     const lookalike = path.join(noProjectDir, 'Fixture.csproj');
     fs.mkdirSync(lookalike);
     fs.writeFileSync(path.join(noProjectDir, 'notes.txt'), 'nothing to build', 'utf8');
-    assert.deepStrictEqual(discoveryTargets(), both, 'a .csproj directory is no target');
+    assert.deepStrictEqual(discoveryTargets(app), both, 'a .csproj directory is no target');
     emptyFolder(noProjectDir);
 
     // 3. Every extension `dotnet` resolves counts, in any case.
     for (const name of ['A.sln', 'A.slnx', 'A.slnf', 'A.csproj', 'A.FSPROJ', 'A.vbproj']) {
       const file = path.join(noProjectDir, name);
       fs.writeFileSync(file, '', 'utf8');
-      assert.deepStrictEqual(discoveryTargets(), withProject, `${name} makes a target`);
+      assert.deepStrictEqual(discoveryTargets(app), withProject, `${name} makes a target`);
       fs.rmSync(file);
     }
-    assert.deepStrictEqual(discoveryTargets(), both, 'and removing it takes the target away');
+    assert.deepStrictEqual(discoveryTargets(app), both, 'and removing it takes the target away');
 
     // 4. A folder that could not be read is not an empty answer: `dotnet` must
     //    get to refuse it, so the failure reaches the user as an error row.
     fs.chmodSync(noProjectDir, 0o000);
     try {
       const refused = !isReadable(noProjectDir);
-      assert.deepStrictEqual(discoveryTargets(), refused ? withProject : both, 'unreadable stays');
+      assert.deepStrictEqual(
+        discoveryTargets(app),
+        refused ? withProject : both,
+        'unreadable stays',
+      );
     } finally {
       fs.chmodSync(noProjectDir, 0o755);
     }
 
     // 5. A loaded solution takes over from every folder.
     const solution = path.join(vstestDir, 'Loaded.sln');
-    state.solutionPath.value = solution;
-    assert.deepStrictEqual(discoveryTargets(), [solution], 'the solution is the one target');
-    state.solutionPath.value = undefined;
-    assert.deepStrictEqual(discoveryTargets(), both, 'and the folders return without it');
+    app.solutionPath.value = solution;
+    assert.deepStrictEqual(discoveryTargets(app), [solution], 'the solution is the one target');
+    app.solutionPath.value = undefined;
+    assert.deepStrictEqual(discoveryTargets(app), both, 'and the folders return without it');
 
     // 6. Creating and deleting a project rediscovers with no manual refresh. The
     //    watcher echoes of the files above settle first, so only these count.
@@ -335,14 +340,14 @@ suite('Test Explorer e2e — a VSTest folder and an MTP folder in one workspace'
       fs.writeFileSync(project, EMPTY_PROJECT_XML, 'utf8');
       await pollUntil(() => spy.modes.length > 0, 'a new project rediscovers');
       await api.testController.whenIdle();
-      assert.deepStrictEqual(discoveryTargets(), withProject, 'the new project is a target');
+      assert.deepStrictEqual(discoveryTargets(app), withProject, 'the new project is a target');
       assert.deepStrictEqual(errorRows(), [], 'and it lists its no tests without an error');
 
       const seen = spy.modes.length;
       fs.rmSync(project);
       await pollUntil(() => spy.modes.length > seen, 'a deleted project rediscovers');
       await api.testController.whenIdle();
-      assert.deepStrictEqual(discoveryTargets(), both, 'the target goes with its project');
+      assert.deepStrictEqual(discoveryTargets(app), both, 'the target goes with its project');
     } finally {
       spy.restore();
       emptyFolder(noProjectDir);
@@ -386,7 +391,7 @@ suite('Test Explorer e2e — a VSTest folder and an MTP folder in one workspace'
 
     // 4. [TEST-MTP-ROUTING] one target per folder, and [TEST-MTP-DETECT] no
     //    opt-in anywhere: the MTP folder was found by the probe alone.
-    assert.deepStrictEqual(discoveryTargets(), [vstestDir, mtpDir], 'one target per folder');
+    assert.deepStrictEqual(discoveryTargets(app), [vstestDir, mtpDir], 'one target per folder');
     assert.equal(usesMtpRunner(mtpDir), false, 'the MTP folder carries no global.json opt-in');
 
     // 5. [TEST-MTP-MODULES] the MTP root is the module MSBuild named: built, on
@@ -488,7 +493,7 @@ suite('Test Explorer e2e — a VSTest folder and an MTP folder in one workspace'
     try {
       // [TEST-MTP-RUN] the run's working directory is the FIRST folder, never
       // the MTP one — the condition this test exists for.
-      assert.equal(runCwd(), vstestDir, 'runs start in the first folder');
+      assert.equal(runCwd(app), vstestDir, 'runs start in the first folder');
       const module = modulePathOf(rootsOf(api.testController.items)[1]);
 
       // 1. Break the MTP test and save. The run starts in the FIRST folder, so

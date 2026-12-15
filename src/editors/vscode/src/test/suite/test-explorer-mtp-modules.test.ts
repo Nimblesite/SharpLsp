@@ -51,6 +51,7 @@ import {
 import { removeDirRecursive } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
 import { useScratchSuite } from './test-explorer-harness';
+import { testApp } from './app-kit.js';
 
 /** The multi-targeted project: TWO modules sharing one file name. */
 const PROJECT = 'ModulesMtpCs';
@@ -147,6 +148,7 @@ async function createFixture(root: string, frameworks: readonly string[]): Promi
 }
 
 suite('Test Explorer e2e — Microsoft.Testing.Platform across several modules', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let slnPath: string;
@@ -167,7 +169,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform across several modules',
 
     // 1. The fixture really is two modules sharing ONE file name — the shape
     //    whose reports can collide — and the tree still shows ONE root for it.
-    const listing = await listMtpTests(slnPath, root);
+    const listing = await listMtpTests(app, slnPath, root);
     assert.ok(listing.mtp, 'an MTP solution must come back with a run plan');
     const modules = listing.mtp.modules.filter(
       (module) => path.basename(module.modulePath) === `${PROJECT}.dll`,
@@ -197,7 +199,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform across several modules',
     //    one of them is read.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-mtp-trx-'));
     try {
-      const outcome = await runMtpTests({ modules }, [], root, { resultsDirectory: dir });
+      const outcome = await runMtpTests(app, { modules }, [], root, { resultsDirectory: dir });
       const reports = trxFiles(dir);
       assert.equal(
         new Set(reports).size,
@@ -233,9 +235,9 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform across several modules',
 
     // 2. The run itself carries that failure AND every result the other
     //    modules wrote.
-    const listing = await listMtpTests(slnPath, root);
+    const listing = await listMtpTests(app, slnPath, root);
     assert.ok(listing.mtp);
-    const outcome = await runMtpTests(listing.mtp, [], root);
+    const outcome = await runMtpTests(app, listing.mtp, [], root);
     assert.match(
       outcome.failure ?? '',
       /Microsoft\.Testing\.Extensions\.TrxReport/,

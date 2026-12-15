@@ -29,6 +29,7 @@ import {
 } from './test-explorer-kit';
 import { removeDirRecursive, mustHave } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 const LIBRARY_COUNT = 118;
 
@@ -63,16 +64,17 @@ function vsTestRuns(logPath: string): string[] {
 }
 
 suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Signals', () => {
+  const app = testApp();
   let tmpRoot = '';
 
   setup(() => {
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-697-'));
-    state.clear();
+    state.clear(app);
   });
 
   teardown(() => {
-    state.clear();
-    state.client.value = undefined;
+    state.clear(app);
+    app.client.value = undefined;
     removeDirRecursive(tmpRoot);
   });
 
@@ -296,7 +298,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
       },
     } as unknown as LanguageClient;
 
-    state.client.value = fakeClient;
+    app.client.value = fakeClient;
     const listing: TestListing = {
       names: ['FsTests.MathTests.adds two numbers', 'CsTests.CalcTests.Adds'],
       ok: true,
@@ -315,7 +317,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
       ],
     };
 
-    const located = await withSourceLocations(slnPath, listing);
+    const located = await withSourceLocations(app, slnPath, listing);
     assert.strictEqual(workspaceCalls.length, 1, 'sent 1 lazy workspaceSymbols request');
     assert.deepStrictEqual(workspaceCalls[0], { solution: slnPath, lazy: true });
     assert.deepStrictEqual(
@@ -337,7 +339,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
 
   test('V14/V15/V19: TestStatusLensProvider and Cobertura coverage details react via centralized Signals', async () => {
     const api = await activateTestExplorer();
-    const lens = new TestStatusLensProvider(api.testController);
+    const lens = new TestStatusLensProvider(app, api.testController);
     let lensRefreshes = 0;
     const sub = lens.onDidChangeCodeLenses(() => {
       lensRefreshes += 1;
@@ -350,9 +352,9 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
         reportPath,
         `<?xml version="1.0"?><coverage><packages><package><classes><class filename="${srcPath}"><lines><line number="1" hits="3" /></lines></class></classes></package></packages></coverage>`,
       );
-      const parsed = parseCoberturaXml(reportPath);
+      const parsed = parseCoberturaXml(app, reportPath);
       assert.strictEqual(parsed.length, 1);
-      const details = loadDetailedCoverage(mustHave(parsed[0], 'parsed[0]'));
+      const details = loadDetailedCoverage(app, mustHave(parsed[0], 'parsed[0]'));
       assert.strictEqual(details.length, 1);
 
       // Running a nonexistent single test with cleared solution records a result and notifies lens.

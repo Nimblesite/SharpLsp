@@ -20,6 +20,7 @@ import { topFrameId } from './dap-async-chain';
 import type { StackDelivery } from './dap-stack';
 import { topFrameLocation, type StopOrigin } from './dap-stepping';
 import { error } from './log';
+import type { App } from './app.js';
 
 /** What a location match knows about the breakpoint the stop landed on. */
 interface LocatedBreakpoint {
@@ -41,6 +42,7 @@ export class StopJudge {
   private queue: Promise<void> = Promise.resolve();
 
   constructor(
+    private readonly app: App,
     private readonly host: StopHost,
     private readonly breakpoints: BreakpointEmulator,
     private readonly goto: GotoEmulator,
@@ -104,7 +106,7 @@ export class StopJudge {
         await this.locateAndAct(message, threadId);
       })
       .catch((cause: unknown) => {
-        error(`stop emulation failed: ${String(cause)}`);
+        error(this.app, `stop emulation failed: ${String(cause)}`);
       });
   }
 
@@ -166,7 +168,7 @@ export class StopJudge {
         await this.runLogpoint(verdict.tokens, verdict.threadId);
       })
       .catch((cause: unknown) => {
-        error(`logpoint emulation failed: ${String(cause)}`);
+        error(this.app, `logpoint emulation failed: ${String(cause)}`);
       });
     return true;
   }

@@ -15,6 +15,7 @@ import { directoryOf, fileNameOf } from './paths';
 import { runDotnet } from './dotnet-process';
 import { err, ok, type Result } from './result';
 import { getErrorMessage, isRecord, splitTrimmed } from './utils';
+import type { App } from './app.js';
 
 /** The properties a launch needs from MSBuild. */
 export interface ProjectProperties {
@@ -97,11 +98,13 @@ function splitList(value: string | undefined): string[] {
 
 /** Evaluate `projectFile`, optionally pinned to a single target framework. */
 export async function evaluateProject(
+  app: App,
   projectFile: string,
   framework?: string,
   configuration?: string,
 ): Promise<Result<ProjectProperties>> {
   const run = await runDotnet(
+    app,
     evaluateArgs(projectFile, framework, configuration),
     directoryOf(projectFile),
     EVALUATE_TIMEOUT_MS,
@@ -132,10 +135,11 @@ export async function evaluateProject(
  * that one; otherwise the first declared framework wins.
  */
 export async function resolveTargetPath(
+  app: App,
   projectFile: string,
   exists: (candidate: string) => boolean,
 ): Promise<Result<ProjectProperties>> {
-  const evaluated = await evaluateProject(projectFile);
+  const evaluated = await evaluateProject(app, projectFile);
   if (!evaluated.ok) return evaluated;
   if (evaluated.value.targetPath.length > 0) return evaluated;
 
@@ -143,18 +147,19 @@ export async function resolveTargetPath(
   if (frameworks.length === 0) {
     return err(`MSBuild reported no TargetPath for ${fileNameOf(projectFile)}`);
   }
-  return await pickFramework(projectFile, frameworks, exists);
+  return await pickFramework(app, projectFile, frameworks, exists);
 }
 
 /** First multi-target framework whose output exists, else the first declared. */
 async function pickFramework(
+  app: App,
   projectFile: string,
   frameworks: readonly string[],
   exists: (candidate: string) => boolean,
 ): Promise<Result<ProjectProperties>> {
   let firstDeclared: ProjectProperties | undefined;
   for (const framework of frameworks) {
-    const pinned = await evaluateProject(projectFile, framework);
+    const pinned = await evaluateProject(app, projectFile, framework);
     if (!pinned.ok) continue;
     firstDeclared ??= pinned.value;
     if (exists(pinned.value.targetPath)) return ok(pinned.value);

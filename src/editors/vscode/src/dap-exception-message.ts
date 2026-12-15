@@ -13,6 +13,7 @@ import { topFrameId } from './dap-async-chain';
 import type { RetryHost } from './dap-attach';
 import { isRecord, type DapMessage } from './dap-emulate';
 import { warn } from './log';
+import type { App } from './app.js';
 
 /** Reads the message off the exception object DAP parks on a stopped thread. */
 const EXCEPTION_MESSAGE = '$exception.Message';
@@ -44,7 +45,10 @@ function withMessage(message: DapMessage, text: string): DapMessage {
 export class ExceptionMessageRescuer {
   private loggedGap = false;
 
-  constructor(private readonly host: Pick<RetryHost, 'request' | 'deliver'>) {}
+  constructor(
+    private readonly app: App,
+    private readonly host: Pick<RetryHost, 'request' | 'deliver'>,
+  ) {}
 
   /**
    * Take over a message-less `exceptionInfo` reply; true when taken.
@@ -93,6 +97,7 @@ export class ExceptionMessageRescuer {
     if (this.loggedGap) return;
     this.loggedGap = true;
     warn(
+      this.app,
       `exceptionInfo carried no message and ${EXCEPTION_MESSAGE} could not be evaluated; ` +
         'the exception panel shows the exception type only.',
     );

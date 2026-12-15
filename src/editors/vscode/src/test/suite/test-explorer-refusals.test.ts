@@ -46,6 +46,7 @@ import {
 import { loggedLine } from './log-kit';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
 import { useScratchParent } from './test-explorer-harness';
+import { testApp } from './app-kit.js';
 
 /** One real xUnit test — the test the refusal loses. */
 const TEST_SOURCE = [
@@ -137,6 +138,7 @@ function writeUnconfiguredSolution(root: string, name: string, projectPath: stri
 }
 
 suite('Test Explorer e2e — a target dotnet refuses without failing', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let parent: string;
 
@@ -157,7 +159,7 @@ suite('Test Explorer e2e — a target dotnet refuses without failing', () => {
 
     // 1. The listing itself. `dotnet` exits ZERO here, so the exit code cannot
     //    be what tells discovery the target was refused — the diagnostic is.
-    const refused = await listTests(unconfigured);
+    const refused = await listTests(app, unconfigured);
     assertListingVerdict(
       refused,
       [],
@@ -233,6 +235,7 @@ const LISTING_ARGS = [
 ];
 
 suite('Test Explorer e2e — a refusal is told apart from an ordinary diagnostic', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let parent: string;
 
@@ -271,7 +274,7 @@ suite('Test Explorer e2e — a refusal is told apart from an ordinary diagnostic
       `the fixture must actually emit a coded NuGet warning, got: ${output.slice(0, 400)}`,
     );
 
-    const listing = await listTests(solution);
+    const listing = await listTests(app, solution);
     assert.equal(
       listing.ok,
       true,
@@ -302,7 +305,7 @@ suite('Test Explorer e2e — a refusal is told apart from an ordinary diagnostic
     const solution = await createSolution(root, 'Partial', [listed, broken]);
 
     // 1. The listing keeps what enumerated, and carries the compiler's reason.
-    const partial = await listTests(solution);
+    const partial = await listTests(app, solution);
     assertListingVerdict(
       partial,
       [EXPECTED_ID],

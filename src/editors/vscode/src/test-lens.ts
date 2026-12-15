@@ -11,7 +11,7 @@ import * as vscode from 'vscode';
 import { type CachedTestResult, type SharpLspTestController } from './testing.js';
 import { CMD_TEST_RUN_AT_CURSOR, CMD_TEST_DEBUG_AT_CURSOR } from './constants.js';
 import { info } from './log.js';
-import { testLensEnabled } from './test-state.js';
+
 import { forEachLeaf } from './test-tree.js';
 import { singleLine } from './utils.js';
 import {
@@ -21,6 +21,7 @@ import {
   hasCSharpTestAttribute,
   hasFSharpTestAttribute,
 } from './test-lens-attributes.js';
+import type { App } from './app.js';
 
 /**
  * Provides code lenses above test methods showing their last known result.
@@ -35,20 +36,23 @@ export class TestStatusLensProvider implements vscode.CodeLensProvider {
   private readonly disposables: vscode.Disposable[] = [];
   private readonly signalStops: (() => void)[] = [];
 
-  constructor(private readonly testController: SharpLspTestController) {
-    testLensEnabled.value = readTestLensEnabled();
+  constructor(
+    private readonly app: App,
+    private readonly testController: SharpLspTestController,
+  ) {
+    app.testLensEnabled.value = readTestLensEnabled();
     this.signalStops.push(
       this.testController.resultsSignal.subscribe(() => {
         this.changeEmitter.fire();
       }),
-      testLensEnabled.subscribe(() => {
+      app.testLensEnabled.subscribe(() => {
         this.changeEmitter.fire();
       }),
     );
     this.disposables.push(
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('sharplsp.testLens.enabled')) {
-          testLensEnabled.value = readTestLensEnabled();
+          app.testLensEnabled.value = readTestLensEnabled();
         }
       }),
     );
@@ -66,7 +70,7 @@ export class TestStatusLensProvider implements vscode.CodeLensProvider {
     document: vscode.TextDocument,
     _token: vscode.CancellationToken,
   ): vscode.CodeLens[] {
-    if (!testLensEnabled.peek()) {
+    if (!this.app.testLensEnabled.peek()) {
       return [];
     }
 
@@ -241,7 +245,7 @@ export function extractCSharpMethodName(line: string): string | undefined {
   return name;
 }
 
-const CS_KEYWORDS = new Set([
+const CS_KEYWORDS: ReadonlySet<string> = new Set([
   'if',
   'for',
   'foreach',
@@ -389,10 +393,11 @@ export function findTestByMethodName(
  * Register the test status code lens provider and its commands.
  */
 export function registerTestStatusLens(
+  app: App,
   context: vscode.ExtensionContext,
   testController: SharpLspTestController,
 ): TestStatusLensProvider {
-  const provider = new TestStatusLensProvider(testController);
+  const provider = new TestStatusLensProvider(app, testController);
 
   context.subscriptions.push(provider);
   context.subscriptions.push(
@@ -406,7 +411,7 @@ export function registerTestStatusLens(
     vscode.commands.registerCommand(
       CMD_TEST_RUN_AT_CURSOR,
       async (_uri: vscode.Uri, methodName: string) => {
-        await runTestByMethodName(testController, methodName, false);
+        await runTestByMethodName(app, testController, methodName, false);
       },
     ),
   );
@@ -415,16 +420,17 @@ export function registerTestStatusLens(
     vscode.commands.registerCommand(
       CMD_TEST_DEBUG_AT_CURSOR,
       async (_uri: vscode.Uri, methodName: string) => {
-        await runTestByMethodName(testController, methodName, true);
+        await runTestByMethodName(app, testController, methodName, true);
       },
     ),
   );
 
-  info('Test status lens registered');
+  info(app, 'Test status lens registered');
   return provider;
 }
 
 async function runTestByMethodName(
+  app: App,
   testController: SharpLspTestController,
   methodName: string,
   debug: boolean,
@@ -444,7 +450,7 @@ async function runTestByMethodName(
     void vscode.window.showWarningMessage(`No ${debug ? 'Debug' : 'Run'} profile is registered.`);
     return;
   }
-  info(`Test ${debug ? 'debug' : 'run'} requested for: ${matchedItem.id}`);
+  info(app, `Test ${debug ? 'debug' : 'run'} requested for: ${matchedItem.id}`);
   await pressProfile(profile, matchedItem);
 }
 

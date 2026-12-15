@@ -28,13 +28,15 @@ import { findSolutions, toSolutionSelections } from '../../solution.js';
 import type { SharpLspExtensionApi } from '../../extension.js';
 import { EXTENSION_ID, removeDirRecursive, assertContainsAll } from './test-helpers.js';
 import { COMMAND_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 function isHotReloadRunning(): boolean {
   const ext = vscode.extensions.getExtension<SharpLspExtensionApi>(EXTENSION_ID);
-  return ext?.exports?.hotReloadRunning?.peek() === true;
+  return ext?.exports?.app.hotReloadRunning.peek() === true;
 }
 
 suite('Extension Workflow Coverage', () => {
+  const app = testApp();
   let tmpDir: string;
 
   setup(() => {
@@ -217,14 +219,14 @@ suite('Extension Workflow Coverage', () => {
       throw new Error('sidecar unavailable');
     });
 
-    assert.ok((await fetchTargets(successful, tmpDir)).ok);
-    assert.ok((await fetchInstalled(successful, target)).ok);
-    assert.ok((await searchPackages(successful, target, 'json', 1)).ok);
+    assert.ok((await fetchTargets(app, successful, tmpDir)).ok);
+    assert.ok((await fetchInstalled(app, successful, target)).ok);
+    assert.ok((await searchPackages(app, successful, target, 'json', 1)).ok);
     assert.ok((await fetchVersions(successful, 'Newtonsoft.Json')).ok);
-    assert.ok((await installPackage(successful, target, 'Newtonsoft.Json', '13.0.3')).ok);
-    assert.ok((await uninstallPackage(successful, target, 'Newtonsoft.Json')).ok);
+    assert.ok((await installPackage(app, successful, target, 'Newtonsoft.Json', '13.0.3')).ok);
+    assert.ok((await uninstallPackage(app, successful, target, 'Newtonsoft.Json')).ok);
 
-    const failed = await searchPackages(failing, target, 'json');
+    const failed = await searchPackages(app, failing, target, 'json');
     assert.ok(!failed.ok);
     assert.ok(!failed.ok && failed.error.includes('sidecar unavailable'));
   });
@@ -244,12 +246,12 @@ suite('Extension Workflow Coverage', () => {
       ],
     }));
 
-    await enrichPackageMetadata(lsp, target, pkg);
+    await enrichPackageMetadata(app, lsp, target, pkg);
     assert.strictEqual(pkg.version, '13.0.3');
     assert.strictEqual(pkg.description, 'Json.NET');
     assert.strictEqual(pkg.authors, 'Newtonsoft');
 
-    const installed = await fetchInstalledMetadata(lsp, target, [
+    const installed = await fetchInstalledMetadata(app, lsp, target, [
       'Newtonsoft.Json',
       'Other.Package',
     ]);

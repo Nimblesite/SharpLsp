@@ -8,6 +8,7 @@ import { DEBUG_TYPE } from './constants';
 import { type LaunchTarget, type ProjectTarget } from './launch-resolver';
 import { buildFileBasedApp, buildProject, scriptDebugMessage } from './launch-run';
 import { fileNameOf } from './paths';
+import type { App } from './app.js';
 
 /** A launch configuration in the shape [DEBUG-FEATURES-LAUNCH-NOCONFIG] fixes. */
 export function baseConfiguration(
@@ -39,11 +40,12 @@ interface LaunchPlan {
 
 /** Build a debug configuration for a resolved project or file-based target. */
 export async function planLaunch(
+  app: App,
   target: LaunchTarget,
   folder: vscode.WorkspaceFolder,
   noDebug: boolean,
 ): Promise<LaunchPlan | undefined> {
-  const program = await programFor(target);
+  const program = await programFor(app, target);
   if (program === undefined) return undefined;
   const named =
     target.kind === 'project' ? fileNameOf(target.projectFile) : fileNameOf(target.file);
@@ -64,13 +66,13 @@ function argsAndEnv(target: ProjectTarget | Exclude<LaunchTarget, ProjectTarget>
 }
 
 /** The assembly to debug, building the target first so its output exists. */
-export async function programFor(target: LaunchTarget): Promise<string | undefined> {
-  if (target.kind === 'project') return await builtProgram(target);
+export async function programFor(app: App, target: LaunchTarget): Promise<string | undefined> {
+  if (target.kind === 'project') return await builtProgram(app, target);
   if (target.kind === 'script') {
     void vscode.window.showWarningMessage(scriptDebugMessage(target.runner));
     return undefined;
   }
-  const built = await buildFileBasedApp(target.file);
+  const built = await buildFileBasedApp(app, target.file);
   if (!built.ok) {
     void vscode.window.showWarningMessage(built.error);
     return undefined;
@@ -84,8 +86,8 @@ export async function programFor(target: LaunchTarget): Promise<string | undefin
  * [DEBUG-FEATURES-LAUNCH-BUILD] rule 3: after the build step the resolved
  * program MUST exist; if it does not, the session MUST NOT start.
  */
-async function builtProgram(target: ProjectTarget): Promise<string | undefined> {
-  const built = await buildProject(target.projectFile, target.framework);
+async function builtProgram(app: App, target: ProjectTarget): Promise<string | undefined> {
+  const built = await buildProject(app, target.projectFile, target.framework);
   const named = fileNameOf(target.projectFile);
   if (!built.ok) {
     void vscode.window.showWarningMessage(`Build failed for ${named}: ${built.error}`);

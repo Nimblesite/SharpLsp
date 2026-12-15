@@ -7,6 +7,7 @@ import { getErrorMessage, isRecord } from '../utils.js';
 import type { TutorialStep } from './model.generated.js';
 import { record } from './progress.js';
 import { type ActionKind, actionOfMethod, languageOfId, stepOf } from './steps.js';
+import type { App } from '../app.js';
 
 /** The `sendRequest` middleware shape the client installs. */
 export type SendRequest = NonNullable<Middleware['sendRequest']>;
@@ -74,18 +75,18 @@ function languageIdOf(param: unknown): string | undefined {
 }
 
 /** Record the step a response ticks. Never throws: the response is the user's, not ours. */
-function note(type: string | MessageSignature, param: unknown, result: unknown): void {
+function note(app: App, type: string | MessageSignature, param: unknown, result: unknown): void {
   try {
     const method = typeof type === 'string' ? type : type.method;
     const step = stepForResponse(method, languageIdOf(param), result, param);
-    if (step !== undefined) record(step);
+    if (step !== undefined) record(app, step);
   } catch (error: unknown) {
-    log.warn(`Tutorial could not observe a response: ${getErrorMessage(error)}`);
+    log.warn(app, `Tutorial could not observe a response: ${getErrorMessage(error)}`);
   }
 }
 
 /** `inner` (or the bare request), observing each response and returning it unchanged. */
-export function observeResponses(inner?: SendRequest): SendRequest {
+export function observeResponses(app: App, inner?: SendRequest): SendRequest {
   return async <P, R>(
     type: string | MessageSignature,
     param: P | undefined,
@@ -95,7 +96,7 @@ export function observeResponses(inner?: SendRequest): SendRequest {
     const result = await (inner === undefined
       ? next(type, param, token)
       : inner(type, param, token, next));
-    note(type, param, result);
+    note(app, type, param, result);
     return result;
   };
 }

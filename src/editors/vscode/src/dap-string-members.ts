@@ -183,7 +183,7 @@ function invokedMember(
 }
 
 /** Members taking nothing, each a pure function of the characters. */
-const NO_ARGUMENT = new Map<string, (text: string) => RenderedValue>([
+const NO_ARGUMENT: ReadonlyMap<string, (text: string) => RenderedValue> = new Map([
   ['ToUpper', (text) => stringValue(text.toUpperCase())],
   ['ToLower', (text) => stringValue(text.toLowerCase())],
   ['ToUpperInvariant', (text) => stringValue(text.toUpperCase())],
@@ -195,13 +195,14 @@ const NO_ARGUMENT = new Map<string, (text: string) => RenderedValue>([
 ]);
 
 /** Members taking exactly one STRING literal — ordinal comparisons only. */
-const ONE_STRING_ARGUMENT = new Map<string, (text: string, arg: string) => RenderedValue>([
-  ['Contains', (text, arg) => boolValue(text.includes(arg))],
-  ['StartsWith', (text, arg) => boolValue(text.startsWith(arg))],
-  ['EndsWith', (text, arg) => boolValue(text.endsWith(arg))],
-  ['IndexOf', (text, arg) => intValue(text.indexOf(arg))],
-  ['LastIndexOf', (text, arg) => intValue(text.lastIndexOf(arg))],
-]);
+const ONE_STRING_ARGUMENT: ReadonlyMap<string, (text: string, arg: string) => RenderedValue> =
+  new Map([
+    ['Contains', (text, arg) => boolValue(text.includes(arg))],
+    ['StartsWith', (text, arg) => boolValue(text.startsWith(arg))],
+    ['EndsWith', (text, arg) => boolValue(text.endsWith(arg))],
+    ['IndexOf', (text, arg) => intValue(text.indexOf(arg))],
+    ['LastIndexOf', (text, arg) => intValue(text.lastIndexOf(arg))],
+  ]);
 
 /** The argument text read as a single string literal, or undefined. */
 function literalArgument(args: string): string | undefined {
@@ -222,7 +223,7 @@ function unrender(rendered: string): string | undefined {
 }
 
 /** The one-character C# escapes a rendered string can contain. */
-const ESCAPES = new Map<string, string>([
+const ESCAPES: ReadonlyMap<string, string> = new Map([
   ['n', '\n'],
   ['r', '\r'],
   ['t', '\t'],

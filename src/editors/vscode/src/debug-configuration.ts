@@ -1,7 +1,7 @@
 // Editor bridge to server-owned configuration. Implements [CONFIG-EDITOR-BRIDGE].
 import * as vscode from 'vscode';
-import * as state from './state';
 import type { ExceptionPolicy } from './dap-exception-policy';
+import type { App } from './app.js';
 
 /** The shared configuration fields consumed by this editor integration. */
 interface SharedConfiguration {
@@ -10,10 +10,11 @@ interface SharedConfiguration {
 
 /** Resolve shared settings through LSP; launch.json may supply explicit overrides. */
 export async function sharedDebugConfiguration(
+  app: App,
   folder: vscode.WorkspaceFolder | undefined,
   config: vscode.DebugConfiguration,
 ): Promise<{ exceptionPolicy?: ExceptionPolicy; justMyCode?: boolean }> {
-  const client = state.client.value;
+  const client = app.client.value;
   if (client === undefined) return {};
   const policy: unknown = config.exceptionPolicy;
   const overrides = policy === undefined ? {} : { debug: { exceptions: policy } };

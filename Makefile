@@ -910,7 +910,7 @@ _lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-struc
 	node --test src/build/ci/security-gates.test.mjs src/build/ci/changed-files.test.mjs src/build/ci/vsix-coverage.test.mjs \
 		src/build/ci/spec-citations.test.mjs src/build/ci/test-host-download.test.mjs src/build/vsix/signals-bundle.test.mjs \
 		src/build/vsix/profiler-webview-bundle.test.mjs \
-		src/build/ci/structured-file-writes.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
+		src/build/ci/structured-file-writes.test.mjs src/build/ci/no-module-state.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
 		src/build/debug/fix-diagnostics.test.mjs
 	npm run lint:eslint --prefix $(VSCODE_DIR)
 	npm run typecheck --prefix $(VSCODE_DIR)

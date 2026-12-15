@@ -35,6 +35,7 @@ import { runDotnet, type DotnetRun } from './dotnet-process';
 import { info, traceInfo, warn } from './log';
 import { directoryOf, fileNameOf } from './paths';
 import { err, ok, type Result } from './result';
+import type { App } from './app.js';
 
 /**
  * A backstop on the whole session, not a policy.
@@ -100,26 +101,15 @@ export interface RunningLaunch {
 }
 
 /** The launches in flight, and the process each one owns. */
-interface LaunchRegistry {
+export interface LaunchRegistry {
   readonly running: Map<string, RunningLaunch>;
   /** The process each launch owns, so only its OWN exit un-registers it. */
   readonly processes: Map<string, BlazorWasmProcess>;
 }
 
-declare global {
-  /** The live launches; global for the reason {@link useBlazorWasmHost} is. */
-  var __sharplspBlazorWasmLaunches: LaunchRegistry | undefined;
-}
-
-/** The one registry, wherever this module was loaded from. */
-function registry(): LaunchRegistry {
-  globalThis.__sharplspBlazorWasmLaunches ??= { running: new Map(), processes: new Map() };
-  return globalThis.__sharplspBlazorWasmLaunches;
-}
-
 /** The launch in flight for `projectFile`, if any. */
-export function runningBlazorWasmLaunch(projectFile: string): RunningLaunch | undefined {
-  return registry().running.get(projectFile);
+export function runningBlazorWasmLaunch(app: App, projectFile: string): RunningLaunch | undefined {
+  return app.blazorLaunches.peek().running.get(projectFile);
 }
 
 /**
@@ -128,9 +118,14 @@ export function runningBlazorWasmLaunch(projectFile: string): RunningLaunch | un
  * `runDotnet` never rejects: a spawn that failed, a non-zero exit and a kill all
  * arrive as a {@link DotnetRun} the caller can report.
  */
-const dotnetRunProcess: BlazorWasmProcessStarter = (args, cwd, onOutput) => {
+function dotnetRunProcess(
+  app: App,
+  args: readonly string[],
+  cwd: string,
+  onOutput: (chunk: string) => void,
+): BlazorWasmProcess {
   const controller = new AbortController();
-  const ended = runDotnet(args, cwd, SESSION_CEILING_MS, controller.signal, { onOutput }).then(
+  const ended = runDotnet(app, args, cwd, SESSION_CEILING_MS, controller.signal, { onOutput }).then(
     exitOf,
   );
   return {
@@ -139,7 +134,7 @@ const dotnetRunProcess: BlazorWasmProcessStarter = (args, cwd, onOutput) => {
       controller.abort();
     },
   };
-};
+}
 
 /** What a finished invocation means to a launch: OK, or the reason it is not. */
 function exitOf(run: DotnetRun): Result<void> {
@@ -156,6 +151,7 @@ function exitOf(run: DotnetRun): Result<void> {
  * into the configuration, so the pair is unambiguous.
  */
 export async function startBrowserSession(
+  app: App,
   folder: vscode.WorkspaceFolder | undefined,
   configuration: vscode.DebugConfiguration,
 ): Promise<BrowserSession | undefined> {
@@ -167,7 +163,7 @@ export async function startBrowserSession(
     started = await vscode.debug.startDebugging(folder, configuration);
     return started ? { ended } : undefined;
   } catch (cause) {
-    warn(JSON.stringify({ event: 'blazor_browser_start_failed', errorKind: typeof cause }));
+    warn(app, JSON.stringify({ event: 'blazor_browser_start_failed', errorKind: typeof cause }));
     return undefined;
   } finally {
     if (!started) watching.abort();
@@ -206,29 +202,15 @@ async function listProjectFiles(root: string): Promise<readonly string[]> {
   return found.map((uri) => uri.fsPath);
 }
 
-/** The shipped launch environment. */
-const shippedHost: BlazorWasmHost = {
-  startProcess: dotnetRunProcess,
-  startBrowserSession,
-  listProjects: listProjectFiles,
-};
-
-declare global {
-  /** Overrides on the launch environment; see {@link useBlazorWasmHost}. */
-  var __sharplspBlazorWasmHost: Partial<BlazorWasmHost> | undefined;
-}
-
-/**
- * Overrides live on `globalThis`, not in a module variable.
- *
- * The suite runs from `out/` while the extension runs from the bundled
- * `dist/extension.js`, so those are two module instances that share no module
- * state; a module-scoped seam would be replaced in a copy nothing calls, and
- * the test would pass or fail for reasons unrelated to the launch. hot-reload.ts
- * keeps its flag in the same place for the same reason.
- */
-function host(): BlazorWasmHost {
-  return { ...shippedHost, ...(globalThis.__sharplspBlazorWasmHost ?? {}) };
+/** The launch environment: what ships, with whatever the root overrides. */
+function host(app: App): BlazorWasmHost {
+  return {
+    startProcess: (args, cwd, onOutput) => dotnetRunProcess(app, args, cwd, onOutput),
+    startBrowserSession: async (folder, configuration) =>
+      await startBrowserSession(app, folder, configuration),
+    listProjects: listProjectFiles,
+    ...app.blazorHost.peek(),
+  };
 }
 
 /**
@@ -237,11 +219,11 @@ function host(): BlazorWasmHost {
  * Callers MUST restore: a suite that leaves an override in place changes every
  * launch the extension makes afterwards, in this window and any later one.
  */
-export function useBlazorWasmHost(overrides: Partial<BlazorWasmHost>): () => void {
-  const previous = globalThis.__sharplspBlazorWasmHost;
-  globalThis.__sharplspBlazorWasmHost = { ...previous, ...overrides };
+export function useBlazorWasmHost(app: App, overrides: Partial<BlazorWasmHost>): () => void {
+  const previous = app.blazorHost.peek();
+  app.blazorHost.value = { ...previous, ...overrides };
   return () => {
-    globalThis.__sharplspBlazorWasmHost = previous;
+    app.blazorHost.value = previous;
   };
 }
 
@@ -283,11 +265,11 @@ interface OutputScanner {
 }
 
 /** A scanner that logs whole lines and reports the first listening URL. */
-function outputScanner(onUrl: (url: string) => void): OutputScanner {
+function outputScanner(app: App, onUrl: (url: string) => void): OutputScanner {
   let pending = '';
   const feed = (line: string): void => {
     const trimmed = line.trimEnd();
-    if (trimmed.length > 0) traceInfo(`dotnet run: ${trimmed}`);
+    if (trimmed.length > 0) traceInfo(app, `dotnet run: ${trimmed}`);
     const url = listeningUrlOf(trimmed);
     if (url !== undefined) onUrl(url);
   };
@@ -323,8 +305,8 @@ interface ProcessRun {
  * can register in that window; deleting by key alone un-registered the LIVE
  * launch and left a second DevServer nobody would ever stop.
  */
-function forget(projectFile: string, process: BlazorWasmProcess): void {
-  const live = registry();
+function forget(app: App, projectFile: string, process: BlazorWasmProcess): void {
+  const live = app.blazorLaunches.peek();
   if (live.processes.get(projectFile) !== process) return;
   live.processes.delete(projectFile);
   live.running.delete(projectFile);
@@ -332,15 +314,16 @@ function forget(projectFile: string, process: BlazorWasmProcess): void {
 
 /** Start the app, wait for its address, and hand it to the browser. */
 async function startSession(
+  app: App,
   folder: vscode.WorkspaceFolder | undefined,
   request: BlazorWasmRequest,
 ): Promise<Result<RunningLaunch>> {
   const startup = deferred<Startup>();
-  const scanner = outputScanner((url) => {
+  const scanner = outputScanner(app, (url) => {
     startup.settle({ kind: 'listening', url });
   });
-  info(`Starting Blazor WebAssembly launch for ${fileNameOf(request.projectFile)}`);
-  const process = host().startProcess(
+  info(app, `Starting Blazor WebAssembly launch for ${fileNameOf(request.projectFile)}`);
+  const process = host(app).startProcess(
     runArguments(request.projectFile, request.launchProfile?.name),
     directoryOf(request.projectFile),
     scanner.push,
@@ -348,7 +331,7 @@ async function startSession(
   let exit: Result<void> | undefined;
   const finished = process.ended.then((outcome) => {
     exit = outcome;
-    forget(request.projectFile, process);
+    forget(app, request.projectFile, process);
     startup.settle({ kind: 'exited', outcome });
   });
   const outcome = await waitForAddress(startup);
@@ -357,7 +340,7 @@ async function startSession(
     return err(startupFailure(outcome, request.projectFile));
   }
   const run: ProcessRun = { process, finished, exit: () => exit };
-  return await handOff(folder, request, { ...run, url: request.url ?? outcome.url });
+  return await handOff(app, folder, request, { ...run, url: request.url ?? outcome.url });
 }
 
 /** A process that has announced its address, ready for a browser session. */
@@ -365,55 +348,58 @@ type ServedApp = ProcessRun & { readonly url: string };
 
 /** Hand the served app to js-debug, and tie the app's life to that session's. */
 async function handOff(
+  app: App,
   folder: vscode.WorkspaceFolder | undefined,
   request: BlazorWasmRequest,
-  app: ServedApp,
+  served: ServedApp,
 ): Promise<Result<RunningLaunch>> {
   const configuration = browserConfiguration({
     name: request.name,
-    url: app.url,
-    inspectUri: inspectUriFor(request.launchProfile?.inspectUri, app.url),
+    url: served.url,
+    inspectUri: inspectUriFor(request.launchProfile?.inspectUri, served.url),
     browser: request.browser,
     webRoot: request.webRoot,
     timeout: request.timeout,
   });
   info(
-    `Blazor WebAssembly app for ${fileNameOf(request.projectFile)} is listening on ${app.url}; ` +
+    app,
+    `Blazor WebAssembly app for ${fileNameOf(request.projectFile)} is listening on ${served.url}; ` +
       `handing it to ${browserDebugType(request.browser)}`,
   );
-  const session = await host().startBrowserSession(folder, configuration);
-  const died = app.exit();
+  const session = await host(app).startBrowserSession(folder, configuration);
+  const died = served.exit();
   if (session === undefined) {
-    app.process.stop();
-    return err(`Could not start ${browserDebugType(request.browser)} for ${app.url}.`);
+    served.process.stop();
+    return err(`Could not start ${browserDebugType(request.browser)} for ${served.url}.`);
   }
   if (died !== undefined) {
-    app.process.stop();
+    served.process.stop();
     return err(startupFailure({ kind: 'exited', outcome: died }, request.projectFile));
   }
   const viaBrowser = session.ended.then(async () => {
     info(
+      app,
       `Blazor WebAssembly browser session for ${fileNameOf(request.projectFile)} ended; ` +
         'stopping dotnet run',
     );
-    app.process.stop();
-    await app.finished;
+    served.process.stop();
+    await served.finished;
   });
   // The launch's whole lifetime: the browser session ends (which stops the app),
   // or the app dies on its own. Both paths have reaped the process by the time it
   // settles, so a caller that awaits `ended` may rely on the port being free.
-  const ended = Promise.race([viaBrowser, app.finished]);
+  const ended = Promise.race([viaBrowser, served.finished]);
   const launch: RunningLaunch = {
     projectFile: request.projectFile,
-    url: app.url,
+    url: served.url,
     configuration,
     ended,
     stop: () => {
-      app.process.stop();
+      served.process.stop();
     },
   };
-  const live = registry();
-  live.processes.set(request.projectFile, app.process);
+  const live = app.blazorLaunches.peek();
+  live.processes.set(request.projectFile, served.process);
   live.running.set(request.projectFile, launch);
   return ok(launch);
 }
@@ -426,20 +412,22 @@ async function handOff(
  * started — is terminated.
  */
 export async function launchBlazorWasm(
+  app: App,
   folder: vscode.WorkspaceFolder | undefined,
   config: vscode.DebugConfiguration,
 ): Promise<Result<RunningLaunch>> {
-  const request = await requestOf(folder, config);
+  const request = await requestOf(app, folder, config);
   if (!request.ok) return request;
-  const previous = registry().running.get(request.value.projectFile);
+  const previous = app.blazorLaunches.peek().running.get(request.value.projectFile);
   if (previous !== undefined) {
     warn(
+      app,
       `Stopping the Blazor WebAssembly launch already running for ${fileNameOf(request.value.projectFile)}`,
     );
     previous.stop();
     await previous.ended;
   }
-  return await startSession(folder, request.value);
+  return await startSession(app, folder, request.value);
 }
 
 /**
@@ -449,6 +437,8 @@ export async function launchBlazorWasm(
  * [DEBUG-FEATURES-LAUNCH-DYNAMIC].
  */
 export class BlazorWasmDebugProvider implements vscode.DebugConfigurationProvider {
+  constructor(private readonly app: App) {}
+
   /** Nothing to resolve before `${...}` are expanded: this tier is not a debugger. */
   public resolveDebugConfiguration(
     _folder: vscode.WorkspaceFolder | undefined,
@@ -472,7 +462,7 @@ export class BlazorWasmDebugProvider implements vscode.DebugConfigurationProvide
     folder: vscode.WorkspaceFolder | undefined,
     config: vscode.DebugConfiguration,
   ): Promise<vscode.DebugConfiguration | undefined> {
-    const outcome = await launchBlazorWasm(folder, config);
+    const outcome = await launchBlazorWasm(this.app, folder, config);
     if (!outcome.ok) void vscode.window.showErrorMessage(outcome.error);
     return undefined;
   }
@@ -482,6 +472,6 @@ export class BlazorWasmDebugProvider implements vscode.DebugConfigurationProvide
     folder: vscode.WorkspaceFolder | undefined,
   ): Promise<vscode.DebugConfiguration[]> {
     if (folder === undefined) return [];
-    return blazorWasmConfigurations(await host().listProjects(folder.uri.fsPath));
+    return blazorWasmConfigurations(await host(this.app).listProjects(folder.uri.fsPath));
   }
 }

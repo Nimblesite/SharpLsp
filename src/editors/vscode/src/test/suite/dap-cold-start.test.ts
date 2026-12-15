@@ -26,6 +26,8 @@ import {
   type WedgeDriver,
   useStub,
 } from './dap-stub-kit';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 const SOURCE = path.join(os.tmpdir(), 'ColdStart', 'Program.cs');
 
@@ -60,7 +62,8 @@ async function settle(): Promise<void> {
 }
 
 suite('An adapter whose launched runtime misses its startup wait', () => {
-  const start = useStub('sharplsp-coldstart-');
+  const app = testApp();
+  const start = useStub(app, 'sharplsp-coldstart-');
 
   test('the launch is made again by a fresh adapter and the client is answered once', () =>
     withDriver(start, BEHAVIOUR.coldStart, async (driver) => {
@@ -194,13 +197,14 @@ function waitForResponseSeq(
 }
 
 async function withRespawnWire(
+  app: App,
   onDisconnect: string,
   run: (harness: RespawnWireHarness) => Promise<void>,
 ): Promise<void> {
   const frames: DapMessage[] = [];
   const gone: (string | undefined)[] = [];
   const args = ['-e', respawnPeerScript(onDisconnect)];
-  const wire = new AdapterWire(process.execPath, args, {}, makeRespawnHost(frames, gone));
+  const wire = new AdapterWire(app, process.execPath, args, {}, makeRespawnHost(frames, gone));
   const waitForSeq = (seq: number, label: string): Promise<DapMessage[]> =>
     waitForResponseSeq(frames, seq, label);
   try {
@@ -231,10 +235,11 @@ function assertDrainedFrames({ frames, gone }: RespawnWireHarness, readyCount: n
 }
 
 suite('AdapterWire respawn drains in-flight responses', () => {
+  const app = testApp();
   test('late outgoing responses are forwarded while outgoing events and farewell replies stay suppressed', async function () {
     this.timeout(COMMAND_MS * 2);
     let readyCount = 0;
-    await withRespawnWire(FLUSH_ON_DISCONNECT, async (harness) => {
+    await withRespawnWire(app, FLUSH_ON_DISCONNECT, async (harness) => {
       harness.wire.write({
         seq: 3,
         type: 'request',
@@ -252,19 +257,23 @@ suite('AdapterWire respawn drains in-flight responses', () => {
 
   test('corrupt header from an outgoing child detaches its drain listener without breaking the replacement', async function () {
     this.timeout(COMMAND_MS * 2);
-    await withRespawnWire(CORRUPT_ON_DISCONNECT, async ({ wire, frames, gone, waitForSeq }) => {
-      wire.respawn([], DISCONNECT_REQ);
-      wire.write(CONFIG_DONE_REQ);
-      await waitForSeq(
-        4,
-        'replacement adapter to answer queued configurationDone after corrupt outgoing output',
-      );
-      assert.equal(
-        frames.some((f) => f.request_seq === 3),
-        false,
-        'corrupt header must detach stdout drain so later outgoing chunks are dropped',
-      );
-      eq(gone.length, 0, 'corrupt output on a dying child must not kill the replacement');
-    });
+    await withRespawnWire(
+      app,
+      CORRUPT_ON_DISCONNECT,
+      async ({ wire, frames, gone, waitForSeq }) => {
+        wire.respawn([], DISCONNECT_REQ);
+        wire.write(CONFIG_DONE_REQ);
+        await waitForSeq(
+          4,
+          'replacement adapter to answer queued configurationDone after corrupt outgoing output',
+        );
+        assert.equal(
+          frames.some((f) => f.request_seq === 3),
+          false,
+          'corrupt header must detach stdout drain so later outgoing chunks are dropped',
+        );
+        eq(gone.length, 0, 'corrupt output on a dying child must not kill the replacement');
+      },
+    );
   });
 });

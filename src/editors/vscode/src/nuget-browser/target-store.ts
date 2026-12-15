@@ -7,9 +7,9 @@
 import { directoryOf, fileNameOf, hasExtension } from '../paths';
 import * as vscode from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
-import * as state from '../state.js';
 import { fetchTargets } from './lsp.js';
 import { type NuGetTarget } from './types.js';
+import type { App } from '../app.js';
 
 export const LAST_TARGET_KEY = 'sharplsp.nuget.lastTargetId';
 
@@ -20,12 +20,13 @@ export interface LoadTargetsResult {
 }
 
 export async function loadTargetsWithDefaults(
+  app: App,
   lsp: LanguageClient,
   context: vscode.ExtensionContext,
   initialProjectPath: string,
 ): Promise<LoadTargetsResult> {
   const workspaceRoot = computeWorkspaceRoot(initialProjectPath);
-  const result = await fetchTargets(lsp, workspaceRoot, solutionProjects());
+  const result = await fetchTargets(app, lsp, workspaceRoot, solutionProjects(app));
 
   let targets: NuGetTarget[];
   let error: string | undefined;
@@ -59,8 +60,8 @@ export async function persistTargetSelection(
 }
 
 /** The loaded solution's project files, as the Solution Explorer shows them. */
-export function solutionProjects(): string[] {
-  const symbols = state.symbolsState.value;
+export function solutionProjects(app: App): string[] {
+  const symbols = app.symbolsState.value;
   return symbols.kind === 'loaded' ? symbols.response.projects.map((p) => p.path) : [];
 }
 

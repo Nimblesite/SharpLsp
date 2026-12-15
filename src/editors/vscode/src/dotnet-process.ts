@@ -21,8 +21,9 @@ import { fileStemOf, portableFileNameOf } from './paths';
 import type { CancellationToken } from 'vscode';
 import { info } from './log.js';
 import { err, ok, type Result } from './result.js';
-import { dotnetPath } from './state.js';
+
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 /**
  * `dotnet test` restores, builds and then runs. On a cold Windows agent the
@@ -75,13 +76,13 @@ export interface DotnetRun {
  * off-PATH SDK install is exactly what the acquisition step exists to handle —
  * so discovery and test runs use the centralized SDK Signal ([VSCODE-REACTIVITY-STATE]).
  */
-export function configureDotnet(executablePath: string | undefined): void {
-  dotnetPath.value = executablePath === '' ? undefined : executablePath;
+export function configureDotnet(app: App, executablePath: string | undefined): void {
+  app.dotnetPath.value = executablePath === '' ? undefined : executablePath;
 }
 
 /** The executable currently in use, for logging and assertions. */
-export function currentDotnetExecutable(): string {
-  const configured = dotnetPath.peek();
+export function currentDotnetExecutable(app: App): string {
+  const configured = app.dotnetPath.peek();
   return configured === undefined || configured === '' ? 'dotnet' : configured;
 }
 
@@ -121,13 +122,14 @@ export interface DotnetHooks {
  * leaving the testhost GRANDCHILD running the very tests the user just stopped.
  */
 export async function runDotnet(
+  app: App,
   args: readonly string[],
   cwd: string,
   timeoutMs: number = DOTNET_TIMEOUT_MS,
   signal?: AbortSignal,
   hooks?: DotnetHooks,
 ): Promise<DotnetRun> {
-  return await runProcess(currentDotnetExecutable(), args, cwd, timeoutMs, signal, hooks);
+  return await runProcess(app, currentDotnetExecutable(app), args, cwd, timeoutMs, signal, hooks);
 }
 
 /**
@@ -140,6 +142,7 @@ export async function runDotnet(
  * Never rejects.
  */
 export async function runProcess(
+  app: App,
   program: string,
   args: readonly string[],
   cwd: string,
@@ -152,7 +155,11 @@ export async function runProcess(
   const child = startChild(program, args, spawnOptions(cwd, hooks?.env));
   if (!child.ok) return failedToRun(capture, child.error);
   if (child.value.pid !== undefined) hooks?.onStart?.(child.value.pid);
-  return await supervise(child.value, capture, { timeoutMs, signal, onOutput: hooks?.onOutput });
+  return await supervise(app, child.value, capture, {
+    timeoutMs,
+    signal,
+    onOutput: hooks?.onOutput,
+  });
 }
 
 /**
@@ -188,13 +195,18 @@ interface Watch {
 }
 
 /** Collect a started child's output until it exits, fails, or is stopped. */
-async function supervise(child: ChildProcess, capture: Capture, watch: Watch): Promise<DotnetRun> {
+async function supervise(
+  app: App,
+  child: ChildProcess,
+  capture: Capture,
+  watch: Watch,
+): Promise<DotnetRun> {
   return await new Promise<DotnetRun>((resolve) => {
-    absorbOutput(capture, child, watch.onOutput);
+    absorbOutput(app, capture, child, watch.onOutput);
     const timer = setTimeout(() => {
-      kill(capture, child, `timed out after ${String(watch.timeoutMs)}ms`);
+      kill(app, capture, child, `timed out after ${String(watch.timeoutMs)}ms`);
     }, watch.timeoutMs);
-    const detach = watchAbort(capture, child, watch.signal);
+    const detach = watchAbort(app, capture, child, watch.signal);
     const settle = (run: DotnetRun): void => {
       clearTimeout(timer);
       detach();
@@ -326,6 +338,7 @@ function spawnOptions(cwd: string, extraEnv?: Readonly<Record<string, string>>):
 
 /** Stream both pipes into `capture`, enforcing the output ceiling as they grow. */
 function absorbOutput(
+  app: App,
   capture: Capture,
   child: ChildProcess,
   onOutput?: (chunk: string) => void,
@@ -335,30 +348,31 @@ function absorbOutput(
   child.stdout?.on('data', (chunk: string) => {
     capture.stdout += chunk;
     onOutput?.(chunk);
-    enforceCeiling(capture, child);
+    enforceCeiling(app, capture, child);
   });
   child.stderr?.on('data', (chunk: string) => {
     capture.stderr += chunk;
     onOutput?.(chunk);
-    enforceCeiling(capture, child);
+    enforceCeiling(app, capture, child);
   });
 }
 
 /** A run whose output outgrew the ceiling is killed; its output is truncated. */
-function enforceCeiling(capture: Capture, child: ChildProcess): void {
+function enforceCeiling(app: App, capture: Capture, child: ChildProcess): void {
   if (capture.stdout.length + capture.stderr.length <= DOTNET_MAX_BUFFER) return;
-  kill(capture, child, `output exceeded ${String(DOTNET_MAX_BUFFER)} bytes`);
+  kill(app, capture, child, `output exceeded ${String(DOTNET_MAX_BUFFER)} bytes`);
 }
 
 /** Terminate `child` when `signal` aborts; the returned function unsubscribes. */
 function watchAbort(
+  app: App,
   capture: Capture,
   child: ChildProcess,
   signal: AbortSignal | undefined,
 ): () => void {
   if (signal === undefined) return () => undefined;
   const onAbort = (): void => {
-    kill(capture, child, CANCELLED);
+    kill(app, capture, child, CANCELLED);
   };
   signal.addEventListener('abort', onAbort, { once: true });
   return () => {
@@ -367,36 +381,37 @@ function watchAbort(
 }
 
 /** Terminate the tree once, recording why so the caller can be told. */
-function kill(capture: Capture, child: ChildProcess, reason: string): void {
+function kill(app: App, capture: Capture, child: ChildProcess, reason: string): void {
   if (capture.reason !== undefined) return;
   capture.reason = reason;
   info(
+    app,
     `Terminating ${capture.program} (pid ${String(child.pid ?? -1)}): ${reason}; cmd=${capture.command}`,
   );
-  terminateTree(child);
+  terminateTree(app, child);
 }
 
 /** How long a tree gets to exit on SIGTERM before it is SIGKILLed. */
 const TREE_KILL_GRACE_MS = 3_000;
 
 /** Kill the child AND everything it spawned — the tests live in a grandchild. */
-function terminateTree(child: ChildProcess): void {
+function terminateTree(app: App, child: ChildProcess): void {
   const pid = child.pid;
   // A REAL pid or nothing. `process.kill(-0, …)` signals the CALLER'S OWN
   // process group, which in the extension host is every VS Code process there
   // is; a spawn that failed reports `undefined`, and `-undefined` is `NaN`.
   if (pid === undefined || !Number.isInteger(pid) || pid <= 0) {
-    info(`Refusing to terminate a dotnet invocation with no real pid (${String(pid)})`);
+    info(app, `Refusing to terminate a dotnet invocation with no real pid (${String(pid)})`);
     return;
   }
   if (process.platform === 'win32') {
-    terminateWindowsTree(pid);
+    terminateWindowsTree(app, pid);
     return;
   }
-  report(killGroup(pid, 'SIGTERM'), pid);
+  report(app, killGroup(pid, 'SIGTERM'), pid);
   setTimeout(() => {
     if (child.exitCode === null && child.signalCode === null)
-      report(killGroup(pid, 'SIGKILL'), pid);
+      report(app, killGroup(pid, 'SIGKILL'), pid);
   }, TREE_KILL_GRACE_MS).unref();
 }
 
@@ -411,8 +426,9 @@ function killGroup(pid: number, signal: NodeJS.Signals): Result<void> {
 }
 
 /** Log a failed kill; an already-reaped tree is the ordinary reason. */
-function report(outcome: Result<void>, pid: number): void {
-  if (!outcome.ok) info(`Could not signal dotnet process group ${String(pid)}: ${outcome.error}`);
+function report(app: App, outcome: Result<void>, pid: number): void {
+  if (!outcome.ok)
+    info(app, `Could not signal dotnet process group ${String(pid)}: ${outcome.error}`);
 }
 
 /**
@@ -425,7 +441,7 @@ function report(outcome: Result<void>, pid: number): void {
  * worked. A testhost that survived then went on writing results for a run the
  * user had already stopped, with nothing recorded to say why.
  */
-function terminateWindowsTree(pid: number): void {
+function terminateWindowsTree(app: App, pid: number): void {
   const child = spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true });
   let stderr = '';
   child.stderr.setEncoding('utf8');
@@ -433,11 +449,12 @@ function terminateWindowsTree(pid: number): void {
     stderr += chunk;
   });
   child.on('error', (error: Error) => {
-    info(`taskkill could not run for pid ${String(pid)}: ${error.message}`);
+    info(app, `taskkill could not run for pid ${String(pid)}: ${error.message}`);
   });
   child.on('exit', (code: number | null) => {
     if (code === 0) return;
     info(
+      app,
       `taskkill left tree ${String(pid)} alive (exit ${String(code)}): ${stderr.trim() || 'no detail'}`,
     );
   });

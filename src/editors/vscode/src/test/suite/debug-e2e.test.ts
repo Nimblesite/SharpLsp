@@ -34,6 +34,7 @@ import {
   useHarness,
   userConfig,
 } from './debug-e2e-kit';
+import { testApp } from './app-kit.js';
 
 /** An IISExpress profile the adapter must skip, and one eligible `Project` profile. */
 const IIS_AND_WEB = {
@@ -48,6 +49,7 @@ const IIS_AND_WEB = {
 };
 
 suite('Debug E2E — F5 with no launch.json', () => {
+  const app = testApp();
   const harness = useHarness('sharplsp-debug-noconfig-e2e-');
 
   // Implements [DEBUG-FEATURES-LAUNCH-NOCONFIG] rules 1-5, [DEBUG-FEATURES-LAUNCH-BUILD] rules 1-3.
@@ -65,8 +67,13 @@ suite('Debug E2E — F5 with no launch.json', () => {
     const editor = await focusDocument(project.sourceFile);
     assert.strictEqual(editor.document.languageId, 'csharp', 'the fixture is a C# document');
     const absent = 'B01: a bare {} must not throw — `config.type.length` on an absent field ';
-    await assertResolves(folder, emptyF5Config(), absent + "raises TypeError: reading 'length'");
-    const bare = await resolveConfig(folder, emptyF5Config());
+    await assertResolves(
+      app,
+      folder,
+      emptyF5Config(),
+      absent + "raises TypeError: reading 'length'",
+    );
+    const bare = await resolveConfig(app, folder, emptyF5Config());
     assertSynthesised(bare, 'bare {}');
     assertBuildTaskContributed(bare, 'bare {}');
     assertSamePath(bare.program, built, 'B01: F5 targets the assembly MSBuild actually produced');
@@ -77,8 +84,8 @@ suite('Debug E2E — F5 with no launch.json', () => {
 
     // 3. The same object after JSON transport: keys present, values undefined. B02
     const undef = 'B02: an explicitly-undefined type is absent, not dereferenceable';
-    await assertResolves(folder, undefinedF5Config(), undef);
-    const transported = await resolveConfig(folder, undefinedF5Config());
+    await assertResolves(app, folder, undefinedF5Config(), undef);
+    const transported = await resolveConfig(app, folder, undefinedF5Config());
     assertSynthesised(transported, '{type:undefined}');
     assertBuildTaskContributed(transported, '{type:undefined}');
     assertSamePath(transported.program, built, 'B02: same target as the bare shape');
@@ -86,17 +93,17 @@ suite('Debug E2E — F5 with no launch.json', () => {
 
     // 4. The empty-string shape stays accepted — the absence guard must
     //    not NARROW the input set the provider already handles. B03
-    const emptyType = await resolveConfig(folder, bareF5Config());
+    const emptyType = await resolveConfig(app, folder, bareF5Config());
     assertSynthesised(emptyType, "{type:''}");
     assert.deepStrictEqual(emptyType, bare, 'B03: the absence guard must not narrow the input set');
 
     // 5. VS Code changed `type`, so it re-enters the chain with what the
     //    provider just produced. That pass must be a fixed point. B04
-    const second = await resolveConfig(folder, structuredClone(bare));
+    const second = await resolveConfig(app, folder, structuredClone(bare));
     assert.deepStrictEqual(second, bare, 'B04: resolveDebugConfiguration must be idempotent');
     assert.deepStrictEqual(second.args, bare.args, 'B04: args must not be duplicated on re-entry');
     assert.deepStrictEqual(second.env, bare.env, 'B04: env must not be re-merged on re-entry');
-    const third = await resolveConfig(folder, structuredClone(second));
+    const third = await resolveConfig(app, folder, structuredClone(second));
     assert.deepStrictEqual(third, second, 'B04: a third pass is still a fixed point');
     assert.strictEqual(third.name, bare.name, 'B04: the name is not re-suffixed each pass');
 
@@ -119,13 +126,14 @@ suite('Debug E2E — F5 with no launch.json', () => {
     assert.ok(fs.existsSync(built), 'the premise: the project really built');
 
     // 1. No program at all — the resolver must find the project's own output.
-    const detected = await resolveConfig(folder, emptyF5Config());
+    const detected = await resolveConfig(app, folder, emptyF5Config());
     assertSynthesised(detected, 'auto-detected');
     assertSamePath(detected.program, built, 'a missing program resolves to the built assembly');
     assertSamePath(detected.cwd, project.dir, 'and cwd is the project directory');
 
     // 2. An explicit program the user wrote in launch.json is NOT re-resolved.
     const explicit = await resolveExplicitProgram(
+      app,
       folder,
       project,
       'an explicit program survives byte-for-byte',
@@ -138,7 +146,7 @@ suite('Debug E2E — F5 with no launch.json', () => {
     assert.strictEqual(explicit.name, 'Mine', 'a user-named configuration keeps its name');
 
     // 3. Resolving twice is idempotent — VS Code re-enters this chain.
-    const again = await resolveConfig(folder, { ...explicit });
+    const again = await resolveConfig(app, folder, { ...explicit });
     assert.strictEqual(
       again.program,
       explicit.program,
@@ -150,7 +158,7 @@ suite('Debug E2E — F5 with no launch.json', () => {
     //    the only place that can see the final expanded path.
     const absent = path.join(project.dir, 'bin', 'Debug', TFM, 'NeverBuilt.dll');
     assert.ok(!fs.existsSync(absent), 'the premise: that path is absent');
-    const kept = await resolveConfig(folder, {
+    const kept = await resolveConfig(app, folder, {
       type: DEBUG_TYPE_ID,
       request: 'launch',
       name: 'Absent',
@@ -177,6 +185,7 @@ suite('Debug E2E — F5 with no launch.json', () => {
     // 1. The user's own program, plus the project's profile. Both must survive.
     const chosen = handPickedProgram(project);
     const resolved = await resolveExplicitProgram(
+      app,
       folder,
       project,
       'the explicit program is still never rewritten',
@@ -189,6 +198,7 @@ suite('Debug E2E — F5 with no launch.json', () => {
 
     // 2. What the configuration states itself still wins over the profile.
     const preset = await resolveConfig(
+      app,
       folder,
       userConfig('Mine', 'launch', { program: chosen, env: { WHICH: 'explicit' }, args: ['kept'] }),
     );
@@ -199,7 +209,7 @@ suite('Debug E2E — F5 with no launch.json', () => {
     );
 
     // 3. An attach that names a program is still not a launch. Rule 2.
-    const attach = await resolveConfig(folder, userConfig('A', 'attach', { program: chosen }));
+    const attach = await resolveConfig(app, folder, userConfig('A', 'attach', { program: chosen }));
     assertNoProfileValues(attach, 'an attach configuration that states a program');
 
     assert.deepStrictEqual(stubs.log.errorMessages, [], 'this path raises no error dialog');
@@ -212,14 +222,14 @@ suite('Debug E2E — F5 with no launch.json', () => {
     const { project, folder, stubs, recorder } = newConsole(harness(), 'Profiles');
 
     // 1. No profile file at all. B10
-    const clean = await resolveConfig(folder, emptyF5Config());
+    const clean = await resolveConfig(app, folder, emptyF5Config());
     assertSynthesised(clean, 'no launchSettings.json');
     assertNoProfileValues(clean, 'no launchSettings.json');
 
     // 2. The user saves a half-typed document. Parsing must be TOTAL. B10
     writeRawLaunchSettings(project.dir, '{ "profiles": ');
-    await assertResolves(folder, emptyF5Config(), 'B10: F5 survives a truncated profile file');
-    const truncated = await resolveConfig(folder, emptyF5Config());
+    await assertResolves(app, folder, emptyF5Config(), 'B10: F5 survives a truncated profile file');
+    const truncated = await resolveConfig(app, folder, emptyF5Config());
     assertSynthesised(truncated, 'truncated launchSettings');
     assertNoProfileValues(truncated, 'B10: a document that did not parse');
     assertSamePath(truncated.program, String(clean.program), 'B10: same target as with no file');
@@ -233,11 +243,12 @@ suite('Debug E2E — F5 with no launch.json', () => {
     ]) {
       writeRawLaunchSettings(project.dir, body);
       await assertResolves(
+        app,
         folder,
         emptyF5Config(),
         `B10: '${body}' must yield no profiles, not a throw`,
       );
-      const unsound = await resolveConfig(folder, emptyF5Config());
+      const unsound = await resolveConfig(app, folder, emptyF5Config());
       assertSynthesised(unsound, body);
       assertNoProfileValues(unsound, `B10: ${body}`);
     }
@@ -245,7 +256,7 @@ suite('Debug E2E — F5 with no launch.json', () => {
     // 4. The user repairs the document. One `Project` profile is eligible; the
     //    IISExpress one is not. [DEBUG-FEATURES-LAUNCH-PROFILES] mapping table.
     writeLaunchSettings(project.dir, IIS_AND_WEB);
-    const launch = await resolveConfig(folder, userConfig('L', 'launch'));
+    const launch = await resolveConfig(app, folder, userConfig('L', 'launch'));
     assertProfileApplied(launch, {
       env: 'the Project profile beats the IISExpress one',
       args: 'commandLineArgs become argv',
@@ -254,12 +265,13 @@ suite('Debug E2E — F5 with no launch.json', () => {
     assertSamePath(launch.program, String(clean.program), 'a profile does not move the target');
 
     // 5. Profiles apply only to launch requests. Rule 2.
-    const attach = await resolveConfig(folder, userConfig('A', 'attach'));
+    const attach = await resolveConfig(app, folder, userConfig('A', 'attach'));
     assertNoProfileValues(attach, 'an attach configuration');
     assert.strictEqual(attach.request, 'attach', 'and stays an attach request');
 
     // 6. A launch.json that already states env/args wins per the mapping table.
     const preset = await resolveConfig(
+      app,
       folder,
       userConfig('L', 'launch', { env: { WHICH: 'explicit' }, args: ['kept'] }),
     );
@@ -287,14 +299,19 @@ suite('Debug E2E — F5 with no launch.json', () => {
       ({ noDebug: true }) as unknown as vscode.DebugConfiguration;
 
     // 1. Ctrl/Cmd+F5: VS Code stamps noDebug BEFORE the provider chain runs. B17
-    await assertResolves(folder, runShape(), 'B17: `{ noDebug: true }` is the Ctrl/Cmd+F5 shape');
-    const run = await resolveConfig(folder, runShape());
+    await assertResolves(
+      app,
+      folder,
+      runShape(),
+      'B17: `{ noDebug: true }` is the Ctrl/Cmd+F5 shape',
+    );
+    const run = await resolveConfig(app, folder, runShape());
     assertSynthesised(run, 'Ctrl/Cmd+F5');
     assert.strictEqual(run.noDebug, true, 'B17: the flag must survive resolution');
     assertSamePath(run.cwd, project.dir, 'B17: run uses the project directory');
 
     // 2. Plain F5 on the same folder: one field apart, same target. Rule 1.
-    const debugged = await resolveConfig(folder, emptyF5Config());
+    const debugged = await resolveConfig(app, folder, emptyF5Config());
     assert.strictEqual(debugged.noDebug, undefined, 'B17: the provider must never invent noDebug');
     assertSamePath(debugged.program, String(run.program), 'run and debug resolve one target');
     assertSamePath(debugged.cwd, String(run.cwd), 'and the identical working directory');
@@ -307,10 +324,10 @@ suite('Debug E2E — F5 with no launch.json', () => {
 
     // 3. Re-entry keeps the flag; `noDebug: false` is passed through, never read
     //    as "debug after all". Rule 3.
-    const reRun = await resolveConfig(folder, structuredClone(run));
+    const reRun = await resolveConfig(app, folder, structuredClone(run));
     assert.strictEqual(reRun.noDebug, true, 'B17: a second resolve pass must not clear noDebug');
     assert.deepStrictEqual(reRun, run, 'B17: and must change nothing else');
-    const cleared = await resolveConfig(folder, { ...structuredClone(run), noDebug: false });
+    const cleared = await resolveConfig(app, folder, { ...structuredClone(run), noDebug: false });
     assert.notStrictEqual(
       cleared.noDebug,
       undefined,
@@ -329,8 +346,8 @@ suite('Debug E2E — F5 with no launch.json', () => {
         App: { commandName: 'Project', environmentVariables: { M: 'run' }, commandLineArgs: '-f' },
       },
     });
-    const runProfile = await resolveConfig(folder, runShape());
-    const debugProfile = await resolveConfig(folder, emptyF5Config());
+    const runProfile = await resolveConfig(app, folder, runShape());
+    const debugProfile = await resolveConfig(app, folder, emptyF5Config());
     assert.strictEqual(runProfile.noDebug, true, 'B17: still set once profiles are involved');
     assert.deepStrictEqual(runProfile.env, { M: 'run' }, 'the profile env reaches the run');
     assert.deepStrictEqual(runProfile.args, ['-f'], 'and so do the profile args');
@@ -345,6 +362,7 @@ suite('Debug E2E — F5 with no launch.json', () => {
 });
 
 suite('Debug E2E — launch targets and dynamic configurations', () => {
+  const app = testApp();
   const harness = useHarness('sharplsp-debug-dynamic-e2e-');
 
   // Implements [DEBUG-FEATURES-LAUNCH-DYNAMIC] rules 3, 4 and 5.
@@ -354,7 +372,7 @@ suite('Debug E2E — launch targets and dynamic configurations', () => {
 
     // 1. The live provider is the reference: whatever framework IT targets is
     //    the one every manifest surface has to teach. Rule 5.
-    const generated = await provideFor(folder);
+    const generated = await provideFor(app, folder);
     assert.strictEqual(generated.length, 1, 'a project with no profiles yields one configuration');
     const resolverProgram = String(generated[0]?.program);
     const wanted = `${path.sep}${TFM}${path.sep}`;
@@ -420,12 +438,12 @@ suite('Debug E2E — launch targets and dynamic configurations', () => {
     const { stubs, recorder } = harness();
 
     // 1. A window with no folder open generates nothing at all.
-    const none = await provider.provideDebugConfigurations(undefined);
+    const none = await provider(app).provideDebugConfigurations(undefined);
     assert.deepStrictEqual(none, [], 'a folderless window generates no configurations');
 
     // 2. One project, no profiles: exactly one default configuration.
     const { project: solo, folder } = newConsole(harness(), 'Solo');
-    const defaults = await provideFor(folder);
+    const defaults = await provideFor(app, folder);
     assert.strictEqual(defaults.length, 1, 'exactly one default configuration');
     assert.strictEqual(defaults[0]?.name, 'Launch .NET Project', 'named for the generated file');
     assert.strictEqual(defaults[0]?.type, DEBUG_TYPE_ID, 'typed as this debugger');
@@ -438,7 +456,7 @@ suite('Debug E2E — launch targets and dynamic configurations', () => {
 
     // 3. The user adds ONE Project profile — measure the filesystem work it costs.
     writeLaunchSettings(solo.dir, { profiles: { one: { commandName: 'Project' } } });
-    const single = await countScans(solo.dir, async () => provideFor(folder));
+    const single = await countScans(solo.dir, async () => provideFor(app, folder));
     assert.deepStrictEqual(
       single.result.map((config) => config.name),
       ['Launch: one'],
@@ -456,7 +474,7 @@ suite('Debug E2E — launch targets and dynamic configurations', () => {
         IIS: { commandName: 'IISExpress' },
       },
     });
-    const many = await countScans(solo.dir, async () => provideFor(folder));
+    const many = await countScans(solo.dir, async () => provideFor(app, folder));
     const configs = many.result;
     assert.strictEqual(configs.length, 3, 'IISExpress is not an eligible launch profile');
     assert.deepStrictEqual(

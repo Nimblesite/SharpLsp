@@ -14,7 +14,16 @@
 import { batchByWidth, MAX_ARG_CHARS } from './test-batching.js';
 
 /** Characters VSTest's filter grammar reserves; each is escaped with a backslash. */
-const FILTER_METACHARACTERS = new Set(['\\', '(', ')', '&', '|', '=', '!', '~']);
+const FILTER_METACHARACTERS: ReadonlySet<string> = new Set([
+  '\\',
+  '(',
+  ')',
+  '&',
+  '|',
+  '=',
+  '!',
+  '~',
+]);
 
 /**
  * Escape a fully-qualified test name for use as a `--filter` value.

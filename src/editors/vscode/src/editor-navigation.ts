@@ -10,7 +10,7 @@ import {
   CMD_GO_TO_RELATED_FILE,
 } from './constants.js';
 import { info } from './log.js';
-import * as state from './state.js';
+import type { App } from './app.js';
 
 /** One file the host relates to the active one. */
 interface RelatedFile {
@@ -34,16 +34,16 @@ async function chooseRelated(files: readonly RelatedFile[]): Promise<RelatedFile
 }
 
 /** `sharplsp.goToRelatedFile`: open a file that belongs with the active one. */
-async function goToRelatedFile(): Promise<void> {
+async function goToRelatedFile(app: App): Promise<void> {
   const editor = vscode.window.activeTextEditor;
-  const client = state.client.value;
+  const client = app.client.value;
   if (editor === undefined || client === undefined) return;
   const textDocument = client.code2ProtocolConverter.asTextDocumentIdentifier(editor.document);
   const { files } = await client.sendRequest<{ readonly files: readonly RelatedFile[] }>(
     'sharplsp/relatedFiles',
     { textDocument },
   );
-  info(`relatedFiles: ${String(files.length)} beside ${textDocument.uri}`);
+  info(app, `relatedFiles: ${String(files.length)} beside ${textDocument.uri}`);
   if (files.length === 0) {
     void vscode.window.showInformationMessage('SharpLsp: this file has no related files.');
     return;
@@ -53,9 +53,9 @@ async function goToRelatedFile(): Promise<void> {
 }
 
 /** Move the caret to the neighbouring member's name; stay put past the ends. */
-async function goToMember(direction: 'next' | 'previous'): Promise<void> {
+async function goToMember(app: App, direction: 'next' | 'previous'): Promise<void> {
   const editor = vscode.window.activeTextEditor;
-  const client = state.client.value;
+  const client = app.client.value;
   if (editor === undefined || client === undefined) return;
   const { position } = await client.sendRequest<AdjacentMember>('sharplsp/adjacentMember', {
     textDocument: client.code2ProtocolConverter.asTextDocumentIdentifier(editor.document),
@@ -74,14 +74,16 @@ async function goToMember(direction: 'next' | 'previous'): Promise<void> {
 }
 
 /** Register the editor navigation commands. */
-export function registerEditorNavigation(context: vscode.ExtensionContext): void {
+export function registerEditorNavigation(app: App, context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand(CMD_GO_TO_RELATED_FILE, goToRelatedFile),
+    vscode.commands.registerCommand(CMD_GO_TO_RELATED_FILE, async () => {
+      await goToRelatedFile(app);
+    }),
     vscode.commands.registerCommand(CMD_GO_TO_NEXT_MEMBER, async () => {
-      await goToMember('next');
+      await goToMember(app, 'next');
     }),
     vscode.commands.registerCommand(CMD_GO_TO_PREVIOUS_MEMBER, async () => {
-      await goToMember('previous');
+      await goToMember(app, 'previous');
     }),
   );
 }

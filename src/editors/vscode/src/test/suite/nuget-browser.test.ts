@@ -80,6 +80,7 @@ async function switchToTab(
 }
 
 suite('NuGet Browser', () => {
+  const app = testApp();
   const tmpDir = useLspTestSuite('nuget-');
 
   // ── Command Registration ────────────────────────────────────
@@ -237,7 +238,13 @@ suite('NuGet Browser', () => {
   ): { panel: NuGetBrowserPanel; feed: StubbedFeed; getClient: () => LanguageClient | undefined } {
     const feed = stubSearchFeed(getLspClientGetter());
     assert.ok(feed.getClient(), 'LSP client must be running for this test');
-    const panel = NuGetBrowserPanel.open(fakeContextWithStore(), projectPath, name, feed.getClient);
+    const panel = NuGetBrowserPanel.open(
+      app,
+      fakeContextWithStore(),
+      projectPath,
+      name,
+      feed.getClient,
+    );
     return { panel, feed, getClient: feed.getClient };
   }
 
@@ -258,7 +265,7 @@ suite('NuGet Browser', () => {
     // Ensure we have a real LSP client before proceeding.
     assert.ok(getClient(), 'LSP client must be running for this test');
 
-    const panel = NuGetBrowserPanel.open(context, projectPath, 'NuGetTest', getClient);
+    const panel = NuGetBrowserPanel.open(app, context, projectPath, 'NuGetTest', getClient);
 
     try {
       assert.strictEqual(
@@ -863,6 +870,7 @@ import type {
   NuGetVersionsResponse,
   RestoreProgressParams,
 } from '../../nuget-browser/types.js';
+import { testApp } from './app-kit.js';
 
 // ── Fixtures ────────────────────────────────────────────────────
 
@@ -1279,6 +1287,7 @@ suite('NuGet Browser — pure html', () => {
 });
 
 suite('NuGet Browser — pure mutate/types/target-store', () => {
+  const app = testApp();
   test('applyOptimisticInstall + revert (new package then revert deletes)', () => {
     const installed = new Map<string, string>();
     const results = [searchResult({ id: 'Pkg', isInstalled: false })];
@@ -1350,7 +1359,7 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
       search: { packages: [searchResult({ id: 'X', description: 'Enriched!' })], totalHits: 1 },
     });
     const pkg = barePackage();
-    await enrichPackageMetadata(handle.client, projectTarget(), pkg);
+    await enrichPackageMetadata(app, handle.client, projectTarget(), pkg);
     assert.strictEqual(pkg.description, 'Enriched!', 'description merged in place');
     assert.strictEqual(
       mustHave(handle.calls[0], 'handle.calls[0]').method,
@@ -1361,12 +1370,12 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
   test('enrichPackageMetadata leaves package unchanged on search failure or no match', async () => {
     const failing = makeFakeClient({ search: new Error('search down') });
     const pkg = barePackage();
-    await enrichPackageMetadata(failing.client, projectTarget(), pkg);
+    await enrichPackageMetadata(app, failing.client, projectTarget(), pkg);
     assert.strictEqual(pkg.description, '', 'no mutation when search fails');
     const noMatch = makeFakeClient({
       search: { packages: [searchResult({ id: 'Other' })], totalHits: 1 },
     });
-    await enrichPackageMetadata(noMatch.client, projectTarget(), pkg);
+    await enrichPackageMetadata(app, noMatch.client, projectTarget(), pkg);
     assert.strictEqual(pkg.description, '', 'no mutation when id does not match');
   });
 
@@ -1379,7 +1388,7 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
         return { packages: [searchResult({ id: 'C' })], totalHits: 1 };
       },
     });
-    const map = await fetchInstalledMetadata(handle.client, projectTarget(), ['A', 'B', 'C']);
+    const map = await fetchInstalledMetadata(app, handle.client, projectTarget(), ['A', 'B', 'C']);
     assert.strictEqual(map.size, 2, 'only resolved ids are mapped');
     assert.ok(map.has('A') && map.has('C') && !map.has('B'));
   });
@@ -1402,7 +1411,7 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
   test('loadTargetsWithDefaults synthesizes fallback when LSP fails', async () => {
     const handle = makeFakeClient({ targets: new Error('targets boom') });
     const ctx = fakeContextWithStore();
-    const result = await loadTargetsWithDefaults(handle.client, ctx, '/v/Only.csproj');
+    const result = await loadTargetsWithDefaults(app, handle.client, ctx, '/v/Only.csproj');
     assert.strictEqual(result.error, 'targets boom');
     assert.strictEqual(result.targets.length, 1, 'fallback target synthesized');
     assert.strictEqual(mustHave(result.targets[0], 'result.targets[0]').path, '/v/Only.csproj');
@@ -1420,7 +1429,7 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
     const ctx = fakeContextWithStore();
     await persistTargetSelection(ctx, 'remote');
     assert.strictEqual(ctx.workspaceState.get(LAST_TARGET_KEY), 'remote', 'selection persisted');
-    const result = await loadTargetsWithDefaults(handle.client, ctx, '/v/Initial.csproj');
+    const result = await loadTargetsWithDefaults(app, handle.client, ctx, '/v/Initial.csproj');
     assert.strictEqual(result.error, undefined);
     assert.strictEqual(result.targets.length, 2, 'fallback prepended to remote target');
     assert.strictEqual(
@@ -1436,6 +1445,7 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
       targets: { targets: [], defaultTargetId: null, cpmEnabled: false },
     });
     const result = await loadTargetsWithDefaults(
+      app,
       handle.client,
       fakeContextWithStore(),
       '/v/Empty.csproj',
@@ -1446,6 +1456,7 @@ suite('NuGet Browser — pure mutate/types/target-store', () => {
 });
 
 suite('NuGet Browser — lsp wrappers (success + failure)', () => {
+  const app = testApp();
   test('fetchTargets / fetchInstalled / searchPackages / fetchVersions resolve ok', async () => {
     const handle = makeFakeClient({
       targets: { targets: [projectTarget()], defaultTargetId: 'proj-1', cpmEnabled: false },
@@ -1453,14 +1464,14 @@ suite('NuGet Browser — lsp wrappers (success + failure)', () => {
       search: { packages: [searchResult()], totalHits: 1 },
       versions: { versions: ['1.0.0', '2.0.0'] },
     });
-    const t = await fetchTargets(handle.client, '/ws');
+    const t = await fetchTargets(app, handle.client, '/ws');
     assert.ok(t.ok && mustHave(t.value.targets[0], 't.value.targets[0]').id === 'proj-1');
-    const inst = await fetchInstalled(handle.client, projectTarget());
+    const inst = await fetchInstalled(app, handle.client, projectTarget());
     assert.ok(
       inst.ok &&
         mustHave(inst.value.packages[0], 'inst.value.packages[0]').resolvedVersion === '1.0.1',
     );
-    const s = await searchPackages(handle.client, projectTarget(), 'json');
+    const s = await searchPackages(app, handle.client, projectTarget(), 'json');
     assert.ok(s.ok && s.value.packages.length === 1);
     const v = await fetchVersions(handle.client, 'Pkg');
     assert.ok(v.ok && v.value.versions.length === 2);
@@ -1474,9 +1485,9 @@ suite('NuGet Browser — lsp wrappers (success + failure)', () => {
       install: { success: true, message: 'installed' },
       uninstall: { success: true, message: 'removed' },
     });
-    const i = await installPackage(handle.client, projectTarget(), 'Pkg', '1.0.0');
+    const i = await installPackage(app, handle.client, projectTarget(), 'Pkg', '1.0.0');
     assert.ok(i.ok && i.value.success);
-    const u = await uninstallPackage(handle.client, projectTarget(), 'Pkg');
+    const u = await uninstallPackage(app, handle.client, projectTarget(), 'Pkg');
     assert.ok(u.ok && u.value.success);
     assert.ok(handle.calls.some((c) => c.method === 'sharplsp/nuget/install'));
     assert.ok(handle.calls.some((c) => c.method === 'sharplsp/nuget/uninstall'));
@@ -1491,22 +1502,23 @@ suite('NuGet Browser — lsp wrappers (success + failure)', () => {
       install: new Error('inst-err'),
       uninstall: new Error('uninst-err'),
     });
-    const t = await fetchTargets(handle.client, '/ws');
+    const t = await fetchTargets(app, handle.client, '/ws');
     assertFailedWith(t, 't-err');
-    const inst = await fetchInstalled(handle.client, projectTarget());
+    const inst = await fetchInstalled(app, handle.client, projectTarget());
     assertFailedWith(inst, 'i-err');
-    const s = await searchPackages(handle.client, projectTarget(), 'q');
+    const s = await searchPackages(app, handle.client, projectTarget(), 'q');
     assertFailedWith(s, 's-err');
     const v = await fetchVersions(handle.client, 'Pkg');
     assertFailedWith(v, 'v-err');
-    const i = await installPackage(handle.client, projectTarget(), 'Pkg', '1');
+    const i = await installPackage(app, handle.client, projectTarget(), 'Pkg', '1');
     assertFailedWith(i, 'inst-err');
-    const u = await uninstallPackage(handle.client, projectTarget(), 'Pkg');
+    const u = await uninstallPackage(app, handle.client, projectTarget(), 'Pkg');
     assertFailedWith(u, 'uninst-err');
   });
 });
 
 suite('NuGet Browser — panel driven by fake LanguageClient', () => {
+  const app = testApp();
   /** Build + open a panel against a fake client with a single build-props target. */
   function openWithRoutes(
     routes: FakeRoutes,
@@ -1526,7 +1538,7 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
       },
       failNotification,
     );
-    const panel = openFreshPanel(buildPropsTarget().path, 'PropsProj', () => handle.client);
+    const panel = openFreshPanel(app, buildPropsTarget().path, 'PropsProj', () => handle.client);
     return { panel, handle };
   }
 
@@ -1649,7 +1661,7 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
       installedPackages = installedSingle('Good.Pkg');
       return { success: true, message: 'ok' };
     });
-    const panel = openFreshPanel(buildPropsTarget().path, 'Y', () => handle.client);
+    const panel = openFreshPanel(app, buildPropsTarget().path, 'Y', () => handle.client);
     try {
       await sendAfterLoad(panel, 'install', { packageId: 'Good.Pkg', version: '1.0.0' });
       assert.ok(
@@ -1918,8 +1930,9 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
       installed: { packages: [] },
       search: { packages: [searchResult()], totalHits: 1 },
     });
-    resetPanelSingleton();
+    resetPanelSingleton(app);
     const panel = NuGetBrowserPanel.open(
+      app,
       ctx,
       buildPropsTarget().path,
       'PropsProj',
@@ -1945,7 +1958,7 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
   });
 
   test('loadTargets shows an error toast when no LSP client is available', async () => {
-    const panel = openFreshPanel(VIRTUAL_PROJECT, 'NoClient', () => undefined);
+    const panel = openFreshPanel(app, VIRTUAL_PROJECT, 'NoClient', () => undefined);
     try {
       await panel.waitForInitialLoad();
       assert.ok(
@@ -1990,7 +2003,7 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
       { targets: { targets: [buildPropsTarget()], defaultTargetId: 'props-1', cpmEnabled: false } },
       true,
     );
-    const panel = openFreshPanel(buildPropsTarget().path, 'SubFail', () => handle.client);
+    const panel = openFreshPanel(app, buildPropsTarget().path, 'SubFail', () => handle.client);
     try {
       await panel.waitForInitialLoad();
       assert.strictEqual(handle.restoreHandlers.length, 0, 'no handler registered after throw');
@@ -2007,9 +2020,10 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
     const handle = makeFakeClient({
       targets: { targets: [buildPropsTarget()], defaultTargetId: 'props-1', cpmEnabled: false },
     });
-    const first = openFreshPanel(buildPropsTarget().path, 'First', () => handle.client);
+    const first = openFreshPanel(app, buildPropsTarget().path, 'First', () => handle.client);
     try {
       const second = NuGetBrowserPanel.open(
+        app,
         fakeContextWithStore(),
         '/v/Other.csproj',
         'Second',
@@ -2029,7 +2043,7 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
 
   test('loadTargets error toast: a failing targets route renders "Failed to load targets"', async () => {
     const handle = makeFakeClient({ targets: new Error('targets endpoint exploded') });
-    const panel = openFreshPanel(VIRTUAL_PROJECT, 'TargetsFail', () => handle.client);
+    const panel = openFreshPanel(app, VIRTUAL_PROJECT, 'TargetsFail', () => handle.client);
     try {
       await panel.waitForInitialLoad();
       const html = panel.getRenderedHtml();
@@ -2054,7 +2068,7 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
       installed: new Error('installed endpoint down'),
       search: { packages: [], totalHits: 0 },
     });
-    const panel = openFreshPanel(VIRTUAL_PROJECT, 'InstalledFail', () => handle.client);
+    const panel = openFreshPanel(app, VIRTUAL_PROJECT, 'InstalledFail', () => handle.client);
     try {
       await panel.waitForInitialLoad();
       const html = panel.getRenderedHtml();
@@ -2090,7 +2104,7 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
       installed = installedNone(); // server confirms removal
       return { success: true, message: 'removed' };
     });
-    const panel = openFreshPanel(buildPropsTarget().path, 'UninstallOk', () => handle.client);
+    const panel = openFreshPanel(app, buildPropsTarget().path, 'UninstallOk', () => handle.client);
     try {
       await sendUninstallAfterLoad(panel, 'Bye.Pkg', 'precondition: package is installed');
       assert.ok(

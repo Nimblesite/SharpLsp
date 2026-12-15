@@ -7,20 +7,18 @@
 // tell them apart. Each DapRouter therefore offsets every handle it forwards
 // into its own private range, and maps requests back on the way in.
 import { isRecord, recordList, type DapMessage } from './dap-emulate';
+import type { App } from './app.js';
 
 /** How far apart consecutive sessions' handle ranges sit. */
 const RANGE = 1_000_000;
-
-/** The next session's range base. Module-global: every router is distinct. */
-let nextBase = 0;
 
 /** One session's handle translator. */
 export class HandleNamespace {
   private readonly base: number;
 
-  constructor() {
-    nextBase += 1;
-    this.base = nextBase * RANGE;
+  constructor(app: App) {
+    app.dapSessions.value = app.dapSessions.peek() + 1;
+    this.base = app.dapSessions.peek() * RANGE;
   }
 
   /** Adapter handle -> session-scoped handle. Zero means "no handle" in DAP

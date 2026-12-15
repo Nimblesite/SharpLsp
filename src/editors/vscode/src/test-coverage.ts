@@ -13,6 +13,7 @@ import { info } from './log.js';
 import { coverageDetailsFor, setCoverageDetails } from './test-state.js';
 import { getErrorMessage } from './utils.js';
 import { TypedXmlParser } from './xml-parse.js';
+import type { App } from './app.js';
 
 interface CoberturaLine {
   readonly '@_number': string;
@@ -43,12 +44,14 @@ interface CoberturaReport {
   };
 }
 
-const coberturaParser = new TypedXmlParser<CoberturaReport>({
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  isArray: (tagName) =>
-    tagName === 'package' || tagName === 'class' || tagName === 'line' || tagName === 'source',
-});
+function coberturaParser(): TypedXmlParser<CoberturaReport> {
+  return new TypedXmlParser<CoberturaReport>({
+    ignoreAttributes: false,
+    attributeNamePrefix: '@_',
+    isArray: (tagName) =>
+      tagName === 'package' || tagName === 'class' || tagName === 'line' || tagName === 'source',
+  });
+}
 
 /** Cobertura reports end with this, whichever collector wrote them. */
 const COBERTURA_SUFFIX = '.cobertura.xml';
@@ -95,8 +98,8 @@ export function findCoberturaFile(resultsDir: string): string | undefined {
  * which VS Code surfaces as "An error occurred attempting to run tests" over a
  * run that actually completed. No report is no coverage, reported as such.
  */
-export function parseCoberturaXml(filePath: string): vscode.FileCoverage[] {
-  const doc = readReport(filePath);
+export function parseCoberturaXml(app: App, filePath: string): vscode.FileCoverage[] {
+  const doc = readReport(app, filePath);
   if (doc === undefined) return [];
   const sources = sourceRoots(doc);
   const packages = doc.coverage?.packages?.package;
@@ -111,7 +114,7 @@ export function parseCoberturaXml(filePath: string): vscode.FileCoverage[] {
     const classList = Array.isArray(classes) ? classes : [classes];
 
     for (const cls of classList) {
-      const fc = fileCoverageForClass(cls, sources);
+      const fc = fileCoverageForClass(app, cls, sources);
       if (fc !== undefined) result.push(fc);
     }
   }
@@ -154,18 +157,19 @@ function resolveDocumentPath(filename: string, sources: readonly string[]): stri
  * Both halves can fail on a report a cancelled run left half-written: the file
  * may not be there at all, and what IS there may be truncated mid-element.
  */
-function readReport(filePath: string): CoberturaReport | undefined {
+function readReport(app: App, filePath: string): CoberturaReport | undefined {
   try {
     const xml = fs.readFileSync(filePath, 'utf-8');
-    return coberturaParser.parse(xml);
+    return coberturaParser().parse(xml);
   } catch (error: unknown) {
-    info(`No usable coverage report at ${filePath}: ${getErrorMessage(error)}`);
+    info(app, `No usable coverage report at ${filePath}: ${getErrorMessage(error)}`);
     return undefined;
   }
 }
 
 /** Build a FileCoverage (and stash its per-line details) for one cobertura class. */
 function fileCoverageForClass(
+  app: App,
   cls: CoberturaClass,
   sources: readonly string[],
 ): vscode.FileCoverage | undefined {
@@ -190,15 +194,16 @@ function fileCoverageForClass(
 
   const uri = vscode.Uri.file(resolveDocumentPath(filename, sources));
   const fc = new vscode.FileCoverage(uri, new vscode.TestCoverageCount(covered, lineList.length));
-  setCoverageDetails(uri.toString(), details);
+  setCoverageDetails(app, uri.toString(), details);
   return fc;
 }
 
 /** Per-file statement coverage detail for VS Code's loadDetailedCoverage callback. */
 export function loadDetailedCoverage(
+  app: App,
   fileCoverage: vscode.FileCoverage,
 ): vscode.FileCoverageDetail[] {
-  return coverageDetailsFor(fileCoverage.uri.toString());
+  return coverageDetailsFor(app, fileCoverage.uri.toString());
 }
 
 /**
@@ -216,13 +221,13 @@ export function loadDetailedCoverage(
  * Hits are taken per line as the MAXIMUM across reports, because a line one
  * project never executed is not evidence that another did not.
  */
-export function mergeCoberturaReports(reports: readonly string[]): vscode.FileCoverage[] {
+export function mergeCoberturaReports(app: App, reports: readonly string[]): vscode.FileCoverage[] {
   const hitsByFile = new Map<string, Map<number, number>>();
   for (const report of reports) {
-    for (const file of parseCoberturaXml(report)) {
+    for (const file of parseCoberturaXml(app, report)) {
       const key = file.uri.toString();
       const lines = hitsByFile.get(key) ?? new Map<number, number>();
-      for (const detail of coverageDetailsFor(key)) {
+      for (const detail of coverageDetailsFor(app, key)) {
         const at = detail.location;
         const line = at instanceof vscode.Range ? at.start.line : at.line;
         lines.set(line, Math.max(lines.get(line) ?? 0, Number(detail.executed)));
@@ -230,11 +235,14 @@ export function mergeCoberturaReports(reports: readonly string[]): vscode.FileCo
       hitsByFile.set(key, lines);
     }
   }
-  return [...hitsByFile].map(([uri, lines]) => mergedFileCoverage(vscode.Uri.parse(uri), lines));
+  return [...hitsByFile].map(([uri, lines]) =>
+    mergedFileCoverage(app, vscode.Uri.parse(uri), lines),
+  );
 }
 
 /** Rebuild one file's coverage from the union of its per-line hit counts. */
 function mergedFileCoverage(
+  app: App,
   uri: vscode.Uri,
   lines: ReadonlyMap<number, number>,
 ): vscode.FileCoverage {
@@ -242,6 +250,6 @@ function mergedFileCoverage(
     .sort(([a], [b]) => a - b)
     .map(([line, hits]) => new vscode.StatementCoverage(hits, new vscode.Position(line, 0)));
   const covered = details.filter((detail) => Number(detail.executed) > 0).length;
-  setCoverageDetails(uri.toString(), details);
+  setCoverageDetails(app, uri.toString(), details);
   return new vscode.FileCoverage(uri, new vscode.TestCoverageCount(covered, details.length));
 }

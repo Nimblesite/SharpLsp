@@ -12,7 +12,6 @@ import {
   type SolutionLoadProgress,
 } from './load-progress.js';
 import { fileNameOf, normalizePath, resolvePath } from './paths';
-import * as projectDeps from './project-deps-store.js';
 import { type ProjectSymbolsEntry } from './project-symbols.js';
 import { type SolutionSelection } from './solution.js';
 import {
@@ -27,8 +26,10 @@ import { arrangeNamespaces } from './tree-namespaces.js';
 import { ExplorerNode, iconForKind, NodeType } from './tree-nodes.js';
 import { applySortOrder } from './tree-sort.js';
 import { SYMBOL_CONTEXT_VALUES } from './tree-tooltip.js';
+import type { App } from './app.js';
 
 export function buildTree(
+  app: App,
   solutionPath: string,
   response: WorkspaceSymbolsResponse,
   order: SortOrder,
@@ -38,7 +39,7 @@ export function buildTree(
 ): ExplorerNode[] {
   const node = makeSolutionNode(solutionPath);
   node.children = response.projects.map((project) =>
-    buildProjectNode(project, order, nest, progress, projectSymbolsMap),
+    buildProjectNode(app, project, order, nest, progress, projectSymbolsMap),
   );
   for (const project of node.children) {
     // Wire the project → solution link so TreeView.reveal can walk a complete
@@ -94,6 +95,7 @@ export function buildProgressiveProjectNode(
 }
 
 function buildProjectNode(
+  app: App,
   project: ProjectNode,
   order: SortOrder,
   nest: boolean,
@@ -108,7 +110,7 @@ function buildProjectNode(
   node.projectFilePath = project.path;
   applyProjectLoadState(node, projectLoadStateFor(progress, project.path));
   const entry = resolveProjectSymbolsEntry(project, projectSymbolsMap);
-  populateProjectChildren(node, project.path, entry, order, nest);
+  populateProjectChildren(app, node, project.path, entry, order, nest);
   return node;
 }
 
@@ -118,13 +120,14 @@ function buildProjectNode(
  * `'loaded'` = sorted namespaces/symbols, `'error'` = error row).
  */
 export function populateProjectChildren(
+  app: App,
   node: ExplorerNode,
   projectPath: string,
   entry: ProjectSymbolsEntry | undefined,
   order: SortOrder,
   nest: boolean,
 ): void {
-  const depFolder = buildDependencyFolder(projectPath);
+  const depFolder = buildDependencyFolder(app, projectPath);
   const prefix = depFolder !== undefined ? [depFolder] : [];
   node.children = buildProjectChildList(prefix, entry, nest);
   node.collapsibleState = projectCollapsibleState(entry, node.children.length);
@@ -200,8 +203,8 @@ function projectLoadVisual(loadState: ProjectLoadState | undefined): {
   };
 }
 
-function buildDependencyFolder(projectPath: string): ExplorerNode | undefined {
-  const parsed = projectDeps.projectDependencies.peek().get(resolvePath(projectPath));
+function buildDependencyFolder(app: App, projectPath: string): ExplorerNode | undefined {
+  const parsed = app.projectDependencies.peek().get(resolvePath(projectPath));
   if (parsed === undefined) return undefined;
   const hasPackages = parsed.nugetPackages.length > 0;
   const hasProjects = parsed.projectReferences.length > 0;

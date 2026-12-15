@@ -30,6 +30,7 @@ import {
 } from './dotnet-project-kit';
 import { pollUntilResult, removeDirRecursive } from './test-helpers';
 import { DOTNET_CLI_MS, FAST_MS, FIXTURE_BUILD_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 /** Read every line appended to SharpLsp's file log since `offset` bytes. */
 function logSince(offset: number): string[] {
@@ -84,6 +85,7 @@ function jsonEvents(lines: readonly string[], event: string): Record<string, unk
 }
 
 suite('Test run command/TFM logging, stdin closure, and kill handling (#705)', () => {
+  const app = testApp();
   test('formatCommand bounds long filters and FrameworkIndex.frameworksForIds orders listed and unlisted TFMs', function () {
     this.timeout(FAST_MS);
 
@@ -164,6 +166,7 @@ suite('Test run command/TFM logging, stdin closure, and kill handling (#705)', (
     const mark = logOffset();
     const nodeEnv = { env: { ELECTRON_RUN_AS_NODE: '1' } };
     const timedOut = await runProcess(
+      app,
       process.execPath,
       ['-e', 'setTimeout(() => {}, 30000)', '--', '--framework', 'net48'],
       cwd,
@@ -189,6 +192,7 @@ suite('Test run command/TFM logging, stdin closure, and kill handling (#705)', (
     );
 
     const stdinRun = await runProcess(
+      app,
       process.execPath,
       ['-e', "process.stdin.on('end', () => process.exit(0)); process.stdin.resume();"],
       cwd,
@@ -268,14 +272,14 @@ suite('Test run command/TFM logging, stdin closure, and kill handling (#705)', (
 
       const testId = 'FsLogTests.Checks.logs tfm and cmd';
       const mark = logOffset();
-      const testOutcome = await runTests([testId], root, {
+      const testOutcome = await runTests(app, [testId], root, {
         target: fsProj,
         frameworks: ['net10.0'],
       });
       assert.strictEqual(testOutcome.results.get(testId)?.outcome, 'passed', testOutcome.output);
       assert.strictEqual(testOutcome.killed, false);
 
-      const fwOutcome = await runAssemblies(['net10.0'], [testId], root, { target: fsProj }, [
+      const fwOutcome = await runAssemblies(app, ['net10.0'], [testId], root, { target: fsProj }, [
         fsProj,
       ]);
       assert.strictEqual(fwOutcome.results.get(testId)?.outcome, 'passed', fwOutcome.output);

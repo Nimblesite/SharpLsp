@@ -50,7 +50,7 @@ interface LanguageFacts {
   readonly openFileFilm: string;
 }
 
-const LANGUAGE_FACTS: Record<LanguageKind, LanguageFacts> = {
+const LANGUAGE_FACTS: Readonly<Record<LanguageKind, LanguageFacts>> = {
   FSharp: {
     id: 'fsharp',
     label: 'F#',
@@ -80,7 +80,7 @@ interface ActionFacts {
   readonly instruction: (language: LanguageFacts) => string;
 }
 
-const ACTION_FACTS: Record<ActionKind, ActionFacts> = {
+const ACTION_FACTS: Readonly<Record<ActionKind, ActionFacts>> = {
   OpenFile: {
     title: (l) => `Open ${l.article} ${l.label} file`,
     instruction: (l) => `Open any ${l.label} source file in the editor.`,

@@ -51,6 +51,7 @@ import {
 } from './test-mtp-discovery.js';
 import { usesMtpRunner } from './test-mtp.js';
 import { removeDirRecursive } from './utils.js';
+import type { App } from './app.js';
 
 export { parseFullyQualifiedTestList, withoutAdapterUniqueId } from './test-names.js';
 export { isDiscoveredTestLine, parseTestList } from './test-listing.js';
@@ -229,6 +230,7 @@ export function batchAssemblies(
  * enumeration means for the tree.
  */
 export async function listTests(
+  app: App,
   target: string,
   timeoutMs: number = DOTNET_TIMEOUT_MS,
   noBuild = false,
@@ -239,21 +241,21 @@ export async function listTests(
   // every VSTest command below would fail against it — `--nologo` alone exits
   // with code 5 and lists nothing. Go straight to the runner that can answer.
   if (usesMtpRunner(cwd))
-    return await (noBuild ? listBuiltMtpTests : listMtpTests)(target, cwd, timeoutMs);
+    return await (noBuild ? listBuiltMtpTests : listMtpTests)(app, target, cwd, timeoutMs);
   // [TEST-MTP-DETECT]: a project whose RESTORED package graph holds
   // Microsoft.Testing.Platform is an MTP module to MSBuild too, and the .NET 10
   // SDK's VSTest target refuses it outright — the doomed passes below must not
   // run for it at all (#581). Reading the graph costs one JSON read per
   // project; a target it names no MTP project for falls through untouched.
-  const beforeVstest = await mtpBeforeVstest(target, cwd, {
+  const beforeVstest = await mtpBeforeVstest(app, target, cwd, {
     timeoutMs,
     noBuild,
-    vstest: async (project) => await listVsTestProject(project, timeoutMs, noBuild),
+    vstest: async (project) => await listVsTestProject(app, project, timeoutMs, noBuild),
   });
   if (beforeVstest !== undefined) return beforeVstest;
-  const vstest = await listWithVsTest(target, cwd, timeoutMs, noBuild);
+  const vstest = await listWithVsTest(app, target, cwd, timeoutMs, noBuild);
   if (vstest.byAssembly.length > 0) return vstest;
-  return await withMtpProbe(vstest, target, cwd, timeoutMs, noBuild);
+  return await withMtpProbe(app, vstest, target, cwd, timeoutMs, noBuild);
 }
 
 /** A listing that could not be produced: empty, with the reason as its warning. */
@@ -275,29 +277,32 @@ function missingTarget(target: string): TestListing {
  * restored the target, and a solution with no MTP project must not pay twice.
  */
 async function withMtpProbe(
+  app: App,
   vstest: TestListing,
   target: string,
   cwd: string,
   timeoutMs: number,
   noBuild: boolean,
 ): Promise<TestListing> {
-  const mtp = await (noBuild ? listBuiltMtpTests : probeMtpTests)(target, cwd, timeoutMs);
+  const mtp = await (noBuild ? listBuiltMtpTests : probeMtpTests)(app, target, cwd, timeoutMs);
   const warnings = [...vstest.warnings, ...mtp.warnings];
   return mtp.names.length === 0 ? { ...vstest, warnings } : { ...mtp, warnings };
 }
 
 /** One VSTest project's listing, each id owned by that project. [TEST-BUILD-GRAPH] */
 async function listVsTestProject(
+  app: App,
   project: string,
   timeoutMs: number,
   noBuild: boolean,
 ): Promise<TestListing> {
-  const listing = await listWithVsTest(project, directoryOf(project), timeoutMs, noBuild);
+  const listing = await listWithVsTest(app, project, directoryOf(project), timeoutMs, noBuild);
   return { ...listing, projects: new Map(listing.names.map((name) => [name, project])) };
 }
 
 /** The two VSTest passes: build and announce, then ask for the real names. */
 async function listWithVsTest(
+  app: App,
   target: string,
   cwd: string,
   timeoutMs: number,
@@ -307,7 +312,7 @@ async function listWithVsTest(
   const args = [
     'test',
     ...positional,
-    ...(await testConfigurationArgs(target)),
+    ...(await testConfigurationArgs(app, target)),
     ...(noBuild ? ['--no-build', '--no-restore'] : []),
     '--list-tests',
     '--nologo',
@@ -315,7 +320,7 @@ async function listWithVsTest(
     'quiet',
     VSTEST_LISTING_OUTPUT,
   ];
-  return await listingFrom(await runDotnet(args, cwd, timeoutMs), cwd, timeoutMs);
+  return await listingFrom(app, await runDotnet(app, args, cwd, timeoutMs), cwd, timeoutMs);
 }
 
 /**
@@ -323,10 +328,15 @@ async function listWithVsTest(
  * keeps them ([TEST-DISCOVERY-FQN]) and says why the rest are missing: a
  * sibling's build error must never make its tests vanish without a word.
  */
-async function listingFrom(run: DotnetRun, cwd: string, timeoutMs: number): Promise<TestListing> {
+async function listingFrom(
+  app: App,
+  run: DotnetRun,
+  cwd: string,
+  timeoutMs: number,
+): Promise<TestListing> {
   const output = usableStdout(run);
   if (output === undefined) return failedListing(listFailure(run));
-  const listing = await namesFrom(output, cwd, timeoutMs);
+  const listing = await namesFrom(app, output, cwd, timeoutMs);
   if (!run.failed) return listing;
   return { ...listing, partial: true, warnings: [partialFailure(run), ...listing.warnings] };
 }
@@ -379,7 +389,12 @@ function listFailure(run: DotnetRun): string {
 }
 
 /** Prefer VSTest's fully-qualified names; fall back to the display listing. */
-async function namesFrom(output: string, cwd: string, timeoutMs: number): Promise<TestListing> {
+async function namesFrom(
+  app: App,
+  output: string,
+  cwd: string,
+  timeoutMs: number,
+): Promise<TestListing> {
   const announced = parseAnnouncedAssemblies(output);
   const assemblies = parseTestAssemblies(output);
   const missing = announced.filter((one) => resolveAnnouncedAssembly(one) === undefined);
@@ -394,7 +409,7 @@ async function namesFrom(output: string, cwd: string, timeoutMs: number): Promis
     const byAssembly: TestAssemblyListing[] = [];
     const all: string[] = [];
     for (const assembly of assemblies) {
-      const one = await listFqnBatch([assembly], cwd, timeoutMs);
+      const one = await listFqnBatch(app, [assembly], cwd, timeoutMs);
       warnings.push(...one.warnings);
       all.push(...one.names);
       byAssembly.push(assemblyListing(assembly, one.names, frameworks.get(assembly)));
@@ -439,6 +454,7 @@ async function namesFrom(output: string, cwd: string, timeoutMs: number): Promis
  */
 /** One `dotnet vstest --ListFullyQualifiedTests` invocation. */
 export async function listFqnBatch(
+  app: App,
   assemblies: readonly string[],
   cwd: string,
   timeoutMs: number,
@@ -454,7 +470,7 @@ export async function listFqnBatch(
     '--ListFullyQualifiedTests',
     `--ListTestsTargetPath:${listPath}`,
   ];
-  const run = await runDotnet(args, cwd, timeoutMs);
+  const run = await runDotnet(app, args, cwd, timeoutMs);
   const names = readAndRemove(listPath, dir);
   return { names, warnings: fqnWarnings(run, names.length, assemblies.length) };
 }

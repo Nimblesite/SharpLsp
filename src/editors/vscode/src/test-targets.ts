@@ -7,9 +7,9 @@
 
 import { directoryOf } from './paths';
 import * as vscode from 'vscode';
-import * as state from './state';
 
 import { holdsBuildableFile } from './test-mtp-modules';
+import type { App } from './app.js';
 
 export { dirOf } from './test-mtp-modules';
 
@@ -20,10 +20,10 @@ export { dirOf } from './test-mtp-modules';
  * MSB1003, so it is no target — enumerating it only paints a false
  * "Test discovery failed" row. [TEST-DISCOVERY-TARGETS]
  */
-export function discoveryTargets(): string[] {
-  return state.solutionPath.value === undefined
-    ? buildWatchTargets().filter(holdsBuildableFile)
-    : buildWatchTargets();
+export function discoveryTargets(app: App): string[] {
+  return app.solutionPath.value === undefined
+    ? buildWatchTargets(app).filter(holdsBuildableFile)
+    : buildWatchTargets(app);
 }
 
 /**
@@ -31,8 +31,8 @@ export function discoveryTargets(): string[] {
  * folder with no project yet still counts, since one may be created and built
  * there before any watcher reports it. [TEST-REACTIVITY-BUILD]
  */
-export function buildWatchTargets(): string[] {
-  const solution = state.solutionPath.value;
+export function buildWatchTargets(app: App): string[] {
+  const solution = app.solutionPath.value;
   return solution === undefined
     ? (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath)
     : [solution];
@@ -45,13 +45,13 @@ export function buildWatchTargets(): string[] {
  * and a directory holding more than one project or solution file makes it error
  * out instead of running anything.
  */
-export function runTarget(): string | undefined {
-  return state.solutionPath.value;
+export function runTarget(app: App): string | undefined {
+  return app.solutionPath.value;
 }
 
 /** Working directory for `dotnet test` runs: the loaded solution's folder. */
-export function runCwd(): string | undefined {
-  const solution = state.solutionPath.value;
+export function runCwd(app: App): string | undefined {
+  const solution = app.solutionPath.value;
   if (solution !== undefined) {
     return directoryOf(solution);
   }

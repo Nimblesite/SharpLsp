@@ -31,6 +31,7 @@ import { TestHostWatcher } from './test-host-announce';
 import { filterBatches } from './test-filter';
 import { runTarget } from './test-targets';
 import { isRecord } from './utils';
+import type { App } from './app.js';
 
 /**
  * The child environment of a test DEBUG run.
@@ -111,7 +112,10 @@ class DebugRunTerminal implements vscode.Pseudoterminal {
   private opened = false;
   private ended = false;
 
-  constructor(private readonly onUserClose: () => void) {}
+  constructor(
+    private readonly app: App,
+    private readonly onUserClose: () => void,
+  ) {}
 
   public open(): void {
     this.opened = true;
@@ -132,7 +136,7 @@ class DebugRunTerminal implements vscode.Pseudoterminal {
     // and with it the host being debugged. Said out loud, because the symptom
     // otherwise is a debug session that dies seconds after it attached with
     // nothing anywhere explaining why.
-    info('Test debug: the run terminal was closed; aborting the run');
+    info(this.app, 'Test debug: the run terminal was closed; aborting the run');
     this.onUserClose();
   }
 
@@ -162,6 +166,7 @@ class DebugRunTerminal implements vscode.Pseudoterminal {
  * its outcomes land on `run` when they do.
  */
 export async function debugSelectedTests(
+  app: App,
   host: TestDebugHost,
   run: vscode.TestRun,
   tests: readonly vscode.TestItem[],
@@ -169,7 +174,7 @@ export async function debugSelectedTests(
   cwd: string,
   filterIds: readonly string[] = tests.map((test) => test.id),
 ): Promise<void> {
-  await new DebugRunFlow(host, run, tests, cwd, filterIds).start(token);
+  await new DebugRunFlow(app, host, run, tests, cwd, filterIds).start(token);
 }
 
 /** One Debug-profile gesture: the run, its terminal, and its attaches. */
@@ -197,9 +202,7 @@ class DebugRunFlow {
   private readonly stopObserver = vscode.debug.registerDebugAdapterTrackerFactory(DEBUG_TYPE, {
     createDebugAdapterTracker: (session) => this.trackStop(session),
   });
-  private readonly terminal = new DebugRunTerminal(() => {
-    this.stop.abort();
-  });
+  private readonly terminal: DebugRunTerminal;
   private onFirstAttach: () => void = () => undefined;
   private readonly attached = new Promise<void>((resolve) => {
     this.onFirstAttach = resolve;
@@ -219,18 +222,23 @@ class DebugRunFlow {
         await this.handleHost(pid);
       })
       .catch((cause: unknown): void => {
-        error(`Test debug: handling a waiting host failed: ${String(cause)}`);
+        error(this.app, `Test debug: handling a waiting host failed: ${String(cause)}`);
         this.stop.abort();
       });
   }
 
   constructor(
+    private readonly app: App,
     private readonly host: TestDebugHost,
     private readonly run: vscode.TestRun,
     private readonly tests: readonly vscode.TestItem[],
     private readonly cwd: string,
     private readonly filterIds: readonly string[],
-  ) {}
+  ) {
+    this.terminal = new DebugRunTerminal(app, () => {
+      this.stop.abort();
+    });
+  }
 
   /** Race "a session exists" against "the run died before any host waited". */
   public async start(token: vscode.CancellationToken): Promise<void> {
@@ -259,10 +267,13 @@ class DebugRunFlow {
     try {
       const outcome = await this.invoke();
       const failure = outcome.failure === undefined ? '' : '; failure reported';
-      info(`Test debug: the run ended with ${String(outcome.results.size)} result(s)${failure}`);
+      info(
+        this.app,
+        `Test debug: the run ended with ${String(outcome.results.size)} result(s)${failure}`,
+      );
       this.host.finish(this.run, this.tests, outcome);
     } catch (cause) {
-      error(`Test debug run failed to settle: ${String(cause)}`);
+      error(this.app, `Test debug run failed to settle: ${String(cause)}`);
     } finally {
       this.finished = true;
       this.stopObserver.dispose();
@@ -288,13 +299,14 @@ class DebugRunFlow {
     const oversized = filterBatches(this.filterIds).length > 1;
     if (oversized) {
       warn(
+        this.app,
         `Test debug: selection exceeds one command line; running unfiltered instead of ${String(
           this.filterIds.length,
         )} filtered tests`,
       );
     }
     const ids = oversized ? [] : this.filterIds;
-    const target = runTarget();
+    const target = runTarget(this.app);
     const options: TestRunOptions = {
       signal: this.stop.signal,
       timeoutMs: DEBUG_RUN_CEILING_MS,
@@ -349,7 +361,7 @@ class DebugRunFlow {
    */
   private async attach(pid: number): Promise<void> {
     this.ownedPids.add(pid);
-    info(`Test debug: attaching to waiting test host pid ${String(pid)}`);
+    info(this.app, `Test debug: attaching to waiting test host pid ${String(pid)}`);
     try {
       const config = testHostAttachConfig(pid, this.label());
       // Latched BEFORE the session can start: `onDidStartDebugSession` fires
@@ -358,13 +370,13 @@ class DebugRunFlow {
       const session = this.captureSession(pid);
       const started = await vscode.debug.startDebugging(this.folder(), config);
       if (!started) {
-        warn(`Test debug: the workbench refused the attach to pid ${String(pid)}`);
+        warn(this.app, `Test debug: the workbench refused the attach to pid ${String(pid)}`);
         this.stop.abort();
       } else {
         await this.settleSession(await session, pid);
       }
     } catch (cause) {
-      warn(`Test debug: attach to pid ${String(pid)} threw: ${String(cause)}`);
+      warn(this.app, `Test debug: attach to pid ${String(pid)} threw: ${String(cause)}`);
       this.stop.abort();
     } finally {
       this.onFirstAttach();
@@ -381,6 +393,7 @@ class DebugRunFlow {
       this.releasedPids.add(owner);
       this.sessions.delete(owner);
       info(
+        this.app,
         `Test debug: releasing controller pid ${String(owner)} for test host pid ${String(pid)}`,
       );
       await this.detachController(owner, session);
@@ -394,7 +407,10 @@ class DebugRunFlow {
     try {
       await session.customRequest('disconnect', { [TEST_HOST_RELEASE_FLAG]: true });
     } catch (cause) {
-      warn(`Test debug: releasing controller pid ${String(owner)} failed: ${String(cause)}`);
+      warn(
+        this.app,
+        `Test debug: releasing controller pid ${String(owner)} failed: ${String(cause)}`,
+      );
       this.stop.abort();
       return;
     }
@@ -494,8 +510,8 @@ class DebugRunFlow {
     pid: number,
   ): Promise<void> {
     if (session === undefined) return;
-    await whenDebugSessionArmed(session);
-    info(`Test debug: session for pid ${String(pid)} is armed and running`);
+    await whenDebugSessionArmed(this.app, session);
+    info(this.app, `Test debug: session for pid ${String(pid)} is armed and running`);
   }
 
   /** The workspace folder the debug session is scoped to. */

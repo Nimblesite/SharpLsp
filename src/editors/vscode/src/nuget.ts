@@ -7,6 +7,7 @@ import { fileNameOf } from './paths';
 import { projectTarget, runBoundedUpdate } from './nuget-update';
 import { nugetIncludePrerelease } from './config';
 import type { LanguageClient } from 'vscode-languageclient/node';
+import type { App } from './app.js';
 
 /**
  * NuGet package management: search, add, update packages.
@@ -36,7 +37,10 @@ interface NuGetPackage {
  * Search NuGet.org, let the user pick a package, and add it to the project
  * `target` names — or asks for, only once a package has been chosen.
  */
-async function searchAndAdd(target: string | (() => Promise<string | undefined>)): Promise<void> {
+async function searchAndAdd(
+  app: App,
+  target: string | (() => Promise<string | undefined>),
+): Promise<void> {
   const query = await vscode.window.showInputBox({
     prompt: 'Search NuGet packages',
     placeHolder: 'e.g. Newtonsoft.Json',
@@ -52,7 +56,7 @@ async function searchAndAdd(target: string | (() => Promise<string | undefined>)
     if (pick === undefined || projectFile === undefined) {
       return;
     }
-    await addPackageToProject(projectFile, pick.id, pick.version);
+    await addPackageToProject(app, projectFile, pick.id, pick.version);
     void vscode.window.showInformationMessage(`Added ${pick.id} ${pick.version}`);
   } catch (err) {
     void vscode.window.showErrorMessage(`NuGet search failed: ${getErrorMessage(err)}`);
@@ -78,12 +82,13 @@ async function pickPackage(packages: NuGetPackage[]): Promise<NuGetPackage | und
 }
 
 /** Search NuGet.org for packages and let the user pick one, then the project to add it to. */
-export async function addNuGetPackage(): Promise<void> {
-  await searchAndAdd(pickProjectFile);
+export async function addNuGetPackage(app: App): Promise<void> {
+  await searchAndAdd(app, pickProjectFile);
 }
 
 /** Open the host-backed package workflow for an explicit target. [NUGET-REQUESTS-UPDATE-CONFIRM] */
 export async function updateNuGetPackage(
+  app: App,
   context: vscode.ExtensionContext,
   getClient: () => LanguageClient | undefined,
 ): Promise<NuGetBrowserPanel | undefined> {
@@ -94,12 +99,12 @@ export async function updateNuGetPackage(
     void vscode.window.showErrorMessage('NuGet update failed: LSP client not available');
     return undefined;
   }
-  await runBoundedUpdate(lsp, projectTarget(projectFile));
-  return NuGetBrowserPanel.open(context, projectFile, fileNameOf(projectFile), getClient);
+  await runBoundedUpdate(app, lsp, projectTarget(projectFile));
+  return NuGetBrowserPanel.open(app, context, projectFile, fileNameOf(projectFile), getClient);
 }
 
 /** Restore NuGet packages for all projects. */
-export async function restorePackages(): Promise<void> {
+export async function restorePackages(app: App): Promise<void> {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   if (folder === undefined) {
     void vscode.window.showErrorMessage('No workspace folder open.');
@@ -109,15 +114,15 @@ export async function restorePackages(): Promise<void> {
   try {
     await runDotnet(['restore']);
     void vscode.window.showInformationMessage('NuGet packages restored.');
-    info('NuGet restore completed');
+    info(app, 'NuGet restore completed');
   } catch (err) {
     void vscode.window.showErrorMessage(`Restore failed: ${getErrorMessage(err)}`);
   }
 }
 
 /** Add NuGet package from explorer context (project node). */
-export async function addNuGetPackageToProject(projectPath: string): Promise<void> {
-  await searchAndAdd(projectPath);
+export async function addNuGetPackageToProject(app: App, projectPath: string): Promise<void> {
+  await searchAndAdd(app, projectPath);
 }
 
 async function searchNuGet(query: string): Promise<NuGetPackage[]> {
@@ -152,12 +157,13 @@ async function pickProjectFile(): Promise<string | undefined> {
 }
 
 async function addPackageToProject(
+  app: App,
   projectFile: string,
   packageId: string,
   version: string,
 ): Promise<void> {
   await runDotnet(['add', projectFile, 'package', packageId, '--version', version]);
-  info(`Added ${packageId}@${version} to ${projectFile}`);
+  info(app, `Added ${packageId}@${version} to ${projectFile}`);
 }
 
 async function runDotnet(args: string[]): Promise<string> {
@@ -176,20 +182,25 @@ async function runDotnet(args: string[]): Promise<string> {
  * Register NuGet commands.
  */
 export function registerNuGetCommands(
+  app: App,
   context: vscode.ExtensionContext,
   getClient: () => LanguageClient | undefined,
 ): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand('sharplsp.nuget.add', addNuGetPackage),
+    vscode.commands.registerCommand('sharplsp.nuget.add', async () => {
+      await addNuGetPackage(app);
+    }),
   );
   context.subscriptions.push(
     vscode.commands.registerCommand(
       'sharplsp.nuget.update',
-      async () => await updateNuGetPackage(context, getClient),
+      async () => await updateNuGetPackage(app, context, getClient),
     ),
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand('sharplsp.nuget.restore', restorePackages),
+    vscode.commands.registerCommand('sharplsp.nuget.restore', async () => {
+      await restorePackages(app);
+    }),
   );
-  info('NuGet commands registered');
+  info(app, 'NuGet commands registered');
 }

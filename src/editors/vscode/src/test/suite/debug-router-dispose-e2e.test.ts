@@ -15,16 +15,18 @@ import { LiveRouter } from './debug-router-kit';
 import { useDebuggee, debugTest } from './debug-suite-kit';
 import { pollUntilResult } from './test-helpers';
 import { SETTLE_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 for (const language of ['fsharp', 'csharp'] as const) {
   suite(`Disposing the router ends the ${language} debuggee it launched`, () => {
+    const app = testApp();
     const debuggee = useDebuggee(`debug-dispose-${language}-`, language);
 
     debugTest(
       'a debuggee paused on an exception does not survive the router that owned it',
       debuggee,
       async () => {
-        const driver = new LiveRouter();
+        const driver = new LiveRouter(app);
         let disposed = false;
         try {
           // 1. The user debugs to an exception stop, then the session is torn down

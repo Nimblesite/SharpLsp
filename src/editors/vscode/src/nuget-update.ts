@@ -7,9 +7,11 @@ import { extensionOf, fileNameOf, samePath } from './paths.js';
 import { fetchInstalled, fetchUpdatePreview, installPackage } from './nuget-browser/lsp.js';
 import { updateKey, type NuGetTarget, type NuGetUpdatePreview } from './nuget-browser/types.js';
 import { addNuGetLoading, removeNuGetLoading } from './nuget-browser/store.js';
+import type { App } from './app.js';
 
 /** Preview and confirm an exact explicit-picker version, including opt-in boundaries. */
 export async function runExplicitVersionUpdate(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
   packageId: string,
@@ -17,24 +19,25 @@ export async function runExplicitVersionUpdate(
 ): Promise<boolean> {
   const preview = await fetchUpdatePreview(lsp, target, packageId, selectedVersion);
   if (!preview.ok) return updateError(packageId, preview.error);
-  return await confirmAndApply(lsp, preview.value);
+  return await confirmAndApply(app, lsp, preview.value);
 }
 
 /** Run a browser update driven through centralized NuGet loading Signals. */
 export async function runBrowserUpdate(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
   packageId: string,
   selectedVersion: string | undefined,
 ): Promise<boolean> {
   const key = updateKey(packageId);
-  addNuGetLoading(key);
+  addNuGetLoading(app, key);
   try {
     return selectedVersion === undefined
-      ? await runBoundedUpdate(lsp, target, packageId)
-      : await runExplicitVersionUpdate(lsp, target, packageId, selectedVersion);
+      ? await runBoundedUpdate(app, lsp, target, packageId)
+      : await runExplicitVersionUpdate(app, lsp, target, packageId, selectedVersion);
   } finally {
-    removeNuGetLoading(key);
+    removeNuGetLoading(app, key);
   }
 }
 
@@ -51,11 +54,12 @@ export function projectTarget(projectPath: string): NuGetTarget {
 
 /** Pick an installed direct package, preview, confirm, revalidate, then apply exactly. */
 export async function runBoundedUpdate(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
   packageId?: string,
 ): Promise<boolean> {
-  const selected = packageId ?? (await pickInstalledPackage(lsp, target));
+  const selected = packageId ?? (await pickInstalledPackage(app, lsp, target));
   if (selected === undefined) return false;
   const preview = await fetchUpdatePreview(lsp, target, selected);
   if (!preview.ok) return updateError(selected, preview.error);
@@ -63,17 +67,21 @@ export async function runBoundedUpdate(
     void vscode.window.showInformationMessage(preview.value.message);
     return false;
   }
-  return await confirmAndApply(lsp, preview.value);
+  return await confirmAndApply(app, lsp, preview.value);
 }
 
 async function pickInstalledPackage(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
 ): Promise<string | undefined> {
-  const installed = await fetchInstalled(lsp, target);
+  const installed = await fetchInstalled(app, lsp, target);
   if (!installed.ok) {
     // Nothing to pick from: the browser this command opens reports it in its own panel.
-    log.warn(`NuGet update: installed packages unavailable for ${target.path}: ${installed.error}`);
+    log.warn(
+      app,
+      `NuGet update: installed packages unavailable for ${target.path}: ${installed.error}`,
+    );
     return undefined;
   }
   const pick = await vscode.window.showQuickPick(
@@ -87,7 +95,11 @@ async function pickInstalledPackage(
   return pick?.label;
 }
 
-async function confirmAndApply(lsp: LanguageClient, preview: NuGetUpdatePreview): Promise<boolean> {
+async function confirmAndApply(
+  app: App,
+  lsp: LanguageClient,
+  preview: NuGetUpdatePreview,
+): Promise<boolean> {
   const answer = await vscode.window.showInformationMessage(
     confirmationText(preview),
     { modal: true },
@@ -107,13 +119,18 @@ async function confirmAndApply(lsp: LanguageClient, preview: NuGetUpdatePreview)
     );
     return false;
   }
-  return await applyPreview(lsp, current.value);
+  return await applyPreview(app, lsp, current.value);
 }
 
-async function applyPreview(lsp: LanguageClient, preview: NuGetUpdatePreview): Promise<boolean> {
+async function applyPreview(
+  app: App,
+  lsp: LanguageClient,
+  preview: NuGetUpdatePreview,
+): Promise<boolean> {
   const version = preview.proposedVersion;
   if (version === null) return false;
   const result = await installPackage(
+    app,
     lsp,
     preview.target,
     preview.packageId,

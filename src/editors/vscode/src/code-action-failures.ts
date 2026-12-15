@@ -8,6 +8,7 @@
 import * as vscode from 'vscode';
 import type { Middleware } from 'vscode-languageclient/node';
 import * as log from './log.js';
+import type { App } from './app.js';
 
 /** The reason shown when a resolved action carries neither changes nor a command. */
 export const NO_CHANGES_REASON = 'the language server returned no changes';
@@ -48,10 +49,14 @@ function reasonOf(error: unknown): string {
 
 /** Show the message once with its `Show Log` button, and log the failure.
  * Shared by the middleware and the reference-import command. [REFACTOR-NEVER-SILENT] */
-export async function reportCodeActionFailure(title: string, reason: string): Promise<void> {
-  log.error(`Code action failed: ${title} — ${reason}`);
+export async function reportCodeActionFailure(
+  app: App,
+  title: string,
+  reason: string,
+): Promise<void> {
+  log.error(app, `Code action failed: ${title} — ${reason}`);
   const choice = await vscode.window.showErrorMessage(failureMessage(title, reason), SHOW_LOG);
-  if (choice === SHOW_LOG) log.output().show();
+  if (choice === SHOW_LOG) log.output(app).show();
 }
 
 /** Why a resolve that did not throw still failed; `undefined` when it succeeded. */
@@ -73,7 +78,7 @@ function failureOf(
  * failure. The client hands back the unresolved item itself, uncancelled, when
  * the connection closed under the request; that is a failure too.
  */
-export function createCodeActionFailureMiddleware(): Pick<Middleware, 'resolveCodeAction'> {
+export function createCodeActionFailureMiddleware(app: App): Pick<Middleware, 'resolveCodeAction'> {
   return {
     async resolveCodeAction(item, token, next) {
       try {
@@ -81,11 +86,11 @@ export function createCodeActionFailureMiddleware(): Pick<Middleware, 'resolveCo
         if (token.isCancellationRequested) return resolved ?? item;
         const reason = failureOf(item, resolved);
         if (reason === undefined) return resolved;
-        void reportCodeActionFailure(item.title, reason);
+        void reportCodeActionFailure(app, item.title, reason);
         return item;
       } catch (error) {
         if (isCancelled(token, error)) return item;
-        void reportCodeActionFailure(item.title, reasonOf(error));
+        void reportCodeActionFailure(app, item.title, reasonOf(error));
         return item;
       }
     },

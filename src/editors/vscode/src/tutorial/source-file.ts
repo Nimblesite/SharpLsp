@@ -2,14 +2,9 @@
 // so hover, completion and navigation answer in it.
 import * as vscode from 'vscode';
 import { directoryOf, fileUri, hasExtension, normalizePath } from '../paths.js';
-import {
-  type FileSymbol,
-  loadProjectSymbols,
-  type ProjectNode,
-  projectSymbols,
-  symbolsState,
-} from '../state.js';
+import { type FileSymbol, loadProjectSymbols, type ProjectNode } from '../state.js';
 import { type LanguageKind, projectExtension, sourceExtension } from './steps.js';
+import type { App } from '../app.js';
 
 const OPEN_FILE_EXCLUDE = '**/{bin,obj,node_modules,.git}/**';
 
@@ -25,9 +20,9 @@ function firstDeclaredFile(
   return files.find((entry) => entry.symbols.length > 0 && hasExtension(entry.file, extension));
 }
 
-function cachedProjectFiles(project: ProjectNode): readonly FileSymbol[] {
+function cachedProjectFiles(app: App, project: ProjectNode): readonly FileSymbol[] {
   if (project.symbols.length > 0) return project.symbols;
-  const entry = projectSymbols.peek().get(normalizePath(project.path));
+  const entry = app.projectSymbols.peek().get(normalizePath(project.path));
   return entry?.kind === 'loaded' ? entry.symbols : [];
 }
 
@@ -41,29 +36,30 @@ async function firstSourceInDir(
 }
 
 async function loadProjectSource(
+  app: App,
   project: ProjectNode,
   extension: string,
 ): Promise<vscode.Uri | undefined> {
-  await loadProjectSymbols(project.path);
-  const hit = firstDeclaredFile(cachedProjectFiles(project), extension);
+  await loadProjectSymbols(app, project.path);
+  const hit = firstDeclaredFile(cachedProjectFiles(app, project), extension);
   if (hit !== undefined) return fileUri(hit.file);
   return await firstSourceInDir(fileUri(directoryOf(project.path)), extension);
 }
 
 /** The loaded solution's first `language` file that declares something (supports lazy explorer symbols). */
-async function solutionFile(language: LanguageKind): Promise<SourceFile | undefined> {
-  const symbols = symbolsState.value;
+async function solutionFile(app: App, language: LanguageKind): Promise<SourceFile | undefined> {
+  const symbols = app.symbolsState.value;
   if (symbols.kind !== 'loaded') return undefined;
   const extension = sourceExtension(language);
   const matching = symbols.response.projects.filter((project) =>
     hasExtension(project.path, projectExtension(language)),
   );
   for (const project of matching) {
-    const hit = firstDeclaredFile(cachedProjectFiles(project), extension);
+    const hit = firstDeclaredFile(cachedProjectFiles(app, project), extension);
     if (hit !== undefined) return { kind: 'found', uri: fileUri(hit.file) };
   }
   for (const project of matching) {
-    const uri = await loadProjectSource(project, extension);
+    const uri = await loadProjectSource(app, project, extension);
     if (uri !== undefined) return { kind: 'found', uri };
   }
   return { kind: 'none', where: 'solution' };
@@ -84,6 +80,6 @@ async function workspaceFile(language: LanguageKind): Promise<SourceFile> {
 }
 
 /** The `language` file `sharplsp.tutorial.openFile` opens. */
-export async function tutorialSourceFile(language: LanguageKind): Promise<SourceFile> {
-  return (await solutionFile(language)) ?? (await workspaceFile(language));
+export async function tutorialSourceFile(app: App, language: LanguageKind): Promise<SourceFile> {
+  return (await solutionFile(app, language)) ?? (await workspaceFile(language));
 }

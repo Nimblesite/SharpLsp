@@ -29,6 +29,7 @@ import {
 import { cachedFor, runIds } from './test-explorer-outcome-assertions';
 import { removeDirRecursive } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 const NATIVE = NATIVE_FIXTURES.find((fixture) => fixture.language === 'fsharp');
 const VSTEST_PROJECT = 'Fs.Mixed.Vstest';
@@ -47,6 +48,7 @@ const VSTEST_SOURCE = [
 ].join('\n');
 
 suite('Test Explorer e2e — a VSTest project beside an MTP project in one solution', () => {
+  const app = testApp();
   test('discovery lists BOTH projects: the MTP module and the VSTest project beside it', async function () {
     this.timeout(FIXTURE_BUILD_MS * 3);
     assert.ok(NATIVE, 'the F# native fixture exists');
@@ -67,7 +69,7 @@ suite('Test Explorer e2e — a VSTest project beside an MTP project in one solut
       const expected = [...nativeIdsOf(NATIVE), ...VSTEST_IDS];
 
       // 1. The listing itself carries both runners' tests.
-      const listing = await listTests(solution, FIXTURE_BUILD_MS);
+      const listing = await listTests(app, solution, FIXTURE_BUILD_MS);
       for (const id of expected)
         assert.ok(
           listing.names.includes(id),

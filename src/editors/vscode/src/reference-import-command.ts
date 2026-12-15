@@ -13,6 +13,7 @@ import { reportCodeActionFailure } from './code-action-failures.js';
 import { info } from './log.js';
 import { executeServerCommand } from './server-command.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 /** The command's one argument, as the server builds it. */
 export interface ReferenceImportArgument {
@@ -36,13 +37,17 @@ const leftBehind = (kind: string): string =>
   kind === 'compileOrder' ? PROJECT_UNCHANGED : IMPORT_KEPT;
 
 /** The `sharplsp.addReferenceAndImport` command handler. */
-export async function addReferenceAndImport(argument: ReferenceImportArgument): Promise<void> {
+export async function addReferenceAndImport(
+  app: App,
+  argument: ReferenceImportArgument,
+): Promise<void> {
   try {
-    const added = await executeServerCommand(CMD_ADD_REFERENCE_AND_IMPORT, argument);
-    info(`${argument.title}: ${added.message}`);
+    const added = await executeServerCommand(app, CMD_ADD_REFERENCE_AND_IMPORT, argument);
+    info(app, `${argument.title}: ${added.message}`);
     void vscode.window.showInformationMessage(`SharpLsp: ${added.message}.`);
   } catch (error: unknown) {
     await reportCodeActionFailure(
+      app,
       argument.title,
       `${getErrorMessage(error)}; ${leftBehind(argument.reference.kind)}`,
     );

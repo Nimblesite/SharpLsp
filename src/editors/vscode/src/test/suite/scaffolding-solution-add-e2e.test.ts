@@ -39,6 +39,7 @@ import {
 } from './test-helpers';
 import { installUiStubs, type UiStubs } from './ui-stubs';
 import { ACTIVATION_MS, DOTNET_CLI_MS, LSP_RESPONSE_MS, SIDECAR_COLD_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 /** A Solution Explorer row, viewed through the fields the context menus key on. */
 interface Row {
@@ -106,6 +107,7 @@ function lastPickLabels(stubs: UiStubs): string[] {
 const EMPTY_SLNX = '<Solution>\n</Solution>\n';
 
 suite('Add Project to Solution — context rows (#576)', () => {
+  const app = testApp();
   let tmpDir: string;
   let stubs: UiStubs;
   // Absolute paths created INSIDE the committed workspace folder — must be removed.
@@ -196,7 +198,7 @@ suite('Add Project to Solution — context rows (#576)', () => {
     const folder = workspaceFolder();
     const projName = scaffoldName('EmptySlnProj');
     const projDir = track(path.join(folder, projName));
-    await createProject(folder, projName, 'classlib');
+    await createProject(app, folder, projName, 'classlib');
     const projFile = findProjectFile(projDir, projName);
     assert.ok(projFile, 'the scaffolded .csproj must be locatable');
 
@@ -264,6 +266,7 @@ suite('Add Project to Solution — context rows (#576)', () => {
     const folder = workspaceFolder();
     const projName = scaffoldName('RowProj');
     const { slnPath, projFile } = await createSolutionProjectPair(
+      app,
       folder,
       scaffoldName('RowSln'),
       projName,
@@ -272,7 +275,7 @@ suite('Add Project to Solution — context rows (#576)', () => {
     track(path.join(folder, projName));
     assert.ok(projFile, 'the scaffolded project must be locatable');
     // The project joins its own solution so it renders as a tree row.
-    await addProjectToSolutionFile(slnPath, projFile);
+    await addProjectToSolutionFile(app, slnPath, projFile);
 
     const rows = await loadRowsUntil(
       slnPath,

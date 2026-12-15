@@ -45,6 +45,8 @@ import {
 } from './test-explorer-outcome-assertions';
 import { removeDirRecursive } from './test-helpers';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 /** One data row: `a + b` must equal `sum`. */
 type Row = readonly [a: number, b: number, sum: number];
@@ -161,8 +163,8 @@ function assertRowsFailed(api: SharpLspExtensionApi): void {
 }
 
 /** The uid count each data-driven id owns in a fresh listing of `sln`. */
-async function uidCounts(sln: string, root: string): Promise<number[]> {
-  const plan = (await listMtpTests(sln, root)).mtp;
+async function uidCounts(app: App, sln: string, root: string): Promise<number[]> {
+  const plan = (await listMtpTests(app, sln, root)).mtp;
   assert.ok(plan, 'an MTP solution lists with a run plan');
   return ROWS_IDS.map((id) =>
     plan.modules.reduce((sum, module) => sum + (module.uidsById.get(id)?.length ?? 0), 0),
@@ -170,6 +172,7 @@ async function uidCounts(sln: string, root: string): Promise<number[]> {
 }
 
 suite('Test Explorer e2e — MTP data rows edited between discovery and ▶', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let slnPath: string;
@@ -207,7 +210,7 @@ suite('Test Explorer e2e — MTP data rows edited between discovery and ▶', ()
     this.timeout(FIXTURE_BUILD_MS * 2);
 
     // 1. As discovered: one uid per row, one leaf per test, all green.
-    assert.deepStrictEqual(await uidCounts(slnPath, root), [2, 2], 'two rows each');
+    assert.deepStrictEqual(await uidCounts(app, slnPath, root), [2, 2], 'two rows each');
     assert.deepStrictEqual(sorted(collectLeafIds(api.testController.items)), sorted(allIds));
     await runAndSettle(api, allIds);
     for (const id of allIds) assertPassed(cachedFor(api, id), id);
@@ -232,7 +235,7 @@ suite('Test Explorer e2e — MTP data rows edited between discovery and ▶', ()
     writeRows(root, [...GREEN_ROWS, [3, 3, 6]]);
     await runAndSettle(api, ROWS_IDS);
     for (const id of ROWS_IDS) assertPassed(cachedFor(api, id), id);
-    assert.deepStrictEqual(await uidCounts(slnPath, root), [3, 3], 'three rows each now');
+    assert.deepStrictEqual(await uidCounts(app, slnPath, root), [3, 3], 'three rows each now');
     const green = await api.testController.runSingle(rowsId(XUNIT));
     assert.equal(statusLensTitle(green), `$(pass) Passed${formatDuration(green.duration)}`);
   });
@@ -247,7 +250,7 @@ suite('Test Explorer e2e — MTP data rows edited between discovery and ▶', ()
     assertRowsFailed(api);
     const xunit = cachedFor(api, rowsId(XUNIT)).message ?? '';
     assert.ok(xunit.includes('Expected: 5'), `the EDITED row failed, with its data: ${xunit}`);
-    assert.deepStrictEqual(await uidCounts(slnPath, root), [2, 2], 'still two rows each');
+    assert.deepStrictEqual(await uidCounts(app, slnPath, root), [2, 2], 'still two rows each');
 
     // 2. Put it back: green again, both ways.
     writeRows(root, GREEN_ROWS);

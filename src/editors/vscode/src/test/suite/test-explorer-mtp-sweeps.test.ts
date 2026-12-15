@@ -60,6 +60,7 @@ import { assertPassed, cachedFor, runIds } from './test-explorer-outcome-asserti
 import { assertContainsAll } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
 import { useScratchParent } from './test-explorer-harness';
+import { testApp } from './app-kit.js';
 
 /** An F# library: something to build, and no test anywhere. */
 const LIBRARY_SOURCE = 'module Sweep.Library\n\nlet add a b = a + b\n';
@@ -185,6 +186,7 @@ async function vstestBaseline(log: string, sln: string, root: string): Promise<s
 }
 
 suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let parent: string;
 
@@ -204,7 +206,9 @@ suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', 
     const libSln = await createSolution(lib, 'SweepLib', [core]);
     const libBaseline = await vstestBaseline(libLog, libSln, lib);
     const listed: TestListing[] = [];
-    const libBuilds = await buildsDuring(libLog, async () => listed.push(await listTests(libSln)));
+    const libBuilds = await buildsDuring(libLog, async () =>
+      listed.push(await listTests(app, libSln)),
+    );
     assert.deepStrictEqual(libBuilds, libBaseline, 'the probe must add no build of its own');
     // [TEST-MTP-DETECT] the counter sees THIS solution's builds, so an equal
     // count above is a count of builds, not a counter that saw nothing.
@@ -242,7 +246,7 @@ suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', 
     assert.ok(brokenBaseline.length > 0, 'VSTest really did try to build the broken project');
     const sweeps: TestListing[] = [];
     const brokenBuilds = await buildsDuring(brokenLog, async () =>
-      sweeps.push(await listTests(brokenSln)),
+      sweeps.push(await listTests(app, brokenSln)),
     );
     assert.deepStrictEqual(brokenBuilds, brokenBaseline, 'one failing build per sweep, not two');
     const [failed] = sweeps;
@@ -279,7 +283,7 @@ suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', 
     await builtMtpProject(two, 'SweepTwoMtpCs', 'Cs.SweepTwo.Fixtures');
     writeLibrary(two, 'SweepTwoLib');
     assert.ok(leftOnDisk(two, 'SweepTwoMtpCs'), 'an earlier build left the module on disk');
-    const ambiguous = await listTests(two);
+    const ambiguous = await listTests(app, two);
     assert.deepStrictEqual(namesOf(ambiguous), [], 'an ambiguous folder lists nothing');
     assert.equal(ambiguous.ok, false, 'and says the enumeration failed');
     assert.ok(ambiguous.warnings.join('\n').includes('MSB1011'), ambiguous.warnings.join('\n'));
@@ -291,7 +295,7 @@ suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', 
     await builtMtpProject(path.join(nested, 'Mtp'), 'SweepNestedMtpCs', 'Cs.SweepNested.Fixtures');
     writeLibrary(path.join(nested, 'Lib'), 'SweepNestedLib');
     assert.ok(leftOnDisk(path.join(nested, 'Mtp'), 'SweepNestedMtpCs'), 'a module sits below');
-    const unresolved = await listTests(nested);
+    const unresolved = await listTests(app, nested);
     assert.deepStrictEqual(namesOf(unresolved), [], 'a folder dotnet cannot resolve lists nothing');
     assert.equal(unresolved.ok, false);
     assert.ok(unresolved.warnings.join('\n').includes('MSB1003'), unresolved.warnings.join('\n'));
@@ -299,10 +303,14 @@ suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', 
 
     // 3. A PROJECT FILE is that project: an MTP project nested in its folder is
     //    a neighbour, not part of it.
-    const app = path.join(parent, 'app', 'App');
-    writeLibrary(app, 'SweepApp');
-    await builtMtpProject(path.join(app, 'Tests'), 'SweepAppTestsCs', 'Cs.SweepApp.Fixtures');
-    const single = await listTests(path.join(app, 'SweepApp.fsproj'));
+    const appProject = path.join(parent, 'app', 'App');
+    writeLibrary(appProject, 'SweepApp');
+    await builtMtpProject(
+      path.join(appProject, 'Tests'),
+      'SweepAppTestsCs',
+      'Cs.SweepApp.Fixtures',
+    );
+    const single = await listTests(app, path.join(appProject, 'SweepApp.fsproj'));
     assert.deepStrictEqual(
       namesOf(single),
       [],
@@ -318,7 +326,7 @@ suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', 
     writeMtpGlobalJson(optedIn);
     await builtMtpProject(optedIn, 'SweepOptedMtpCs', 'Cs.SweepOpted.Fixtures');
     writeLibrary(optedIn, 'SweepOptedLib');
-    const refused = await listTests(optedIn);
+    const refused = await listTests(app, optedIn);
     assert.deepStrictEqual(namesOf(refused), [], 'an ambiguous opted-in folder lists nothing');
     assert.equal(refused.ok, false, 'and is not mistaken for a folder with no test');
     assert.ok(refused.warnings.join('\n').includes('MSB1011'), refused.warnings.join('\n'));
@@ -350,7 +358,7 @@ suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', 
     // 2. The module now dies before it can list. The sweep fails, and the tree
     //    it cannot rebuild stays standing.
     fs.writeFileSync(marker, 'listing fails while this file exists\n', 'utf8');
-    const failed = await listMtpTests(sln, root);
+    const failed = await listMtpTests(app, sln, root);
     assert.equal(failed.ok, false, 'a module that lists nothing is not an empty module');
     // [TEST-MTP-DISCOVERY] the failure names its module, and lists no test …
     assert.deepStrictEqual(namesOf(failed), [], 'nothing listed');
@@ -397,7 +405,7 @@ suite('Test Explorer e2e — what an MTP probe sweep costs, reaches and keeps', 
     const sln = await createSolution(root, 'SweepOld', [dir]);
 
     // 1. The listing names the cause, the option and the module.
-    const listing = await listMtpTests(sln, root);
+    const listing = await listMtpTests(app, sln, root);
     const warnings = listing.warnings.join('\n');
     assert.deepStrictEqual(namesOf(listing), [], 'a module that cannot list shows no test');
     assert.equal(listing.ok, false, 'and that is not an empty module');

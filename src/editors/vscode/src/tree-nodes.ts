@@ -40,7 +40,7 @@ export class ExplorerNode extends TreeItem {
 
 type IconDef = readonly [icon: string, color: string];
 
-const SYMBOL_ICONS: Record<string, IconDef> = {
+const SYMBOL_ICONS: Readonly<Record<string, IconDef>> = {
   Class: ['symbol-class', 'symbolIcon.classForeground'],
   Struct: ['symbol-struct', 'symbolIcon.structForeground'],
   Interface: ['symbol-interface', 'symbolIcon.interfaceForeground'],

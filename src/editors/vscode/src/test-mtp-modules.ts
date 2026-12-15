@@ -18,12 +18,16 @@ import { testConfiguration, testConfigurationArgs } from './test-configuration';
 import { directoryOf, hasExtension, isProjectFile, joinPath, resolvePath } from './paths';
 import { DOTNET_TIMEOUT_MS, runDotnet } from './dotnet-process.js';
 import { evaluateProject, type ProjectProperties } from './msbuild.js';
+import type { App } from './app.js';
 
 /** Solution file extensions `dotnet sln list` accepts. */
-const SOLUTION_EXTENSIONS = ['.sln', '.slnx', '.slnf'];
+const SOLUTION_EXTENSIONS = ['.sln', '.slnx', '.slnf'] as const;
 
 /** NuGet package ids whose presence makes a project a possible MTP module. */
-const MTP_PACKAGE_IDS = ['Microsoft.Testing.Platform', 'Microsoft.Testing.Platform.MSBuild'];
+const MTP_PACKAGE_IDS = [
+  'Microsoft.Testing.Platform',
+  'Microsoft.Testing.Platform.MSBuild',
+] as const;
 
 /** The test host package every VSTest test project restores. */
 const VSTEST_SDK_ID = 'Microsoft.NET.Test.Sdk';
@@ -75,7 +79,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Everything `dotnet build <folder>` picks up from a folder's top level. */
-const BUILDABLE_EXTENSIONS = ['.csproj', '.fsproj', '.vbproj', ...SOLUTION_EXTENSIONS];
+const BUILDABLE_EXTENSIONS = ['.csproj', '.fsproj', '.vbproj', ...SOLUTION_EXTENSIONS] as const;
 
 /** Glob for every buildable file; VS Code matches it against the absolute path. */
 export const BUILDABLE_FILE_GLOB = `**/*.{${BUILDABLE_EXTENSIONS.map((extension) => extension.slice(1)).join(',')}}`;
@@ -171,15 +175,15 @@ export function dirOf(target: string): string {
  * and so does this. Walking the folder instead listed modules an EARLIER build
  * had left on disk, as if they were live, while every run's build failed.
  */
-export async function projectsOf(target: string, timeoutMs: number): Promise<string[]> {
+export async function projectsOf(app: App, target: string, timeoutMs: number): Promise<string[]> {
   if (isSolutionFile(target)) {
     const dir = directoryOf(target);
-    const run = await runDotnet(['sln', target, 'list'], dir, timeoutMs);
+    const run = await runDotnet(app, ['sln', target, 'list'], dir, timeoutMs);
     return parseSolutionProjects(run.stdout, dir);
   }
   if (!isDirectory(target)) return [target];
   const [only, ...others] = buildableFilesIn(target);
-  return only === undefined || others.length > 0 ? [] : await projectsOf(only, timeoutMs);
+  return only === undefined || others.length > 0 ? [] : await projectsOf(app, only, timeoutMs);
 }
 
 /**
@@ -189,14 +193,19 @@ export async function projectsOf(target: string, timeoutMs: number): Promise<str
  * it has no single target — and one module per declared framework instead. Both
  * shapes are handled here so the caller sees a plain list of modules.
  */
-async function modulesOf(projectFile: string, evaluated: ProjectProperties): Promise<string[]> {
+async function modulesOf(
+  app: App,
+  projectFile: string,
+  evaluated: ProjectProperties,
+): Promise<string[]> {
   if (evaluated.targetPath.length > 0) return [evaluated.targetPath];
   const modules: string[] = [];
   for (const framework of evaluated.targetFrameworks) {
     const pinned = await evaluateProject(
+      app,
       projectFile,
       framework,
-      await testConfiguration(projectFile),
+      await testConfiguration(app, projectFile),
     );
     if (pinned.ok && pinned.value.targetPath.length > 0) modules.push(pinned.value.targetPath);
   }
@@ -208,12 +217,14 @@ async function modulesOf(projectFile: string, evaluated: ProjectProperties): Pro
  * modules are the ones MSBuild NAMES; whether they exist is the build's say.
  */
 async function evaluateCandidate(
+  app: App,
   projectFile: string,
 ): Promise<{ candidate: MtpProject | undefined; warnings: string[] }> {
   const evaluated = await evaluateProject(
+    app,
     projectFile,
     undefined,
-    await testConfiguration(projectFile),
+    await testConfiguration(app, projectFile),
   );
   if (!evaluated.ok) {
     return {
@@ -223,22 +234,23 @@ async function evaluateCandidate(
   }
   if (!evaluated.value.isTestingPlatformApplication) return { candidate: undefined, warnings: [] };
   return {
-    candidate: { projectFile, modules: await modulesOf(projectFile, evaluated.value) },
+    candidate: { projectFile, modules: await modulesOf(app, projectFile, evaluated.value) },
     warnings: [],
   };
 }
 
 /** Every MTP project of `target` as MSBuild evaluates it. Nothing is built. */
 async function findMtpProjects(
+  app: App,
   target: string,
   timeoutMs: number,
   worthEvaluating: (projectFile: string) => boolean = () => true,
 ): Promise<MtpProjectScan> {
   const candidates: MtpProject[] = [];
   const warnings: string[] = [];
-  for (const projectFile of await projectsOf(target, timeoutMs)) {
+  for (const projectFile of await projectsOf(app, target, timeoutMs)) {
     if (!worthEvaluating(projectFile)) continue;
-    const found = await evaluateCandidate(projectFile);
+    const found = await evaluateCandidate(app, projectFile);
     warnings.push(...found.warnings);
     if (found.candidate !== undefined) candidates.push(found.candidate);
   }
@@ -260,10 +272,12 @@ async function findMtpProjects(
  * that sets `IsTestingPlatformApplication` itself with no MTP package at all.
  */
 export async function evaluatedMtpProjects(
+  app: App,
   target: string,
   timeoutMs: number = DOTNET_TIMEOUT_MS,
 ): Promise<MtpProjectScan> {
   return await findMtpProjects(
+    app,
     target,
     timeoutMs,
     (projectFile) => referencesMtpPackage(projectFile) === true,
@@ -283,13 +297,18 @@ function onDisk(candidates: readonly MtpProject[], warnings: readonly string[]):
 }
 
 /** Resolve current MSBuild outputs after a build, without building again. */
-export async function builtMtpProjects(target: string, timeoutMs: number): Promise<MtpProjectScan> {
-  const found = await findMtpProjects(target, timeoutMs);
+export async function builtMtpProjects(
+  app: App,
+  target: string,
+  timeoutMs: number,
+): Promise<MtpProjectScan> {
+  const found = await findMtpProjects(app, target, timeoutMs);
   return onDisk(found.projects, found.warnings);
 }
 
 /** Build `target` so every test module exists before anything is asked of it. */
 export async function buildTarget(
+  app: App,
   target: string,
   cwd: string,
   timeoutMs: number,
@@ -297,7 +316,8 @@ export async function buildTarget(
 ): Promise<string[]> {
   const positional = cwd === target ? [] : [target];
   const run = await runDotnet(
-    ['build', ...positional, '--nologo', ...(await testConfigurationArgs(target))],
+    app,
+    ['build', ...positional, '--nologo', ...(await testConfigurationArgs(app, target))],
     cwd,
     timeoutMs,
     signal,
@@ -319,12 +339,13 @@ export async function buildTarget(
  * them would blank the Testing view over an unrelated error.
  */
 export async function scanMtpProjects(
+  app: App,
   target: string,
   cwd: string,
   timeoutMs: number = DOTNET_TIMEOUT_MS,
 ): Promise<MtpProjectScan> {
-  const built = await buildTarget(target, cwd, timeoutMs);
-  const found = await builtMtpProjects(target, timeoutMs);
+  const built = await buildTarget(app, target, cwd, timeoutMs);
+  const found = await builtMtpProjects(app, target, timeoutMs);
   return { projects: found.projects, warnings: [...built, ...found.warnings] };
 }
 
@@ -333,13 +354,14 @@ export async function scanMtpProjects(
  * named an MTP project. Nothing is built when it named none.
  */
 export async function probeScan(
+  app: App,
   found: MtpProjectScan,
   target: string,
   cwd: string,
   timeoutMs: number,
 ): Promise<MtpProjectScan> {
   if (found.projects.length === 0) return { projects: [], warnings: found.warnings };
-  const built = await buildTarget(target, cwd, timeoutMs);
+  const built = await buildTarget(app, target, cwd, timeoutMs);
   return onDisk(found.projects, [...found.warnings, ...built]);
 }
 
@@ -353,9 +375,16 @@ export async function probeScan(
  * paid for. Spec: [TEST-MTP-DETECT].
  */
 export async function probeMtpProjects(
+  app: App,
   target: string,
   cwd: string,
   timeoutMs: number = DOTNET_TIMEOUT_MS,
 ): Promise<MtpProjectScan> {
-  return await probeScan(await findMtpProjects(target, timeoutMs), target, cwd, timeoutMs);
+  return await probeScan(
+    app,
+    await findMtpProjects(app, target, timeoutMs),
+    target,
+    cwd,
+    timeoutMs,
+  );
 }

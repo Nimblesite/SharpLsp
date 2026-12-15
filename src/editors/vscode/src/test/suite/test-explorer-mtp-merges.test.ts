@@ -28,6 +28,7 @@ import type { TestOutcome, TestRunSummary } from '../../test-run-output.js';
 import type { TrxTestResult } from '../../test-trx.js';
 import { removeDirRecursive, assertContainsAll, pollUntilResult } from './test-helpers';
 import { POLL_INTERVAL_MS, SETTLE_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 /** One TRX result for `id`. */
 function result(id: string, outcome: TestOutcome, durationMs = 5): TrxTestResult {
@@ -77,6 +78,7 @@ function listing(names: readonly string[], mtp?: MtpRunPlan): TestListing {
 }
 
 suite('Test Explorer MTP — the merge, routing and resolution rules', () => {
+  const app = testApp();
   test('invocations for DIFFERENT tests keep every failure; the same tests again replace it', function () {
     const reported = outcome([result('A.one', 'passed')]);
     const refused = outcome([], 'Unexpected FQN in selection expression');
@@ -346,20 +348,20 @@ suite('Test Explorer MTP — the merge, routing and resolution rules', () => {
       };
       // 1. One project directly in the folder: that project.
       const only = touch(path.join('one', 'One.csproj'));
-      assert.deepStrictEqual(await projectsOf(path.join(dir, 'one'), 1_000), [only]);
+      assert.deepStrictEqual(await projectsOf(app, path.join(dir, 'one'), 1_000), [only]);
 
       // 2. Two in the folder (MSB1011), or none but some below it (MSB1003):
       //    nothing — the folder is never walked.
       touch(path.join('two', 'A.csproj'));
       touch(path.join('two', 'B.fsproj'));
-      assert.deepStrictEqual(await projectsOf(path.join(dir, 'two'), 1_000), []);
+      assert.deepStrictEqual(await projectsOf(app, path.join(dir, 'two'), 1_000), []);
       touch(path.join('below', 'Sub', 'Sub.csproj'));
-      assert.deepStrictEqual(await projectsOf(path.join(dir, 'below'), 1_000), []);
+      assert.deepStrictEqual(await projectsOf(app, path.join(dir, 'below'), 1_000), []);
 
       // 3. A project file is itself, whatever sits beside or below it.
-      const app = touch(path.join('app', 'App.fsproj'));
+      const appProject = touch(path.join('app', 'App.fsproj'));
       touch(path.join('app', 'Tests', 'Tests.csproj'));
-      assert.deepStrictEqual(await projectsOf(app, 1_000), [app]);
+      assert.deepStrictEqual(await projectsOf(app, appProject, 1_000), [appProject]);
 
       // 4. [TEST-MTP-MODULES]: an F# project alone is that project, and files that
       //    are not a project or a solution never count against it.
@@ -367,21 +369,21 @@ suite('Test Explorer MTP — the merge, routing and resolution rules', () => {
       touch(path.join('fs', 'Directory.Build.props'));
       touch(path.join('fs', 'global.json'));
       touch(path.join('fs', 'README.md'));
-      assert.deepStrictEqual(await projectsOf(path.join(dir, 'fs'), 1_000), [fsharp]);
+      assert.deepStrictEqual(await projectsOf(app, path.join(dir, 'fs'), 1_000), [fsharp]);
 
       // 5. A project AND a solution in one folder are two: MSB1011, so nothing.
       touch(path.join('both', 'Both.csproj'));
       touch(path.join('both', 'Both.sln'));
-      assert.deepStrictEqual(await projectsOf(path.join(dir, 'both'), 1_000), []);
+      assert.deepStrictEqual(await projectsOf(app, path.join(dir, 'both'), 1_000), []);
 
       // 6. An empty folder is MSB1003: nothing. A project file beside another is
       //    still only itself.
       fs.mkdirSync(path.join(dir, 'empty'));
-      assert.deepStrictEqual(await projectsOf(path.join(dir, 'empty'), 1_000), []);
+      assert.deepStrictEqual(await projectsOf(app, path.join(dir, 'empty'), 1_000), []);
       const lone = path.join(dir, 'two', 'B.fsproj');
-      assert.deepStrictEqual(await projectsOf(lone, 1_000), [lone]);
+      assert.deepStrictEqual(await projectsOf(app, lone, 1_000), [lone]);
       // A folder's ONE project is the one DIRECTLY in it, whatever sits below.
-      assert.deepStrictEqual(await projectsOf(path.join(dir, 'app'), 1_000), [app]);
+      assert.deepStrictEqual(await projectsOf(app, path.join(dir, 'app'), 1_000), [appProject]);
     } finally {
       removeDirRecursive(dir);
     }

@@ -14,6 +14,7 @@ import { info } from './log';
 import { evaluateProject } from './msbuild';
 import { err, ok, type Result } from './result';
 import { isNetFramework, netFrameworkDebugRefusal } from './test-frameworks';
+import type { App } from './app.js';
 
 /** What the language server says a document's project answers from. */
 export interface FrameworkAnswer {
@@ -55,12 +56,13 @@ export async function chosenFramework(
 
 /** A task that runs `target` under `framework`, ready for `vscode.tasks.executeTask`. */
 export function frameworkRunTask(
+  app: App,
   target: ProjectTarget,
   framework: string,
   scope: vscode.WorkspaceFolder | vscode.TaskScope,
 ): vscode.Task {
   const execution = new vscode.ProcessExecution(
-    currentDotnetExecutable(),
+    currentDotnetExecutable(app),
     frameworkRunArgs(target, framework),
     { cwd: target.cwd, ...(target.env === undefined ? {} : { env: { ...target.env } }) },
   );
@@ -81,6 +83,7 @@ export function frameworkRunTask(
 
 /** Run `target` under the framework its focused document answers from. */
 export async function runUnderFramework(
+  app: App,
   target: ProjectTarget,
   frameworks: readonly string[],
   scope: vscode.WorkspaceFolder,
@@ -88,8 +91,8 @@ export async function runUnderFramework(
   read: ActiveFrameworkReader | undefined,
 ): Promise<void> {
   const framework = await chosenFramework(target, frameworks, document, read);
-  info(`Run: ${fileStemOf(target.projectFile)} under ${framework}`);
-  await vscode.tasks.executeTask(frameworkRunTask(target, framework, scope));
+  info(app, `Run: ${fileStemOf(target.projectFile)} under ${framework}`);
+  await vscode.tasks.executeTask(frameworkRunTask(app, target, framework, scope));
 }
 
 /**
@@ -99,6 +102,7 @@ export async function runUnderFramework(
  * not attach to. A project with no .NET framework is refused. [NETFX-DEBUG]
  */
 export async function debuggableTarget(
+  app: App,
   target: ProjectTarget,
   frameworks: readonly string[],
   document: string | undefined,
@@ -110,7 +114,7 @@ export async function debuggableTarget(
   );
   if (net === undefined) return err(netFrameworkDebugRefusal(fileStemOf(target.projectFile)));
   if (net === target.framework) return ok(target);
-  const evaluated = await evaluateProject(target.projectFile, net);
+  const evaluated = await evaluateProject(app, target.projectFile, net);
   return evaluated.ok
     ? ok({ ...target, framework: net, program: evaluated.value.targetPath })
     : evaluated;

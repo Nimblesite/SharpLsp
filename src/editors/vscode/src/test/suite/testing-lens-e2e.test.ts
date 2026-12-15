@@ -79,6 +79,7 @@ import {
   SIDECAR_COLD_MS,
 } from './test-timeouts';
 import { useUiStubs } from './ui-stubs';
+import { testApp } from './app-kit.js';
 
 /** A faithful TestItem stand-in carrying the only field buildFilterArgs reads. */
 function testItem(id: string): vscode.TestItem {
@@ -370,6 +371,7 @@ const FRAMEWORK_NON_TESTS: readonly string[] = [
 // ─────────────────────────────────────────────────────────────────────────────
 
 suite('Testing module e2e — run/debug commands and helpers', () => {
+  const app = testApp();
   let tmpDir: string;
   const stubs = useUiStubs();
 
@@ -607,7 +609,7 @@ suite('Testing module e2e — run/debug commands and helpers', () => {
     assert.strictEqual(found, coveragePath, 'finds the nested coverage report');
 
     assert.ok(found !== undefined);
-    const coverages = parseCoberturaXml(found);
+    const coverages = parseCoberturaXml(app, found);
     assert.strictEqual(coverages.length, 1, 'one class → one FileCoverage');
     const fc = coverages[0];
     assert.ok(fc !== undefined);
@@ -625,7 +627,7 @@ suite('Testing module e2e — run/debug commands and helpers', () => {
       '<?xml version="1.0"?><coverage><packages></packages></coverage>',
       'utf8',
     );
-    assert.deepStrictEqual(parseCoberturaXml(emptyPath), []);
+    assert.deepStrictEqual(parseCoberturaXml(app, emptyPath), []);
   });
 
   // Implements [TEST-FILTER-ESCAPE]: "`\`, `(`, `)`, `&`, `|`, `=`, `!` and `~`
@@ -976,7 +978,7 @@ suite('Testing module e2e — run/debug commands and helpers', () => {
     fs.mkdirSync(resultsDir, { recursive: true });
     deepEq(findCoberturaFiles(resultsDir), [], 'and so is one the collector never wrote to');
     eq(findCoberturaFile(resultsDir), undefined, 'the single-report reader agrees');
-    deepEq(mergeCoberturaReports([]), [], 'merging no reports yields no coverage');
+    deepEq(mergeCoberturaReports(app, []), [], 'merging no reports yields no coverage');
 
     // Interaction 2 - TWO test projects, each covering a DIFFERENT library file.
     // This is the case a first-only reader cannot be told apart from a correct
@@ -992,7 +994,7 @@ suite('Testing module e2e — run/debug commands and helpers', () => {
       'the single-report reader still answers, but it is only ever a subset',
     );
 
-    const merged = mergeCoberturaReports(found);
+    const merged = mergeCoberturaReports(app, found);
     const files = merged.map((entry) => entry.uri.fsPath).sort();
     eq(merged.length, 2, 'two reports over two files produce two FileCoverage entries');
     assert.ok(
@@ -1054,7 +1056,7 @@ suite('Testing module e2e — run/debug commands and helpers', () => {
         '</classes></package></packages></coverage>',
       'utf8',
     );
-    const parsed = parseCoberturaXml(multi);
+    const parsed = parseCoberturaXml(app, multi);
     eq(parsed.length, 2, 'one FileCoverage per class element');
     const one = requireAt(parsed, 0, 'the first class');
     const two = requireAt(parsed, 1, 'the second class');
@@ -1073,7 +1075,7 @@ suite('Testing module e2e — run/debug commands and helpers', () => {
       '<?xml version="1.0"?><coverage><packages></packages></coverage>',
       'utf8',
     );
-    deepEq(parseCoberturaXml(empty), [], 'no packages is no coverage, and never a throw');
+    deepEq(parseCoberturaXml(app, empty), [], 'no packages is no coverage, and never a throw');
     const noLines = path.join(dir, 'nolines.cobertura.xml');
     fs.writeFileSync(
       noLines,
@@ -1082,7 +1084,7 @@ suite('Testing module e2e — run/debug commands and helpers', () => {
         '</classes></package></packages></coverage>',
       'utf8',
     );
-    const bare = parseCoberturaXml(noLines);
+    const bare = parseCoberturaXml(app, noLines);
     eq(bare.length, 1, 'a class with no executable line is still a file the run loaded');
     eq(requireAt(bare, 0, 'the bare class').statementCoverage.total, 0, 'with nothing to cover');
     eq(requireAt(bare, 0, 'the bare class').statementCoverage.covered, 0, 'and nothing covered');
@@ -1093,21 +1095,21 @@ suite('Testing module e2e — run/debug commands and helpers', () => {
     const truncated = path.join(dir, 'truncated.cobertura.xml');
     fs.writeFileSync(truncated, '<?xml version="1.0"?><coverage><packages><package>', 'utf8');
     assert.doesNotThrow(
-      () => parseCoberturaXml(truncated),
+      () => parseCoberturaXml(app, truncated),
       'a report truncated by a cancelled run must not throw out of the reporting step',
     );
     assert.doesNotThrow(
-      () => parseCoberturaXml(path.join(dir, 'does-not-exist.xml')),
+      () => parseCoberturaXml(app, path.join(dir, 'does-not-exist.xml')),
       'nor must a report the collector never wrote',
     );
     deepEq(
-      parseCoberturaXml(path.join(dir, 'does-not-exist.xml')),
+      parseCoberturaXml(app, path.join(dir, 'does-not-exist.xml')),
       [],
       'a missing report is no coverage, reported as such',
     );
     deepEq(
-      mergeCoberturaReports([empty, multi]),
-      parseCoberturaXml(multi),
+      mergeCoberturaReports(app, [empty, multi]),
+      parseCoberturaXml(app, multi),
       'merging an empty report with a populated one keeps exactly the populated one',
     );
   });

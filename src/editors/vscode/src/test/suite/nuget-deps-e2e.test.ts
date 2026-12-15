@@ -34,7 +34,6 @@ import {
   removeProjectReference,
 } from '../../dependencies.js';
 import {
-  projectDependencies,
   ensureTracked,
   refreshTracked,
   rescanAll,
@@ -71,6 +70,7 @@ import {
   UPDATE_PROJECTS,
   writeUpdateProject,
 } from './nuget-update-test-kit';
+import { testApp } from './app-kit.js';
 
 // ── Fake nuget.org search responses ───────────────────────────────
 
@@ -544,6 +544,7 @@ suite('NuGet Commands — search / add / update / restore (e2e)', () => {
 // ─────────────────────────────────────────────────────────────────
 
 suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () => {
+  const app = testApp();
   let tmpDir: string;
 
   setup(() => {
@@ -786,6 +787,7 @@ suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () =
     });
 
     const parsed = assertParsedProjectDeps(
+      app,
       projectPath,
       ['MediatR', 'Polly'],
       'on-disk packages parsed and sorted',
@@ -811,6 +813,7 @@ suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () =
       ext: 'fsproj',
     });
     assertParsedProjectDeps(
+      app,
       fsharpPath,
       ['Expecto', 'FsToolkit.ErrorHandling'],
       'an .fsproj parses and sorts exactly like a .csproj',
@@ -822,15 +825,15 @@ suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () =
     // Interaction 3 - reading is READ-ONLY. A parser that normalises the file
     // on the way past would rewrite every project the tree ever displayed.
     const before = fs.readFileSync(projectPath, 'utf8');
-    parseProjectDependencies(projectPath);
+    parseProjectDependencies(app, projectPath);
     assert.strictEqual(fs.readFileSync(projectPath, 'utf8'), before, 'parsing writes nothing back');
     assertPackageNames(
-      parseProjectDependencies(projectPath),
+      parseProjectDependencies(app, projectPath),
       ['MediatR', 'Polly'],
       'and a second read answers identically',
     );
     assert.strictEqual(
-      parseProjectDependencies(projectPath).projectReferences.length,
+      parseProjectDependencies(app, projectPath).projectReferences.length,
       1,
       'including its project reference',
     );
@@ -838,7 +841,7 @@ suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () =
   });
 
   test('parseProjectDependencies returns empty deps for a missing file', () => {
-    const parsed = parseProjectDependencies(path.join(tmpDir, 'does-not-exist.csproj'));
+    const parsed = parseProjectDependencies(app, path.join(tmpDir, 'does-not-exist.csproj'));
     assert.deepEqual(parsed.nugetPackages, [], 'missing file → empty packages, no throw');
     assert.deepEqual(parsed.projectReferences, [], 'missing file → empty project references');
 
@@ -850,7 +853,7 @@ suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () =
       path.join(tmpDir, 'gone', 'Nested.csproj'),
       path.join(tmpDir, 'no-extension'),
     ]) {
-      const result = parseProjectDependencies(unreadable);
+      const result = parseProjectDependencies(app, unreadable);
       assert.deepEqual(result.nugetPackages, [], `${unreadable} yields no packages`);
       assert.deepEqual(result.projectReferences, [], `${unreadable} yields no references`);
     }
@@ -861,7 +864,7 @@ suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () =
       packages: [{ id: 'Appeared', version: '1.0.0' }],
     });
     assert.ok(appeared.endsWith('does-not-exist.csproj'), 'same path as before');
-    const now = parseProjectDependencies(appeared);
+    const now = parseProjectDependencies(app, appeared);
     assert.strictEqual(now.nugetPackages.length, 1, 'the newly written project parses');
     assert.strictEqual(now.nugetPackages[0]?.name, 'Appeared', 'and names its package');
     assert.strictEqual(now.nugetPackages[0]?.version, '1.0.0', 'and its version');
@@ -870,7 +873,7 @@ suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () =
     // Interaction 4 - and deleting it again returns to the empty result, so the
     // reader has no cache that outlives the file.
     fs.rmSync(appeared, { force: true });
-    const gone = parseProjectDependencies(appeared);
+    const gone = parseProjectDependencies(app, appeared);
     assert.deepEqual(gone.nugetPackages, [], 'a deleted project reads empty again');
     assert.deepEqual(gone.projectReferences, [], 'with no cached references');
     assert.ok(!fs.existsSync(appeared), 'and the file really is gone');
@@ -882,6 +885,7 @@ suite('Dependencies — parseProjectXml / parseProjectDependencies (pure)', () =
 // ─────────────────────────────────────────────────────────────────
 
 suite('Dependencies — remove/add commands mutate real .csproj files (e2e)', () => {
+  const app = testApp();
   let tmpDir: string;
   let stubs: UiStubs;
 
@@ -905,11 +909,11 @@ suite('Dependencies — remove/add commands mutate real .csproj files (e2e)', ()
       ],
     });
 
-    const error = await removeNuGetPackage(projectPath, 'Serilog');
+    const error = await removeNuGetPackage(app, projectPath, 'Serilog');
 
     if (error === undefined) {
       // `dotnet` succeeded — the XML must no longer reference Serilog but keep Polly.
-      const after = parseProjectDependencies(projectPath);
+      const after = parseProjectDependencies(app, projectPath);
       assertLacksPackageName(after, 'Serilog', 'Serilog was removed from the project');
       assertHasPackageName(after, 'Polly', 'unrelated Polly reference is preserved');
     } else {
@@ -927,12 +931,12 @@ suite('Dependencies — remove/add commands mutate real .csproj files (e2e)', ()
     // Interaction 3 - [NUGET-ERRORS]: removing a package that is not there is
     // reported, never thrown, and never silently rewrites the file.
     const beforeAbsent = fs.readFileSync(projectPath, 'utf8');
-    const absent = await removeNuGetPackage(projectPath, 'Never.Referenced.Package');
+    const absent = await removeNuGetPackage(app, projectPath, 'Never.Referenced.Package');
     assert.ok(
       absent === undefined || typeof absent === 'string',
       'removing an absent package resolves to a Result, never a throw',
     );
-    const parsedAfter = parseProjectDependencies(projectPath);
+    const parsedAfter = parseProjectDependencies(app, projectPath);
     assert.ok(
       !parsedAfter.nugetPackages.some((pkg) => pkg.name === 'Never.Referenced.Package'),
       'and the phantom package is certainly not present afterwards',
@@ -954,12 +958,12 @@ suite('Dependencies — remove/add commands mutate real .csproj files (e2e)', ()
     // platform, uses Windows-style backslash separators (e.g. "Lib\Library.csproj").
     // We therefore assert against the raw XML the CLI actually wrote — not the
     // parser's basename (which treats backslashes as part of the name on POSIX).
-    const addError = await addProjectReference(consumer, library);
+    const addError = await addProjectReference(app, consumer, library);
     if (addError === undefined) {
       const afterAddXml = fs.readFileSync(consumer, 'utf8');
       assertContainsAll(afterAddXml, ['<ProjectReference', 'Library.csproj'], 'afterAddXml');
 
-      const removeError = await removeProjectReference(consumer, library);
+      const removeError = await removeProjectReference(app, consumer, library);
       assert.strictEqual(removeError, undefined, 'removing the reference succeeds too');
       const afterRemoveXml = fs.readFileSync(consumer, 'utf8');
       assert.ok(
@@ -985,7 +989,7 @@ suite('Dependencies — remove/add commands mutate real .csproj files (e2e)', ()
 
     // Interaction 4 - [NUGET-ERRORS]: removing a reference that is not there is
     // reported, never thrown.
-    const absent = await removeProjectReference(consumer, path.join(tmpDir, 'Nope.csproj'));
+    const absent = await removeProjectReference(app, consumer, path.join(tmpDir, 'Nope.csproj'));
     assert.ok(
       absent === undefined || typeof absent === 'string',
       'removing an absent reference resolves to a Result',
@@ -1061,7 +1065,7 @@ suite('Dependencies — remove/add commands mutate real .csproj files (e2e)', ()
       'nothing is removed when the user dismisses the confirmation',
     );
     // The package is still on disk.
-    const after = parseProjectDependencies(projectPath);
+    const after = parseProjectDependencies(app, projectPath);
     assert.ok(
       after.nugetPackages.some((p) => p.name === 'Serilog'),
       'Serilog remains in the project after a dismissed confirmation',
@@ -1272,16 +1276,17 @@ suite('Dependencies — remove/add commands mutate real .csproj files (e2e)', ()
 // ─────────────────────────────────────────────────────────────────
 
 suite('Project Deps Store — reactive tracking (e2e)', () => {
+  const app = testApp();
   let tmpDir: string;
 
   setup(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-deps-store-'));
     // Start from a clean store so workspace activation state doesn't leak in.
-    resetForTests();
+    resetForTests(app);
   });
 
   teardown(() => {
-    resetForTests();
+    resetForTests(app);
     removeDirRecursive(tmpDir);
   });
 
@@ -1290,20 +1295,20 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
       packages: [{ id: 'Serilog', version: '3.1.0' }],
     });
 
-    const parsed = ensureTracked(projectPath);
+    const parsed = ensureTracked(app, projectPath);
     assert.strictEqual(parsed.nugetPackages.length, 1, 'ensureTracked returns the parsed snapshot');
     assert.strictEqual(parsed.nugetPackages[0]?.name, 'Serilog');
 
     const absolute = path.resolve(projectPath);
-    const stored = projectDependencies.value.get(absolute);
+    const stored = app.projectDependencies.value.get(absolute);
     assert.ok(stored, 'the project is now present in the signal map');
     assert.strictEqual(stored.nugetPackages[0]?.name, 'Serilog', 'the stored snapshot matches');
 
     // Interaction 2 - the map is keyed by ABSOLUTE path. A relative key means
     // the same project tracked from two working directories becomes two rows,
     // and the second one never updates the first.
-    assert.strictEqual(projectDependencies.value.size, 1, 'exactly one tracked project');
-    assert.deepEqual([...projectDependencies.value.keys()], [absolute], 'keyed absolutely');
+    assert.strictEqual(app.projectDependencies.value.size, 1, 'exactly one tracked project');
+    assert.deepEqual([...app.projectDependencies.value.keys()], [absolute], 'keyed absolutely');
     assert.strictEqual(stored, parsed, 'and the stored object IS the one ensureTracked returned');
 
     // Interaction 3 - tracking a SECOND project adds to the map rather than
@@ -1311,11 +1316,11 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     const second = writeProjectFile(tmpDir, 'AlsoTracked', {
       packages: [{ id: 'Polly', version: '8.4.1' }],
     });
-    ensureTracked(second);
-    assert.strictEqual(projectDependencies.value.size, 2, 'both projects are tracked');
-    assertStoredFirstName(second, 'Polly', 'the second project keeps its own packages');
+    ensureTracked(app, second);
+    assert.strictEqual(app.projectDependencies.value.size, 2, 'both projects are tracked');
+    assertStoredFirstName(app, second, 'Polly', 'the second project keeps its own packages');
     assert.strictEqual(
-      projectDependencies.value.get(absolute)?.nugetPackages[0]?.name,
+      app.projectDependencies.value.get(absolute)?.nugetPackages[0]?.name,
       'Serilog',
       'and the first is unchanged by it',
     );
@@ -1326,10 +1331,10 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
       packages: [{ id: 'Polly', version: '8.4.1' }],
     });
 
-    const first = ensureTracked(projectPath);
-    const mapAfterFirst = projectDependencies.value;
-    const second = ensureTracked(projectPath);
-    const mapAfterSecond = projectDependencies.value;
+    const first = ensureTracked(app, projectPath);
+    const mapAfterFirst = app.projectDependencies.value;
+    const second = ensureTracked(app, projectPath);
+    const mapAfterSecond = app.projectDependencies.value;
 
     assert.strictEqual(first, second, 'the same cached object is returned');
     assert.strictEqual(
@@ -1341,9 +1346,9 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     // Interaction 2 - a redundant call publishes NOTHING, so no effect re-runs.
     // Republishing an identical map is how a reactive tree ends up rebuilding
     // itself on every keystroke ([VSCODE-REACTIVITY-SPEC]).
-    const { runs, dispose } = observeCountAt(1, 'the effect ran once for the current state');
-    ensureTracked(projectPath);
-    ensureTracked(projectPath);
+    const { runs, dispose } = observeCountAt(app, 1, 'the effect ran once for the current state');
+    ensureTracked(app, projectPath);
+    ensureTracked(app, projectPath);
     dispose();
     assert.deepEqual(runs, [1], 'and never again for a project already tracked');
 
@@ -1352,45 +1357,53 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     const other = writeProjectFile(tmpDir, 'IdemOther', {
       packages: [{ id: 'Other', version: '1.0.0' }],
     });
-    const otherSnapshot = ensureTracked(other);
+    const otherSnapshot = ensureTracked(app, other);
     assert.notStrictEqual(otherSnapshot, first, 'a different project gets its own snapshot');
-    assert.notStrictEqual(projectDependencies.value, mapAfterSecond, 'and a new map is published');
-    assert.strictEqual(projectDependencies.value.size, 2, 'holding both projects');
+    assert.notStrictEqual(
+      app.projectDependencies.value,
+      mapAfterSecond,
+      'and a new map is published',
+    );
+    assert.strictEqual(app.projectDependencies.value.size, 2, 'holding both projects');
     assert.strictEqual(otherSnapshot.nugetPackages[0]?.name, 'Other', 'with its own packages');
 
     // Interaction 4 - the FIRST project's cached snapshot is untouched by the
     // second one. A store that re-parses everything on each track would hand
     // back a new object here and re-render every row in the tree.
     assert.strictEqual(
-      projectDependencies.value.get(path.resolve(projectPath)),
+      app.projectDependencies.value.get(path.resolve(projectPath)),
       first,
       'the original snapshot object survives, identity and all',
     );
-    assert.strictEqual(ensureTracked(projectPath), first, 'and is still what a re-track returns');
+    assert.strictEqual(
+      ensureTracked(app, projectPath),
+      first,
+      'and is still what a re-track returns',
+    );
     assert.strictEqual(first.nugetPackages[0]?.name, 'Polly', 'still carrying its own package');
   });
 
   test('an effect re-runs when ensureTracked publishes a new project', () => {
-    const { runs: observedSizes, dispose } = observeProjectCount();
+    const { runs: observedSizes, dispose } = observeProjectCount(app);
     assert.deepEqual(observedSizes, [0], 'effect ran once with the empty store');
 
     const a = writeProjectFile(tmpDir, 'EffectA', { packages: [{ id: 'A', version: '1.0.0' }] });
-    ensureTracked(a);
+    ensureTracked(app, a);
     const b = writeProjectFile(tmpDir, 'EffectB', { packages: [{ id: 'B', version: '2.0.0' }] });
-    ensureTracked(b);
+    ensureTracked(app, b);
 
     dispose();
     // Tracking a third project after dispose must NOT push another observation.
     const c = writeProjectFile(tmpDir, 'EffectC');
-    ensureTracked(c);
+    ensureTracked(app, c);
 
     assert.deepEqual(observedSizes, [0, 1, 2], 'effect observed each new project, then stopped');
 
     // Interaction 2 - the store still holds the project tracked after dispose.
     // Disposing an observer must not unsubscribe the STORE from its own data.
-    assert.strictEqual(projectDependencies.value.size, 3, 'all three projects are tracked');
+    assert.strictEqual(app.projectDependencies.value.size, 3, 'all three projects are tracked');
     assertContainsAll(
-      projectDependencies.value,
+      app.projectDependencies.value,
       [path.resolve(c), path.resolve(a)],
       'projectDependencies.value',
     );
@@ -1398,9 +1411,9 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     // Interaction 3 - a NEW effect starts from the current state, not from the
     // history the disposed one saw. That is what makes a late-mounting tree
     // view render correctly instead of empty.
-    const { runs: late, dispose: disposeLate } = observeProjectCount();
+    const { runs: late, dispose: disposeLate } = observeProjectCount(app);
     assert.deepEqual(late, [3], 'a late observer sees the CURRENT store, not an empty one');
-    ensureTracked(writeProjectFile(tmpDir, 'EffectD'));
+    ensureTracked(app, writeProjectFile(tmpDir, 'EffectD'));
     disposeLate();
     assert.deepEqual(late, [3, 4], 'and then tracks changes from there');
   });
@@ -1409,11 +1422,11 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     const projectPath = writeProjectFile(tmpDir, 'Refresh', {
       packages: [{ id: 'Serilog', version: '3.1.0' }],
     });
-    ensureTracked(projectPath);
+    ensureTracked(app, projectPath);
 
     const observed: number[] = [];
     const dispose = effect(() => {
-      const entry = projectDependencies.value.get(path.resolve(projectPath));
+      const entry = app.projectDependencies.value.get(path.resolve(projectPath));
       observed.push(entry?.nugetPackages.length ?? -1);
     });
     assert.deepEqual(observed, [1], 'effect sees the initial single package');
@@ -1425,7 +1438,7 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
         { id: 'Polly', version: '8.4.1' },
       ],
     });
-    const refreshed = refreshTracked(projectPath);
+    const refreshed = refreshTracked(app, projectPath);
     dispose();
 
     assert.ok(refreshed, 'refreshTracked returns the new snapshot for a tracked project');
@@ -1434,7 +1447,7 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
 
     // Interaction 2 - the refreshed snapshot is what the STORE holds, not a
     // detached copy handed back to the caller.
-    const stored = projectDependencies.value.get(path.resolve(projectPath));
+    const stored = app.projectDependencies.value.get(path.resolve(projectPath));
     assert.strictEqual(stored, refreshed, 'the store holds the object refreshTracked returned');
     assert.deepEqual(
       stored?.nugetPackages.map((pkg) => pkg.name),
@@ -1445,9 +1458,9 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     // Interaction 3 - refreshing when NOTHING changed publishes nothing. A
     // store that republishes on every poll makes every reactive consumer
     // rebuild on a timer ([VSCODE-REACTIVITY-SPEC]).
-    const { runs: quiet, dispose: disposeQuiet } = observeProjectCount();
+    const { runs: quiet, dispose: disposeQuiet } = observeProjectCount(app);
     assert.deepEqual(quiet, [1], 'the effect ran once for the current state');
-    const again = refreshTracked(projectPath);
+    const again = refreshTracked(app, projectPath);
     disposeQuiet();
     assert.deepEqual(quiet, [1], 'an unchanged project publishes no new map');
     assert.strictEqual(
@@ -1459,26 +1472,26 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
 
   test('refreshTracked returns undefined for a project that was never tracked', () => {
     const projectPath = writeProjectFile(tmpDir, 'Untracked');
-    const result = refreshTracked(projectPath);
+    const result = refreshTracked(app, projectPath);
     assert.strictEqual(result, undefined, 'untracked projects are not refreshed');
     assert.ok(
-      !projectDependencies.value.has(path.resolve(projectPath)),
+      !app.projectDependencies.value.has(path.resolve(projectPath)),
       'and they are not silently added to the map',
     );
 
     // Interaction 2 - refreshing something untracked publishes nothing, so no
     // reactive consumer wakes up for a project nobody asked about.
-    const { runs, dispose } = observeProjectCount();
-    refreshTracked(projectPath);
-    refreshTracked(path.join(tmpDir, 'never-existed.csproj'));
+    const { runs, dispose } = observeProjectCount(app);
+    refreshTracked(app, projectPath);
+    refreshTracked(app, path.join(tmpDir, 'never-existed.csproj'));
     dispose();
     assert.deepEqual(runs, [0], 'no map is published for an untracked refresh');
 
     // Interaction 3 - tracking it explicitly makes the SAME path refreshable,
     // so the guard is about tracking state and not about the path itself.
-    ensureTracked(projectPath);
-    assert.ok(projectDependencies.value.has(path.resolve(projectPath)), 'now tracked');
-    const nowRefreshed = refreshTracked(projectPath);
+    ensureTracked(app, projectPath);
+    assert.ok(app.projectDependencies.value.has(path.resolve(projectPath)), 'now tracked');
+    const nowRefreshed = refreshTracked(app, projectPath);
     assert.ok(nowRefreshed, 'and now refreshable');
     assert.deepEqual(nowRefreshed.nugetPackages, [], 'reporting its (empty) dependency set');
   });
@@ -1487,38 +1500,46 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     const projectPath = writeProjectFile(tmpDir, 'Vanishing', {
       packages: [{ id: 'Serilog', version: '3.1.0' }],
     });
-    ensureTracked(projectPath);
+    ensureTracked(app, projectPath);
     const absolute = path.resolve(projectPath);
-    assert.ok(projectDependencies.value.has(absolute), 'tracked before deletion');
+    assert.ok(app.projectDependencies.value.has(absolute), 'tracked before deletion');
 
     fs.rmSync(projectPath, { force: true });
-    const result = refreshTracked(projectPath);
+    const result = refreshTracked(app, projectPath);
 
     assert.strictEqual(result, undefined, 'a deleted project yields undefined');
-    assert.ok(!projectDependencies.value.has(absolute), 'and is removed from the signal map');
+    assert.ok(!app.projectDependencies.value.has(absolute), 'and is removed from the signal map');
 
     // Interaction 2 - the drop is PUBLISHED. A tree that keeps rendering a
     // deleted project offers build and debug actions against a missing file.
-    assert.strictEqual(projectDependencies.value.size, 0, 'the map is now empty');
-    const { runs, dispose } = observeCountAt(0, 'a fresh observer sees the project already gone');
+    assert.strictEqual(app.projectDependencies.value.size, 0, 'the map is now empty');
+    const { runs, dispose } = observeCountAt(
+      app,
+      0,
+      'a fresh observer sees the project already gone',
+    );
 
     // Interaction 3 - a project that comes BACK (a branch switch, an undo) is
     // not resurrected by a refresh: it was dropped, so it must be tracked
     // again explicitly. Silent resurrection is how stale rows reappear.
     writeProjectFile(tmpDir, 'Vanishing', { packages: [{ id: 'Serilog', version: '3.1.0' }] });
-    assert.strictEqual(refreshTracked(projectPath), undefined, 'a dropped project stays dropped');
+    assert.strictEqual(
+      refreshTracked(app, projectPath),
+      undefined,
+      'a dropped project stays dropped',
+    );
     dispose();
     assert.deepEqual(runs, [0], 'and nothing was published by the attempt');
-    const retracked = ensureTracked(projectPath);
+    const retracked = ensureTracked(app, projectPath);
     assert.strictEqual(retracked.nugetPackages.length, 1, 'tracking it again reads it fresh');
-    assert.ok(projectDependencies.value.has(absolute), 'and puts it back in the map');
+    assert.ok(app.projectDependencies.value.has(absolute), 'and puts it back in the map');
   });
 
   test('rescanAll re-parses every tracked project from disk in one publish', () => {
     const a = writeProjectFile(tmpDir, 'RescanA', { packages: [{ id: 'A', version: '1.0.0' }] });
     const b = writeProjectFile(tmpDir, 'RescanB', { packages: [{ id: 'B', version: '1.0.0' }] });
-    ensureTracked(a);
-    ensureTracked(b);
+    ensureTracked(app, a);
+    ensureTracked(app, b);
 
     // Mutate both on disk, then rescan all at once.
     writeProjectFile(tmpDir, 'RescanA', {
@@ -1529,9 +1550,9 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     });
     writeProjectFile(tmpDir, 'RescanB', { packages: [] });
 
-    const before = projectDependencies.value;
-    rescanAll();
-    const after = projectDependencies.value;
+    const before = app.projectDependencies.value;
+    rescanAll(app);
+    const after = app.projectDependencies.value;
 
     assert.notStrictEqual(after, before, 'rescanAll publishes a brand-new map');
     assert.strictEqual(after.size, 2, 'both projects remain tracked');
@@ -1550,62 +1571,77 @@ suite('Project Deps Store — reactive tracking (e2e)', () => {
     // makes every reactive consumer rebuild once per project in the solution,
     // which is the difference between a snappy tree and a frozen one on a
     // hundred-project repository ([VSCODE-REACTIVITY-SPEC]).
-    const { runs, dispose } = observeCountAt(2, 'the observer starts from the rescanned state');
+    const { runs, dispose } = observeCountAt(
+      app,
+      2,
+      'the observer starts from the rescanned state',
+    );
     writeProjectFile(tmpDir, 'RescanA', { packages: [{ id: 'A', version: '3.0.0' }] });
     writeProjectFile(tmpDir, 'RescanB', { packages: [{ id: 'B', version: '3.0.0' }] });
-    rescanAll();
+    rescanAll(app);
     dispose();
     assert.deepEqual(runs, [2, 2], 'two changed projects, exactly one republish');
 
     // Interaction 3 - the rescan really re-read BOTH files from disk.
     assert.strictEqual(
-      projectDependencies.value.get(path.resolve(a))?.nugetPackages[0]?.version,
+      app.projectDependencies.value.get(path.resolve(a))?.nugetPackages[0]?.version,
       '3.0.0',
       'RescanA picked up its new version',
     );
-    assertStoredFirstName(b, 'B', 'and RescanB got its package back');
-    assert.strictEqual(projectDependencies.value.size, 2, 'with no project lost or duplicated');
+    assertStoredFirstName(app, b, 'B', 'and RescanB got its package back');
+    assert.strictEqual(app.projectDependencies.value.size, 2, 'with no project lost or duplicated');
   });
 
   test('resetForTests clears the signal map back to empty', () => {
     ensureTracked(
+      app,
       writeProjectFile(tmpDir, 'Leftover', { packages: [{ id: 'X', version: '1.0.0' }] }),
     );
-    assert.ok(projectDependencies.value.size > 0, 'something is tracked before reset');
+    assert.ok(app.projectDependencies.value.size > 0, 'something is tracked before reset');
 
-    resetForTests();
+    resetForTests(app);
 
-    assert.strictEqual(projectDependencies.value.size, 0, 'the store is empty after resetForTests');
-    assert.deepEqual([...projectDependencies.value.keys()], [], 'with no key left behind');
+    assert.strictEqual(
+      app.projectDependencies.value.size,
+      0,
+      'the store is empty after resetForTests',
+    );
+    assert.deepEqual([...app.projectDependencies.value.keys()], [], 'with no key left behind');
 
     // Interaction 2 - the reset is PUBLISHED, so a view bound to the store
     // empties with it instead of rendering rows that no longer exist.
     ensureTracked(
+      app,
       writeProjectFile(tmpDir, 'Second', { packages: [{ id: 'Y', version: '1.0.0' }] }),
     );
-    const { runs, dispose } = observeCountAt(1, 'the observer starts from the tracked state');
-    resetForTests();
+    const { runs, dispose } = observeCountAt(app, 1, 'the observer starts from the tracked state');
+    resetForTests(app);
     dispose();
     assert.deepEqual(runs, [1, 0], 'and observes the store emptying');
 
     // Interaction 3 - the store is USABLE afterwards. A reset that leaves it
     // inert would make every test after the first one prove nothing.
     const revived = ensureTracked(
+      app,
       writeProjectFile(tmpDir, 'Revived', { packages: [{ id: 'Z', version: '2.0.0' }] }),
     );
     assert.strictEqual(revived.nugetPackages[0]?.name, 'Z', 'tracking works after a reset');
-    assert.strictEqual(projectDependencies.value.size, 1, 'and the map grows again');
+    assert.strictEqual(app.projectDependencies.value.size, 1, 'and the map grows again');
     assert.strictEqual(revived.nugetPackages[0]?.version, '2.0.0', 'with the version on disk');
 
     // Interaction 4 - a reset drops EVERY project, not just the last one, and
     // resetting twice is a harmless no-op rather than a second publish.
-    ensureTracked(writeProjectFile(tmpDir, 'AlsoLeftover'));
-    assert.strictEqual(projectDependencies.value.size, 2, 'two projects tracked');
-    resetForTests();
-    assert.strictEqual(projectDependencies.value.size, 0, 'both dropped by one reset');
-    const emptyMap = projectDependencies.value;
-    resetForTests();
-    assert.strictEqual(projectDependencies.value.size, 0, 'still empty after a second reset');
-    assert.strictEqual(projectDependencies.value, emptyMap, 'and no redundant map was published');
+    ensureTracked(app, writeProjectFile(tmpDir, 'AlsoLeftover'));
+    assert.strictEqual(app.projectDependencies.value.size, 2, 'two projects tracked');
+    resetForTests(app);
+    assert.strictEqual(app.projectDependencies.value.size, 0, 'both dropped by one reset');
+    const emptyMap = app.projectDependencies.value;
+    resetForTests(app);
+    assert.strictEqual(app.projectDependencies.value.size, 0, 'still empty after a second reset');
+    assert.strictEqual(
+      app.projectDependencies.value,
+      emptyMap,
+      'and no redundant map was published',
+    );
   });
 });

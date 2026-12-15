@@ -299,10 +299,11 @@ fn a_directive_block_is_never_taken_apart() {
         }
         // A block sorts as the first member it holds.
         let order = ["Beta", "Made1", "Alpha", "Dbg", "Zeta", "_b", "_xy"];
-        for pair in order.windows(2) {
+        for (first, then) in order.iter().zip(order.iter().skip(1)) {
             assert!(
-                at(&sorted, pair[0]) < at(&sorted, pair[1]),
-                "{pair:?} in {sorted}"
+                at(&sorted, first) < at(&sorted, then),
+                "{first} before {then} in:
+{sorted}"
             );
         }
         assert_eq!(

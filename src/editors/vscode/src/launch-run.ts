@@ -12,6 +12,7 @@ import * as vscode from 'vscode';
 import { currentDotnetExecutable, runDotnet } from './dotnet-process';
 import { err, ok, type Result } from './result';
 import type { FileBasedTarget, ScriptTarget } from './launch-resolver';
+import type { App } from './app.js';
 
 /** Task type and source for every run SharpLsp dispatches. */
 export const RUN_TASK_TYPE = 'sharplsp-run';
@@ -64,17 +65,18 @@ export function runArgs(target: FileBasedTarget | ScriptTarget): string[] {
  * the CLI identically either way — see `binaryNameOf`. Keeping it private made
  * that branch reachable only from a Windows CI leg.
  */
-export function runExecutable(target: FileBasedTarget | ScriptTarget): string {
+export function runExecutable(app: App, target: FileBasedTarget | ScriptTarget): string {
   const script = target.kind === 'script' ? target : undefined;
-  return script?.runner === 'dotnet-script' ? 'dotnet-script' : currentDotnetExecutable();
+  return script?.runner === 'dotnet-script' ? 'dotnet-script' : currentDotnetExecutable(app);
 }
 
 /** A task that runs `target`, ready for `vscode.tasks.executeTask`. */
 export function runTask(
+  app: App,
   target: FileBasedTarget | ScriptTarget,
   scope: vscode.WorkspaceFolder | vscode.TaskScope,
 ): vscode.Task {
-  const execution = new vscode.ProcessExecution(runExecutable(target), runArgs(target), {
+  const execution = new vscode.ProcessExecution(runExecutable(app, target), runArgs(target), {
     cwd: target.cwd,
     ...(target.kind === 'fileBasedApp' && target.env !== undefined
       ? { env: { ...target.env } }
@@ -102,20 +104,24 @@ export function runTask(
  * modal, and a build the user's `debug.onTaskErrors` setting can wave past is
  * not a guarantee that the assembly exists. Exactly one MSBuild process runs.
  */
-export async function buildProject(projectFile: string, framework?: string): Promise<Result<void>> {
+export async function buildProject(
+  app: App,
+  projectFile: string,
+  framework?: string,
+): Promise<Result<void>> {
   // Pinned to the ONE framework the resolver chose. A bare `dotnet build` on a
   // multi-targeted project builds every TFM, which costs time we do not need to
   // spend and produces output for a framework this launch will never run.
   const pinned = framework === undefined ? [] : [`-p:TargetFramework=${framework}`];
-  const run = await runDotnet(['build', projectFile, ...pinned], directoryOf(projectFile));
+  const run = await runDotnet(app, ['build', projectFile, ...pinned], directoryOf(projectFile));
   if (!run.failed) return ok(undefined);
   const reason = run.errorMessage ?? '';
   return err(reason.length > 0 ? reason : run.stderr || run.stdout);
 }
 
 /** True when the `dotnet-script` global tool can be found. */
-export async function hasDotnetScript(): Promise<boolean> {
-  const run = await runDotnet(['tool', 'list', '--global'], process.cwd(), 30_000);
+export async function hasDotnetScript(app: App): Promise<boolean> {
+  const run = await runDotnet(app, ['tool', 'list', '--global'], process.cwd(), 30_000);
   return !run.failed && run.stdout.includes('dotnet-script');
 }
 
@@ -130,7 +136,7 @@ export async function hasDotnetScript(): Promise<boolean> {
  * built (`TargetPath`): the layout under the artifacts path is the SDK's, and it
  * moved between releases (`bin/debug/` on 10.0, `bin/<file>.cs/debug/` on 11.0).
  */
-export async function buildFileBasedApp(file: string): Promise<Result<string>> {
+export async function buildFileBasedApp(app: App, file: string): Promise<Result<string>> {
   const artifacts = joinPath(directoryOf(file), ARTIFACTS_DIRNAME);
   const build = [
     'build',
@@ -140,7 +146,7 @@ export async function buildFileBasedApp(file: string): Promise<Result<string>> {
     '-t:Build',
     '-getProperty:TargetPath',
   ];
-  const run = await runDotnet(build, directoryOf(file));
+  const run = await runDotnet(app, build, directoryOf(file));
   if (run.failed) {
     const reason = run.errorMessage ?? '';
     return err(reason.length > 0 ? reason : run.stderr || run.stdout);

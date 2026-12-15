@@ -14,6 +14,7 @@ import { isRecord, type DapMessage } from './dap-emulate';
 import { livePid, signalChild } from './child-signal';
 import { error, info } from './log';
 import { getErrorMessage } from './utils';
+import type { App } from './app.js';
 
 /** DAP frames are `Content-Length: N\r\n\r\n<json>`; this is the separator. */
 const HEADER_END = '\r\n\r\n';
@@ -156,6 +157,7 @@ export class AdapterWire {
   private queued: DapMessage[] = [];
 
   constructor(
+    private readonly app: App,
     private readonly adapterPath: string,
     private readonly spawnArgs: readonly string[],
     private readonly spawnOptions: cp.SpawnOptionsWithoutStdio,
@@ -317,13 +319,13 @@ export class AdapterWire {
 
   /** Spawn netcoredbg and wire its output into the frame parser. */
   private spawn(attachArgs: readonly string[]): cp.ChildProcessWithoutNullStreams {
-    info(`DapRouter starting netcoredbg: ${this.adapterPath}`);
+    info(this.app, `DapRouter starting netcoredbg: ${this.adapterPath}`);
     const child = cp.spawn(this.adapterPath, [...this.spawnArgs, ...attachArgs], this.spawnOptions);
     child.stdout.on('data', (chunk: Buffer) => {
       this.consume(chunk);
     });
     child.stderr.on('data', (chunk: Buffer) => {
-      error(`netcoredbg: ${chunk.toString('utf8').trimEnd()}`);
+      error(this.app, `netcoredbg: ${chunk.toString('utf8').trimEnd()}`);
     });
     this.watchDeath(child);
     return child;
@@ -343,7 +345,7 @@ export class AdapterWire {
       this.host.onGone(`stdin closed: ${getErrorMessage(cause)}`);
     });
     child.on('exit', (code, signal) => {
-      info(`netcoredbg exited with code ${String(code)}, signal ${String(signal)}`);
+      info(this.app, `netcoredbg exited with code ${String(code)}, signal ${String(signal)}`);
       if (this.replaced === child) return;
       // A clean protocol shutdown (the child already sent `terminated`) needs
       // no ceremony; anything else ends the session honestly.

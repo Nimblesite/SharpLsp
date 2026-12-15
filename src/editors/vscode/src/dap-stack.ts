@@ -31,6 +31,7 @@ import { belongsToUserCode } from './dap-statement';
 import { isRecord, recordList, type DapMessage } from './dap-emulate';
 import type { HandleNamespace } from './dap-namespace';
 import { error } from './log';
+import type { App } from './app.js';
 
 /** Synthetic frame ids live far above netcoredbg's per-stop counters. */
 const SYNTHETIC_BASE = 0x0f00_0000;
@@ -160,6 +161,7 @@ export class StackDelivery {
   private queue: Promise<void> = Promise.resolve();
 
   constructor(
+    private readonly app: App,
     private readonly host: StackHost,
     private readonly handles: HandleNamespace,
   ) {}
@@ -220,9 +222,12 @@ export class StackDelivery {
       const armed = await armAsyncDebugging(this.host, await topFrameId(this.host, threadId));
       this.asyncRegistryArmed = armed.ok;
       if (!armed.ok)
-        error(`async-debug arming refused; logical async stacks unavailable: ${armed.error}`);
+        error(
+          this.app,
+          `async-debug arming refused; logical async stacks unavailable: ${armed.error}`,
+        );
     } catch (cause) {
-      error(`async-debug arming failed: ${String(cause)}`);
+      error(this.app, `async-debug arming failed: ${String(cause)}`);
     }
     if (!resume) return;
     await this.host.request('continue', { threadId }).catch(() => undefined);
@@ -299,7 +304,7 @@ export class StackDelivery {
         }
         this.emitStack(message, body, args, assembled);
       } catch (cause) {
-        error(`async stack reconstruction failed: ${String(cause)}`);
+        error(this.app, `async stack reconstruction failed: ${String(cause)}`);
         this.host.emit(this.handles.translateResponseBody(message));
       }
     });
@@ -383,6 +388,7 @@ export class StackDelivery {
       const chain = await readAsyncChain(this.host, frameId, pausedSmType, pausedMethod);
       if (chain === undefined) {
         error(
+          this.app,
           `async chain unavailable for ${String(pausedMethod)}: the paused activation is not in the task registry`,
         );
       }
@@ -390,7 +396,7 @@ export class StackDelivery {
     } catch (cause) {
       // Fail open — the physical stack still serves — but never silently: a
       // walk that threw and a walk that found nothing must read differently.
-      error(`async chain walk failed for ${String(pausedMethod)}: ${String(cause)}`);
+      error(this.app, `async chain walk failed for ${String(pausedMethod)}: ${String(cause)}`);
       return { chain: NO_CHAIN, settled: false };
     }
   }

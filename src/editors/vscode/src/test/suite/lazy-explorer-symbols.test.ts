@@ -7,7 +7,6 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { State, type LanguageClient } from 'vscode-languageclient/node';
-import * as activationState from '../../activation-state.js';
 import { wireActiveEditorReveal } from '../../explorer-state.js';
 import { type SharpLspExtensionApi } from '../../extension.js';
 import { normalizePath } from '../../paths';
@@ -18,6 +17,8 @@ import { type ExplorerNode, NodeType } from '../../tree-nodes.js';
 import { EXTENSION_ID, pollUntilResult, removeDirRecursive, mustHave } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 const PROJECT_COUNT = 120;
 const LAZY_PAYLOAD_LIMIT_BYTES = 200_000;
@@ -80,8 +81,8 @@ function iconIdOf(node: ExplorerNode | undefined): string {
   return node?.iconPath instanceof vscode.ThemeIcon ? node.iconPath.id : '';
 }
 
-function entryKindOf(projectPath: string): string | undefined {
-  return state.projectSymbols.peek().get(normalizePath(projectPath))?.kind;
+function entryKindOf(app: App, projectPath: string): string | undefined {
+  return app.projectSymbols.peek().get(normalizePath(projectPath))?.kind;
 }
 
 function hasSymbolChild(node: ExplorerNode): boolean {
@@ -150,18 +151,19 @@ function makeFakeTreeView(): {
 }
 
 suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => {
+  const app = testApp();
   let tmpRoot = '';
 
   setup(() => {
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-lazy-120-'));
-    state.clear();
-    projectDeps.resetForTests();
+    state.clear(app);
+    projectDeps.resetForTests(app);
   });
 
   teardown(() => {
-    state.clear();
-    state.client.value = undefined;
-    projectDeps.resetForTests();
+    state.clear(app);
+    app.client.value = undefined;
+    projectDeps.resetForTests(app);
     removeDirRecursive(tmpRoot);
   });
 
@@ -227,14 +229,14 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       },
     } as unknown as LanguageClient;
 
-    const provider = new SolutionExplorerProvider();
+    const provider = new SolutionExplorerProvider(app);
     const invalidations: (ExplorerNode | undefined)[] = [];
     const sub = provider.onDidChangeTreeData((node) => {
       invalidations.push(node);
     });
     const fakeTree = makeFakeTreeView();
     const fakeContext = { subscriptions: [] as vscode.Disposable[] } as vscode.ExtensionContext;
-    wireActiveEditorReveal(fakeContext, fakeTree.view);
+    wireActiveEditorReveal(app, fakeContext, fakeTree.view);
 
     try {
       provider.setClient(fakeClient);
@@ -249,7 +251,7 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
         `120-project lazy payload must be <200KB; got ${String(lastWorkspacePayloadBytes)}B`,
       );
       assert.strictEqual(projectCalls.length, 0, 'initial lazy load fetches 0 projectSymbols');
-      assert.strictEqual(state.projectSymbols.peek().size, 0, 'projectSymbols starts empty');
+      assert.strictEqual(app.projectSymbols.peek().size, 0, 'projectSymbols starts empty');
       const roots = (provider.getChildren() as ExplorerNode[] | undefined) ?? [];
       assert.strictEqual(roots.length, 1);
       const projectNodes = roots[0]?.children ?? [];
@@ -271,10 +273,7 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       invalidations.length = 0;
 
       const loadingChildren = (provider.getChildren(fs006Node) as ExplorerNode[] | undefined) ?? [];
-      assert.strictEqual(
-        state.projectSymbols.peek().get(normalizePath(fs006.path))?.kind,
-        'loading',
-      );
+      assert.strictEqual(app.projectSymbols.peek().get(normalizePath(fs006.path))?.kind, 'loading');
       assert.strictEqual(loadingChildren.length, 1);
       assert.strictEqual(loadingChildren[0]?.nodeType, NodeType.Feedback);
       assert.strictEqual(iconIdOf(loadingChildren[0]), 'loading~spin');
@@ -288,10 +287,7 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       await gateFs006.promise;
       await Promise.resolve();
 
-      assert.strictEqual(
-        state.projectSymbols.peek().get(normalizePath(fs006.path))?.kind,
-        'loaded',
-      );
+      assert.strictEqual(app.projectSymbols.peek().get(normalizePath(fs006.path))?.kind, 'loaded');
       assert.ok(
         invalidations.every((n) => n === fs006Node),
         'expanding 1 project only invalidates that project node (no full tree rebuild)',
@@ -316,7 +312,7 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       pendingProjectReplies.delete(cs011.path);
       gateCs011.reject(new Error('project parse unavailable'));
       await new Promise((resolve) => setTimeout(resolve, 10));
-      assert.strictEqual(state.projectSymbols.peek().get(normalizePath(cs011.path))?.kind, 'error');
+      assert.strictEqual(app.projectSymbols.peek().get(normalizePath(cs011.path))?.kind, 'error');
       const errChildren = (provider.getChildren(cs011Node) as ExplorerNode[] | undefined) ?? [];
       assert.strictEqual(iconIdOf(errChildren[0]), 'error');
       const callsAfterErr = projectCalls.length;
@@ -325,7 +321,7 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
 
       // Interaction 4: active-editor reveal auto-loads ONLY the owning unloaded project.
       const cs041 = mustHave(specs[41], 'specs[41]');
-      activationState.activeEditorUri.value = vscode.Uri.file(cs041.sourcePath).toString();
+      app.activeEditorUri.value = vscode.Uri.file(cs041.sourcePath).toString();
       await pollUntilResult(
         async () => fakeTree.revealed.length,
         (count) => count > 0,
@@ -345,8 +341,8 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       refreshRevisionLabel = 'EditOnly';
       const wsBeforeDocEdit = workspaceCalls.length;
       const projBeforeDocEdit = projectCalls.length;
-      state.scheduleDocumentRefresh(fs006.sourcePath, 0);
-      await state.refreshPendingChanges();
+      state.scheduleDocumentRefresh(app, fs006.sourcePath, 0);
+      await state.refreshPendingChanges(app);
       assert.strictEqual(workspaceCalls.length, wsBeforeDocEdit, 'doc edit skips workspaceSymbols');
       assert.deepStrictEqual(
         projectCalls.slice(projBeforeDocEdit).map((c) => c.project),
@@ -356,8 +352,8 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       assert.strictEqual(fs006Node.children[0]?.children[0]?.sortName, 'Fs006EditOnly');
       // Editing a file in an unloaded project issues ZERO requests.
       const projBeforeUnloadedEdit = projectCalls.length;
-      state.scheduleDocumentRefresh(mustHave(specs[5], 'specs[5]').sourcePath, 0);
-      await state.refreshPendingChanges();
+      state.scheduleDocumentRefresh(app, mustHave(specs[5], 'specs[5]').sourcePath, 0);
+      await state.refreshPendingChanges(app);
       assert.strictEqual(projectCalls.length, projBeforeUnloadedEdit, 'unloaded doc edit = 0 RPC');
 
       const removedProj = mustHave(specs[119], 'specs[119]');
@@ -374,7 +370,11 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       removedGate.resolve(makeProjectSymbol(removedProj.name, removedProj.sourcePath, 'Ghost'));
       await removedGate.promise;
       await waitTick();
-      assert.strictEqual(entryKindOf(removedProj.path), undefined, 'removed late reply dropped');
+      assert.strictEqual(
+        entryKindOf(app, removedProj.path),
+        undefined,
+        'removed late reply dropped',
+      );
       assert.deepStrictEqual(
         projectCalls
           .slice(callsBeforeRefresh)
@@ -393,12 +393,12 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
         'Cs041V2',
       );
       assert.strictEqual(afterRefreshRoots[0]?.children[5]?.children.length, 0);
-      assert.strictEqual(entryKindOf(cs011.path), undefined, 'refresh clears prior error');
+      assert.strictEqual(entryKindOf(app, cs011.path), undefined, 'refresh clears prior error');
       const retryNode = afterRefreshRoots[0]?.children[11];
       assert.ok(retryNode, 'Cs011 row exists after refresh');
       provider.getChildren(retryNode);
       await pollUntilResult(
-        async () => entryKindOf(cs011.path),
+        async () => entryKindOf(app, cs011.path),
         (k) => k === 'loaded',
         2_000,
         10,
@@ -412,17 +412,17 @@ suite('Lazy Explorer Symbols — 120-project memory & reactivity (#563)', () => 
       const row99 = afterRefreshRoots[0]?.children[99];
       assert.ok(row99, 'row 99 exists after refresh');
       provider.getChildren(row99);
-      assert.strictEqual(entryKindOf(cs099.path), 'loading');
+      assert.strictEqual(entryKindOf(app, cs099.path), 'loading');
 
       await provider.loadSolution(slnB);
-      assert.strictEqual(state.projectSymbols.peek().size, 0, 'switch clears projectSymbols');
+      assert.strictEqual(app.projectSymbols.peek().size, 0, 'switch clears projectSymbols');
       pendingProjectReplies.delete(cs099.path);
       lateGate.resolve(makeProjectSymbol(cs099.name, cs099.sourcePath, 'StaleFromA'));
       await lateGate.promise;
       await waitTick();
-      assert.strictEqual(state.projectSymbols.peek().size, 0, 'late reply from A dropped');
+      assert.strictEqual(app.projectSymbols.peek().size, 0, 'late reply from A dropped');
     } finally {
-      activationState.activeEditorUri.value = undefined;
+      app.activeEditorUri.value = undefined;
       for (const d of fakeContext.subscriptions) d.dispose();
       for (const d of fakeTree.disposables) d.dispose();
       sub.dispose();

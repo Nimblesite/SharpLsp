@@ -33,6 +33,8 @@ import { cachedFor, runIds } from './test-explorer-outcome-assertions';
 import { observeRuns, RUN_OUTPUT, runShows } from './test-output-kit';
 import { removeDirRecursive } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 /** What the .NET 10 SDK says when the VSTest target runs for an MTP project. */
 const VSTEST_REFUSAL = 'no longer supported';
@@ -43,7 +45,7 @@ const FS = NATIVE_FIXTURES.find((fixture) => fixture.language === 'fsharp');
 const CS = NATIVE_FIXTURES.find((fixture) => fixture.language === 'csharp');
 
 /** One fixture against the real profiles; `optIn` writes the SDK switch. */
-async function scenario(fixture: NativeFixture, optIn: boolean): Promise<void> {
+async function scenario(app: App, fixture: NativeFixture, optIn: boolean): Promise<void> {
   const { api, root } = await activateWithScratch('slsp-mtp-native-');
   try {
     if (optIn) writeMtpGlobalJson(root);
@@ -58,7 +60,7 @@ async function scenario(fixture: NativeFixture, optIn: boolean): Promise<void> {
 
     // 2. The VSTest target never ran: its refusal is neither a warning nor an
     //    error row, because the package graph named the project MTP first.
-    const listing = await listTests(solution);
+    const listing = await listTests(app, solution);
     assert.equal(listing.ok, true, `discovery must succeed: ${listing.warnings.join(' | ')}`);
     for (const id of nativeIdsOf(fixture))
       assert.ok(listing.names.includes(id), `the listing must report ${id}`);
@@ -104,19 +106,20 @@ function required<T>(value: T | undefined, what: string): T {
 }
 
 suite('Test Explorer e2e — xunit.v3 native MTP console (#581)', () => {
+  const app = testApp();
   test('the F# project with no opt-in discovers and runs through its module', async function () {
     this.timeout(FIXTURE_BUILD_MS);
-    await scenario(required(FS, 'F#'), false);
+    await scenario(app, required(FS, 'F#'), false);
   });
 
   test('the C# repro project (Test SDK + VSTest adapter) discovers and runs too', async function () {
     this.timeout(FIXTURE_BUILD_MS);
-    await scenario(required(CS, 'C#'), false);
+    await scenario(app, required(CS, 'C#'), false);
   });
 
   test('the global.json opt-in changes nothing for a native module', async function () {
     this.timeout(FIXTURE_BUILD_MS);
-    await scenario(required(FS, 'F#'), true);
+    await scenario(app, required(FS, 'F#'), true);
   });
 
   test("a native run's own output reaches Test Results", async function () {

@@ -5,6 +5,7 @@
 import { type LanguageClient } from 'vscode-languageclient/node';
 import { searchPackages } from './lsp.js';
 import { type NuGetSearchResult, type NuGetTarget } from './types.js';
+import type { App } from '../app.js';
 
 export interface OptimisticSnapshot {
   /** Previous installed version (if any) so we can revert on failure. */
@@ -93,11 +94,12 @@ export function buildUninstallToast(target: NuGetTarget, packageId: string): str
  * reference picks up the new fields.
  */
 export async function enrichPackageMetadata(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
   pkg: NuGetSearchResult,
 ): Promise<void> {
-  const result = await searchPackages(lsp, target, `packageid:${pkg.id}`, 1);
+  const result = await searchPackages(app, lsp, target, `packageid:${pkg.id}`, 1);
   if (!result.ok) return;
   const match = result.value.packages.find((p) => p.id === pkg.id);
   if (match === undefined) return;
@@ -122,6 +124,7 @@ export async function enrichPackageMetadata(
  * metadata) are simply omitted.
  */
 export async function fetchInstalledMetadata(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
   installedIds: readonly string[],
@@ -129,7 +132,7 @@ export async function fetchInstalledMetadata(
   const out = new Map<string, NuGetSearchResult>();
   const results = await Promise.all(
     installedIds.map(async (id) => {
-      const result = await searchPackages(lsp, target, `packageid:${id}`, 1);
+      const result = await searchPackages(app, lsp, target, `packageid:${id}`, 1);
       if (!result.ok) return undefined;
       return result.value.packages.find((p) => p.id === id);
     }),

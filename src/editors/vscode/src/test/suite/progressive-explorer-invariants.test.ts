@@ -24,6 +24,7 @@ import { SolutionExplorerProvider } from '../../tree.js';
 import { type ExplorerNode } from '../../tree-nodes.js';
 import { removeDirRecursive, mustHave } from './test-helpers';
 import { COMMAND_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 function deferred<T>(): {
   promise: Promise<T>;
@@ -112,16 +113,17 @@ async function waitMs(ms: number): Promise<void> {
 }
 
 suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
+  const app = testApp();
   let tmpRoot = '';
 
   setup(() => {
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-pi13-'));
-    state.clear();
+    state.clear(app);
   });
 
   teardown(() => {
-    state.clear();
-    state.client.value = undefined;
+    state.clear(app);
+    app.client.value = undefined;
     removeDirRecursive(tmpRoot);
   });
 
@@ -132,15 +134,15 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
     const p2 = makeProject(tmpRoot, 'CsSecond', '.csproj').project;
     const p3 = makeProject(tmpRoot, 'FsThird', '.fsproj').project;
 
-    const provider = new SolutionExplorerProvider();
+    const provider = new SolutionExplorerProvider(app);
     let fullRebuilds = 0;
     const sub = provider.onDidChangeTreeData((node) => {
       if (node === undefined) fullRebuilds += 1;
     });
 
     try {
-      state.prepareSolutionSwitch(sln);
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'restoring', p1.path, 1, 3));
+      state.prepareSolutionSwitch(app, sln);
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'restoring', p1.path, 1, 3));
       const roots1 = (provider.getChildren() as ExplorerNode[]) ?? [];
       assert.strictEqual(roots1.length, 1);
       const solutionRoot1 = mustHave(roots1[0], 'roots1[0]');
@@ -149,9 +151,9 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
 
       // Batch 2 and Batch 3 arrive before workspaceSymbols: MUST reuse root & node1!
       fullRebuilds = 0;
-      state.recordLoadProgress(progressEvent(sln, 'csharp', 'restoring', p2.path, 2, 3));
+      state.recordLoadProgress(app, progressEvent(sln, 'csharp', 'restoring', p2.path, 2, 3));
       await waitMs(60);
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'loading', p3.path, 3, 3));
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'loading', p3.path, 3, 3));
       await waitMs(60);
 
       const rootsAfter = (provider.getChildren() as ExplorerNode[]) ?? [];
@@ -196,34 +198,34 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       },
     } as unknown as LanguageClient;
 
-    const provider = new SolutionExplorerProvider();
-    const stopRefresh = state.refreshRevision.subscribe(() => {
-      void state.refreshPendingChanges();
+    const provider = new SolutionExplorerProvider(app);
+    const stopRefresh = app.refreshRevision.subscribe(() => {
+      void state.refreshPendingChanges(app);
     });
     try {
-      state.client.value = fakeClient;
+      app.client.value = fakeClient;
       await provider.loadSolution(sln);
-      const initialMapRef = state.projectSymbols.peek();
+      const initialMapRef = app.projectSymbols.peek();
 
       // Expand CsSibling -> in-place update keeps the SAME Map reference (no O(P^2) clone!).
-      await state.loadProjectSymbols(cs2.project.path);
+      await state.loadProjectSymbols(app, cs2.project.path);
       assert.strictEqual(
-        state.projectSymbols.peek(),
+        app.projectSymbols.peek(),
         initialMapRef,
         'O(1) in-place projectSymbols update must not clone the cache Map',
       );
       assert.strictEqual(
-        state.projectSymbols.peek().get(normalizePath(cs2.project.path))?.kind,
+        app.projectSymbols.peek().get(normalizePath(cs2.project.path))?.kind,
         'loaded',
       );
 
       // Start loading FsEditRace (token 1 in-flight), then edit its file BEFORE reply 1 lands.
-      const firstLoad = state.loadProjectSymbols(fs1.project.path);
+      const firstLoad = state.loadProjectSymbols(app, fs1.project.path);
       assert.strictEqual(
-        state.projectSymbols.peek().get(normalizePath(fs1.project.path))?.kind,
+        app.projectSymbols.peek().get(normalizePath(fs1.project.path))?.kind,
         'loading',
       );
-      state.scheduleDocumentRefresh(fs1.sourcePath, 10);
+      state.scheduleDocumentRefresh(app, fs1.sourcePath, 10);
       await waitMs(40);
       assert.strictEqual(fsCalls, 2, 'edit while loading issued a superseding projectSymbols call');
 
@@ -231,14 +233,14 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       reply1.resolve(projectSymbolNode(fs1.project, fs1.sourcePath, 'StalePreEdit'));
       await firstLoad;
       assert.strictEqual(
-        state.projectSymbols.peek().get(normalizePath(fs1.project.path))?.kind,
+        app.projectSymbols.peek().get(normalizePath(fs1.project.path))?.kind,
         'loading',
         'stale pre-edit reply must be discarded while newer post-edit request is in flight',
       );
 
       reply2.resolve(projectSymbolNode(fs1.project, fs1.sourcePath, 'FreshPostEdit'));
       await waitMs(20);
-      const finalEntry = state.projectSymbols.peek().get(normalizePath(fs1.project.path));
+      const finalEntry = app.projectSymbols.peek().get(normalizePath(fs1.project.path));
       assert.strictEqual(finalEntry?.kind, 'loaded');
       if (finalEntry?.kind === 'loaded') {
         assert.strictEqual(finalEntry.symbols[0]?.symbols[0]?.name, 'FreshPostEdit');
@@ -264,61 +266,62 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
     } as unknown as LanguageClient;
 
     const bar = wireLoadProgressBar(
-      state.loadPhase,
-      state.loadProgress,
-      state.pendingLoadLanguages,
-      state.solutionPath,
+      app,
+      app.loadPhase,
+      app.loadProgress,
+      app.pendingLoadLanguages,
+      app.solutionPath,
     );
     try {
-      state.client.value = failingClient;
-      state.prepareSolutionSwitch(sln);
-      state.markSidecarLoadPending();
-      await state.loadSolution(sln);
+      app.client.value = failingClient;
+      state.prepareSolutionSwitch(app, sln);
+      state.markSidecarLoadPending(app);
+      await state.loadSolution(app, sln);
 
       assert.strictEqual(
-        state.pendingLoadLanguages.peek().size,
+        app.pendingLoadLanguages.peek().size,
         0,
         'terminal workspaceSymbols failure settles pendingLoadLanguages when no progress is active',
       );
       assert.strictEqual(
         summarizeLoadProgress(
-          state.loadPhase.peek(),
-          state.loadProgress.peek(),
-          state.pendingLoadLanguages.peek(),
-          state.solutionPath.peek(),
+          app.loadPhase.peek(),
+          app.loadProgress.peek(),
+          app.pendingLoadLanguages.peek(),
+          app.solutionPath.peek(),
         ),
         undefined,
         'progress summary settles cleanly after terminal fetch failure',
       );
       assert.strictEqual(
         loadingHoverMessage(
-          state.loadPhase.peek(),
-          state.loadProgress.peek(),
+          app.loadPhase.peek(),
+          app.loadProgress.peek(),
           'fsharp',
-          state.pendingLoadLanguages.peek(),
+          app.pendingLoadLanguages.peek(),
         ),
         undefined,
         'loading hover no longer suppresses F# hover after terminal fetch failure',
       );
 
       // Part B (#9): removed project is pruned from loadProgress.projects on workspace refresh.
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'loaded', kept.path, 1, 2));
-      state.recordLoadProgress(progressEvent(sln, 'csharp', 'loaded', removed.path, 2, 2));
-      assert.strictEqual(state.loadProgress.peek()?.projects.size, 2);
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'loaded', kept.path, 1, 2));
+      state.recordLoadProgress(app, progressEvent(sln, 'csharp', 'loaded', removed.path, 2, 2));
+      assert.strictEqual(app.loadProgress.peek()?.projects.size, 2);
 
-      state.client.value = {
+      app.client.value = {
         state: State.Running,
         sendRequest: async () => ({ projects: [kept], solutionFolders: [] }),
       } as unknown as LanguageClient;
-      await state.refresh();
+      await state.refresh(app);
 
       assert.strictEqual(
-        state.loadProgress.peek()?.projects.has(normalizePath(kept.path)),
+        app.loadProgress.peek()?.projects.has(normalizePath(kept.path)),
         true,
         'still-present project stays in loadProgress.projects',
       );
       assert.strictEqual(
-        state.loadProgress.peek()?.projects.has(normalizePath(removed.path)),
+        app.loadProgress.peek()?.projects.has(normalizePath(removed.path)),
         false,
         'removed project is pruned from loadProgress.projects',
       );
@@ -333,7 +336,7 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
     const fs1 = makeProject(tmpRoot, 'FsReveal', '.fsproj');
     const cs2 = makeProject(tmpRoot, 'CsIconOnly', '.csproj');
 
-    state.client.value = {
+    app.client.value = {
       state: State.Running,
       sendRequest: async (method: string, params: Record<string, unknown>) => {
         if (method === 'sharplsp/workspaceSymbols') {
@@ -346,7 +349,7 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       },
     } as unknown as LanguageClient;
 
-    const provider = new SolutionExplorerProvider();
+    const provider = new SolutionExplorerProvider(app);
     let revealCalls = 0;
     const fakeTreeView = {
       visible: true,
@@ -362,7 +365,7 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       const doc = await vscode.workspace.openTextDocument(fs1.sourcePath);
       await vscode.window.showTextDocument(doc);
       const { wireActiveEditorReveal } = await import('../../explorer-state.js');
-      wireActiveEditorReveal(fakeContext, fakeTreeView);
+      wireActiveEditorReveal(app, fakeContext, fakeTreeView);
       await provider.loadSolution(sln);
       await waitMs(40);
       const afterInitialReveal = revealCalls;
@@ -371,6 +374,7 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       // Burst 10 icon-only progress ticks on CsIconOnly: MUST NOT trigger reveal again!
       for (let i = 0; i < 10; i += 1) {
         state.recordLoadProgress(
+          app,
           progressEvent(
             sln,
             'csharp',
@@ -400,12 +404,12 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
     const slnC = path.join(tmpRoot, 'NoSidecars.slnx');
     const fsProj = makeProject(tmpRoot, 'FsOff', '.fsproj');
     const csProj = makeProject(tmpRoot, 'CsOn', '.csproj');
-    const provider = new SolutionExplorerProvider();
+    const provider = new SolutionExplorerProvider(app);
     const summary = (): ReturnType<typeof summarizeLoadProgress> =>
       summarizeLoadProgress(
-        state.loadPhase.peek(),
-        state.loadProgress.peek(),
-        state.pendingLoadLanguages.peek(),
+        app.loadPhase.peek(),
+        app.loadProgress.peek(),
+        app.pendingLoadLanguages.peek(),
       );
 
     try {
@@ -427,23 +431,24 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
           return undefined;
         },
       } as unknown as LanguageClient;
-      state.client.value = fakeClient;
-      const loader = solutionLoader({ client: () => fakeClient, explorer: () => provider });
+      app.client.value = fakeClient;
+      const loader = solutionLoader(app, { client: () => fakeClient, explorer: () => provider });
 
       // Interaction 1: F# sidecar disabled in server; mixed solution has both .fsproj and .csproj.
       await loader.load({ path: slnA, name: 'DisabledFs.slnx' });
       state.recordLoadProgress(
+        app,
         progressEvent(slnA, 'csharp', 'restoring', csProj.project.path, 0, 1),
       );
-      state.recordLoadProgress(progressEvent(slnA, 'csharp', 'ready', undefined, 1, 1));
-      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      state.recordLoadProgress(app, progressEvent(slnA, 'csharp', 'ready', undefined, 1, 1));
+      assert.deepStrictEqual([...app.pendingLoadLanguages.peek()], []);
       assert.strictEqual(summary(), undefined, 'progress settles once started sidecars are ready');
       assert.strictEqual(
         loadingHoverMessage(
-          state.loadPhase.peek(),
-          state.loadProgress.peek(),
+          app.loadPhase.peek(),
+          app.loadProgress.peek(),
           'fsharp',
-          state.pendingLoadLanguages.peek(),
+          app.pendingLoadLanguages.peek(),
         ),
         undefined,
         'disabled language files must not be permanently stuck on Loading solution hover',
@@ -452,17 +457,17 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
       // Interaction 2: csharp emits ready BEFORE sharplsp/loadSolution replies (order-independence).
       pendingReply = deferred<unknown>();
       const loadB = loader.load({ path: slnB, name: 'EarlyReady.slnx' });
-      state.recordLoadProgress(progressEvent(slnB, 'csharp', 'ready', undefined, 1, 1));
+      state.recordLoadProgress(app, progressEvent(slnB, 'csharp', 'ready', undefined, 1, 1));
       pendingReply.resolve({ success: true, languages: ['csharp'] });
       pendingReply = undefined;
       await loadB;
-      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      assert.deepStrictEqual([...app.pendingLoadLanguages.peek()], []);
       assert.strictEqual(summary(), undefined, 'progress is idle when ready arrived before reply');
 
       // Interaction 3: server starts zero sidecars -> settles immediately with zero notifications.
       replyLanguages = [];
       await loader.load({ path: slnC, name: 'NoSidecars.slnx' });
-      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      assert.deepStrictEqual([...app.pendingLoadLanguages.peek()], []);
       assert.strictEqual(summary(), undefined, 'progress settles when server starts no sidecars');
 
       // Interaction 4: dismissing pickAndLoad() mid-load bumps selectionGeneration without
@@ -476,20 +481,20 @@ suite('Progressive Explorer Invariants (pi13 #1, #3, #4, #5, #8, #9)', () => {
           loadId,
         });
         assert.ok(ev);
-        state.recordLoadProgress(ev);
+        state.recordLoadProgress(app, ev);
       };
       await loader.load({ path: slnA, name: 'DisabledFs.slnx' });
       const loadIdA = sentLoadIds[sentLoadIds.length - 1] ?? 0;
-      state.nextSelectionGeneration();
+      state.nextSelectionGeneration(app);
       readyTagged(slnA, loadIdA);
-      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      assert.deepStrictEqual([...app.pendingLoadLanguages.peek()], []);
       assert.strictEqual(summary(), undefined, 'dismissed picker must not drop active loadId');
       await loader.load({ path: slnB, name: 'EarlyReady.slnx' });
       const loadIdB = sentLoadIds[sentLoadIds.length - 1] ?? 0;
       readyTagged(slnB, loadIdA);
-      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], ['csharp']);
+      assert.deepStrictEqual([...app.pendingLoadLanguages.peek()], ['csharp']);
       readyTagged(slnB, loadIdB);
-      assert.deepStrictEqual([...state.pendingLoadLanguages.peek()], []);
+      assert.deepStrictEqual([...app.pendingLoadLanguages.peek()], []);
     } finally {
       provider.dispose();
     }

@@ -39,6 +39,8 @@ import { type UiStubs } from './ui-stubs';
 import { comparablePath, mustHave } from './test-helpers';
 import { DOTNET_CLI_MS } from './test-timeouts';
 import { useRunDebugCase } from './run-debug-case';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 /** Shorthand so every assertion helper fits one signature line. */
 type Config = vscode.DebugConfiguration;
@@ -141,8 +143,8 @@ function assertTarget(resolved: Config, dir: string, dll: string): void {
   assert.ok(under, `program must sit under ${dir}; got ${program}`);
 }
 /** Resolve through the real provider, attributing a throw to the resolver. */
-async function resolveVia(root: string, config: Config): Promise<Config> {
-  const provider = new SharpLspLaunchProvider();
+async function resolveVia(app: App, root: string, config: Config): Promise<Config> {
+  const provider = new SharpLspLaunchProvider(app);
   let resolved: Config | null | undefined;
   try {
     resolved = await provider.resolveDebugConfiguration(fakeFolder(root), config);
@@ -160,6 +162,7 @@ async function resolveVia(root: string, config: Config): Promise<Config> {
 }
 
 suite('Run and Debug: launch profiles', () => {
+  const app = testApp();
   let tmpDir: string;
   let stubs: UiStubs;
   let sessions: DebugSessionRecorder;
@@ -237,18 +240,18 @@ suite('Run and Debug: launch profiles', () => {
     const barren = readLaunchProfiles(caseDir('discovery-barren'));
     assert.deepStrictEqual(barren, {}, 'a sibling with no profile file yields no profiles');
     // Interaction 3 — the user presses F5 with no launch.json. B34, B51
-    const resolved = await resolveVia(root, emptyF5Config());
+    const resolved = await resolveVia(app, root, emptyF5Config());
     assertF5Shape(resolved, 'F5 on the real {} shape');
     assertArgv(resolved, ['--mode', 'fast'], "the subdirectory project's args");
     assertEnv(resolved, env, "the subdirectory project's env");
     assertTarget(resolved, appDir, 'App.dll');
     assert.deepStrictEqual(readJson(file), doc, 'resolving must never rewrite the profile file');
     // Interaction 4 — the same keypress, in the two other shapes it arrives as.
-    const fromUndefined = await resolveVia(root, undefinedF5Config());
+    const fromUndefined = await resolveVia(app, root, undefinedF5Config());
     assertF5Shape(fromUndefined, 'F5 on {type:undefined,...}');
     assertArgv(fromUndefined, ['--mode', 'fast'], 'the undefined-valued F5 shape');
     assertEnv(fromUndefined, env, 'the undefined-valued F5 shape');
-    const fromEmptyType = await resolveVia(root, bareF5Config());
+    const fromEmptyType = await resolveVia(app, root, bareF5Config());
     assertF5Shape(fromEmptyType, 'F5 on the empty-string shape');
     assertEnv(fromEmptyType, env, 'the empty-string F5 shape');
     assert.deepStrictEqual(
@@ -258,7 +261,7 @@ suite('Run and Debug: launch profiles', () => {
     );
     assert.deepStrictEqual(fromEmptyType.env, resolved.env, 'every F5 shape yields the same env');
     // Interaction 5 — a user who chose a console in launch.json keeps it. B51
-    const kept = await resolveVia(root, launchConfig({ console: 'internalConsole' }));
+    const kept = await resolveVia(app, root, launchConfig({ console: 'internalConsole' }));
     assert.strictEqual(kept.console, 'internalConsole', 'a chosen console is never overwritten');
     assert.strictEqual(kept.name, BARE_NAME, 'a user-named configuration keeps its name');
     assertEnv(kept, env, 'a user-chosen console still receives the profile env');
@@ -266,7 +269,7 @@ suite('Run and Debug: launch profiles', () => {
     // Interaction 6 — the user edits the profile file and presses F5 again.
     const edited = { ...env, MY_VAR: 'edited' };
     writeLaunchSettings(appDir, oneProfileDoc('Dev', { ...args, environmentVariables: edited }));
-    const reresolved = await resolveVia(root, emptyF5Config());
+    const reresolved = await resolveVia(app, root, emptyF5Config());
     assertEnv(reresolved, edited, 'the profile file is re-read on every F5');
     assert.notStrictEqual(reresolved.env.MY_VAR, resolved.env.MY_VAR, 'the edit is not cached');
     assert.strictEqual(resolved.env.MY_VAR, 'from-profile', 'the earlier config is not re-mutated');
@@ -276,7 +279,7 @@ suite('Run and Debug: launch profiles', () => {
     // Snapshot BEFORE resolving: the provider mutates the object it is handed,
     // so comparing the result against `attachIn` itself would be a tautology.
     const untouched = { ...attachIn };
-    const attach = await resolveVia(root, attachIn);
+    const attach = await resolveVia(app, root, attachIn);
     assertPreserved(attach, untouched, 'attach');
     assert.strictEqual(attach.args, undefined, 'profiles apply only to request "launch"');
     assert.strictEqual(attach.env, undefined, 'an attach config receives no profile env');
@@ -412,7 +415,7 @@ suite('Run and Debug: launch profiles', () => {
       }),
     );
     stubs.queuePick('Staging');
-    const chosen = await resolveVia(root, emptyF5Config());
+    const chosen = await resolveVia(app, root, emptyF5Config());
     assertF5Shape(chosen, 'F5 with two Project profiles');
     assert.strictEqual(stubs.log.quickPickItems.length, 1, 'exactly one prompt, not zero or two');
     const labels = pickLabels(stubs.log.quickPickItems[0] ?? []);
@@ -466,7 +469,7 @@ suite('Run and Debug: launch profiles', () => {
     const userWins = { RUN_JSON_VAR: 'user', ASPNETCORE_URLS: APP_URLS };
     assertEnv(withUserEnv, userWins, 'a run.json profile merges per key too');
     // Interaction 4 — pressing F5 on the file-based app. B51
-    const resolved = await resolveVia(appRoot, emptyF5Config());
+    const resolved = await resolveVia(app, appRoot, emptyF5Config());
     assertF5Shape(resolved, 'F5 on a file-based app');
     assertArgv(resolved, QUOTED_TOKENS, 'the resolved args come from run.json');
     assertEnv(resolved, mapped, 'the resolved env comes from run.json');

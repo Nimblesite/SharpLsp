@@ -15,6 +15,7 @@ import {
 } from '@nimblesite/lsp-profiler-ui';
 import { DEBUG_TYPE } from './constants';
 import * as log from './log.js';
+import type { App } from './app.js';
 
 /** SharpLsp's profiler colours: greens for CPU and memory, red for leaks ([PROF-UI-PALETTE]). */
 export const SHARPLSP_PALETTE: ProfilerPalette = {
@@ -37,7 +38,7 @@ export interface SharpLspProfiler {
 }
 
 /** Register the profiler UI with SharpLsp's identity. */
-export function registerProfiler(context: vscode.ExtensionContext): SharpLspProfiler {
+export function registerProfiler(app: App, context: vscode.ExtensionContext): SharpLspProfiler {
   const client = signal<LanguageClient | undefined>(undefined);
   const host: ProfilerHost = {
     idPrefix: 'sharplsp',
@@ -49,11 +50,21 @@ export function registerProfiler(context: vscode.ExtensionContext): SharpLspProf
     languageNames: ['F#', 'C#'],
     client,
     logger: {
-      trace: log.traceInfo,
-      debug: log.traceInfo,
-      info: log.info,
-      warn: log.warn,
-      error: log.error,
+      trace: (message) => {
+        log.traceInfo(app, message);
+      },
+      debug: (message) => {
+        log.traceInfo(app, message);
+      },
+      info: (message) => {
+        log.info(app, message);
+      },
+      warn: (message) => {
+        log.warn(app, message);
+      },
+      error: (message) => {
+        log.error(app, message);
+      },
     },
     sessionIdToPid: trackDebuggeePids(context),
     launchConfig: profilingLaunch,

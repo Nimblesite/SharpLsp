@@ -20,10 +20,9 @@ import {
   takePendingRefresh,
   type WorkspaceSymbolsResponse,
 } from './project-symbols.js';
-import { Signal } from './signals.js';
-import { type SolutionSelection } from './solution.js';
 import * as log from './log.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 export type { LoadPhase, LoadProgressNotification, SolutionLoadProgress };
 export type {
@@ -39,9 +38,6 @@ export type {
 } from './project-symbols.js';
 export {
   needsProjectSymbolsLoad,
-  projectSymbols,
-  projectSymbolsView,
-  refreshRevision,
   scheduleDocumentRefresh,
   scheduleWorkspaceRefresh,
 } from './project-symbols.js';
@@ -63,7 +59,7 @@ export enum SortOrder {
   Accessibility = 'accessibility',
 }
 
-export const SORT_CYCLE: Record<SortOrder, SortOrder> = {
+export const SORT_CYCLE: Readonly<Record<SortOrder, SortOrder>> = {
   [SortOrder.Natural]: SortOrder.Alphabetical,
   [SortOrder.Alphabetical]: SortOrder.Accessibility,
   [SortOrder.Accessibility]: SortOrder.Natural,
@@ -80,59 +76,7 @@ export type SymbolsState =
 
 const MAX_RETRIES = 3;
 const RETRY_DELAY_MS = 2_000;
-
-/** The active LSP language client. */
-export const client = new Signal<LanguageClient | undefined>(undefined);
-
-/** Whether that client's server is Running: what serves the tree and test locations. */
-export const serverRunning = new Signal<boolean>(false);
-
-/** Centralized server lifecycle state rendered by the status bar ([VSCODE-REACTIVITY-STATE]). */
-export const serverState = new Signal<ServerState>(ServerState.Starting);
-
-/** Path to the currently loaded solution file. */
-export const solutionPath = new Signal<string | undefined>(undefined);
-
-/** Successful task builds and host-observed output changes invalidate test discovery. */
-export const buildCompleted = new Signal<number>(0);
-
-/** A workspace folder gained or lost a top-level project or solution. [TEST-DISCOVERY-TARGETS] */
-export const buildableFilesChanged = new Signal<number>(0);
-
-/** Absolute path to the resolved .NET 10 SDK `dotnet` executable ([DIST-RUNTIME-ACQUIRE]). */
-export const dotnetPath = new Signal<string | undefined>(undefined);
-
-/** Current sort order for the solution explorer tree. */
-export const sortOrder = new Signal<SortOrder>(SortOrder.Alphabetical);
-
-/** Whether the solution explorer nests namespaces on `.` ([SE-TREE-NAMESPACE-NEST]). */
-export const nestNamespaces = new Signal<boolean>(true);
-
-/** Workspace symbols — empty, loaded, or error. */
-export const symbolsState = new Signal<SymbolsState>({ kind: 'empty' });
 const explorerDependencyOwner = Symbol();
-symbolsState.subscribe((symbols) => {
-  const projects = symbols.kind === 'loaded' ? symbols.response.projects : [];
-  setTrackedProjects(
-    explorerDependencyOwner,
-    projects.map((project) => project.path),
-  );
-});
-
-/** What the solution-loading pipeline is currently doing. */
-export const loadPhase = new Signal<LoadPhase>({ kind: 'idle' });
-
-/** Monotonic generation guarding solution selection (`pickAndLoad` / `load`). */
-export const selectionGeneration = new Signal<number>(0);
-
-/** Active `sharplsp/loadSolution` request id; unaffected by cancelled picker scans. */
-export const activeLoadId = new Signal<number>(0);
-
-/** Monotonic generation guarding async `workspaceSymbols` fetches ([VSCODE-REACTIVITY-STATE]). */
-export const fetchGeneration = new Signal<number>(0);
-
-/** Discovered solutions shown as tree rows when the picker is dismissed ([SE-SOLUTION]). */
-export const solutionChoices = new Signal<readonly SolutionSelection[]>([]);
 
 export interface LoadProgressViewUpdate {
   readonly progress: SolutionLoadProgress | undefined;
@@ -142,93 +86,93 @@ export interface LoadProgressViewUpdate {
 
 /** Coalescing window for per-project progress bursts on large solutions ([SE-LOADING-FEEDBACK]). */
 const PROGRESS_COALESCE_MS = 32;
-const pendingDirtyProjects = new Signal<Set<string>>(new Set());
-const progressCoalesceTimer = new Signal<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-/** Per-language and per-project background load progress ([PERF-PROGRESSIVE-LOAD]). */
-export const loadProgress = new Signal<SolutionLoadProgress | undefined>(undefined);
-
-/** Languages awaiting terminal `ready`/`failed` after `sharplsp/loadSolution` ([HOVER-ERRORS]). */
-export const pendingLoadLanguages = new Signal<ReadonlySet<LoadProgressLanguage>>(new Set());
-
-/** Coalesced view of `loadProgress` for tree progress icons (flushed immediately on terminal events). */
-export const loadProgressView = new Signal<LoadProgressViewUpdate>({
-  progress: undefined,
-  dirtyProjects: undefined,
-});
 
 /** Advance the centralized solution-selection generation and return the new token. */
-export function nextSelectionGeneration(): number {
-  const next = selectionGeneration.peek() + 1;
-  selectionGeneration.value = next;
+export function nextSelectionGeneration(app: App): number {
+  const next = app.selectionGeneration.peek() + 1;
+  app.selectionGeneration.value = next;
   return next;
 }
 
 /** Advance the centralized symbol-fetch generation and return the new token. */
-export function nextFetchGeneration(): number {
-  const next = fetchGeneration.peek() + 1;
-  fetchGeneration.value = next;
+export function nextFetchGeneration(app: App): number {
+  const next = app.fetchGeneration.peek() + 1;
+  app.fetchGeneration.value = next;
   return next;
+}
+
+/** Track the dependencies of whatever projects the explorer is showing. Returns a dispose function. */
+export function trackExplorerProjects(app: App): () => void {
+  return app.symbolsState.subscribe((symbols) => {
+    const projects = symbols.kind === 'loaded' ? symbols.response.projects : [];
+    setTrackedProjects(
+      app,
+      explorerDependencyOwner,
+      projects.map((project) => project.path),
+    );
+  });
 }
 
 // ── Actions ─────────────────────────────────────────────────────
 
 /** Cycle: natural -> alphabetical -> accessibility -> natural. */
-export function cycleSortOrder(): void {
-  const next = SORT_CYCLE[sortOrder.value];
-  log.traceInfo(`Sort order: ${sortOrder.value} -> ${next}`);
-  sortOrder.value = next;
+export function cycleSortOrder(app: App): void {
+  const next = SORT_CYCLE[app.sortOrder.value];
+  log.traceInfo(app, `Sort order: ${app.sortOrder.value} -> ${next}`);
+  app.sortOrder.value = next;
 }
 
 /** Announce workspace scan started; returns identity token for {@link endLoadPhase}. */
-export function beginDiscovery(): LoadPhase {
+export function beginDiscovery(app: App): LoadPhase {
   const phase: LoadPhase = { kind: 'discovering' };
-  loadPhase.value = phase;
+  app.loadPhase.value = phase;
   return phase;
 }
 
 /** Announce a solution load started; returns identity token for {@link endLoadPhase}. */
-export function beginLoading(solutionFilePath: string): LoadPhase {
+export function beginLoading(app: App, solutionFilePath: string): LoadPhase {
   const phase: LoadPhase = { kind: 'loading', solutionPath: solutionFilePath };
-  loadPhase.value = phase;
+  app.loadPhase.value = phase;
   return phase;
 }
 
 /** Clear `phase` only if it is still the active phase token. */
-export function endLoadPhase(phase: LoadPhase): void {
-  if (loadPhase.value === phase) loadPhase.value = { kind: 'idle' };
+export function endLoadPhase(app: App, phase: LoadPhase): void {
+  if (app.loadPhase.value === phase) app.loadPhase.value = { kind: 'idle' };
 }
 
 /** Apply one `sharplsp/loadProgress` notification to reactive state, dropping stale solutions. */
-export function recordLoadProgress(event: LoadProgressNotification): void {
-  const phase = loadPhase.peek();
-  const active = solutionPath.peek() ?? (phase.kind === 'loading' ? phase.solutionPath : undefined);
+export function recordLoadProgress(app: App, event: LoadProgressNotification): void {
+  const phase = app.loadPhase.peek();
+  const active =
+    app.solutionPath.peek() ?? (phase.kind === 'loading' ? phase.solutionPath : undefined);
   if (
     active !== undefined &&
     event.solutionPath.length > 0 &&
     !samePath(active, event.solutionPath)
   ) {
-    log.traceInfo(`Ignoring stale loadProgress for ${event.solutionPath} (active=${active})`);
+    log.traceInfo(app, `Ignoring stale loadProgress for ${event.solutionPath} (active=${active})`);
     return;
   }
-  if (event.loadId !== undefined && event.loadId !== activeLoadId.peek()) {
-    log.traceInfo(`Ignoring loadProgress from superseded load ${String(event.loadId)}`);
+  if (event.loadId !== undefined && event.loadId !== app.activeLoadId.peek()) {
+    log.traceInfo(app, `Ignoring loadProgress from superseded load ${String(event.loadId)}`);
     return;
   }
-  const previous = loadProgress.value;
+  const previous = app.loadProgress.value;
   const hadProjects = (previous?.projects.size ?? 0) > 0;
   const updated = applyLoadProgress(previous, event);
   const hasProject = event.project !== undefined && event.project.length > 0;
   if (event.phase === 'ready' || (event.phase === 'failed' && !hasProject)) {
-    settlePendingLanguage(event.language);
+    settlePendingLanguage(app, event.language);
   }
   if (updated === previous) {
-    loadProgress.notify();
+    app.loadProgress.notify();
   } else {
-    loadProgress.value = updated;
+    app.loadProgress.value = updated;
   }
-  publishCoalescedProgress(updated, event.project, !hadProjects && updated.projects.size > 0);
+  publishCoalescedProgress(app, updated, event.project, !hadProjects && updated.projects.size > 0);
   log.traceInfo(
+    app,
     `Load progress: ${event.language} ${event.phase} ${String(event.done)}/${String(event.total)}` +
       (event.project !== undefined ? ` (${event.project})` : ''),
   );
@@ -236,137 +180,142 @@ export function recordLoadProgress(event: LoadProgressNotification): void {
 
 /** Mark languages pending when a live `sharplsp/loadSolution` starts, closing the hover gap. */
 export function markSidecarLoadPending(
+  app: App,
   languages: readonly LoadProgressLanguage[] = ['csharp', 'fsharp'],
   loadId?: number,
 ): void {
-  if (loadId !== undefined) activeLoadId.value = loadId;
-  pendingLoadLanguages.value = new Set(languages);
+  if (loadId !== undefined) app.activeLoadId.value = loadId;
+  app.pendingLoadLanguages.value = new Set(languages);
 }
 
 /** Clear any active background load progress (e.g. on server stop or switch). */
-export function clearLoadProgress(): void {
-  clearProgressCoalesceTimer();
-  pendingDirtyProjects.peek().clear();
-  activeLoadId.value = 0;
-  pendingLoadLanguages.value = new Set();
-  loadProgress.value = undefined;
-  loadProgressView.value = { progress: undefined, dirtyProjects: undefined };
+export function clearLoadProgress(app: App): void {
+  clearProgressCoalesceTimer(app);
+  app.pendingDirtyProjects.peek().clear();
+  app.activeLoadId.value = 0;
+  app.pendingLoadLanguages.value = new Set();
+  app.loadProgress.value = undefined;
+  app.loadProgressView.value = { progress: undefined, dirtyProjects: undefined };
 }
 
 /** Prepare state before loading `solutionFilePath`: drop stale state only when switching solutions. */
-export function prepareSolutionSwitch(solutionFilePath: string): void {
-  solutionChoices.value = [];
-  const previous = solutionPath.peek();
+export function prepareSolutionSwitch(app: App, solutionFilePath: string): void {
+  app.solutionChoices.value = [];
+  const previous = app.solutionPath.peek();
   if (previous !== undefined && !samePath(previous, solutionFilePath)) {
-    nextFetchGeneration();
-    resetProjectSymbols();
-    symbolsState.value = { kind: 'empty' };
+    nextFetchGeneration(app);
+    resetProjectSymbols(app);
+    app.symbolsState.value = { kind: 'empty' };
   }
-  const currentProgress = loadProgress.peek();
+  const currentProgress = app.loadProgress.peek();
   if (
     currentProgress !== undefined &&
     currentProgress.solutionPath.length > 0 &&
     !samePath(currentProgress.solutionPath, solutionFilePath)
   ) {
-    clearLoadProgress();
+    clearLoadProgress(app);
   }
   // Publish target path BEFORE `sharplsp/loadSolution` starts so early
   // `sharplsp/loadProgress` notifications for the new solution are accepted.
-  solutionPath.value = solutionFilePath;
+  app.solutionPath.value = solutionFilePath;
 }
 
 /** Load a solution file path and fetch workspace symbols. */
-export async function loadSolution(solutionFilePath: string): Promise<void> {
-  log.traceInfo(`Loading solution into state: ${solutionFilePath}`);
-  prepareSolutionSwitch(solutionFilePath);
-  const phase = beginLoading(solutionFilePath);
+export async function loadSolution(app: App, solutionFilePath: string): Promise<void> {
+  log.traceInfo(app, `Loading solution into state: ${solutionFilePath}`);
+  prepareSolutionSwitch(app, solutionFilePath);
+  const phase = beginLoading(app, solutionFilePath);
   try {
-    solutionPath.value = solutionFilePath;
-    await refresh();
+    app.solutionPath.value = solutionFilePath;
+    await refresh(app);
   } finally {
-    endLoadPhase(phase);
+    endLoadPhase(app, phase);
   }
 }
 
 /** Clear all solution state. */
-export function clear(): void {
-  log.traceInfo('Clearing solution state');
-  nextSelectionGeneration();
-  nextFetchGeneration();
-  resetProjectSymbols();
-  solutionPath.value = undefined;
-  solutionChoices.value = [];
-  symbolsState.value = { kind: 'empty' };
-  loadPhase.value = { kind: 'idle' };
-  clearRefreshQueue();
-  clearLoadProgress();
+export function clear(app: App): void {
+  log.traceInfo(app, 'Clearing solution state');
+  nextSelectionGeneration(app);
+  nextFetchGeneration(app);
+  resetProjectSymbols(app);
+  app.solutionPath.value = undefined;
+  app.solutionChoices.value = [];
+  app.symbolsState.value = { kind: 'empty' };
+  app.loadPhase.value = { kind: 'idle' };
+  clearRefreshQueue(app);
+  clearLoadProgress(app);
 }
 
 /** Refresh workspace symbols from the LSP server. */
-export async function refresh(): Promise<void> {
-  const generation = nextFetchGeneration();
-  const lsp = client.value;
-  const solution = solutionPath.value;
+export async function refresh(app: App): Promise<void> {
+  const generation = nextFetchGeneration(app);
+  const lsp = app.client.value;
+  const solution = app.solutionPath.value;
   if (lsp === undefined || solution === undefined) {
-    symbolsState.value = { kind: 'empty' };
+    app.symbolsState.value = { kind: 'empty' };
     return;
   }
-  await fetchWithRetry(lsp, solution, generation);
+  await fetchWithRetry(app, lsp, solution, generation);
 }
 
 /** Refresh only owning loaded project(s) for source edits, or lazy list on structural change. */
-export async function refreshPendingChanges(): Promise<void> {
-  const { structural, docs } = takePendingRefresh();
-  const symbols = symbolsState.peek();
+export async function refreshPendingChanges(app: App): Promise<void> {
+  const { structural, docs } = takePendingRefresh(app);
+  const symbols = app.symbolsState.peek();
   if (structural || docs.length === 0 || symbols.kind !== 'loaded') {
-    await refresh();
+    await refresh(app);
     return;
   }
-  const owners = owningLoadedProjects(docs, symbols.response.projects);
+  const owners = owningLoadedProjects(app, docs, symbols.response.projects);
   await refreshLoadedProjectSymbols(
-    client.peek(),
-    solutionPath.peek(),
-    () => solutionPath.peek(),
+    app,
+    app.client.peek(),
+    app.solutionPath.peek(),
+    () => app.solutionPath.peek(),
     owners,
   );
 }
 
 /** Lazy-load one project's symbols via `sharplsp/projectSymbols` ([PERF-PROGRESSIVE-LOAD]). */
-export async function loadProjectSymbols(projectPath: string): Promise<void> {
+export async function loadProjectSymbols(app: App, projectPath: string): Promise<void> {
   await fetchProjectSymbols(
-    client.peek(),
-    solutionPath.peek(),
-    () => solutionPath.peek(),
+    app,
+    app.client.peek(),
+    app.solutionPath.peek(),
+    () => app.solutionPath.peek(),
     projectPath,
   );
 }
 
 // ── Internal ────────────────────────────────────────────────────
 
-function isCurrentFetch(generation: number, solution: string): boolean {
-  const active = solutionPath.value;
+function isCurrentFetch(app: App, generation: number, solution: string): boolean {
+  const active = app.solutionPath.value;
   return (
-    generation === fetchGeneration.peek() && active !== undefined && samePath(active, solution)
+    generation === app.fetchGeneration.peek() && active !== undefined && samePath(active, solution)
   );
 }
 
 async function fetchWithRetry(
+  app: App,
   lsp: LanguageClient,
   solution: string,
   generation: number,
 ): Promise<void> {
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    if (!isCurrentFetch(generation, solution)) return;
-    if (await tryFetch(lsp, solution, attempt, generation)) return;
+    if (!isCurrentFetch(app, generation, solution)) return;
+    if (await tryFetch(app, lsp, solution, attempt, generation)) return;
     if (attempt < MAX_RETRIES) await delay(RETRY_DELAY_MS);
   }
-  if (!isCurrentFetch(generation, solution)) return;
-  log.info('All workspace symbol retries exhausted');
-  reconcilePendingOnFetchFailure();
-  symbolsState.value = { kind: 'error', message: 'All retries exhausted' };
+  if (!isCurrentFetch(app, generation, solution)) return;
+  log.info(app, 'All workspace symbol retries exhausted');
+  reconcilePendingOnFetchFailure(app);
+  app.symbolsState.value = { kind: 'error', message: 'All retries exhausted' };
 }
 
 async function tryFetch(
+  app: App,
   lsp: LanguageClient,
   solution: string,
   attempt: number,
@@ -378,109 +327,115 @@ async function tryFetch(
       solution,
       lazy: true,
     });
-    if (!isCurrentFetch(generation, solution)) return true;
-    narrowPendingLanguages(response);
-    pruneRemovedProgressProjects(solution, response.projects);
-    const toRefresh = seedProjectSymbols(response.projects);
-    symbolsState.value = { kind: 'loaded', response };
-    await refreshLoadedProjectSymbols(lsp, solution, () => solutionPath.peek(), toRefresh);
+    if (!isCurrentFetch(app, generation, solution)) return true;
+    narrowPendingLanguages(app, response);
+    pruneRemovedProgressProjects(app, solution, response.projects);
+    const toRefresh = seedProjectSymbols(app, response.projects);
+    app.symbolsState.value = { kind: 'loaded', response };
+    await refreshLoadedProjectSymbols(app, lsp, solution, () => app.solutionPath.peek(), toRefresh);
     return true;
   } catch (err: unknown) {
-    return isCurrentFetch(generation, solution) ? handleFetchError(err, attempt) : true;
+    return isCurrentFetch(app, generation, solution) ? handleFetchError(app, err, attempt) : true;
   }
 }
 
-function handleFetchError(err: unknown, attempt: number): boolean {
+function handleFetchError(app: App, err: unknown, attempt: number): boolean {
   const msg = getErrorMessage(err);
   if ((msg.includes('disposed') || msg.includes('connection')) && attempt < MAX_RETRIES) {
     return false;
   }
-  log.info(`Failed to load workspace symbols: ${msg}`);
-  reconcilePendingOnFetchFailure();
-  symbolsState.value = { kind: 'error', message: msg };
+  log.info(app, `Failed to load workspace symbols: ${msg}`);
+  reconcilePendingOnFetchFailure(app);
+  app.symbolsState.value = { kind: 'error', message: msg };
   return true;
 }
 
 function publishCoalescedProgress(
+  app: App,
   updated: SolutionLoadProgress,
   projectPath: string | undefined,
   immediateFirst: boolean,
 ): void {
   const terminal = projectPath === undefined || !isLoadProgressActive(updated);
   if (terminal) {
-    pendingDirtyProjects.peek().clear();
-    flushLoadProgressView(updated, undefined);
+    app.pendingDirtyProjects.peek().clear();
+    flushLoadProgressView(app, updated, undefined);
     return;
   }
-  pendingDirtyProjects.peek().add(normalizePath(projectPath));
+  app.pendingDirtyProjects.peek().add(normalizePath(projectPath));
   if (immediateFirst) {
-    flushLoadProgressView(updated, takeDirtyProjects());
+    flushLoadProgressView(app, updated, takeDirtyProjects(app));
     return;
   }
-  if (progressCoalesceTimer.peek() !== undefined) return;
-  progressCoalesceTimer.value = setTimeout(() => {
-    progressCoalesceTimer.value = undefined;
-    flushLoadProgressView(loadProgress.peek(), takeDirtyProjects());
+  if (app.progressCoalesceTimer.peek() !== undefined) return;
+  app.progressCoalesceTimer.value = setTimeout(() => {
+    app.progressCoalesceTimer.value = undefined;
+    flushLoadProgressView(app, app.loadProgress.peek(), takeDirtyProjects(app));
   }, PROGRESS_COALESCE_MS);
 }
 
-function takeDirtyProjects(): readonly string[] {
-  const bucket = pendingDirtyProjects.peek();
+function takeDirtyProjects(app: App): readonly string[] {
+  const bucket = app.pendingDirtyProjects.peek();
   const dirty = [...bucket];
   bucket.clear();
   return dirty;
 }
 
 function flushLoadProgressView(
+  app: App,
   progress: SolutionLoadProgress | undefined,
   dirtyProjects: readonly string[] | undefined,
 ): void {
-  clearProgressCoalesceTimer();
-  loadProgressView.value = { progress, dirtyProjects };
+  clearProgressCoalesceTimer(app);
+  app.loadProgressView.value = { progress, dirtyProjects };
 }
 
-function clearProgressCoalesceTimer(): void {
-  const timer = progressCoalesceTimer.peek();
+function clearProgressCoalesceTimer(app: App): void {
+  const timer = app.progressCoalesceTimer.peek();
   if (timer === undefined) return;
   clearTimeout(timer);
-  progressCoalesceTimer.value = undefined;
+  app.progressCoalesceTimer.value = undefined;
 }
 
-function settlePendingLanguage(language: LoadProgressLanguage): void {
-  const current = pendingLoadLanguages.peek();
+function settlePendingLanguage(app: App, language: LoadProgressLanguage): void {
+  const current = app.pendingLoadLanguages.peek();
   if (!current.has(language)) return;
   const next = new Set(current);
   next.delete(language);
-  pendingLoadLanguages.value = next;
+  app.pendingLoadLanguages.value = next;
 }
 
 /** Narrow pending languages monotonically to those in `expected` ([PERF-PROGRESSIVE-LOAD]). */
-export function reconcilePendingLoadLanguages(expected: Iterable<LoadProgressLanguage>): void {
-  const current = pendingLoadLanguages.peek();
+export function reconcilePendingLoadLanguages(
+  app: App,
+  expected: Iterable<LoadProgressLanguage>,
+): void {
+  const current = app.pendingLoadLanguages.peek();
   if (current.size === 0) return;
   const allowed = expected instanceof Set ? expected : new Set(expected);
   const next = new Set([...current].filter((lang) => allowed.has(lang)));
-  if (next.size !== current.size) pendingLoadLanguages.value = next;
+  if (next.size !== current.size) app.pendingLoadLanguages.value = next;
 }
 
-function narrowPendingLanguages(response: WorkspaceSymbolsResponse): void {
-  reconcilePendingLoadLanguages(languagesInProjects(response.projects));
+function narrowPendingLanguages(app: App, response: WorkspaceSymbolsResponse): void {
+  reconcilePendingLoadLanguages(app, languagesInProjects(response.projects));
 }
 
-function reconcilePendingOnFetchFailure(): void {
-  if (pendingLoadLanguages.peek().size === 0) return;
-  if (!isLoadProgressActive(loadProgress.peek())) pendingLoadLanguages.value = new Set();
+function reconcilePendingOnFetchFailure(app: App): void {
+  if (app.pendingLoadLanguages.peek().size === 0) return;
+  if (!isLoadProgressActive(app.loadProgress.peek())) app.pendingLoadLanguages.value = new Set();
 }
 
 function pruneRemovedProgressProjects(
+  app: App,
   solution: string,
   projects: readonly { readonly path: string }[],
 ): void {
-  const progress = loadProgress.peek();
+  const progress = app.loadProgress.peek();
   if (progress === undefined || progress.projects.size === 0) return;
   if (progress.solutionPath.length > 0 && !samePath(progress.solutionPath, solution)) return;
   const valid = new Set(projects.map((p) => normalizePath(p.path)));
-  const dirty = pendingDirtyProjects.peek();
+  const dirty = app.pendingDirtyProjects.peek();
   for (const key of [...progress.projects.keys()]) {
     if (!valid.has(key)) {
       progress.projects.delete(key);

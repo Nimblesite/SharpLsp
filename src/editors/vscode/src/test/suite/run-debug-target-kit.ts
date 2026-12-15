@@ -39,6 +39,7 @@ import {
 import { TaskRecorder } from './run-task-recorder';
 import { closeAllEditors, comparablePath, pollUntilResult } from './test-helpers';
 import type { UiStubs } from './ui-stubs';
+import type { App } from '../../app.js';
 
 /** What one `resolveDebugConfiguration` call produced — a throw included. */
 interface Resolved {
@@ -100,8 +101,12 @@ export const LANGS: readonly LangKit[] = [
 ];
 
 /** Resolve a configuration against `root`, reporting a throw as data. */
-async function resolveTarget(root: string, cfg: vscode.DebugConfiguration): Promise<Resolved> {
-  const provider = new SharpLspLaunchProvider();
+async function resolveTarget(
+  app: App,
+  root: string,
+  cfg: vscode.DebugConfiguration,
+): Promise<Resolved> {
+  const provider = new SharpLspLaunchProvider(app);
   try {
     const raw = await Promise.resolve(provider.resolveDebugConfiguration(fakeFolder(root), cfg));
     const config = raw ?? undefined;
@@ -302,36 +307,38 @@ export async function buildConeLayout(root: string, lang: LangKit): Promise<Cone
 
 /** B18 — with no editor open, the single nested project is the target. */
 export async function assertNestedTarget(
+  app: App,
   root: string,
-  app: ConsoleProject,
+  appProject: ConsoleProject,
   q: Quiet,
 ): Promise<string> {
   const at = 'B18 nested single project';
-  const outcome = await resolveTarget(root, bareF5Config());
-  const dll = assertTargets(outcome, app, at);
+  const outcome = await resolveTarget(app, root, bareF5Config());
+  const dll = assertTargets(outcome, appProject, at);
   const nested = comparablePath(dll).includes(comparablePath(path.join('src', 'App')));
   assert.ok(nested, `${at}: the program sits under src/App, the universal layout`);
   const entry = comparablePath(findEntryProject(root)?.dll ?? '');
   assert.strictEqual(entry, comparablePath(dll), `${at}: findEntryProject must descend`);
-  assertWalkersAgree(app.dir, root, app, dll);
+  assertWalkersAgree(appProject.dir, root, appProject, dll);
   await assertSilent(q, at);
   return dll;
 }
 
 /** B18 — every "no launch.json" shape VS Code sends must resolve one target. */
 export async function assertBareF5Agrees(
+  app: App,
   root: string,
   expected: string,
   at: string,
 ): Promise<void> {
   const want = comparablePath(expected);
-  const bare = await resolveTarget(root, emptyF5Config());
+  const bare = await resolveTarget(app, root, emptyF5Config());
   assert.strictEqual(bare.threw, '', `${at}: the \`{}\` F5 configuration must not throw`);
   assert.strictEqual(typeof bare.program, 'string', `${at}: \`{}\` must resolve a program`);
   assert.strictEqual(comparablePath(String(bare.program)), want, `${at}: \`{}\` resolves the same`);
   assert.strictEqual(bare.config?.type, DEBUG_TYPE_ID, `${at}: \`{}\` is stamped with the type`);
   assert.strictEqual(bare.config?.request, 'launch', `${at}: \`{}\` becomes a launch request`);
-  const undef = await resolveTarget(root, undefinedF5Config());
+  const undef = await resolveTarget(app, root, undefinedF5Config());
   assert.strictEqual(undef.threw, '', `${at}: the post-JSON undefined shape must not throw`);
   assert.strictEqual(comparablePath(String(undef.program)), want, `${at}: one target, any shape`);
   assert.strictEqual(undef.config?.request, 'launch', `${at}: and the same launch request`);
@@ -339,6 +346,7 @@ export async function assertBareF5Agrees(
 
 /** B19 — focus `to`, resolve, and prove the target moved off `from`. */
 export async function assertFocusFlips(
+  app: App,
   root: string,
   from: ConsoleProject,
   to: ConsoleProject,
@@ -348,7 +356,7 @@ export async function assertFocusFlips(
   await focusDocument(to.sourceFile);
   const active = comparablePath(vscode.window.activeTextEditor?.document.uri.fsPath ?? '');
   assert.strictEqual(active, comparablePath(to.sourceFile), `${at}: the document must be focused`);
-  const dll = assertTargets(await resolveTarget(root, bareF5Config()), to, at);
+  const dll = assertTargets(await resolveTarget(app, root, bareF5Config()), to, at);
   assert.notStrictEqual(
     comparablePath(dll),
     comparablePath(fromDll),
@@ -362,7 +370,12 @@ export async function assertFocusFlips(
 }
 
 /** B21/B22/B23 — every [SCRIPT-CONE] stop rule, against one language's decoy. */
-export async function assertConeStops(layout: ConeLayout, q: Quiet, at: string): Promise<void> {
+export async function assertConeStops(
+  app: App,
+  layout: ConeLayout,
+  q: Quiet,
+  at: string,
+): Promise<void> {
   await focusDocument(layout.note);
   const { deep, workspace: ws, decoy, above } = layout;
   assertNoEscape(deep, ws, decoy, `${at} exact workspace-root stop`);
@@ -373,7 +386,7 @@ export async function assertConeStops(layout: ConeLayout, q: Quiet, at: string):
   assertNoEscape(layout.repoSub, above, decoy, `${at} .git stop`);
   assert.strictEqual(findEntryProject(ws), undefined, `${at}: an empty cone has no entry project`);
   await clearFocus();
-  const refused = await resolveTarget(ws, bareF5Config());
+  const refused = await resolveTarget(app, ws, bareF5Config());
   assert.strictEqual(refused.threw, '', `${at}: refusing a target must not throw`);
   assert.strictEqual(refused.config, undefined, `${at}: an unserviceable request returns nothing`);
   assert.strictEqual(refused.program, undefined, `${at}: nothing above the cone may be launched`);
@@ -384,6 +397,7 @@ export async function assertConeStops(layout: ConeLayout, q: Quiet, at: string):
 
 /** B24 — two runnable projects in one directory must prompt, never guess. */
 export async function assertAmbiguityPrompts(
+  app: App,
   dir: string,
   names: readonly string[],
   winner: ConsoleProject,
@@ -392,7 +406,7 @@ export async function assertAmbiguityPrompts(
   const at = `B24 ${path.extname(winner.projectFile)}`;
   const seen = q.stubs.log.quickPickItems.length;
   q.stubs.queuePick(undefined);
-  const cancelled = await resolveTarget(dir, bareF5Config());
+  const cancelled = await resolveTarget(app, dir, bareF5Config());
   assert.strictEqual(q.stubs.log.quickPickItems.length, seen + 1, `${at}: prompts exactly once`);
   assertOffered(q.stubs.log.quickPickItems[seen] ?? [], names, `${at} first prompt`);
   assert.strictEqual(cancelled.config, undefined, `${at}: cancelling resolves no configuration`);
@@ -404,11 +418,12 @@ export async function assertAmbiguityPrompts(
   );
   await q.sessions.assertNoSession(`${at}: cancelling the prompt starts nothing`, 0);
   await q.tasks.assertNoTask(`${at}: cancelling the prompt runs nothing`, 0);
-  await assertPickDecides(dir, names, winner, q, at, seen);
+  await assertPickDecides(app, dir, names, winner, q, at, seen);
 }
 
 /** B24 — the second half: the user's pick, not `readdirSync` order, decides. */
 async function assertPickDecides(
+  app: App,
   dir: string,
   names: readonly string[],
   winner: ConsoleProject,
@@ -418,7 +433,7 @@ async function assertPickDecides(
 ): Promise<void> {
   const chosenName = path.basename(winner.projectFile);
   q.stubs.queuePick(chooses(chosenName));
-  const chosen = await resolveTarget(dir, bareF5Config());
+  const chosen = await resolveTarget(app, dir, bareF5Config());
   const prompts = q.stubs.log.quickPickItems.length;
   assert.strictEqual(prompts, seen + 2, `${at}: a cancelled choice must not be cached`);
   assertOffered(q.stubs.log.quickPickItems[seen + 1] ?? [], names, `${at} second prompt`);
@@ -431,18 +446,23 @@ async function assertPickDecides(
 }
 
 /** B27 — runnable means `<name>.runtimeconfig.json` beside `<name>.dll`. */
-export async function assertLibraryRefused(root: string, lang: LangKit, q: Quiet): Promise<void> {
+export async function assertLibraryRefused(
+  app: App,
+  root: string,
+  lang: LangKit,
+  q: Quiet,
+): Promise<void> {
   const at = `B27 ${lang.projectExt}`;
   const runner = lang.console(path.join(root, 'runner'), `${lang.tag}Runner`);
   await buildProject(runner);
-  const runnerDll = assertTargets(await resolveTarget(runner.dir, bareF5Config()), runner, at);
+  const runnerDll = assertTargets(await resolveTarget(app, runner.dir, bareF5Config()), runner, at);
   assert.ok(fs.existsSync(runnerDll), `${at}: a resolved program must exist`);
   const evidence = fs.existsSync(runtimeConfigFor(runnerDll));
   assert.ok(evidence, `${at}: an executable assembly ships a runtimeconfig.json`);
   const lib = lang.library(path.join(root, 'lib'), `${lang.tag}Calc`);
   await buildProject(lib);
   const libDll = path.join(lib.dir, 'bin', 'Debug', TFM, `${lang.tag}Calc.dll`);
-  const refused = await resolveTarget(lib.dir, bareF5Config());
+  const refused = await resolveTarget(app, lib.dir, bareF5Config());
   assertNotRunnable(refused, libDll, `${at} library`);
   const fell = comparablePath(String(refused.program));
   assert.notStrictEqual(fell, comparablePath(runnerDll), `${at}: no fallback to the last target`);

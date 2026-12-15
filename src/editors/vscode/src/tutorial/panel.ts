@@ -5,8 +5,9 @@ import { effect, Signal } from '../signals.js';
 import * as log from '../log.js';
 import { isRecord } from '../utils.js';
 import { type PanelView, panelView } from './panel-view.js';
-import { progress } from './progress.js';
+
 import { FILM_ORIGINS, type LanguageKind, LANGUAGES } from './steps.js';
+import type { App } from '../app.js';
 
 const VIEW_TYPE = 'sharplsp.tutorial';
 const TITLE = 'SharpLsp Tutorial';
@@ -89,6 +90,7 @@ class TutorialPanelHost implements TutorialPanel {
   private filmReport: FilmReport | undefined;
 
   constructor(
+    private readonly app: App,
     extensionUri: vscode.Uri,
     private readonly openFile: (language: LanguageKind) => void,
   ) {
@@ -122,7 +124,7 @@ class TutorialPanelHost implements TutorialPanel {
     );
     panel.webview.html = shellHtml(panel.webview, this.media);
     const stop = effect(() => {
-      this.post(panel, panelView(progress.value, this.language.value));
+      this.post(panel, panelView(this.app.tutorialProgress.value, this.language.value));
     });
     const listener = panel.webview.onDidReceiveMessage((message: unknown) => {
       this.onMessage(message);
@@ -158,14 +160,15 @@ class TutorialPanelHost implements TutorialPanel {
     if (report === undefined) return;
     this.filmReport = report;
     const line = `Tutorial film ${report.state}: ${report.src} ${report.detail}`.trimEnd();
-    if (report.state === 'error') log.warn(line);
-    else log.info(line);
+    if (report.state === 'error') log.warn(this.app, line);
+    else log.info(this.app, line);
   }
 }
 
 export function createTutorialPanel(
+  app: App,
   context: vscode.ExtensionContext,
   openFile: (language: LanguageKind) => void,
 ): TutorialPanel {
-  return new TutorialPanelHost(context.extensionUri, openFile);
+  return new TutorialPanelHost(app, context.extensionUri, openFile);
 }

@@ -86,6 +86,7 @@ import {
   CS_MIXED_THEORY,
   XUNIT_PAIR_IDS as EXPECTED,
 } from './test-explorer-xunit-pair';
+import { testApp } from './app-kit.js';
 
 /** The ONLY names `--list-tests` prints — it prints DISPLAY names, which for an
  * xUnit [Fact] equal the FQN, while a [Theory]'s carries row arguments whose
@@ -536,6 +537,7 @@ function assertRenderedRows(items: vscode.TestItemCollection, anchor: string): v
 }
 
 suite('Test Explorer e2e — real C#/F# discovery', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let slnPath: string;
@@ -1027,7 +1029,7 @@ suite('Test Explorer e2e — real C#/F# discovery', () => {
     assert.ok(!fs.existsSync(ghost), 'the fixture must not accidentally exist');
     // The enumerator itself: never an exception, and an EMPTY result it marks
     // untrustworthy so the caller keeps whatever tree it already had.
-    const listed = await listTests(ghost);
+    const listed = await listTests(app, ghost);
     assert.deepStrictEqual(listed.names, [], 'a missing target enumerates no names');
     assert.ok(
       !listed.ok,

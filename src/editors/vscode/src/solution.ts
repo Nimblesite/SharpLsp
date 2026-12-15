@@ -3,6 +3,7 @@ import { fileNameOf, isAbsolutePath, joinPath } from './paths';
 import { CancellationTokenSource, workspace, window } from 'vscode';
 import { type LanguageClient } from 'vscode-languageclient/node';
 import * as log from './log.js';
+import type { App } from './app.js';
 
 /** Result of solution discovery. */
 export interface SolutionSelection {
@@ -25,6 +26,7 @@ interface SolutionConfiguration {
  * the server. Implements [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH].
  */
 export async function configuredSolution(
+  app: App,
   client: LanguageClient | undefined,
 ): Promise<SolutionSelection | undefined> {
   // The server resolves a relative entry against ITS root: the client's folder.
@@ -36,18 +38,18 @@ export async function configuredSolution(
   if (configured === '') return undefined;
   const file = isAbsolutePath(configured) ? configured : joinPath(root, configured);
   if (!fs.existsSync(file)) {
-    log.warn('csharp.solution_path names no existing file; asking which solution to load');
+    log.warn(app, 'csharp.solution_path names no existing file; asking which solution to load');
     return undefined;
   }
   return toSolutionSelections([file])[0];
 }
 
 /** Discover .sln/.slnx files in the workspace and let the user pick if needed. */
-export async function selectSolution(): Promise<SolutionSelection | undefined> {
+export async function selectSolution(app: App): Promise<SolutionSelection | undefined> {
   const solutions = await findSolutions();
 
   if (solutions.length === 0) {
-    log.info('No solution files found in workspace.');
+    log.info(app, 'No solution files found in workspace.');
     window.showInformationMessage('SharpLsp: No .sln or .slnx files found in this workspace.');
     return undefined;
   }
@@ -55,16 +57,17 @@ export async function selectSolution(): Promise<SolutionSelection | undefined> {
   if (solutions.length === 1) {
     const [selected] = solutions;
     if (selected !== undefined) {
-      log.info(`Auto-selected solution: ${selected.path}`);
+      log.info(app, `Auto-selected solution: ${selected.path}`);
       return selected;
     }
   }
 
-  return await promptUserSelection(solutions);
+  return await promptUserSelection(app, solutions);
 }
 
 /** Prompt the user to pick from multiple solutions. */
 export async function promptUserSelection(
+  app: App,
   solutions: readonly SolutionSelection[],
 ): Promise<SolutionSelection | undefined> {
   const items = solutions.map((sol) => ({
@@ -79,11 +82,11 @@ export async function promptUserSelection(
   });
 
   if (picked === undefined) {
-    log.info('User cancelled solution selection.');
+    log.info(app, 'User cancelled solution selection.');
     return undefined;
   }
 
-  log.info(`User selected solution: ${picked.solution.path}`);
+  log.info(app, `User selected solution: ${picked.solution.path}`);
   return picked.solution;
 }
 

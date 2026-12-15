@@ -29,6 +29,7 @@ import {
   labelOf,
 } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 /** The C# expression the Counter page shows, and the field it reads. */
 const COUNT: readonly [string, string] = ['Current count: @currentCount', 'currentCount'];
@@ -54,6 +55,7 @@ async function hoverWhen(
 }
 
 suite('Razor in VS Code', () => {
+  const app = testApp();
   const fixture = useRazorFixture();
 
   teardown(async () => {
@@ -88,7 +90,7 @@ suite('Razor in VS Code', () => {
     const moved = positionOf(doc, ...COUNT);
     assert.equal(moved.line, 8, 'the field moved down a line');
     assert.match(await hoverWhen(uri, moved, (text) => text.includes('currentCount')), /\bint\b/);
-    const projection = (await htmlProjection(uri)) ?? '';
+    const projection = (await htmlProjection(app, uri)) ?? '';
     assert.ok(projection.includes('<p>Edited</p>'), 'the projection holds the unsaved line');
     assert.equal(projection.length, doc.getText().length, 'and the unsaved length');
     await vscode.commands.executeCommand('workbench.action.files.revert');
@@ -98,7 +100,7 @@ suite('Razor in VS Code', () => {
     this.timeout(LSP_RESPONSE_MS * 2);
     const { doc, uri } = await openRepoFile(fixture().root, RAZOR_FILES.counter);
     const text = doc.getText();
-    const projection = await htmlProjection(uri);
+    const projection = await htmlProjection(app, uri);
     assert.ok(projection !== undefined, 'a listed Razor file has an HTML projection');
 
     // Interaction 1 — every offset and line break is where the Razor file has it,
@@ -206,7 +208,7 @@ suite('Razor in VS Code', () => {
       );
       for (const element of HTML_ONLY) assert.ok(offered.has(element), `listed: <${element}>`);
       assert.equal(
-        await htmlProjection(stray.uri),
+        await htmlProjection(app, stray.uri),
         undefined,
         'an unlisted file has no projection',
       );
@@ -235,14 +237,14 @@ suite('Razor in VS Code', () => {
       // logged and answers no projection, as a stopped client does, while the running
       // server still projects the listed file.
       const unreadable = `untitled:Stray-${Date.now()}.razor`;
-      assert.equal(await serverProjection(lspClient)(unreadable), undefined, 'a refusal');
+      assert.equal(await serverProjection(app, lspClient)(unreadable), undefined, 'a refusal');
       assert.match(
         await loggedLine((line) => line.includes(unreadable), `a log line naming ${unreadable}`),
         /\[WARN\] \{"event":"razor_html_projection_failed","uri":"untitled:/,
         'is logged as a warning, by event and URI',
       );
-      assert.equal(await serverProjection(() => undefined)(listed.uri.toString()), undefined);
-      const projection = await serverProjection(lspClient)(listed.uri.toString());
+      assert.equal(await serverProjection(app, () => undefined)(listed.uri.toString()), undefined);
+      const projection = await serverProjection(app, lspClient)(listed.uri.toString());
       assert.ok(projection?.includes('<h1>Counter</h1>'), 'the running server projects');
     } finally {
       await closeAllEditors();

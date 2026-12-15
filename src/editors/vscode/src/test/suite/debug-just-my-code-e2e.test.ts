@@ -4,6 +4,7 @@ import { isRecord } from '../../dap-emulate';
 import { MODE, CAUGHT_TYPE, type DebugFixture } from './debug-fixture-programs';
 import { useDebuggee, debugTest } from './debug-suite-kit';
 import { withRouter, type LiveRouter } from './debug-router-kit';
+import { testApp } from './app-kit.js';
 
 /** Launch the library-caught fixture under Just My Code, optionally arming `anchor`. */
 async function launchJmc(
@@ -65,13 +66,14 @@ async function assertRequestThenStop(
 
 for (const language of ['fsharp', 'csharp'] as const) {
   suite(`Just My Code exceptions on ${language}`, () => {
+    const app = testApp();
     const debuggee = useDebuggee(`debug-jmc-${language}-`, language);
 
     debugTest(
       'F10 at a deep first-chance exception executes its handler and returns to user code',
       debuggee,
       async () => {
-        await withRouter(async (driver) => {
+        await withRouter(app, async (driver) => {
           const fixture = debuggee().fixture;
           await launchJmc(driver, fixture, false);
           const { threadId, body } = await exceptionStopInfo(driver);
@@ -88,7 +90,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       'F10 across a library-handled exception stops on the next user statement',
       debuggee,
       async () => {
-        await withRouter(async (driver) => {
+        await withRouter(app, async (driver) => {
           const fixture = debuggee().fixture;
           await launchJmc(driver, fixture, true, 'before-library');
           const stopped = await driver.stopped(1, 'breakpoint');
@@ -109,7 +111,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       'Just My Code skips library-handled exceptions and still breaks on user throws',
       debuggee,
       async () => {
-        await withRouter(async (driver) => {
+        await withRouter(app, async (driver) => {
           const fixture = debuggee().fixture;
           await launchJmc(driver, fixture, true, 'after-library');
           const stop = await driver.stopped(
@@ -139,7 +141,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       'break on all permits continuing a deep exception through its library handler',
       debuggee,
       async () => {
-        await withRouter(async (driver) => {
+        await withRouter(app, async (driver) => {
           await launchJmc(driver, debuggee().fixture, false, 'after-library');
           const { threadId, body } = await exceptionStopInfo(driver);
           assert.equal(

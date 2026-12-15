@@ -15,8 +15,8 @@ import {
 import { CMD_REFRESH_EXPLORER } from './constants.js';
 import { info } from './log.js';
 import { fileNameOf } from './paths';
-import * as state from './state.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 /** Take the file out of compile order and leave it on disk. */
 export const KEEP_FILE = 'Remove from Project';
@@ -30,13 +30,13 @@ interface Removal {
 }
 
 /** The `sharplsp.removeFSharpSourceFile` command handler. */
-export async function removeFSharpSourceFile(node?: NodeLike): Promise<void> {
+export async function removeFSharpSourceFile(app: App, node?: NodeLike): Promise<void> {
   try {
     const removal = removalOf(node);
     if (removal === undefined) return;
     const choice = await ask(removal);
     if (choice === undefined) return;
-    if (!(await removeFromProject(removal))) return;
+    if (!(await removeFromProject(app, removal))) return;
     if (choice === DELETE_FILE) await vscode.workspace.fs.delete(vscode.Uri.file(removal.file));
     await vscode.commands.executeCommand(CMD_REFRESH_EXPLORER);
   } catch (err) {
@@ -67,9 +67,9 @@ async function ask(removal: Removal): Promise<string | undefined> {
 }
 
 /** Ask the host to take the Compile item out; report a failure and say so. */
-async function removeFromProject(removal: Removal): Promise<boolean> {
+async function removeFromProject(app: App, removal: Removal): Promise<boolean> {
   const include = compileIncludeOf(removal.projectPath, removal.file);
-  const response = await state.client.value?.sendRequest<AddCompileItemResponse>(
+  const response = await app.client.value?.sendRequest<AddCompileItemResponse>(
     'sharplsp/project/removeCompileItem',
     { projectPath: removal.projectPath, include },
   );
@@ -78,6 +78,6 @@ async function removeFromProject(removal: Removal): Promise<boolean> {
     void vscode.window.showErrorMessage(`Failed to remove ${include}: ${reason}`);
     return false;
   }
-  info(`Removed ${include} from ${fileNameOf(removal.projectPath)}`);
+  info(app, `Removed ${include} from ${fileNameOf(removal.projectPath)}`);
   return true;
 }

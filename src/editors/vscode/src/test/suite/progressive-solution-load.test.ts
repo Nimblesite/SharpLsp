@@ -17,7 +17,7 @@ import {
   parseLoadProgressNotification,
   wireLoadProgressBar,
 } from '../../load-progress.js';
-import { projectDependencies } from '../../project-deps-store.js';
+
 import { fetchProjectSymbols, seedProjectSymbols } from '../../project-symbols.js';
 import * as state from '../../state.js';
 import { ServerState, SharpLspStatusBar } from '../../status.js';
@@ -28,6 +28,7 @@ import { recordProgress } from './progress-kit';
 import { removeDirRecursive, mustHave } from './test-helpers';
 import { COMMAND_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
+import { testApp } from './app-kit.js';
 
 const MINIMAL_PROJ = `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
@@ -116,21 +117,22 @@ function waitMs(ms: number): Promise<void> {
 }
 
 suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-FEEDBACK]', () => {
+  const app = testApp();
   let tmpRoot: string;
   let savedClient: LanguageClient | undefined;
   let savedServerState: ServerState;
 
   setup(() => {
     tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-prog-')));
-    savedClient = state.client.peek();
-    savedServerState = state.serverState.peek();
-    state.clear();
+    savedClient = app.client.peek();
+    savedServerState = app.serverState.peek();
+    state.clear(app);
   });
 
   teardown(() => {
-    state.clear();
-    state.client.value = savedClient;
-    state.serverState.value = savedServerState;
+    state.clear(app);
+    app.client.value = savedClient;
+    app.serverState.value = savedServerState;
     removeDirRecursive(tmpRoot);
   });
 
@@ -146,24 +148,24 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
       sendRequest: () => (++requests === 1 ? removed.promise : readded.promise),
     } as unknown as LanguageClient;
     const activeSolution = () => solution;
-    seedProjectSymbols([project]);
-    const beforeRemoval = fetchProjectSymbols(client, solution, activeSolution, project.path);
-    const coalesced = fetchProjectSymbols(client, solution, activeSolution, project.path);
+    seedProjectSymbols(app, [project]);
+    const beforeRemoval = fetchProjectSymbols(app, client, solution, activeSolution, project.path);
+    const coalesced = fetchProjectSymbols(app, client, solution, activeSolution, project.path);
     assert.equal(requests, 1);
 
-    seedProjectSymbols([]);
-    assert.equal(state.projectSymbols.peek().size, 0);
-    seedProjectSymbols([project]);
-    const afterReadd = fetchProjectSymbols(client, solution, activeSolution, project.path);
+    seedProjectSymbols(app, []);
+    assert.equal(app.projectSymbols.peek().size, 0);
+    seedProjectSymbols(app, [project]);
+    const afterReadd = fetchProjectSymbols(app, client, solution, activeSolution, project.path);
     removed.resolve(project);
     await Promise.all([beforeRemoval, coalesced]);
     assert.equal(requests, 2);
-    assert.deepStrictEqual([...state.projectSymbols.peek().values()], [{ kind: 'loading' }]);
+    assert.deepStrictEqual([...app.projectSymbols.peek().values()], [{ kind: 'loading' }]);
 
     readded.resolve(loadedProject);
     await afterReadd;
     assert.deepStrictEqual(
-      [...state.projectSymbols.peek().values()],
+      [...app.projectSymbols.peek().values()],
       [{ kind: 'loaded', symbols: loadedProject.symbols }],
     );
   });
@@ -173,19 +175,19 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
     const sln = path.join(tmpRoot, 'Mixed.sln');
     const fsProj = makeFakeProject(tmpRoot, 'FsCore', '.fsproj');
     const csProj = makeFakeProject(tmpRoot, 'CsWeb', '.csproj');
-    const provider = new SolutionExplorerProvider();
-    const statusBar = new SharpLspStatusBar();
+    const provider = new SolutionExplorerProvider(app);
+    const statusBar = new SharpLspStatusBar(app);
     const progress = recordProgress();
-    const bar = wireLoadProgressBar(state.loadPhase, state.loadProgress);
+    const bar = wireLoadProgressBar(app, app.loadPhase, app.loadProgress);
 
     try {
       statusBar.setState(ServerState.Running);
-      state.solutionPath.value = sln;
+      app.solutionPath.value = sln;
 
       // Interaction 1: early loadProgress arrives BEFORE workspaceSymbols — tree shows
       // solution root + spinning project nodes instead of a single solution-wide spinner.
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'restoring', fsProj.path));
-      state.recordLoadProgress(progressEvent(sln, 'csharp', 'restoring', csProj.path));
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'restoring', fsProj.path));
+      state.recordLoadProgress(app, progressEvent(sln, 'csharp', 'restoring', csProj.path));
       await waitMs(60);
 
       const earlyRoots = (provider.getChildren() as ExplorerNode[]) ?? [];
@@ -217,9 +219,9 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
 
       // Interaction 2: workspaceSymbols arrives + FsCore finishes loading while CsWeb still loads.
       // FsCore must show cyan project icon AND expandable children while CsWeb keeps spinning.
-      state.symbolsState.value = { kind: 'loaded', response: { projects: [fsProj, csProj] } };
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'loaded', fsProj.path, 1, 1));
-      state.recordLoadProgress(progressEvent(sln, 'csharp', 'loading', csProj.path, 0, 1));
+      app.symbolsState.value = { kind: 'loaded', response: { projects: [fsProj, csProj] } };
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'loaded', fsProj.path, 1, 1));
+      state.recordLoadProgress(app, progressEvent(sln, 'csharp', 'loading', csProj.path, 0, 1));
       await waitMs(60);
 
       const loadedRoots = (provider.getChildren() as ExplorerNode[]) ?? [];
@@ -251,8 +253,8 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
         phase: 'ready',
       });
       assert.ok(fsReady && csReady, 'terminal ready without counters parses cleanly');
-      state.recordLoadProgress(fsReady);
-      state.recordLoadProgress(csReady);
+      state.recordLoadProgress(app, fsReady);
+      state.recordLoadProgress(app, csReady);
       await waitMs(60);
 
       assert.strictEqual(iconIdOf(csNode), 'project', 'C# project settles to project icon');
@@ -288,40 +290,40 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
       },
     } as unknown as LanguageClient;
 
-    const provider = new SolutionExplorerProvider();
-    const statusBar = new SharpLspStatusBar();
+    const provider = new SolutionExplorerProvider(app);
+    const statusBar = new SharpLspStatusBar(app);
     const progress = recordProgress();
-    const bar = wireLoadProgressBar(state.loadPhase, state.loadProgress);
+    const bar = wireLoadProgressBar(app, app.loadPhase, app.loadProgress);
 
     try {
       statusBar.setState(ServerState.Running);
-      state.client.value = fakeClient;
+      app.client.value = fakeClient;
 
       // Interaction 1: begin loading A (symbols request remains in flight) + A progress active.
-      const loadA = state.loadSolution(slnA);
-      state.recordLoadProgress(progressEvent(slnA, 'fsharp', 'restoring', projA.path));
+      const loadA = state.loadSolution(app, slnA);
+      state.recordLoadProgress(app, progressEvent(slnA, 'fsharp', 'restoring', projA.path));
 
       // Interaction 2: switch mid-load to B — B finishes immediately.
-      await state.loadSolution(slnB);
-      state.recordLoadProgress(progressEvent(slnB, 'csharp', 'loading', projB.path));
+      await state.loadSolution(app, slnB);
+      state.recordLoadProgress(app, progressEvent(slnB, 'csharp', 'loading', projB.path));
 
       // Interaction 3: stale A loadProgress AND stale A workspaceSymbols finish AFTER B!
-      state.recordLoadProgress(progressEvent(slnA, 'fsharp', 'restoring', projA.path, 1, 1));
+      state.recordLoadProgress(app, progressEvent(slnA, 'fsharp', 'restoring', projA.path, 1, 1));
       deferredA.resolve({ projects: [projA] });
       await loadA;
       await waitMs(60);
 
-      assert.strictEqual(state.solutionPath.value, slnB, 'active solution remains B');
-      assert.strictEqual(state.symbolsState.value.kind, 'loaded');
-      if (state.symbolsState.value.kind === 'loaded') {
+      assert.strictEqual(app.solutionPath.value, slnB, 'active solution remains B');
+      assert.strictEqual(app.symbolsState.value.kind, 'loaded');
+      if (app.symbolsState.value.kind === 'loaded') {
         assert.deepStrictEqual(
-          state.symbolsState.value.response.projects.map((p) => p.name),
+          app.symbolsState.value.response.projects.map((p) => p.name),
           ['BetaProj'],
           'stale A workspaceSymbols MUST NOT overwrite B',
         );
       }
       assert.strictEqual(
-        state.loadProgress.value?.solutionPath,
+        app.loadProgress.value?.solutionPath,
         slnB,
         'stale A loadProgress MUST NOT reset B progress',
       );
@@ -334,7 +336,7 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
         message: 'MSBuild evaluation failed',
       });
       assert.ok(failed, 'terminal failure without counters parses cleanly');
-      state.recordLoadProgress(failed);
+      state.recordLoadProgress(app, failed);
       await waitMs(60);
 
       const roots = (provider.getChildren() as ExplorerNode[]) ?? [];
@@ -342,7 +344,7 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
       assert.ok(bNode, 'B project row remains visible on failure');
       assert.strictEqual(iconIdOf(bNode), 'warning', 'failed project shows warning icon');
       assert.strictEqual(bNode.description, 'load failed', 'failed project labels failure');
-      const tooltip = buildNonSymbolTooltip(bNode);
+      const tooltip = buildNonSymbolTooltip(app, bNode);
       assert.ok(
         tooltip?.value.includes('MSBuild evaluation failed'),
         `tooltip carries failure message; got: ${String(tooltip?.value)}`,
@@ -374,9 +376,9 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
       projects.push(makeFakeProject(tmpRoot, `Svc${String(i).padStart(3, '0')}`, ext));
     }
 
-    const provider = new SolutionExplorerProvider();
+    const provider = new SolutionExplorerProvider(app);
     let depsPublishes = 0;
-    const unsubDeps = projectDependencies.subscribe(() => {
+    const unsubDeps = app.projectDependencies.subscribe(() => {
       depsPublishes += 1;
     });
     let fullRebuilds = 0;
@@ -388,9 +390,9 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
 
     try {
       // Interaction 1: initial load of 120 projects -> 1 batched deps publish + 1 tree build.
-      state.solutionPath.value = sln;
+      app.solutionPath.value = sln;
       fullRebuilds = 0;
-      state.symbolsState.value = { kind: 'loaded', response: { projects } };
+      app.symbolsState.value = { kind: 'loaded', response: { projects } };
 
       assert.strictEqual(depsPublishes, 1, '120 projects batch into exactly 1 projectDeps publish');
       assert.strictEqual(fullRebuilds, 1, '120 projects trigger exactly 1 full tree build');
@@ -405,6 +407,7 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
         for (let i = 0; i < projectCount; i += 1) {
           const lang = i % 2 === 0 ? 'fsharp' : 'csharp';
           state.recordLoadProgress(
+            app,
             progressEvent(
               sln,
               lang,
@@ -417,8 +420,8 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
         }
         if (phase === 'restoring') await waitMs(60);
       }
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'ready', undefined, 60, 60));
-      state.recordLoadProgress(progressEvent(sln, 'csharp', 'ready', undefined, 60, 60));
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'ready', undefined, 60, 60));
+      state.recordLoadProgress(app, progressEvent(sln, 'csharp', 'ready', undefined, 60, 60));
       const burstMs = Date.now() - startedAt;
 
       assert.strictEqual(
@@ -448,21 +451,22 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
         altProjects.push(makeFakeProject(tmpRoot, `Alt${String(i).padStart(3, '0')}`, ext));
       }
       const altSln0 = path.join(tmpRoot, 'Alt120.sln');
-      state.prepareSolutionSwitch(altSln0);
-      state.solutionPath.value = altSln0;
+      state.prepareSolutionSwitch(app, altSln0);
+      app.solutionPath.value = altSln0;
       const rebuildsBeforeSwitch = fullRebuilds;
       const depsBeforeSwitch = depsPublishes;
-      state.symbolsState.value = { kind: 'loaded', response: { projects: altProjects } };
+      app.symbolsState.value = { kind: 'loaded', response: { projects: altProjects } };
       assert.strictEqual(depsPublishes - depsBeforeSwitch, 1, 'switch batches 120 new deps once');
       assert.strictEqual(fullRebuilds - rebuildsBeforeSwitch, 1, 'switch rebuilds tree once');
 
       for (let cycle = 0; cycle < 5; cycle += 1) {
         const altSln = path.join(tmpRoot, `Cycle${String(cycle)}.sln`);
-        state.prepareSolutionSwitch(altSln);
-        state.solutionPath.value = altSln;
+        state.prepareSolutionSwitch(app, altSln);
+        app.solutionPath.value = altSln;
         for (let i = 0; i < projectCount; i += 1) {
           const lang = i % 2 === 0 ? 'fsharp' : 'csharp';
           state.recordLoadProgress(
+            app,
             progressEvent(
               altSln,
               lang,
@@ -473,11 +477,11 @@ suite('Progressive Background Solution Load [PERF-PROGRESSIVE-LOAD] [SE-LOADING-
             ),
           );
         }
-        state.recordLoadProgress(progressEvent(altSln, 'fsharp', 'ready', undefined, 60, 60));
-        state.recordLoadProgress(progressEvent(altSln, 'csharp', 'ready', undefined, 60, 60));
+        state.recordLoadProgress(app, progressEvent(altSln, 'fsharp', 'ready', undefined, 60, 60));
+        state.recordLoadProgress(app, progressEvent(altSln, 'csharp', 'ready', undefined, 60, 60));
       }
-      state.clear();
-      assert.strictEqual(state.loadProgress.value, undefined, 'clear releases loadProgress map');
+      state.clear(app);
+      assert.strictEqual(app.loadProgress.value, undefined, 'clear releases loadProgress map');
       const heapDeltaMb = (process.memoryUsage().heapUsed - beforeHeap) / (1024 * 1024);
       assert.ok(
         heapDeltaMb < 64,

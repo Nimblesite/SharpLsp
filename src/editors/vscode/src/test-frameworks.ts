@@ -55,7 +55,7 @@ export function isNetFramework(moniker: string): boolean {
 }
 
 /** The family prefixes a moniker's version follows, longest first. */
-const FAMILY_PREFIXES = ['netstandard', 'netcoreapp', 'net'];
+const FAMILY_PREFIXES = ['netstandard', 'netcoreapp', 'net'] as const;
 
 /** `net8.0-windows` → `8.0`; `netstandard2.0` → `2.0`; `net48` → `48`. */
 function versionText(moniker: string): string {

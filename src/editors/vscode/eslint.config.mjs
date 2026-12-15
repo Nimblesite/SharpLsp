@@ -1,5 +1,6 @@
 import tseslint from 'typescript-eslint';
 import eslint from '@eslint/js';
+import noModuleState from './eslint/no-module-state.mjs';
 
 /** `_`-prefixed names opt out of the unused check, in source and tests alike. */
 const UNUSED_VARS = [
@@ -27,7 +28,12 @@ export default tseslint.config(
     // Source files — max type safety
     files: ['src/**/*.{ts,mts}'],
     ignores: ['src/test/**/*.ts'],
+    plugins: { sharplsp: { rules: { 'no-module-state': noModuleState } } },
     rules: {
+      // ── 0. No module state — it lives in the signals of one `App` ───
+      //        [SHARPLSP-ARCHITECTURE-STATE]
+      'sharplsp/no-module-state': 'error',
+
       // ── 1. No implicit any — every value must have a known type ────
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-unsafe-assignment': 'error',
@@ -151,6 +157,11 @@ export default tseslint.config(
       'no-param-reassign': 'error',
       '@typescript-eslint/consistent-type-definitions': ['error', 'interface'],
     },
+  },
+  {
+    // The entry point VS Code loads holds the one root.
+    files: ['src/extension.ts'],
+    rules: { 'sharplsp/no-module-state': ['error', { root: 'App' }] },
   },
   {
     // Test files — relaxed
