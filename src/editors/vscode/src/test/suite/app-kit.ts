@@ -4,10 +4,19 @@ import { App } from '../../app.js';
 import type { SharpLspExtensionApi } from '../../extension.js';
 import * as log from '../../log.js';
 import { EXTENSION_ID } from './test-helpers';
+import { ACTIVATION_MS } from './test-timeouts';
 
-/** A root of the calling suite's own, whose log channels close with the suite. */
+/**
+ * A root of the calling suite's own, whose log channels open and close with the
+ * suite: VS Code creates a channel on disk, which no in-process test may wait for.
+ */
 export function testApp(): App {
   const app = new App();
+  suiteSetup(function () {
+    this.timeout(ACTIVATION_MS);
+    log.output(app);
+    log.trace(app);
+  });
   suiteTeardown(() => {
     log.dispose(app);
   });
