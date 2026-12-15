@@ -31,17 +31,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="FSharp.Core" Version="11.0.101" />
-    <PackageReference Include="FSharp.Compiler.Service" Version="43.13.404" />
+    <PackageReference Include="FSharp.Core" Version="11.0.102" />
+    <PackageReference Include="FSharp.Compiler.Service" Version="43.14.102" />
     <!-- Roslyn compiles the C# projects an F# project references, in memory, so the
          sidecar ships it like the C# sidecar does: restore full asset flow.
          [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES] -->
     <PackageReference Update="Microsoft.CodeAnalysis.CSharp" PrivateAssets="none" />
     <PackageReference Include="Fantomas.Core" Version="8.1.3" />
     <PackageReference Include="FSharpLint.Core" Version="0.27.2" />
-    <PackageReference Include="MessagePack" Version="4.0.0" />
+    <PackageReference Include="MessagePack" Version="4.1.1" />
     <!-- Override transitive 9.0.0 from FSharpLint.Core/Microsoft.Build chain (GHSA-37gx-xxp4-5rgx, GHSA-w3x6-4m5h-cxqf, fixed in 9.0.15). -->
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
