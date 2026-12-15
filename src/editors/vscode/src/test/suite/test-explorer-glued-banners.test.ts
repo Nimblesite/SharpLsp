@@ -139,6 +139,30 @@ suite('Test Explorer — banners glued by parallel VSTest passes [TEST-DISCOVERY
     );
   });
 
+  test('a test case keeps the indent-wide spaces inside its own arguments', () => {
+    const spaced: readonly (readonly [string, readonly string[]])[] = [
+      ['    A.T.Pads("a    b")', ['A.T.Pads("a    b")']],
+      ['    A.T.Pads("a    b        c",2)', ['A.T.Pads("a    b        c",2)']],
+      ['    A.T.Pads("    ")\r', ['A.T.Pads("    ")']],
+      [
+        '    A.T.One    B.T.Pads("a    b")    C.T.Two',
+        ['A.T.One', 'B.T.Pads("a    b")', 'C.T.Two'],
+      ],
+      [`    B.T.Pads("a    b")${HEADER}    C.T.Three`, ['B.T.Pads("a    b")', 'C.T.Three']],
+    ];
+    for (const [line, names] of spaced) {
+      assert.deepStrictEqual(parseTestList(line), names, `alone: ${JSON.stringify(line)}`);
+    }
+    const listing = spaced.map(([line]) => line).join('\n');
+    const all = [...new Set(spaced.flatMap(([, names]) => names))];
+    assert.deepStrictEqual(parseTestList(listing), all, 'together, in the order written');
+    assert.deepStrictEqual(
+      parseTestList('    A.T.Unclosed("a    B.T.Two'),
+      [],
+      'an argument list nothing closes names no test',
+    );
+  });
+
   test('a name carrying the words keeps them, and chatter is never taken apart into names', () => {
     const worded = '    Fs.Tests.Test run for widgets';
     assert.deepStrictEqual(parseTestList(worded), ['Fs.Tests.Test run for widgets'], 'kept whole');

@@ -122,6 +122,18 @@ function withoutGluedBanners(piece: string): string {
 }
 
 /**
+ * Adds `piece` to the pieces before it. A test case's own arguments may hold
+ * the indent (`Pads("a    b")`), so a piece whose list is still open takes the
+ * next one back.
+ */
+function rejoinArguments(pieces: string[], piece: string): string[] {
+  const last = pieces.at(-1);
+  return last !== undefined && last.includes('(') && !last.endsWith(')')
+    ? [...pieces.slice(0, -1), `${last}${NAME_INDENT}${piece}`]
+    : [...pieces, piece];
+}
+
+/**
  * What each pass wrote on one stdout line.
  *
  * A solution's VSTest passes share ONE stdout and write to it unsynchronised,
@@ -136,7 +148,7 @@ function listedPieces(raw: string): string[] {
   return LISTING_OPENERS.some((opener) => line.startsWith(opener))
     ? line
         .split(LISTING_HEADER)
-        .flatMap((part) => part.split(NAME_INDENT))
+        .flatMap((part) => part.split(NAME_INDENT).reduce<string[]>(rejoinArguments, []))
         .map(withoutGluedBanners)
     : [line];
 }
