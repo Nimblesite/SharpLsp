@@ -61,7 +61,7 @@ impl Blocks {
             .any(|(start, end)| *start < byte && byte < end.byte)
     }
 
-    /// Where the unit `node` starts ends: past every block that opens inside it.
+    /// Where the unit `node` starts ends: past every block it is in or that opens inside it.
     pub(super) fn end_of(&self, node: Node<'_>, source: &[u8]) -> End {
         let own = End::of(node, source);
         self.0

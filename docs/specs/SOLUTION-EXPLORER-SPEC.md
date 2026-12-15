@@ -371,7 +371,7 @@ The tree view auto-refreshes after the edit (existing `onDidChangeTextDocument` 
 
 #### Directive Blocks `[SE-CONTEXT-SORT-DIRECTIVES]`
 
-A sort MUST NOT part a preprocessor directive from the one it pairs with. `#if … #endif` and `#region … #endregion`, with everything between them, move as one member. The block sorts by the first member it holds, and the members inside keep their order. A conditional that opens inside a member travels with that member. A sorted file holds exactly the text it held before.
+A sort MUST NOT part a preprocessor directive from the one it pairs with. `#if … #endif` and `#region … #endregion`, with everything between them, move as one member. The block sorts by the first member it holds, and the members inside keep their order. In an `enum`, where a comma inside the block parts it from the next member, the block travels with that next member instead. A conditional that opens inside a member travels with that member. A sorted file holds exactly the text it held before.
 
 ### Copy Qualified Name `[SE-CONTEXT-COPY-QUALIFIED]`
 

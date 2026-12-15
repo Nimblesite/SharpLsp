@@ -201,17 +201,19 @@ fn node_matches_range(node: &Node<'_>, range: &SortRange) -> bool {
 }
 
 /// Collect the members of a type body that can move, each with what leads to it: the
-/// comments, directives and directive blocks since the member before it. A block is
-/// never taken apart: what it holds belongs to the member after it, or to the member
-/// it opens inside of. Implements [SE-CONTEXT-SORT-DIRECTIVES].
+/// comments and directives since the member before it. A block that holds members is
+/// itself one member, sorting as the first it holds, unless it opens inside a member,
+/// which it then belongs to. In an enum a block leads to the member after it instead:
+/// the comma that parts the two is inside the block. Implements [SE-CONTEXT-SORT-DIRECTIVES].
 fn collect_members(type_node: Node<'_>, source: &[u8]) -> Vec<MemberInfo> {
     let parent = find_body_node(type_node).unwrap_or(type_node);
     let blocks = Blocks::of(parent, source);
+    let comma_separated = parent.kind() == "enum_member_declaration_list";
     let mut members = Vec::new();
     let mut lead = parent.start_byte();
     let mut cursor = parent.walk();
     for (index, child) in parent.children(&mut cursor).enumerate() {
-        if child.start_byte() < lead || blocks.hold(child.start_byte()) {
+        if child.start_byte() < lead || (comma_separated && blocks.hold(child.start_byte())) {
             continue;
         }
         if matches!(child.kind(), "{" | ",") {

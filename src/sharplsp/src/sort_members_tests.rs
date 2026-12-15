@@ -282,27 +282,29 @@ fn a_directive_block_is_never_taken_apart() {
     public void Trc() { }
 #else
     public void Rel() { }
-#endif
-    public int Alpha() => 2;",
+#endif",
             "#if X
 #if Y
     private int _xy;
 #endif
     private int _x;
-#endif
-    private int _b;",
+#endif",
             "    #region Made
     public int Made1;
     private int _made2;
-    #endregion
-    public int Beta;",
+    #endregion",
         ] {
             let block = block.replace('\n', newline);
             assert!(sorted.contains(&block), "split block in:\n{sorted}");
         }
-        assert!(at(&sorted, "Beta") < at(&sorted, "Alpha"), "{sorted}");
-        assert!(at(&sorted, "Alpha") < at(&sorted, "Zeta"), "{sorted}");
-        assert!(at(&sorted, "Zeta") < at(&sorted, "_b"), "{sorted}");
+        // A block sorts as the first member it holds.
+        let order = ["Beta", "Made1", "Alpha", "Dbg", "Zeta", "_b", "_xy"];
+        for pair in order.windows(2) {
+            assert!(
+                at(&sorted, pair[0]) < at(&sorted, pair[1]),
+                "{pair:?} in {sorted}"
+            );
+        }
         assert_eq!(
             sorted_source(&sorted),
             sorted,
@@ -311,7 +313,7 @@ fn a_directive_block_is_never_taken_apart() {
     }
 }
 
-/// A block no member follows stays last, and one that opens the type or that the
+/// A block at the end moves as the first member it holds, and one that opens the type or that the
 /// type never closes moves nothing out of it. [SE-CONTEXT-SORT-DIRECTIVES]
 #[test]
 fn a_block_at_either_end_of_the_type_keeps_its_members() {
@@ -320,7 +322,7 @@ fn a_block_at_either_end_of_the_type_keeps_its_members() {
     );
     assert_eq!(
         trailing,
-        "class C\n{\n    public int A;\n\n    private int _b;\n#if X\n    public int X;\n#else\n    private int _y;\n#endif\n}\n"
+        "class C\n{\n    public int A;\n#if X\n    public int X;\n#else\n    private int _y;\n#endif\n\n    private int _b;\n}\n"
     );
     let whole = "class C\n{\n#if X\n    private int _b;\n    public int A;\n#else\n    public int Z;\n#endif\n}\n";
     assert_eq!(sorted_source(whole), whole, "one block holds every member");
