@@ -88,3 +88,45 @@ let ``a symbol declared in the project's own source still lands in that source``
     Assert.Equal(NativePaths.NormalizeFullPath sourceFile, NativePaths.NormalizeFullPath location.FilePath)
     Assert.Equal(1, location.Line)
 }
+
+/// Active pattern case under cursor resolves to that case, not the whole pattern
+/// function, so references and definition stay scoped to the case ([REFERENCES-FSHARP-CASES]).
+[<Fact>]
+let ``active pattern case under cursor resolves to the specific case`` () = task {
+    let src = "module M\nlet (|Even|Odd|) n = if n % 2 = 0 then Even else Odd\nlet describe x = match x with | Even -> 1 | Odd -> 0\n"
+    let! (state, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
+
+    try
+        let lines = src.Split('\n')
+        let col = lines[1].IndexOf("Even", StringComparison.Ordinal) + 1
+        let! refs = FSharpReferences.getReferences state paths[0] 1 col true Threading.CancellationToken.None
+        Assert.True(refs.Length >= 2, $"expected declaration + usage references for Even, got {refs.Length}")
+        Assert.All(refs, fun r -> Assert.Equal(NativePaths.NormalizeFullPath paths[0], NativePaths.NormalizeFullPath r.FilePath))
+        let! def = FSharpWorkspace.getDefinition state paths[0] 2 (lines[2].IndexOf("Even", StringComparison.Ordinal) + 1)
+        Assert.True(def.IsSome, "Even usage must resolve to its declaration")
+        Assert.Equal(1, def.Value.Line)
+    finally
+        cleanup dir
+}
+
+/// External resolver locations take precedence over metadata decompilation
+/// when a referenced C# project provides source ([DEFINITION-CROSSLANG]).
+[<Fact>]
+let ``external source resolver returns exact location before falling back to decompilation`` () = task {
+    let src = "module M\nlet now = System.DateTime.UtcNow\n"
+    let! (state, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
+
+    try
+        let fakeCSharp = NativePaths.Resolve(dir, "External.cs")
+        let resolver: FSharpSemanticNavigation.ExternalResolver = fun _ -> Some(fakeCSharp, 10, 4, 10, 10)
+        let lines = src.Split('\n')
+        let col = lines[1].IndexOf("UtcNow", StringComparison.Ordinal) + 2
+        let! loc = FSharpSemanticNavigation.getDefinitionIn resolver (FSharpWorkspace.checkFile state) paths[0] 1 col
+        Assert.True(loc.IsSome, "external resolver must return a location")
+        Assert.Equal(fakeCSharp, loc.Value.FilePath)
+        Assert.Equal(10, loc.Value.Line)
+        Assert.Equal(4, loc.Value.Character)
+        Assert.Equal(10, loc.Value.EndCharacter)
+    finally
+        cleanup dir
+}

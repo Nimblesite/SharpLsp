@@ -36,29 +36,14 @@ let rec private describeType (entity: FSharpEntity) : DecompiledSymbol =
     DecompiledSymbol(DecompiledSymbolKind.NamedType, plainName entity.CompiledName, ownerName entity |> Option.toObj, Array.empty, containing |> Option.toObj)
 
 let private primitiveCSharpNames =
-    Map
-        [ "System.Void", "void"
-          "Microsoft.FSharp.Core.unit", "void"
-          "System.Boolean", "bool"
-          "System.Byte", "byte"
-          "System.SByte", "sbyte"
-          "System.Char", "char"
-          "System.Decimal", "decimal"
-          "System.Double", "double"
-          "System.Single", "float"
-          "System.Int32", "int"
-          "System.UInt32", "uint"
-          "System.Int64", "long"
-          "System.UInt64", "ulong"
-          "System.Object", "object"
-          "System.Int16", "short"
-          "System.UInt16", "ushort"
-          "System.String", "string"
-          "System.IntPtr", "nint"
-          "System.UIntPtr", "nuint" ]
+    lazy
+        ("System.Void:void;Microsoft.FSharp.Core.unit:void;System.Boolean:bool;System.Byte:byte;System.SByte:sbyte;System.Char:char;System.Decimal:decimal;System.Double:double;System.Single:float;System.Int32:int;System.UInt32:uint;System.Int64:long;System.UInt64:ulong;System.Object:object;System.Int16:short;System.UInt16:ushort;System.String:string;System.IntPtr:nint;System.UIntPtr:nuint"
+            .Split(';')
+         |> Array.map (fun pair -> let kv = pair.Split(':') in kv[0], kv[1])
+         |> Map.ofArray)
 
 let private primitiveCSharpName (fullName: string) =
-    Map.tryFind fullName primitiveCSharpNames
+    Map.tryFind fullName primitiveCSharpNames.Value
 
 /// Format an FCS type into the minimally-qualified C# syntax written by ICSharpCode.Decompiler.
 let rec private formatCSharpType (ty: FSharpType) : string =
