@@ -38,6 +38,7 @@ flowchart LR
   - The profiler's capabilities are published under `experimental.lspProfiler`.
   - The host merges the profiler's diagnostics, inlay hints, code lenses and code actions with SharpLsp's own for each URI. It never publishes a URI's diagnostics without the other half. (Not built on 2026-10-15: the library does not publish diagnostics or providers yet; results carry diagnostics inline and the UI paints them as decorations.)
 - **Retention.** The service keeps each report's diagnostics for hosts that pull them. SharpLsp delivers them in the response, so it evicts that copy after every command, and a finished session leaves nothing behind.
+- **Artifacts.** `sharplsp.lspProfiler.openArtifact` answers with the file's URI and `opened: false`: the client opens it. A `window/showDocument` would open a `.cpuprofile` as plain text in VS Code, where the UI library opens the built-in profile viewer.
 - **Cancellation.** `$/cancelRequest` keeps today's behaviour: `-32800`, the engine process terminated, the target left running, and the next request accepted ([PROFILER-PERFORMANCE]).
 - **Configuration.** The `[profiler]` table of `sharplsp.toml` supplies:
   - the session cap: `max_concurrent_sessions`, default 5 (read, not yet enforced: the library has no cap until its plan's Phase 1 item lands);

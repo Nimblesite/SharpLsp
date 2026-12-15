@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import * as vscode from 'vscode';
 import type { InitializeResult } from 'vscode-languageclient/node';
 import type {
+  OpenArtifactResult,
   ProfileSessionList,
   ProcessList,
 } from '@nimblesite/lsp-profiler-ui/out/src/wire-generated';
@@ -34,6 +35,7 @@ const COMMANDS = [
   'memory.gcCollect',
   'memory.stop',
   'memory.ingest',
+  'openArtifact',
 ].map((name) => `sharplsp.lspProfiler.${name}`);
 
 /** A running process no profiler runtime recognises: a plain `sleep`. */
@@ -183,7 +185,32 @@ suite('LSP-level profiler protocol — FsOrderLedger behind the same server', ()
     );
   });
 
-  test('all seventeen requests enforce their typed arguments with INVALID_PARAMS and leave the server responsive', async function () {
+  test('openArtifact names the file and leaves opening it to the client: an SVG, a profile, an explicit override', async function () {
+    this.timeout(STOP_MS);
+    const focused = vscode.window.activeTextEditor?.document.uri.toString();
+    // ── [PROFILER-SHARED-LIBRARY-HOST] the editor owns its profile viewer, so the server declines.
+    const folder = mustHave(vscode.workspace.workspaceFolders?.[0], 'the workspace folder').uri;
+    const artifact = (name: string): string => vscode.Uri.joinPath(folder, name).fsPath;
+    const requests: readonly Record<string, unknown>[] = [
+      { path: artifact('cpu flame.svg') },
+      { path: artifact('cpu flame.cpuprofile') },
+      { path: artifact('cpu flame.cpuprofile'), external: true },
+    ];
+    for (const params of requests) {
+      const label = JSON.stringify(params);
+      const reply = await execute<OpenArtifactResult>('openArtifact', params);
+      assert.equal(reply.opened, false, `the client's own viewer opens it: ${label}`);
+      assert.ok(reply.uri.startsWith('file:///'), `a file URI: ${reply.uri}`);
+      assert.ok(reply.uri.includes('cpu%20flame.'), `with its name escaped: ${reply.uri}`);
+    }
+    assert.equal(
+      vscode.window.activeTextEditor?.document.uri.toString(),
+      focused,
+      'and no editor was opened behind the client',
+    );
+  });
+
+  test('all eighteen requests enforce their typed arguments with INVALID_PARAMS and leave the server responsive', async function () {
     this.timeout(STOP_MS * 4);
     for (const commandId of COMMANDS) {
       // [PROF-WIRE-METHODS] only these two requests have no required object fields.
