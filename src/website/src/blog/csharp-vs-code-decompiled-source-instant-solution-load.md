@@ -41,7 +41,7 @@ Every number below was measured on real solutions on macOS arm64, and the PRs an
 | 80 projects × 25 files, cold peak memory of the process tree | 8.8 GB | 1.8–2.6 GB | 0.40.0 |
 | Same solution, host memory | 700 MB | 32 MB | 0.40.0 |
 | 104 projects, peak memory | over 10 GB, aborted | 1.9 GB | 0.40.0 |
-| Go to Definition on a framework method | `throw null;` | the method's real body | 0.41.0 |
+| Go to Definition on a framework method | `throw null;` | the method's real body | 0.41.1 |
 
 ## Progressive solution load for C# and F# in VS Code
 
