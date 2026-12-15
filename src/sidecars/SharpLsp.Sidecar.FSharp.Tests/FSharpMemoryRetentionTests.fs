@@ -12,6 +12,7 @@ open Xunit
 open SharpLsp.Sidecar.Common
 open SharpLsp.Sidecar.FSharp
 open SharpLsp.Sidecar.FSharp.FSharpMemoryBudget
+open SharpLsp.Sidecar.FSharp.FSharpWorkspace
 open SharpLsp.Sidecar.FSharp.Tests.FSharpCoverageTests
 open SharpLsp.Sidecar.FSharp.Tests.FSharpMultiProjectTests
 
@@ -361,55 +362,54 @@ let ``the memory limit setting sets the soft limit and twice it as the hard limi
 let ``trim and reload release XML doc caches and read digests and rebuild cleanly`` () =
     withProject (fun state root file ->
         task {
-            use _ = Hover.FSharpXmlDocFiles.isolate ()
             let project = NativePaths.Resolve(root, "Leak", "Leak.fsproj")
 
             // Interaction 1 — populate checker, read digests (via whole-project read), and XML doc caches.
             let! options = checkedOptions state file
             let! _ = state.Checker.ParseAndCheckProject options
-            Assert.False(state.Reads.IsEmpty, "checking populates read digests")
-            let docBefore = Hover.FSharpXmlDocFiles.tryMember typeof<string>.Assembly.Location "T:System.String"
+            Assert.False(state.Reads.Value.IsEmpty, "checking populates read digests")
+            let docBefore = Hover.FSharpXmlDocFiles.tryMember state.XmlDocs typeof<string>.Assembly.Location "T:System.String"
             let hadXmlPack = docBefore.IsSome
             if hadXmlPack then
-                Assert.True(Hover.FSharpXmlDocFiles.cachedCount () > 0, "hover XML doc lookup caches parsed XML")
+                Assert.True(state.XmlDocs.Count > 0, "hover XML doc lookup caches parsed XML")
 
             // Interaction 2 — budget trim clears XML doc caches, read digests, and checker caches.
             let stops = Collections.Generic.List<int>()
             watch state budget settled (readings [ 1500L; 1200L ]) stops.Add |> ignore
             Assert.Empty(stops)
-            Assert.Equal(0, Hover.FSharpXmlDocFiles.cachedCount ())
-            Assert.True(state.Reads.IsEmpty, "trim clears read digests")
+            Assert.Equal(0, state.XmlDocs.Count)
+            Assert.True(state.Reads.Value.IsEmpty, "trim clears read digests")
 
             // Interaction 3 — subsequent check and hover doc lookup rebuild cleanly, then reload clears again.
             let! rebuilt = checkedOptions state file
             let! _ = state.Checker.ParseAndCheckProject rebuilt
-            Assert.False(state.Reads.IsEmpty, "subsequent check repopulates reads")
-            let docAfter = Hover.FSharpXmlDocFiles.tryMember typeof<string>.Assembly.Location "T:System.String"
+            Assert.False(state.Reads.Value.IsEmpty, "subsequent check repopulates reads")
+            let docAfter = Hover.FSharpXmlDocFiles.tryMember state.XmlDocs typeof<string>.Assembly.Location "T:System.String"
             Assert.Equal(docBefore, docAfter)
 
             addFile project 1
             let! reloaded = FSharpWorkspaceLoading.loadProject state root
             Assert.True(Result.isOk reloaded, $"reload succeeds: {reloaded}")
-            Assert.Equal(0, Hover.FSharpXmlDocFiles.cachedCount ())
-            Assert.True(state.Reads.IsEmpty, "workspace replacement clears stale read digests")
+            Assert.Equal(0, state.XmlDocs.Count)
+            Assert.True(state.Reads.Value.IsEmpty, "workspace replacement clears stale read digests")
         })
 
 /// Unresolved code-action edits must stay bounded over long editing sessions while
 /// continuing to resolve the most recent actions (#713). [SIDECAR-PROCESS-MEMORY]
 [<Fact>]
 let ``codeFixState bounds pending edits while resolving the newest actions`` () =
-    let fixState = FSharpCodeFixes.createState ()
-    let edit: FSharpCodeFixes.WorkspaceEdit = { DocumentChanges = [] }
-    let total = FSharpCodeFixes.MaxPendingEdits + 64
+    let fixState = FSharpPendingEdits.PendingEdits()
+    let edit: FSharpPendingEdits.WorkspaceEdit = { DocumentChanges = [] }
+    let total = FSharpPendingEdits.MaxPendingEdits + 64
     let items =
         [ for i in 1..total ->
             FSharpCodeFixes.cacheAction fixState $"Fix {i}" "quickfix" false edit ]
 
     Assert.True(
-        fixState.PendingEdits.Count <= FSharpCodeFixes.MaxPendingEdits,
-        $"pending edits must stay <= {FSharpCodeFixes.MaxPendingEdits}, got {fixState.PendingEdits.Count}"
+        fixState.Edits.Value.Count <= FSharpPendingEdits.MaxPendingEdits,
+        $"pending edits must stay <= {FSharpPendingEdits.MaxPendingEdits}, got {fixState.Edits.Value.Count}"
     )
-    Assert.True((FSharpCodeFixes.resolveCodeAction fixState items[0].Id).IsNone, "oldest evicted edit returns None")
-    Assert.True((FSharpCodeFixes.resolveCodeAction fixState items[63].Id).IsNone, "evicted boundary edit returns None")
-    Assert.True((FSharpCodeFixes.resolveCodeAction fixState items[64].Id).IsSome, "oldest retained edit resolves")
-    Assert.True((FSharpCodeFixes.resolveCodeAction fixState items[total - 1].Id).IsSome, "newest edit resolves")
+    Assert.True((FSharpPendingEdits.take fixState items[0].Id).IsNone, "oldest evicted edit returns None")
+    Assert.True((FSharpPendingEdits.take fixState items[63].Id).IsNone, "evicted boundary edit returns None")
+    Assert.True((FSharpPendingEdits.take fixState items[64].Id).IsSome, "oldest retained edit resolves")
+    Assert.True((FSharpPendingEdits.take fixState items[total - 1].Id).IsSome, "newest edit resolves")

@@ -94,7 +94,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        var solution = _solution;
+        var solution = _state.Solution.Value;
         if (solution is null || !IsForeignRequestValid(assemblyName, xmlDocSig, newName))
         {
             return ForeignRenameSuccess([]);
@@ -120,9 +120,7 @@ internal sealed partial class WorkspaceManager
         );
     }
 
-    private static async Task<RenameEditResult> RenameLoadedForeignAsync(
-        ForeignRenameRequest request
-    )
+    private async Task<RenameEditResult> RenameLoadedForeignAsync(ForeignRenameRequest request)
     {
         var references = await FindCurrentForeignReferencesAsync(request).ConfigureAwait(false);
         references = await CompleteForeignReferencesAsync(request, references)
@@ -142,7 +140,7 @@ internal sealed partial class WorkspaceManager
     /// The Razor usages of the foreign symbol, edited in their Razor files: its C# usages in
     /// the projections are hidden from the editable references above. [RAZOR-FSHARP]
     /// </summary>
-    private static async Task<List<DocumentEditResult>> ForeignRazorEditsAsync(
+    private async Task<List<DocumentEditResult>> ForeignRazorEditsAsync(
         ForeignRenameRequest request
     )
     {
@@ -157,7 +155,13 @@ internal sealed partial class WorkspaceManager
         {
             edits.AddRange(
                 await RazorRenameEdits
-                    .FindAsync(request.Solution, symbol, request.NewName, request.CancellationToken)
+                    .FindAsync(
+                        _state.Paths,
+                        request.Solution,
+                        symbol,
+                        request.NewName,
+                        request.CancellationToken
+                    )
                     .ConfigureAwait(false)
             );
         }

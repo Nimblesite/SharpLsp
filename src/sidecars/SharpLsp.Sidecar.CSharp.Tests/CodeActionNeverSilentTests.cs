@@ -292,7 +292,7 @@ public sealed class CodeActionNeverSilentTests : IDisposable
                 )
             );
         var originDocument = originSolution.GetDocument(originId);
-        var resolver = new CodeActionResolver();
+        var resolver = new CodeActionResolver(new CSharpState());
         var editPeerAction = CodeAction.Create("Update peer", _ =>
             Task.FromResult(
                 originSolution.WithDocumentText(peerId, SourceText.From("class Peer { int X; }"))

@@ -2,7 +2,7 @@
 module SharpLsp.Sidecar.FSharp.FSharpWorkspaceRuntime
 
 open System
-open System.Collections.Concurrent
+open System.Collections.Immutable
 open System.IO
 open System.Reflection
 open System.Runtime.InteropServices
@@ -15,10 +15,10 @@ open SharpLsp.Sidecar.Common
 
 /// The overlay text of `filePath`, else its text on disk. Overlays are keyed by the one
 /// normal spelling of a path ([SHARPLSP-ARCHITECTURE-PATHS]).
-let tryReadSource (overlays: ConcurrentDictionary<string, string>) (filePath: string) : string option =
+let tryReadSource (overlays: Signal<ImmutableDictionary<string, string>>) (filePath: string) : string option =
     let normalizedPath = NativePaths.NormalizeFullPath filePath
 
-    match overlays.TryGetValue normalizedPath with
+    match overlays.Value.TryGetValue normalizedPath with
     | true, text -> Some text
     | _ when File.Exists normalizedPath -> Some(File.ReadAllText normalizedPath)
     | _ -> None
@@ -34,13 +34,13 @@ let private fingerprint (text: string) =
 
 /// Record what the compiler read as `filePath`'s source: its text's digest, or the
 /// empty string, which no digest equals, when it found none.
-let recordRead (reads: ConcurrentDictionary<string, string>) (filePath: string) (source: string option) =
-    reads[filePath] <- source |> Option.map fingerprint |> Option.defaultValue String.Empty
+let recordRead (reads: Signal<ImmutableDictionary<string, string>>) (filePath: string) (source: string option) =
+    reads.Set(filePath, source |> Option.map fingerprint |> Option.defaultValue String.Empty)
 
 /// Whether `text` is what the compiler last read as `filePath`'s source; a buffer
 /// carrying it changes nothing the compiler must check again. [HOVER-FSHARP-OVERLAY]
-let alreadyRead (reads: ConcurrentDictionary<string, string>) filePath text =
-    match reads.TryGetValue filePath with
+let alreadyRead (reads: Signal<ImmutableDictionary<string, string>>) filePath text =
+    match reads.Value.TryGetValue filePath with
     | true, seen -> seen = fingerprint text
     | _ -> false
 

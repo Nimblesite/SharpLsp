@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -27,21 +26,6 @@ internal static class AnalyzerDiagnosticResolver
         "Microsoft.CodeAnalysis.CSharp.Features",
     ];
 
-    private sealed class ReportedDiagnostics(ImmutableArray<Diagnostic> items)
-    {
-        public ImmutableArray<Diagnostic> Items { get; } = items;
-    }
-
-    /// <summary>
-    /// Completed document analyzer diagnostics cached weakly by document snapshot:
-    /// caret moves reuse them, while cancellation stops the analyzer instead of
-    /// leaving an uncancellable task behind. [DIAG-ANALYSIS-CANCELLATION]
-    /// </summary>
-    private static readonly ConditionalWeakTable<
-        Document,
-        ReportedDiagnostics
-    > ReportedByDocument = [];
-
     /// <summary>
     /// The analyzer diagnostics a code fix can act on in <paramref name="span"/>: those of the
     /// rewrite <paramref name="analyzers"/>, whatever their severity, and every diagnostic the
@@ -49,6 +33,7 @@ internal static class AnalyzerDiagnosticResolver
     /// promoted in .editorconfig never appears without its fix. [REFACTOR-NEVER-SILENT]
     /// </summary>
     public static async Task<ImmutableArray<Diagnostic>> ResolveAsync(
+        CSharpState state,
         Document document,
         SemanticModel model,
         TextSpan span,
@@ -60,17 +45,18 @@ internal static class AnalyzerDiagnosticResolver
             ? []
             : await ResolveWithCompilationAsync(document, model, span, analyzers, ct)
                 .ConfigureAwait(false);
-        var reported = await ResolveReportedAsync(document, model, ct).ConfigureAwait(false);
+        var reported = await ResolveReportedAsync(state, document, model, ct).ConfigureAwait(false);
         return FilterDiagnostics(rewrites.AddRange(reported), model.SyntaxTree, span);
     }
 
     private static async Task<ImmutableArray<Diagnostic>> ResolveReportedAsync(
+        CSharpState state,
         Document document,
         SemanticModel model,
         CancellationToken ct
     )
     {
-        if (ReportedByDocument.TryGetValue(document, out var cached))
+        if (state.AnalyzerReports.TryGetValue(document, out var cached))
         {
             return cached.Items;
         }
@@ -78,11 +64,11 @@ internal static class AnalyzerDiagnosticResolver
         var items = await ResolveDocumentAsync(
                 document,
                 model,
-                DiscoverDocumentAnalyzers(document.Project),
+                DiscoverDocumentAnalyzers(state, document.Project),
                 ct
             )
             .ConfigureAwait(false);
-        _ = ReportedByDocument.TryAdd(document, new ReportedDiagnostics(items));
+        _ = state.AnalyzerReports.TryAdd(document, new ReportedDiagnostics(items));
         return items;
     }
 
@@ -139,7 +125,10 @@ internal static class AnalyzerDiagnosticResolver
     /// suppressions and AnalysisMode (which governs the project's CA analyzer
     /// references) still win.
     /// </summary>
-    public static ImmutableArray<DiagnosticAnalyzer> DiscoverDocumentAnalyzers(Project project)
+    public static ImmutableArray<DiagnosticAnalyzer> DiscoverDocumentAnalyzers(
+        CSharpState state,
+        Project project
+    )
     {
         return
         [
@@ -148,27 +137,15 @@ internal static class AnalyzerDiagnosticResolver
                     // Every load is observed: a reference Roslyn refuses to load is
                     // recorded instead of silently yielding no analyzers
                     // ([DIAG-CATEGORIES-ANALYZER]).
-                    AnalyzerLoadMonitor.GetAnalyzers(reference, LanguageNames.CSharp)
+                    AnalyzerLoadMonitor.GetAnalyzers(state, reference, LanguageNames.CSharp)
                 )
-                .Concat(IdeStyleAnalyzers.Value)
+                .Concat(RoslynComponents.IdeStyleAnalyzers)
                 .DistinctBy(analyzer => analyzer.GetType()),
         ];
     }
 
-    /// <summary>
-    /// The feature-host IDE code-style analyzers, discovered once per process —
-    /// the same set the code-action host runs, so diagnostics and quick fixes
-    /// always agree. Scoped to analyzers whose rule ids start with <c>IDE</c>:
-    /// the feature assemblies also host build/config analyzers (e.g. the
-    /// file-based-programs analyzer) whose own defaults must never leak into the
-    /// editor report ([DIAG-CATEGORIES-ANALYZER]).
-    /// </summary>
-    private static readonly Lazy<ImmutableArray<DiagnosticAnalyzer>> IdeStyleAnalyzers = new(() =>
-        [.. DiscoverProviders<DiagnosticAnalyzer>().Where(SupportsIdeRule)]
-    );
-
     /// <summary>Whether an analyzer reports at least one IDE code-style rule.</summary>
-    private static bool SupportsIdeRule(DiagnosticAnalyzer analyzer)
+    internal static bool SupportsIdeRule(DiagnosticAnalyzer analyzer)
     {
         try
         {

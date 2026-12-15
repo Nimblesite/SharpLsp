@@ -5,6 +5,7 @@
 // that builds it does: a `newobj` of one of its constructors, or for a union
 // case the static `New<Case>` factory F# emits on the union. Only code with
 // visible sequence points counts, which leaves out the generated factories.
+using System.Collections.Frozen;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Reflection.Metadata;
@@ -15,11 +16,11 @@ namespace SharpLsp.Profiler.Engine;
 
 internal static class ConstructionSites
 {
-    private static readonly Dictionary<ILOpCode, OperandType> Operands = typeof(OpCodes)
+    private static readonly FrozenDictionary<ILOpCode, OperandType> Operands = typeof(OpCodes)
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Select(field => (OpCode)field.GetValue(null)!)
         .DistinctBy(code => code.Value)
-        .ToDictionary(code => (ILOpCode)(ushort)code.Value, code => code.OperandType);
+        .ToFrozenDictionary(code => (ILOpCode)(ushort)code.Value, code => code.OperandType);
 
     /// <summary>Each constructed type's lowest construction site that `locate` places, over every method body.</summary>
     public static Dictionary<TypeDefinitionHandle, (string File, int Line)> Index(
@@ -110,16 +111,19 @@ internal static class ConstructionSites
     }
 
     /// <summary>Operand widths other than the common four bytes; a switch's width depends on its count.</summary>
-    private static readonly Dictionary<OperandType, int> OperandSizes = new()
+    private static int SizeOf(OperandType operand)
     {
-        [OperandType.InlineNone] = 0,
-        [OperandType.ShortInlineBrTarget] = 1,
-        [OperandType.ShortInlineI] = 1,
-        [OperandType.ShortInlineVar] = 1,
-        [OperandType.InlineVar] = 2,
-        [OperandType.InlineI8] = 8,
-        [OperandType.InlineR] = 8,
-    };
+        return operand switch
+        {
+            OperandType.InlineNone => 0,
+            OperandType.ShortInlineBrTarget
+            or OperandType.ShortInlineI
+            or OperandType.ShortInlineVar => 1,
+            OperandType.InlineVar => 2,
+            OperandType.InlineI8 or OperandType.InlineR => 8,
+            _ => 4,
+        };
+    }
 
     /// <summary>Step over an operand. A switch's count is read first, so its targets follow it.</summary>
     private static void Skip(ref BlobReader il, OperandType operand)
@@ -127,7 +131,7 @@ internal static class ConstructionSites
         il.Offset +=
             operand == OperandType.InlineSwitch
                 ? 4 * il.ReadInt32()
-                : OperandSizes.GetValueOrDefault(operand, 4);
+                : SizeOf(operand);
     }
 
     /// <summary>The type a `newobj` or a `New&lt;Case&gt;` call builds, when this module defines it.</summary>

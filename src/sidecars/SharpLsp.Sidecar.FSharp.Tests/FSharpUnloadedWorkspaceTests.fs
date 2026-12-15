@@ -26,7 +26,7 @@ let ``didChange before a project loads still records the live buffer`` () =
 
     FSharpWorkspace.applyDidChange fresh path text
 
-    Assert.False(fresh.IsLoaded)
+    Assert.False(fresh.IsLoaded.Value)
     Assert.Equal(text, FSharpWorkspace.readSource fresh path)
 
 /// With no project options there is no canonical spelling to map onto, so the

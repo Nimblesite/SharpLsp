@@ -6,7 +6,7 @@
 module SharpLsp.Sidecar.FSharp.FSharpDesignTime
 
 open System
-open System.Collections.Concurrent
+open System.Collections.Immutable
 open System.Diagnostics
 open System.IO
 open System.Text.Json
@@ -25,6 +25,17 @@ type ResolvedReference =
       Project: string
       Framework: string }
 
+/// What a loaded project answers from: changed as one value, so no request pairs one
+/// framework's name with another's options.
+[<NoComparison; NoEquality>]
+type ProjectAnswer =
+    {
+        Active: string option
+        Options: FSharpProjectOptions
+        /// A failed SDK evaluation cannot authorize diagnostics from fallback inputs. [DIAG-TRUTH-GUARANTEES]
+        SdkError: string option
+    }
+
 /// One loaded F# project and, when it targets several frameworks, the one it answers from.
 [<NoComparison; NoEquality>]
 type FSharpProjectEntry =
@@ -32,15 +43,21 @@ type FSharpProjectEntry =
         Path: string
         /// Every framework, in `<TargetFrameworks>` order; empty for a single-target project.
         Frameworks: string list
-        mutable Active: string option
-        mutable Options: FSharpProjectOptions
-        /// A failed SDK evaluation cannot authorize diagnostics from fallback inputs. [DIAG-TRUTH-GUARANTEES]
-        mutable SdkError: string option
+        Answer: Signal<ProjectAnswer>
         /// Options already built, per framework.
-        ByFramework: ConcurrentDictionary<string, FSharpProjectOptions>
+        ByFramework: Signal<ImmutableDictionary<string, FSharpProjectOptions>>
         /// The project references MSBuild resolved for each framework built.
-        Resolved: ConcurrentDictionary<string, ResolvedReference list>
+        Resolved: Signal<ImmutableDictionary<string, ResolvedReference list>>
     }
+
+    /// The framework it answers from, when it targets several.
+    member entry.Active = entry.Answer.Value.Active
+
+    /// The options it answers from.
+    member entry.Options = entry.Answer.Value.Options
+
+    /// Why MSBuild could not answer for it.
+    member entry.SdkError = entry.Answer.Value.SdkError
 
 /// The design-time targets after which the compiler task has reported its arguments.
 let private designTimeTargets =
@@ -321,7 +338,7 @@ let optionsFromArgs (checker: FSharpChecker) (fsprojPath: string) (framework: st
 /// MSBuild resolved for it.
 let optionsForFramework (checker: FSharpChecker) (entry: FSharpProjectEntry) (framework: string) ct =
     task {
-        match entry.ByFramework.TryGetValue framework with
+        match entry.ByFramework.Value.TryGetValue framework with
         | true, options -> return Ok options
         | _ ->
             let! compiled = commandLineArgs entry.Path framework ct
@@ -330,23 +347,24 @@ let optionsForFramework (checker: FSharpChecker) (entry: FSharpProjectEntry) (fr
                 compiled
                 |> Result.map (fun (args, references) ->
                     let options = optionsFromArgs checker entry.Path framework args
-                    entry.Resolved[framework] <- references
-                    entry.ByFramework[framework] <- options
+                    entry.Resolved.Set(framework, references)
+                    entry.ByFramework.Set(framework, options)
                     options)
     }
 
-let private singleTarget (options: FSharpProjectOptions) (path: string) =
+let private entryOf path frameworks answer =
     { Path = path
-      Frameworks = []
-      Active = None
-      Options = options
-      SdkError = None
-      ByFramework = ConcurrentDictionary()
-      Resolved = ConcurrentDictionary() }
+      Frameworks = frameworks
+      Answer = Signal answer
+      ByFramework = Signal ImmutableDictionary.Empty
+      Resolved = Signal ImmutableDictionary.Empty }
+
+let private singleTarget (options: FSharpProjectOptions) (path: string) =
+    entryOf path [] { Active = None; Options = options; SdkError = None }
 
 /// The framework `options` were built for, when they are one of `entry`'s MSBuild builds.
 let frameworkOf (entry: FSharpProjectEntry) (options: FSharpProjectOptions) =
-    entry.ByFramework
+    entry.ByFramework.Value
     |> Seq.tryPick (fun build -> if obj.ReferenceEquals(build.Value, options) then Some build.Key else None)
 
 /// The framework `entry` answers from, when its options are one of MSBuild's builds.
@@ -357,12 +375,13 @@ let builtFramework (entry: FSharpProjectEntry) = frameworkOf entry entry.Options
 /// framework's arguments, fallback options retain ownership but cannot authorize diagnostics.
 let private builtEntry checker fallback path (frameworks: string list) (built: string) ct =
     task {
-        let entry = { singleTarget fallback path with Frameworks = frameworks; Active = List.tryHead frameworks }
+        let answer = { Active = List.tryHead frameworks; Options = fallback; SdkError = None }
+        let entry = entryOf path frameworks answer
 
         match! optionsForFramework checker entry built ct with
-        | Ok options -> entry.Options <- options
+        | Ok options -> entry.Answer.Value <- { answer with Options = options }
         | Error reason ->
-            entry.SdkError <- Some reason
+            entry.Answer.Value <- { answer with SdkError = Some reason }
             Log.Warning("F# project {Path} compiler inputs unavailable: {Reason}", path, reason)
 
         return entry
@@ -396,7 +415,7 @@ let private loadSdkEntry checker options path useSdk ct =
         | Ok _ -> return singleTarget options path
         | Error reason ->
             Log.Warning("F# project {Path}: target frameworks unknown: {Reason}", path, reason)
-            return { singleTarget options path with SdkError = Some reason }
+            return entryOf path [] { Active = None; Options = options; SdkError = Some reason }
     }
 
 /// Restored projects use the SDK's compile items and reference assemblies, including

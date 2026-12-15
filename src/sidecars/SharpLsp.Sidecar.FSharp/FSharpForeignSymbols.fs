@@ -85,7 +85,7 @@ let private builds assemblyName (entry: FSharpDesignTime.FSharpProjectEntry) =
 
 /// Whether `entry` references an assembly named `assemblyName` in any framework.
 let private references assemblyName (entry: FSharpDesignTime.FSharpProjectEntry) =
-    entry.Resolved.Values
+    entry.Resolved.Value.Values
     |> Seq.concat
     |> Seq.exists (fun reference ->
         String.Equals(NativePaths.StemOf reference.Assembly, assemblyName, StringComparison.Ordinal))
@@ -102,9 +102,9 @@ let private scopesOf state (entries: FSharpDesignTime.FSharpProjectEntry seq) =
 /// that assembly and every project reading it in memory; for an assembly no F# project
 /// builds, the F# projects that reference it. Never every file of the workspace.
 let internal scopeOf (state: FSharpWorkspace.FSharpWorkspaceState) assemblyName =
-    let owners = state.Projects.Values |> Seq.filter (builds assemblyName) |> List.ofSeq
+    let owners = state.Projects.Value.Values |> Seq.filter (builds assemblyName) |> List.ofSeq
     if List.isEmpty owners then
-        state.Projects.Values |> Seq.filter (references assemblyName) |> scopesOf state
+        state.Projects.Value.Values |> Seq.filter (references assemblyName) |> scopesOf state
     else
         scopesOf state owners
 
@@ -112,7 +112,7 @@ let internal scopeOf (state: FSharpWorkspace.FSharpWorkspaceState) assemblyName 
 /// unloaded workspace or an empty identity has none.
 let private inScope (state: FSharpWorkspace.FSharpWorkspaceState) (identity: SymbolIdentity) query =
     task {
-        if not state.IsLoaded
+        if not state.IsLoaded.Value
            || String.IsNullOrWhiteSpace identity.AssemblyName
            || String.IsNullOrWhiteSpace identity.XmlDocSig then
             return []
@@ -210,7 +210,7 @@ let private definitionsIn state assemblyName (files: string array) =
 /// loaded F# project declares has none. [DEFINITION-CROSSLANG-IDENTITY]
 let declarations (state: FSharpWorkspace.FSharpWorkspaceState) identity (_: bool) =
     task {
-        if not state.IsLoaded
+        if not state.IsLoaded.Value
            || String.IsNullOrWhiteSpace identity.AssemblyName
            || String.IsNullOrWhiteSpace identity.XmlDocSig then
             return []

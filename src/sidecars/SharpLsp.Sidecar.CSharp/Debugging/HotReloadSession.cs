@@ -22,9 +22,9 @@ internal sealed class HotReloadSession : IAsyncDisposable
     private readonly MSBuildWorkspace _workspace;
     private readonly HotReloadEncService _enc;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private Solution _solution;
-    private Solution? _pending;
-    private bool _ended;
+    private readonly Signal<Solution> _solution;
+    private readonly Signal<Solution?> _pending = new(null);
+    private readonly Signal<bool> _ended = new(false);
 
     public Guid Id { get; } = Guid.NewGuid();
     public string AssemblyName { get; }
@@ -32,7 +32,7 @@ internal sealed class HotReloadSession : IAsyncDisposable
     private HotReloadSession(MSBuildWorkspace workspace, Project baseline, HotReloadEncService enc)
     {
         _workspace = workspace;
-        _solution = baseline.Solution;
+        _solution = new(baseline.Solution);
         AssemblyName = baseline.AssemblyName ?? baseline.Name;
         _enc = enc;
     }
@@ -104,7 +104,7 @@ internal sealed class HotReloadSession : IAsyncDisposable
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            ObjectDisposedException.ThrowIf(_ended, this);
+            ObjectDisposedException.ThrowIf(_ended.Value, this);
             DiscardStalePending();
             var candidate = BuildCandidate(documents);
             if (
@@ -127,14 +127,14 @@ internal sealed class HotReloadSession : IAsyncDisposable
     /// <summary>A client that never confirmed its last emit forfeits it.</summary>
     private void DiscardStalePending()
     {
-        if (_pending is null)
+        if (_pending.Value is null)
         {
             return;
         }
 
         Log.Warning("Hot reload discarding an uncommitted update the client never confirmed");
         _enc.Discard();
-        _pending = null;
+        _pending.Value = null;
     }
 
     /// <summary>
@@ -145,7 +145,7 @@ internal sealed class HotReloadSession : IAsyncDisposable
     /// </summary>
     private Solution BuildCandidate(IReadOnlyList<HotReloadDocument> documents)
     {
-        var candidate = _solution;
+        var candidate = _solution.Value;
         foreach (var document in documents)
         {
             var text = SourceText.From(document.NewText, Encoding.UTF8);
@@ -166,13 +166,20 @@ internal sealed class HotReloadSession : IAsyncDisposable
     {
         var path = NativePaths.WithLinksResolved(filePath);
         _ = ListedRazor(solution, path);
-        return TargetFrameworks.WithAdditionalTextInEveryContext(solution, path, text);
+        return TargetFrameworks.WithAdditionalTextInEveryContext(
+            NativePaths.Comparer,
+            solution,
+            path,
+            text
+        );
     }
 
     /// <summary>The additional document at <paramref name="path"/>; null only when no project lists it.</summary>
     private static TextDocument ListedRazor(Solution solution, string path)
     {
-        return SolutionPaths.AdditionalDocumentsAt(solution, path).FirstOrDefault()
+        return SolutionPaths
+            .AdditionalDocumentsAt(NativePaths.Comparer, solution, path)
+            .FirstOrDefault()
             ?? throw new InvalidOperationException(
                 $"Hot reload Razor file is not listed by any project: {path}"
             );
@@ -206,7 +213,7 @@ internal sealed class HotReloadSession : IAsyncDisposable
         CancellationToken ct
     )
     {
-        var baseline = FindDocument(_solution, filePath);
+        var baseline = FindDocument(_solution.Value, filePath);
         return HotReloadSignatureGuard.ChangedMethodSignatureAsync(
             baseline,
             candidate.GetDocument(baseline.Id)!,
@@ -229,7 +236,7 @@ internal sealed class HotReloadSession : IAsyncDisposable
     {
         var path = NativePaths.WithLinksResolved(filePath);
         var before = await RazorProjection
-            .ForRazorAsync(ListedRazor(_solution, path), ct)
+            .ForRazorAsync(ListedRazor(_solution.Value, path), ct)
             .ConfigureAwait(false);
         var after = await RazorProjection
             .ForRazorAsync(ListedRazor(candidate, path), ct)
@@ -277,7 +284,7 @@ internal sealed class HotReloadSession : IAsyncDisposable
     /// </summary>
     private HotReloadResponse QuietlyApplied(Solution candidate, List<string> warnings)
     {
-        _solution = candidate;
+        _solution.Value = candidate;
         Log.Information("Hot reload emit had nothing to apply; committed quietly");
         return Response("applied", [], warnings);
     }
@@ -292,12 +299,12 @@ internal sealed class HotReloadSession : IAsyncDisposable
         if (emitted.Updates.Count == 0)
         {
             _enc.Commit();
-            _solution = candidate;
+            _solution.Value = candidate;
             Log.Information("Hot reload emit had no runtime effect; committed");
             return Response("applied", [], warnings);
         }
 
-        _pending = candidate;
+        _pending.Value = candidate;
         Log.Information(
             "Hot reload emitted {Count} delta(s), awaiting commit",
             emitted.Updates.Count
@@ -311,12 +318,12 @@ internal sealed class HotReloadSession : IAsyncDisposable
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            ObjectDisposedException.ThrowIf(_ended, this);
-            var pending = _pending
+            ObjectDisposedException.ThrowIf(_ended.Value, this);
+            var pending = _pending.Value
                 ?? throw new InvalidOperationException("Hot reload has no update to commit.");
             _enc.Commit();
-            _solution = pending;
-            _pending = null;
+            _solution.Value = pending;
+            _pending.Value = null;
             Log.Information("Hot reload update committed");
             return Response("committed", [], []);
         }
@@ -332,11 +339,11 @@ internal sealed class HotReloadSession : IAsyncDisposable
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            ObjectDisposedException.ThrowIf(_ended, this);
-            if (_pending is not null)
+            ObjectDisposedException.ThrowIf(_ended.Value, this);
+            if (_pending.Value is not null)
             {
                 _enc.Discard();
-                _pending = null;
+                _pending.Value = null;
                 Log.Information("Hot reload update discarded");
             }
 
@@ -388,7 +395,7 @@ internal sealed class HotReloadSession : IAsyncDisposable
         }
         finally
         {
-            _ended = true;
+            _ended.Value = true;
             _workspace.Dispose();
             _ = _gate.Release();
             _gate.Dispose();
@@ -397,7 +404,7 @@ internal sealed class HotReloadSession : IAsyncDisposable
 
     private void EndOnce()
     {
-        if (_ended)
+        if (_ended.Value)
         {
             return;
         }

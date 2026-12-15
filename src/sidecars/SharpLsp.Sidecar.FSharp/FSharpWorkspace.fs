@@ -2,7 +2,7 @@
 module SharpLsp.Sidecar.FSharp.FSharpWorkspace
 
 open System
-open System.Collections.Concurrent
+open System.Collections.Immutable
 open System.IO
 open System.Threading
 open System.Threading.Tasks
@@ -22,58 +22,23 @@ type DefinitionLocation =
       EndLine: int
       EndCharacter: int }
 
-/// Workspace state holding the FSharpChecker and loaded project options.
+/// The namespace each item of a file's last completion must open, by item index, and
+/// the 0-based line the completion was asked on: what resolving an item turns into
+/// its `open`. [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
 [<NoComparison; NoEquality>]
-type FSharpWorkspaceState =
-    {
-        Checker: FSharpChecker
-        mutable ProjectOptions: FSharpProjectOptions option
-        mutable IsLoaded: bool
-        /// A valid selected workspace may have no F# projects; old projects must be retired.
-        mutable LastLoadWasEmpty: bool
-        /// Extra compiler arguments every script is checked with, from the host's
-        /// `fsharp.script_arguments`. [SCRIPT-FSX-ARGUMENTS]
-        mutable ScriptArguments: string array
-        /// The workspace generation, advanced at the start of every replacement so a
-        /// background owner adoption begun earlier can tell its workspace is gone.
-        /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-OWNING]
-        mutable Epoch: int
-        /// Serializes an epoch advance against an adoption's commit, so they never
-        /// interleave. [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-OWNING]
-        LifecycleLock: obj
-        /// Live editor buffers keyed by canonical absolute file path.
-        Overlays: ConcurrentDictionary<string, string>
-        /// A digest of the source the compiler last read, by file. [HOVER-FSHARP-OVERLAY]
-        Reads: ConcurrentDictionary<string, string>
-        /// Every loaded project, keyed by its project file. [NETFX-PROJECTS-FSHARP]
-        Projects: ConcurrentDictionary<string, FSharpDesignTime.FSharpProjectEntry>
-        /// The F# projects each loaded project references, read once at load.
-        /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-REFERENCES]
-        References: ConcurrentDictionary<string, string list>
-        /// The C# projects loaded projects reference, compiled in memory.
-        /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES]
-        CSharpBuilds: FSharpCSharpReferences.CSharpBuilds
-        /// The open C# buffers the host hands over. [DEFINITION-CROSSLANG]
-        CSharpBuffers: FSharpCSharpReferences.CSharpBuffers
-        /// The Compile items MSBuild evaluated per project, cached until a reload: the
-        /// project-change watcher reloads the workspace, which clears this, so a changed
-        /// .fsproj is re-evaluated once, and ownership lookups never spawn MSBuild per
-        /// request. Lazy, so concurrent first lookups share ONE evaluation. [NETFX-PROJECTS-FSHARP]
-        CompileSources: ConcurrentDictionary<string, Lazy<Task<Result<string array, string>>>>
-        /// Which of the workspace's F# projects a C# project references, whose public symbols
-        /// the dead-code analyzer can never prove unused (#617). [ANALYZERS-TRUTH]
-        mutable CrossLanguage: CrossLanguageReferences
-        /// Every referenced assembly's public entities, by assembly file: built once,
-        /// rebuilt when that file changes. [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
-        Entities: EntityCache
-    }
+type PendingOpens = { Line: int; Namespaces: Map<int, string> }
 
-/// Create a new workspace with an overlay-aware FSharpChecker.
-let create () : FSharpWorkspaceState =
-    let overlays =
-        ConcurrentDictionary<string, string>(NativePaths.Comparer)
+/// The limits, in bytes, on the memory the sidecar holds. [SIDECAR-PROCESS-MEMORY]
+type MemoryBudget = { SoftBytes: int64; HardBytes: int64 }
 
-    let reads = ConcurrentDictionary<string, string>(NativePaths.Comparer)
+/// The root of everything the F# sidecar remembers. Each member is a signal of an immutable
+/// value, or a compiler object that owns its own caches and lives exactly as long as the
+/// root. Implements [SHARPLSP-ARCHITECTURE-STATE].
+type FSharpWorkspaceState() =
+    inherit SidecarState()
+
+    let overlays = SidecarState.ByPath<string>()
+    let reads = SidecarState.ByPath<string>()
 
     let readDocument filePath =
         async {
@@ -83,36 +48,96 @@ let create () : FSharpWorkspaceState =
             return source |> Option.map SourceText.ofString
         }
 
-    { Checker = FSharpWorkspaceRuntime.createOverlayAwareChecker readDocument
-      ProjectOptions = None
-      IsLoaded = false
-      LastLoadWasEmpty = false
-      ScriptArguments = [||]
-      Epoch = 0
-      LifecycleLock = obj ()
-      Overlays = overlays
-      Reads = reads
-      Projects = ConcurrentDictionary(NativePaths.Comparer)
-      References = ConcurrentDictionary(NativePaths.Comparer)
-      CSharpBuilds = ConcurrentDictionary(NativePaths.Comparer)
-      CSharpBuffers = ConcurrentDictionary(NativePaths.Comparer)
-      CompileSources = ConcurrentDictionary(NativePaths.Comparer)
-      CrossLanguage = CrossLanguageReferences.None
-      Entities = EntityCache() }
+    let checker = FSharpWorkspaceRuntime.createOverlayAwareChecker readDocument
+
+    /// The compiler, reading live buffers.
+    member _.Checker = checker
+
+    /// Live editor buffers keyed by canonical absolute file path.
+    member _.Overlays = overlays
+
+    /// A digest of the source the compiler last read, by file. [HOVER-FSHARP-OVERLAY]
+    member _.Reads = reads
+
+    member val ProjectOptions = Signal<FSharpProjectOptions option>(None)
+    member val IsLoaded = Signal false
+
+    /// A valid selected workspace may have no F# projects; old projects must be retired.
+    member val LastLoadWasEmpty = Signal false
+
+    /// What scripts are resolved from. [SCRIPT-FSX-OPTIONS]
+    member val internal Scripts = FSharpScriptPackages.Scripts(checker)
+
+    /// The workspace generation, advanced at the start of every replacement so a
+    /// background owner adoption begun earlier can tell its workspace is gone. An adoption
+    /// commits while holding it, so the two never interleave.
+    /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-OWNING]
+    member val Epoch = Signal 0L
+
+    /// The owning-project loads in flight by owner and generation, so a burst of edits loads
+    /// once and a replacement never reuses the previous load.
+    /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-OWNING]
+    member val OwningLoads = SidecarState.ByPath<Lazy<Task>>()
+
+    /// Every loaded project, keyed by its project file. [NETFX-PROJECTS-FSHARP]
+    member val Projects = SidecarState.ByPath<FSharpDesignTime.FSharpProjectEntry>()
+
+    /// The F# projects each loaded project references, read once at load.
+    /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-REFERENCES]
+    member val References = SidecarState.ByPath<string list>()
+
+    /// The C# projects loaded projects reference, compiled in memory, by project and framework.
+    /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES]
+    member val CSharpBuilds: FSharpCSharpReferences.CSharpBuilds = SidecarState.ByPath<FSharpCSharpReferences.CSharpBuild>()
+
+    /// The live text of each C# source the editor holds open and has edited, by path.
+    /// [DEFINITION-CROSSLANG]
+    member val CSharpBuffers: FSharpCSharpReferences.CSharpBuffers = SidecarState.ByPath<string>()
+
+    /// The Compile items MSBuild evaluated per project, cached until a reload: the
+    /// project-change watcher reloads the workspace, which clears this, so a changed
+    /// .fsproj is re-evaluated once, and ownership lookups never spawn MSBuild per
+    /// request. Lazy, so concurrent first lookups share ONE evaluation. [NETFX-PROJECTS-FSHARP]
+    member val CompileSources = SidecarState.ByPath<Lazy<Task<Result<string array, string>>>>()
+
+    /// The framework references of a project MSBuild cannot answer for, read once.
+    member val internal FrameworkReferences = lazy (FSharpProjectLoading.frameworkReferenceArgs ())
+
+    /// Every referenced assembly's public entities, by assembly file: built once,
+    /// rebuilt when that file changes. [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
+    member val Entities = EntityCache()
+
+    /// The documentation files hovers have read. [HOVER-FSHARP-RENDERING]
+    member val XmlDocs = Hover.FSharpXmlDocFiles.XmlDocs()
+
+    /// The last completion's pending opens, by file.
+    member val PendingOpens = SidecarState.ByPath<PendingOpens>()
+
+    /// The edits behind the code actions last offered.
+    member val PendingEdits = FSharpPendingEdits.PendingEdits()
+
+    /// Whose turn it is to run the linter. [DIAG-CATEGORIES-ANALYZER]
+    member val internal LintTurn = new SemaphoreSlim(1, 1)
+
+    /// The memory limits in force, once the first check has read them. [SIDECAR-PROCESS-MEMORY]
+    member val Budget = Signal<MemoryBudget option>(None)
+
+/// Create a new workspace with an overlay-aware FSharpChecker.
+let create () = FSharpWorkspaceState()
 
 /// The project that compiles `filePath`, if any loaded project does.
 let internal projectOf (state: FSharpWorkspaceState) (filePath: string) =
-    state.Projects.Values
+    state.Projects.Value.Values
     |> Seq.tryFind (fun entry -> (FSharpWorkspaceRuntime.tryProjectSourcePath entry.Options filePath).IsSome)
 
 /// The value `table` holds for `key`, if any.
-let private valueAt (table: ConcurrentDictionary<string, 'T>) (key: string) =
-    match table.TryGetValue key with
+let private valueAt (table: Signal<ImmutableDictionary<string, 'T>>) (key: string) =
+    match table.Value.TryGetValue key with
     | true, value -> Some value
     | _ -> None
 
 /// The value `table` holds for the project file `project`, however it is spelled.
-let private lookup (table: ConcurrentDictionary<string, 'T>) (project: string) =
+let private lookup (table: Signal<ImmutableDictionary<string, 'T>>) (project: string) =
     valueAt table (NativePaths.NormalizeFullPath project)
 
 /// The project references MSBuild resolved for `options`, when they are one of their
@@ -164,7 +189,7 @@ let rec internal prepareReferencedBuilds
     task {
         for reference in valueAt entry.Resolved framework |> Option.defaultValue [] do
             match lookup state.Projects reference.Project with
-            | Some referenced when not (referenced.ByFramework.ContainsKey reference.Framework) ->
+            | Some referenced when not (referenced.ByFramework.Value.ContainsKey reference.Framework) ->
                 match! FSharpDesignTime.optionsForFramework state.Checker referenced reference.Framework ct with
                 | Ok _ -> do! prepareReferencedBuilds state referenced reference.Framework ct
                 | Error reason -> readsFromDll entry reference reason
@@ -182,7 +207,7 @@ let internal optionsFor (state: FSharpWorkspaceState) (filePath: string) =
         (FSharpWorkspaceRuntime.tryProjectSourcePath options filePath).IsSome
 
     let own =
-        match state.ProjectOptions with
+        match state.ProjectOptions.Value with
         | Some primary when compiles primary -> Some primary
         | primary -> projectOf state filePath |> Option.map _.Options |> Option.orElse primary
 
@@ -192,10 +217,10 @@ let internal optionsFor (state: FSharpWorkspaceState) (filePath: string) =
 /// project has no other.
 let private otherProjectOptions (state: FSharpWorkspaceState) =
     let isWorkspaces (options: FSharpProjectOptions) =
-        state.ProjectOptions
+        state.ProjectOptions.Value
         |> Option.exists (fun own -> NativePaths.AreEqual(own.ProjectFileName, options.ProjectFileName))
 
-    state.Projects.Values |> Seq.map _.Options |> Seq.filter (isWorkspaces >> not) |> List.ofSeq
+    state.Projects.Value.Values |> Seq.map _.Options |> Seq.filter (isWorkspaces >> not) |> List.ofSeq
 
 /// Each file once, in the order given.
 let private distinctFiles (files: string seq) =
@@ -205,7 +230,7 @@ let private distinctFiles (files: string seq) =
 /// Every loaded project's options, the workspace's first — the ordered owners of
 /// every source document. A script or lone project has just the workspace's.
 let internal projectOptions (state: FSharpWorkspaceState) : FSharpProjectOptions list =
-    Option.toList state.ProjectOptions @ otherProjectOptions state
+    Option.toList state.ProjectOptions.Value @ otherProjectOptions state
 
 /// Every source file of every loaded project, the workspace's first, each once. Only a
 /// rename by identity — from the other language, with no F# file to anchor on — walks
@@ -238,7 +263,7 @@ let internal queryScope (state: FSharpWorkspaceState) (filePath: string) : FShar
             not (NativePaths.AreEqual(options.ProjectFileName, own.ProjectFileName))
             && readsInMemory own.ProjectFileName options
 
-        own :: (state.Projects.Values |> Seq.map (fun entry -> wired state entry.Options) |> Seq.filter reads |> List.ofSeq)
+        own :: (state.Projects.Value.Values |> Seq.map (fun entry -> wired state entry.Options) |> Seq.filter reads |> List.ofSeq)
 
 /// Every source file of the scope anchored on `filePath`, each once: what references and
 /// rename walk ([REFERENCES-FSHARP-FIND]).
@@ -259,7 +284,7 @@ let internal anchorOf (state: FSharpWorkspaceState) (symbol: FSharpSymbol) (used
 let private buildsCompiling (state: FSharpWorkspaceState) (filePath: string) =
     let byFramework =
         projectOf state filePath
-        |> Option.map (fun entry -> entry.ByFramework.Values |> Seq.map (wired state) |> List.ofSeq)
+        |> Option.map (fun entry -> entry.ByFramework.Value.Values |> Seq.map (wired state) |> List.ofSeq)
         |> Option.defaultValue []
 
     Option.toList (optionsFor state filePath) @ byFramework
@@ -282,11 +307,11 @@ let applyDidChange (state: FSharpWorkspaceState) (filePath: string) (newText: st
     let normalizedPath = NativePaths.NormalizeFullPath filePath
 
     let edited =
-        match state.Overlays.TryGetValue normalizedPath with
+        match state.Overlays.Value.TryGetValue normalizedPath with
         | true, previous -> not (String.Equals(previous, newText, StringComparison.Ordinal))
         | _ -> false
 
-    state.Overlays[normalizedPath] <- newText
+    state.Overlays.Set(normalizedPath, newText)
 
     if edited || not (FSharpWorkspaceRuntime.alreadyRead state.Reads normalizedPath newText) then
         invalidate state normalizedPath
@@ -296,7 +321,7 @@ let applyDidChange (state: FSharpWorkspaceState) (filePath: string) (newText: st
 /// overlay must not outlive its document ([HOVER-FSHARP-OVERLAY]).
 let removeOverlay (state: FSharpWorkspaceState) (filePath: string) =
     let normalizedPath = NativePaths.NormalizeFullPath filePath
-    state.Overlays.TryRemove(normalizedPath) |> ignore
+    state.Overlays.Remove normalizedPath
     invalidate state normalizedPath
 
 /// Read the live overlay when present, otherwise the source on disk.
@@ -353,7 +378,7 @@ let internal isLooseScript (state: FSharpWorkspaceState) (filePath: string) =
 /// Check a loose script under the options its own directives resolve. [SCRIPT-FSX-OPTIONS]
 let private checkLooseScript (state: FSharpWorkspaceState) (filePath: string) ct =
     task {
-        let! options, _, _, _ = FSharpProjectLoading.scriptOptionsFromEditor state.Checker state.ScriptArguments state.Overlays filePath ct
+        let! options, _, _, _ = FSharpProjectLoading.scriptOptionsFromEditor state.Scripts state.Overlays filePath ct
         let! parseResults, checkAnswer, source = parseAndCheckOnceWithCancellation state filePath options ct
         return interpretAnswer parseResults checkAnswer source
     }
@@ -362,7 +387,7 @@ let internal checkFileWithParseWithCancellation (state: FSharpWorkspaceState) (f
     task {
         if isLooseScript state filePath then
             return! checkLooseScript state filePath ct
-        elif not state.IsLoaded then
+        elif not state.IsLoaded.Value then
             return None
         else
             let projectPath = projectFilePath state filePath
@@ -379,11 +404,11 @@ let internal checkFileWithParse state filePath =
 let internal checkFileWithSource state filePath source (ct: CancellationToken) =
     task {
         if isLooseScript state filePath then
-            let! options, _ = FSharpProjectLoading.scriptOptions state.Checker state.ScriptArguments filePath source ct
+            let! options, _ = FSharpProjectLoading.scriptOptions state.Scripts filePath source ct
             let! parseResults, checkAnswer =
                 Async.StartAsTask(state.Checker.ParseAndCheckFileInProject(filePath, 0, SourceText.ofString source, options), cancellationToken = ct)
             return interpretAnswer parseResults checkAnswer source
-        elif not state.IsLoaded then
+        elif not state.IsLoaded.Value then
             return None
         else
             let projectPath = projectFilePath state filePath
@@ -420,7 +445,11 @@ let private forgetFailure (state: FSharpWorkspaceState) key (entry: Lazy<Task<Re
     entry.Value.ContinueWith(
         (fun (evaluated: Task<Result<string array, string>>) ->
             if not (evaluated.Status = TaskStatus.RanToCompletion && Result.isOk evaluated.Result) then
-                state.CompileSources.TryRemove(Collections.Generic.KeyValuePair(key, entry)) |> ignore),
+                state.CompileSources.Update(fun held ->
+                    match held.TryGetValue key with
+                    | true, current when Object.ReferenceEquals(current, entry) -> held.Remove key
+                    | _ -> held)
+                |> ignore),
         TaskContinuationOptions.ExecuteSynchronously
     )
     |> ignore
@@ -466,11 +495,11 @@ let internal buildProjectOptions (state: FSharpWorkspaceState) (fsprojPath: stri
                 Log.Warning("F# project {Path} Compile items unavailable: {Reason}", fsprojPath, reason)
                 [||]
 
-        return FSharpProjectLoading.buildProjectOptions state.Checker fsprojPath resolved
+        return FSharpProjectLoading.buildProjectOptions state.Checker state.FrameworkReferences.Value fsprojPath resolved
     }
 
-let getHover state filePath line character =
-    FSharpSemanticNavigation.getHover (checkFileWithParse state) filePath line character
+let getHover (state: FSharpWorkspaceState) filePath line character =
+    FSharpSemanticNavigation.getHover state.XmlDocs (checkFileWithParse state) filePath line character
 
 /// Whole-project results for `projects` — a query's scope, or its head alone — one after
 /// another: checking them concurrently starved the thread pool and took five times as
@@ -479,7 +508,7 @@ let internal checkAllWithCancellation (state: FSharpWorkspaceState) (projects: F
     task {
         let results = ResizeArray<FSharpCheckProjectResults>()
 
-        if state.IsLoaded then
+        if state.IsLoaded.Value then
             for (options: FSharpProjectOptions) in projects do
                 let! checkedProject = Async.StartAsTask(state.Checker.ParseAndCheckProject options, cancellationToken = ct)
                 results.Add checkedProject
@@ -488,7 +517,7 @@ let internal checkAllWithCancellation (state: FSharpWorkspaceState) (projects: F
     }
 
 let internal isSymbolInProject (state: FSharpWorkspaceState) (symbol: FSharpSymbol) =
-    FSharpSemanticNavigation.isSymbolInProject state.ProjectOptions symbol
+    FSharpSemanticNavigation.isSymbolInProject state.ProjectOptions.Value symbol
 
 let private mapLocation (location: FSharpSemanticNavigation.NavigationLocation) =
     { FilePath = location.FilePath

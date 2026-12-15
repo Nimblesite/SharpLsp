@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Outcome;
 using SharpLsp.Sidecar.Common;
 
@@ -51,9 +52,14 @@ internal static class SolutionLoader
     // Only .sln/.slnx/.csproj are loadable targets. Returning any existing file here would
     // route a plain .cs or .csx document into MSBuildWorkspace.OpenProjectAsync, which fails —
     // and would prevent it ever reaching file-based/script loading. Implements [SCRIPT-DETECT].
-    private static readonly string[] ProjectOrSolutionExtensions = [".sln", ".slnx", ".csproj"];
+    private static readonly ImmutableArray<string> ProjectOrSolutionExtensions =
+    [
+        ".sln",
+        ".slnx",
+        ".csproj",
+    ];
 
-    private static readonly string[] SolutionExtensions = [".sln", ".slnx"];
+    private static readonly ImmutableArray<string> SolutionExtensions = [".sln", ".slnx"];
 
     internal static bool IsProjectOrSolutionFile(string path)
     {
@@ -65,9 +71,9 @@ internal static class SolutionLoader
         return HasAnyExtension(path, SolutionExtensions);
     }
 
-    private static bool HasAnyExtension(string path, string[] extensions)
+    private static bool HasAnyExtension(string path, ImmutableArray<string> extensions)
     {
-        return Array.Exists(extensions, candidate => NativePaths.HasExtension(path, candidate));
+        return extensions.Any(candidate => NativePaths.HasExtension(path, candidate));
     }
 
     private static string? ExplicitFileTarget(string workspacePath)
@@ -99,7 +105,7 @@ internal static class SolutionLoader
             return new Discovery(null, []);
         }
 
-        var found = NativePaths.WorkspaceFiles(workspacePath, ProjectOrSolutionExtensions);
+        var found = NativePaths.WorkspaceFiles(workspacePath, [.. ProjectOrSolutionExtensions]);
         var solutionFiles = Array.FindAll(found, IsSolution);
         var projectFiles = Array.FindAll(found, path => !IsSolution(path));
         var target = RootTarget(workspacePath, solutionFiles, projectFiles)

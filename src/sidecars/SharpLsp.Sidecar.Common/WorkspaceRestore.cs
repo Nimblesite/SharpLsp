@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Serilog;
 using SharpLsp.Sidecar.Common.Solutions;
@@ -13,15 +14,20 @@ namespace SharpLsp.Sidecar.Common;
 public static class WorkspaceRestore
 {
     /// <summary>Restore the C# projects in an explicitly selected SDK project or solution.</summary>
-    public static async Task<RestoreResult> EnsureTargetAsync(string target, CancellationToken ct)
+    public static async Task<RestoreResult> EnsureTargetAsync(
+        SidecarState state,
+        string target,
+        CancellationToken ct
+    )
     {
         return SolutionFileReader.IsSolutionFile(target)
-            ? RequireAll(await RestoreSolutionAsync(target, [], ct).ConfigureAwait(false))
-            : await EnsureProjectsAsync([target], ct).ConfigureAwait(false);
+            ? RequireAll(await RestoreSolutionAsync(state, target, [], ct).ConfigureAwait(false))
+            : await EnsureProjectsAsync(state, [target], ct).ConfigureAwait(false);
     }
 
     /// <summary>Restore a Roslyn solution and identify only the projects blocked by failed restores.</summary>
     public static async Task<RestoreFailures> RestoreSolutionAsync(
+        SidecarState state,
         string target,
         IReadOnlyList<string> discovered,
         CancellationToken ct
@@ -39,7 +45,7 @@ public static class WorkspaceRestore
                 || NativePaths.HasExtension(path, ".vbproj")
             )
             .ToArray();
-        var outcomes = await RestoreOutcomesAsync(roots, ct).ConfigureAwait(false);
+        var outcomes = await RestoreOutcomesAsync(state, roots, ct).ConfigureAwait(false);
         return outcomes.Match(
             failures => WithDiscoveredFailures(roots, discovered, failures),
             RestoreFailures.Failure
@@ -68,11 +74,12 @@ public static class WorkspaceRestore
 
     /// <summary>Only explicitly opened workspaces opt into this gate; owning-file loads keep their contract.</summary>
     public static async Task<RestoreResult> EnsureProjectsAsync(
+        SidecarState state,
         IEnumerable<string> projects,
         CancellationToken ct
     )
     {
-        return RequireAll(await RestoreOutcomesAsync(projects, ct).ConfigureAwait(false));
+        return RequireAll(await RestoreOutcomesAsync(state, projects, ct).ConfigureAwait(false));
     }
 
     private static RestoreResult RequireAll(RestoreFailures result)
@@ -87,6 +94,7 @@ public static class WorkspaceRestore
     }
 
     private static async Task<RestoreFailures> RestoreOutcomesAsync(
+        SidecarState state,
         IEnumerable<string> projects,
         CancellationToken ct
     )
@@ -94,7 +102,7 @@ public static class WorkspaceRestore
         try
         {
             return new RestoreFailures.Ok<IReadOnlyDictionary<string, string>, string>(
-                await RestoreProjectsAsync(projects, ct).ConfigureAwait(false)
+                await RestoreProjectsAsync(state, projects, ct).ConfigureAwait(false)
             );
         }
         catch (OperationCanceledException)
@@ -119,6 +127,7 @@ public static class WorkspaceRestore
     /// ever write the same <c>project.assets.json</c>. [PERF-PROGRESSIVE-LOAD]
     /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> RestoreProjectsAsync(
+        SidecarState state,
         IEnumerable<string> projects,
         CancellationToken ct
     )
@@ -134,9 +143,10 @@ public static class WorkspaceRestore
         await Parallel
             .ForEachAsync(Enumerable.Range(0, distinct.Length), bound, async (at, token) =>
             {
-                var result = await EnsureProjectAsync(distinct[at], token).ConfigureAwait(false);
+                var result = await EnsureProjectAsync(state, distinct[at], token)
+                    .ConfigureAwait(false);
                 errors[at] = result.IsError ? !result : null;
-                Messages.LoadProgress.Report(
+                state.Report(
                     "restoring",
                     distinct[at],
                     Interlocked.Increment(ref restored),
@@ -156,7 +166,7 @@ public static class WorkspaceRestore
         MarkBlocked(failures, dependents);
         foreach (var failure in failures.Keys)
         {
-            Messages.LoadProgress.Report("failed", failure, distinct.Length, distinct.Length);
+            state.Report("failed", failure, distinct.Length, distinct.Length);
         }
         return failures;
     }
@@ -263,43 +273,38 @@ public static class WorkspaceRestore
             );
     }
 
-    private static readonly string[] SdkProjectExtensions = [".csproj", ".fsproj", ".vbproj"];
+    private static readonly ImmutableArray<string> SdkProjectExtensions =
+    [
+        ".csproj",
+        ".fsproj",
+        ".vbproj",
+    ];
 
     /// <summary>NuGet restores only the named project; its references restore as their own entries.</summary>
-    private static readonly Dictionary<string, string> OwnProjectOnly = new()
-    {
-        ["RestoreRecursive"] = "false",
-    };
+    private static readonly ImmutableDictionary<string, string> OwnProjectOnly =
+        ImmutableDictionary<string, string>.Empty.Add("RestoreRecursive", "false");
 
     private static async Task<RestoreResult> EnsureProjectAsync(
+        SidecarState state,
         string project,
         CancellationToken ct
     )
     {
-        if (AssetsCurrent(project))
+        if (AssetsCurrent(state, project))
         {
             return new RestoreResult.Ok<Outcome.Unit, string>(Outcome.Unit.Value);
         }
         Log.Information("Restoring stale workspace inputs for {Project}", project);
-        _ = Restores.AddOrUpdate(project, 1, (_, count) => count + 1);
+        _ = state.Restores.Update(restores =>
+            restores.SetItem(project, restores.GetValueOrDefault(project) + 1)
+        );
         var result = await DotnetRestore
             .RunAsync(project, NativePaths.DirectoryOf(project), OwnProjectOnly, ct)
             .ConfigureAwait(false);
-        return CompletedRestore(project, result);
+        return CompletedRestore(state, project, result);
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<
-        string,
-        int
-    > Restores = new(NativePaths.Comparer);
-
-    /// <summary>How many times this process ran the SDK restore of <paramref name="project"/>.</summary>
-    internal static int RestoresOf(string project)
-    {
-        return Restores.GetValueOrDefault(project);
-    }
-
-    private static bool AssetsCurrent(string project)
+    private static bool AssetsCurrent(SidecarState state, string project)
     {
         var assets = NativePaths.Resolve(
             NativePaths.DirectoryOf(project),
@@ -315,17 +320,23 @@ public static class WorkspaceRestore
         }
         return File.Exists(assets)
             && packages.Match(missing => missing.Length == 0, _ => false)
-            && (ProvenStatically(project, assets) || WorkspaceRestoreDigest.Matches(project));
+            && (
+                ProvenStatically(state, project, assets) || WorkspaceRestoreDigest.Matches(project)
+            );
     }
 
     /// <summary>Static inputs older than the restore output they produced. [DIAG-RESTORE]</summary>
-    private static bool ProvenStatically(string project, string assets)
+    private static bool ProvenStatically(SidecarState state, string project, string assets)
     {
         return File.GetLastWriteTimeUtc(project) <= File.GetLastWriteTimeUtc(assets)
-            && WorkspaceRestoreInputs.AreCurrent(project, File.GetLastWriteTimeUtc(assets));
+            && WorkspaceRestoreInputs.AreCurrent(state, project, File.GetLastWriteTimeUtc(assets));
     }
 
-    private static RestoreResult CompletedRestore(string project, RestoreResult result)
+    private static RestoreResult CompletedRestore(
+        SidecarState state,
+        string project,
+        RestoreResult result
+    )
     {
         Log.Information(
             "Workspace restore completed for {Project}; succeeded {Succeeded}",
@@ -334,7 +345,7 @@ public static class WorkspaceRestore
         );
         if (result.IsOk)
         {
-            return RememberedRestore(project, result);
+            return RememberedRestore(state, project, result);
         }
         var detail = result.Match(_ => string.Empty, failure => failure);
         Log.Warning("Package restore failed for {Project}: {Detail}", project, detail);
@@ -363,10 +374,14 @@ public static class WorkspaceRestore
             : detail.Trim();
     }
 
-    private static RestoreResult RememberedRestore(string project, RestoreResult result)
+    private static RestoreResult RememberedRestore(
+        SidecarState state,
+        string project,
+        RestoreResult result
+    )
     {
         // Successful SDK evaluation proves the complete surviving graph. [DIAG-RESTORE]
-        WorkspaceRestoreProof.Record(project);
+        WorkspaceRestoreProof.Record(state, project);
         WorkspaceRestoreDigest.Record(project);
         return result;
     }

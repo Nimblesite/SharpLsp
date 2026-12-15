@@ -51,7 +51,7 @@ internal sealed partial class WorkspaceManager
     {
         // Read-modify-write races aside, the immutable Solution reference itself is
         // atomically swapped, so one read is a consistent snapshot.
-        var solution = _solution;
+        var solution = _state.Solution.Value;
         if (solution is null)
         {
             return new DocumentsResult.Ok<List<DiagnosticDocument>, string>([]);

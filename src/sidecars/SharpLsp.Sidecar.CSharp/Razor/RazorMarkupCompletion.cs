@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.AspNetCore.Razor.Language;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
@@ -17,7 +18,7 @@ internal static class RazorMarkupCompletion
 {
     private const string Required = "Microsoft.AspNetCore.Components.EditorRequiredAttribute";
 
-    private static readonly TagHelperKind[] DirectiveKinds =
+    private static readonly ImmutableArray<TagHelperKind> DirectiveKinds =
     [
         TagHelperKind.EventHandler,
         TagHelperKind.Bind,

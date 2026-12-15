@@ -85,7 +85,7 @@ internal sealed partial class WorkspaceManager
         var (target, _) = await FindRenameTargetAsync(filePath, line, character, ct)
             .ConfigureAwait(false);
         // [RENAME-ERRORS] Invalid names must reach the client as a failure, not a no-op.
-        return target is null || _solution is null ? EmptyRenameResult()
+        return target is null || _state.Solution.Value is null ? EmptyRenameResult()
             : target.Value.Foreign
                 ? !IsValidIdentifier(newName)
                         ? RenameEditResult.Failure("Invalid C# rename identifier")
@@ -93,16 +93,16 @@ internal sealed partial class WorkspaceManager
                     : await RenameFSharpSymbolAsync(target.Value.Symbol, newName, ct)
                         .ConfigureAwait(false)
             : IsOperatorSymbol(target.Value.Symbol)
-                ? await RenameOperatorAsync(_solution, target.Value, newName, ct)
+                ? await RenameOperatorAsync(_state.Solution.Value, target.Value, newName, ct)
                     .ConfigureAwait(false)
             : !IsValidIdentifier(newName) ? RenameEditResult.Failure("Invalid C# rename identifier")
             : !CanUseNewName(target.Value, newName) ? EmptyRenameResult()
-            : await RenameSourceSymbolAsync(_solution, target.Value.Symbol, newName, ct)
+            : await RenameSourceSymbolAsync(_state.Solution.Value, target.Value.Symbol, newName, ct)
                 .ConfigureAwait(false);
     }
 
     /// <summary>A C# source symbol's rename: Roslyn's edits, and its Razor uses'.</summary>
-    private static async Task<RenameEditResult> RenameSourceSymbolAsync(
+    private async Task<RenameEditResult> RenameSourceSymbolAsync(
         Solution solution,
         ISymbol symbol,
         string newName,
@@ -114,7 +114,7 @@ internal sealed partial class WorkspaceManager
         var edits = await BuildRenameEditsAsync(solution, renamed, newName, ct)
             .ConfigureAwait(false);
         var razor = await RazorRenameEdits
-            .FindAsync(solution, symbol, newName, ct)
+            .FindAsync(_state.Paths, solution, symbol, newName, ct)
             .ConfigureAwait(false);
         return RenameSuccess(new WorkspaceEditResult(DocumentChanges: [.. edits, .. razor]));
     }

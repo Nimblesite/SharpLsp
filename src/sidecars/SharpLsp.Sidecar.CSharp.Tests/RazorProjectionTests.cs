@@ -123,7 +123,7 @@ public sealed class RazorProjectionTests
         var referenced = await SymbolFinder.FindReferencesAsync(field, project.Solution);
 
         var edits = await RazorRenameEdits.FromReferencesAsync(
-            project.Solution,
+            NativePaths.Comparer, project.Solution,
             referenced,
             ("count", "total"),
             default
@@ -138,7 +138,7 @@ public sealed class RazorProjectionTests
             edit.Edits.Select(e => (e.StartLine, e.StartCharacter, e.EndLine, e.EndCharacter))
         );
         Assert.All(edit.Edits, e => Assert.Equal("total", e.NewText));
-        var found = await RazorRenameEdits.FindAsync(project.Solution, field, "total", default);
+        var found = await RazorRenameEdits.FindAsync(NativePaths.Comparer, project.Solution, field, "total", default);
         Assert.Equal(
             edit.Edits.Select(e => (e.StartLine, e.StartCharacter)),
             Assert.Single(found).Edits.Select(e => (e.StartLine, e.StartCharacter))

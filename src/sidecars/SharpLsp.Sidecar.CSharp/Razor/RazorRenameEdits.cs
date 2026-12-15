@@ -17,6 +17,7 @@ internal static class RazorRenameEdits
 {
     /// <summary>The Razor edits that rename <paramref name="symbol"/> to <paramref name="newName"/>.</summary>
     public static async Task<List<DocumentEditResult>> FindAsync(
+        PathIdentity paths,
         Solution solution,
         ISymbol symbol,
         string newName,
@@ -33,12 +34,13 @@ internal static class RazorRenameEdits
         var referenced = await SymbolFinder
             .FindReferencesAsync(symbol, solution, ct)
             .ConfigureAwait(false);
-        return await FromReferencesAsync(solution, referenced, (symbol.Name, newName), ct)
+        return await FromReferencesAsync(paths, solution, referenced, (symbol.Name, newName), ct)
             .ConfigureAwait(false);
     }
 
     /// <summary>The Razor edits among <paramref name="referenced"/> that rewrite <c>names.Old</c>.</summary>
     public static async Task<List<DocumentEditResult>> FromReferencesAsync(
+        PathIdentity paths,
         Solution solution,
         IEnumerable<ReferencedSymbol> referenced,
         (string Old, string New) names,
@@ -54,12 +56,16 @@ internal static class RazorRenameEdits
             .Where(location => location.IsInSource)
             .Select(location => location.GetMappedLineSpan())
             .Where(span =>
-                span.HasMappedPath && SolutionPaths.AdditionalDocumentsAt(solution, span.Path).Any()
+                span.HasMappedPath
+                && SolutionPaths.AdditionalDocumentsAt(paths, solution, span.Path).Any()
             );
         var edits = new List<DocumentEditResult>();
         foreach (var file in spans.GroupBy(span => span.Path, NativePaths.Comparer))
         {
-            if (await EditFileAsync(solution, file, names, ct).ConfigureAwait(false) is { } edit)
+            if (
+                await EditFileAsync(paths, solution, file, names, ct).ConfigureAwait(false) is
+                { } edit
+            )
             {
                 edits.Add(edit);
             }
@@ -69,13 +75,14 @@ internal static class RazorRenameEdits
     }
 
     private static async Task<DocumentEditResult?> EditFileAsync(
+        PathIdentity paths,
         Solution solution,
         IGrouping<string, FileLinePositionSpan> file,
         (string Old, string New) names,
         CancellationToken ct
     )
     {
-        var razor = SolutionPaths.AdditionalDocumentsAt(solution, file.Key).FirstOrDefault();
+        var razor = SolutionPaths.AdditionalDocumentsAt(paths, solution, file.Key).FirstOrDefault();
         if (razor is null)
         {
             return null;

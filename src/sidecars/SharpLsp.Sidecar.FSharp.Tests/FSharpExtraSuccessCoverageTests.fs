@@ -135,7 +135,7 @@ let ``loadProject discovers the fsproj through an explicit slnx`` () =
         let ws = FSharpWorkspace.create ()
         let! result = FSharpWorkspaceLoading.loadProject ws slnx
         Assert.True(match result with | Ok _ -> true | Error _ -> false)
-        Assert.True(ws.IsLoaded)
+        Assert.True(ws.IsLoaded.Value)
         try Directory.Delete(dir, true) with _ -> ()
     }
 
@@ -149,8 +149,8 @@ let ``loadProject on a solution with no fsproj opens an empty workspace`` () =
         let ws = FSharpWorkspace.create ()
         let! result = FSharpWorkspaceLoading.loadProject ws slnx
         Assert.True(Result.isOk result, $"a selection with no F# project clears the workspace, got {result}")
-        Assert.False(ws.IsLoaded, "no project is loaded")
-        Assert.True(ws.LastLoadWasEmpty, "the selection is recorded as empty")
+        Assert.False(ws.IsLoaded.Value, "no project is loaded")
+        Assert.True(ws.LastLoadWasEmpty.Value, "the selection is recorded as empty")
         try Directory.Delete(dir, true) with _ -> ()
     }
 
@@ -187,12 +187,12 @@ let ``code fixes fire for incomplete match and undefined name`` () =
                    + "type S = A | B\n"
                    + "let f (s: S) = match s with | A -> 1\n"
                    + "let u = undefinedXyz\n") ]
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         let! actions = FSharpCodeFixes.getCodeActions cf ws None paths[0] 0 0 20 200 CancellationToken.None
         Assert.NotEmpty(actions)
         Assert.All(actions, fun a -> Assert.False(System.String.IsNullOrEmpty a.Title))
         for a in actions do
-            Assert.True((FSharpCodeFixes.resolveCodeAction cf a.Id).IsSome)
+            Assert.True((FSharpPendingEdits.take cf a.Id).IsSome)
         try Directory.Delete(dir, true) with _ -> ()
     }
 
@@ -202,7 +202,7 @@ let ``code fixes fire for a redundant match case`` () =
         let ws, dir, paths =
             loadWorkspaceWith
                 [ ("R.fs", "module R\nlet f x = match x with | _ -> 0 | 1 -> 1\n") ]
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         let! actions = FSharpCodeFixes.getCodeActions cf ws None paths[0] 0 0 10 200 CancellationToken.None
         Assert.NotNull(actions :> obj)
         try Directory.Delete(dir, true) with _ -> ()

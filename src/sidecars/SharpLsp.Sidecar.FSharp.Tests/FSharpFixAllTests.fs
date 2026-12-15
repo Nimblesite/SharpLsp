@@ -54,18 +54,18 @@ let private editsOf (outcome: FSharpFixAll.FixAllOutcome) =
     | FSharpFixAll.Refused reason -> failwith $"fix-all was refused: {reason}"
 
 /// A fix-all's per-file edit counts keyed by file name, sorted for stable assertions.
-let private countsByFile (edits: FSharpCodeFixes.DocumentEdit list) =
+let private countsByFile (edits: FSharpPendingEdits.DocumentEdit list) =
     edits
     |> List.map (fun d -> ((NativePaths.NameOf d.FilePath |> string), d.Edits.Length))
     |> List.sort
     |> Array.ofList
 
 /// The edits of `file` within a fix-all result.
-let private editsFor file (edits: FSharpCodeFixes.DocumentEdit list) =
+let private editsFor file (edits: FSharpPendingEdits.DocumentEdit list) =
     (edits |> List.find (fun d -> (NativePaths.NameOf d.FilePath |> string) = file)).Edits
 
 /// Apply several edits to a whole-file source, back-to-front.
-let private applyEdits (src: string) (edits: FSharpCodeFixes.TextEdit list) =
+let private applyEdits (src: string) (edits: FSharpPendingEdits.TextEdit list) =
     (src, edits) ||> List.fold applyEdit
 
 /// One fix-all anchored on `anchor`, analyzers off, cancellations unused.
@@ -86,8 +86,8 @@ let private findingsOf (source: string) (check: FSharpCheckFileResults) =
 
 /// Turn FS1182 on for the workspace's own project options.
 let private warnOn1182 (state: FSharpWorkspace.FSharpWorkspaceState) =
-    let opts = state.ProjectOptions.Value
-    state.ProjectOptions <- Some { opts with OtherOptions = Array.append opts.OtherOptions [| "--warnon:1182" |] }
+    let opts = state.ProjectOptions.Value.Value
+    state.ProjectOptions.Value <- Some { opts with OtherOptions = Array.append opts.OtherOptions [| "--warnon:1182" |] }
 
 /// The error-severity diagnostics of a check.
 let private errorsOf (check: FSharpCheckFileResults) =
@@ -307,7 +307,7 @@ let ``fix all simplify names spans the solution and leaves no redundant qualifie
 /// findings merge into one edit. [FIXALL-SCOPES]
 [<Fact>]
 let ``overlapping edits are dropped and identical findings merge`` () =
-    let edit startLine startChar endLine endChar text : FSharpCodeFixes.TextEdit =
+    let edit startLine startChar endLine endChar text : FSharpPendingEdits.TextEdit =
         { StartLine = startLine
           StartCharacter = startChar
           EndLine = endLine

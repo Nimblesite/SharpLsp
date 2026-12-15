@@ -76,6 +76,7 @@
     <Compile Include="FSharpCSharpReferences.fs" />
     <Compile Include="FSharpProjectGraph.fs" />
     <Compile Include="FSharpSemanticNavigation.fs" />
+    <Compile Include="FSharpPendingEdits.fs" />
     <Compile Include="FSharpWorkspace.fs" />
     <Compile Include="FSharpOwningEpoch.fs" />
     <Compile Include="FSharpWorkspaceLoading.fs" />

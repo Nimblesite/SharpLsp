@@ -24,12 +24,16 @@ internal sealed partial class WorkspaceManager
     {
         try
         {
-            if (_solution is null)
+            if (_state.Solution.Value is null)
             {
                 return ReferenceUsageQueryResult.Failure("No solution loaded");
             }
 
-            var project = SolutionPaths.FindProject(_solution, projectPath);
+            var project = SolutionPaths.FindProject(
+                _state.Paths,
+                _state.Solution.Value,
+                projectPath
+            );
             if (project is null)
             {
                 return ReferenceUsageQueryResult.Failure($"Project not loaded: {projectPath}");

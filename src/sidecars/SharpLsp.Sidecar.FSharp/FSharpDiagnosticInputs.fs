@@ -7,7 +7,7 @@ open SharpLsp.Sidecar.Common
 
 /// A different, successfully evaluated framework keeps its independent compiler identity.
 let private ownError (state: FSharpWorkspace.FSharpWorkspaceState) (options: FSharpProjectOptions) =
-    state.Projects.Values
+    state.Projects.Value.Values
     |> Seq.tryPick (fun entry ->
         if NativePaths.AreEqual(entry.Path, options.ProjectFileName) && entry.Options.ProjectId = options.ProjectId then
             entry.SdkError |> Option.map (sprintf "SDK compiler inputs unavailable: %s")

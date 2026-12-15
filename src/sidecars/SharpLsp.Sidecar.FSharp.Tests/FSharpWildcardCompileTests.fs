@@ -82,7 +82,7 @@ let private writeWildcardProject (root: string) (includeConditional: bool) =
 /// The wildcard-only file is owned by the loaded project and checks with FCS:
 /// its FS0001 must surface, and its `value` must answer hover.
 let private assertOwnedAndAnalysed (state: FSharpWorkspace.FSharpWorkspaceState) (alpha: string) = task {
-    Assert.Contains(alpha, state.ProjectOptions.Value.SourceFiles)
+    Assert.Contains(alpha, state.ProjectOptions.Value.Value.SourceFiles)
 
     let! checkedFile = FSharpWorkspace.checkFile state alpha
     let diagnostics = checkedFile |> Option.map (fun (results, _) -> results.Diagnostics) |> Option.defaultValue [||]
@@ -108,7 +108,7 @@ let ``a wildcard fsproj loads MSBuild's ordered Compile items and analyses the g
         // import are all MSBuild evaluation, in project order.
         Assert.Equal<string array>(
             [| "Imported.fs"; "Helper.fs"; "Alpha.fs"; "Gamma.fs"; "Conditional.fs" |],
-            sourceNames state.ProjectOptions.Value
+            sourceNames state.ProjectOptions.Value.Value
         )
 
         do! assertOwnedAndAnalysed state alpha
@@ -128,9 +128,9 @@ let ``a false Condition omits its compile item from the evaluated order`` () = t
 
         Assert.Equal<string array>(
             [| "Imported.fs"; "Helper.fs"; "Alpha.fs"; "Gamma.fs" |],
-            sourceNames state.ProjectOptions.Value
+            sourceNames state.ProjectOptions.Value.Value
         )
-        Assert.DoesNotContain(state.ProjectOptions.Value.SourceFiles, fun source -> NativePaths.NameOf source = "Conditional.fs")
+        Assert.DoesNotContain(state.ProjectOptions.Value.Value.SourceFiles, fun source -> NativePaths.NameOf source = "Conditional.fs")
     finally
         cleanup root
 }

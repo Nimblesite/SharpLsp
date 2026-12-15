@@ -95,10 +95,10 @@ public static class MetadataDecompiler
         }
     }
 
-    private static readonly DecompilerSettings Settings = new()
+    private static DecompilerSettings Settings()
     {
-        ThrowOnAssemblyResolveErrors = false,
-    };
+        return new() { ThrowOnAssemblyResolveErrors = false };
+    }
 
     /// <summary>
     /// Decompile <paramref name="typeFullName"/> from the assembly that declares it:
@@ -111,11 +111,11 @@ public static class MetadataDecompiler
     private static string Decompile(string assemblyPath, string typeFullName)
     {
         var typeName = new FullTypeName(typeFullName);
-        var decompiler = new CSharpDecompiler(assemblyPath, Settings);
+        var decompiler = new CSharpDecompiler(assemblyPath, Settings());
         var declaring = DeclaringAssembly(decompiler, typeName) ?? assemblyPath;
         var declaringDecompiler = NativePaths.AreEqual(declaring, assemblyPath)
             ? decompiler
-            : new CSharpDecompiler(declaring, Settings);
+            : new CSharpDecompiler(declaring, Settings());
         return declaringDecompiler.DecompileTypeAsString(typeName);
     }
 

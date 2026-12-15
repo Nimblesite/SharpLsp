@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
+using SharpLsp.Sidecar.Common;
 
 namespace SharpLsp.Sidecar.CSharp.Workspace;
 
@@ -11,17 +12,6 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 
 internal sealed partial class CodeActionResolver
 {
-    /// <summary>
-    /// An offered action paired with the <see cref="Solution"/> and document it was
-    /// computed from, so resolving diffs against the snapshot the action mutated
-    /// even when unrelated projects load beside the workspace. [REFACTOR-NEVER-SILENT]
-    /// </summary>
-    private sealed record PendingAction(
-        CodeAction Action,
-        Solution? OriginSolution,
-        DocumentId? OriginDocumentId
-    );
-
     private void CacheAndAdd(
         CodeAction action,
         string kind,
@@ -112,11 +102,13 @@ internal sealed partial class CodeActionResolver
         Document? origin = null
     )
     {
-        var id = Remember(action, origin?.Project.Solution, origin?.Id);
+        var id = _state.Actions.Offer(
+            new PendingAction(action, origin?.Project.Solution, origin?.Id)
+        );
         if (fixAll is not null)
         {
             // The fix-all behind the key, so a later resolve runs its own provider.
-            _fixAllProviders[fixAll.FixKey] = fixAll;
+            _state.FixAll.Set(fixAll.FixKey, fixAll);
         }
         return new CodeActionItem(
             Id: id,

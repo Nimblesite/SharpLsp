@@ -11,8 +11,8 @@ open SharpLsp.Sidecar.Common
 [<NoComparison; NoEquality>]
 type Context =
     { Workspace: FSharpWorkspace.FSharpWorkspaceState
-      AnalyzersEnabled: bool
-      Analyzers: FSharpAnalyzers.AnalyzerConfig
+      /// The analyzers to run beside the compiler, or none when they are off.
+      Analyzers: FSharpAnalyzers.AnalyzerConfig option
       NotifyScopeChanged: bool -> CancellationToken -> Task<bool> }
 
 /// Request-local values; the workspace retains only compiler input options.
@@ -26,8 +26,8 @@ type private Snapshot =
 
 /// A script closure ends with its root; ordinary projects keep their existing owner.
 let private scriptInput (state: FSharpWorkspace.FSharpWorkspaceState) filePath =
-    match state.ProjectOptions with
-    | Some options when state.Projects.IsEmpty && options.UseScriptResolutionRules ->
+    match state.ProjectOptions.Value with
+    | Some options when state.Projects.Value.IsEmpty && options.UseScriptResolutionRules ->
         options.SourceFiles |> Array.tryLast |> Option.map (fun root -> root, true, Some options)
     | _ when FSharpProjectLoading.isScriptPath filePath && (FSharpWorkspace.projectOf state filePath).IsNone ->
         Some(filePath, false, None)
@@ -43,11 +43,11 @@ let private scopeChanged previous (current: FSharpProjectOptions) =
 /// [HOVER-FSHARP-OVERLAY]
 let private scriptOptions (state: FSharpWorkspace.FSharpWorkspaceState) (root, persist, previous) ct =
     task {
-        let! options, diagnostics, sourceLength, pending = FSharpProjectLoading.scriptOptionsFromEditor state.Checker state.ScriptArguments state.Overlays root ct
+        let! options, diagnostics, sourceLength, pending = FSharpProjectLoading.scriptOptionsFromEditor state.Scripts state.Overlays root ct
         Serilog.Log.Debug("Script compiler inputs resolved: {SourceLength}, {DiagnosticCount}, {SourceFileCount}, {PackagesPending}",
             sourceLength, diagnostics.Length, options.SourceFiles.Length, pending)
         let changed = persist && scopeChanged previous options
-        if persist then state.ProjectOptions <- Some options
+        if persist then state.ProjectOptions.Value <- Some options
         return options, diagnostics, changed, pending
     }
 
@@ -135,17 +135,16 @@ let private snapshot state filePath ct =
 /// File-local analyzers retain their existing opt-out and checked source.
 /// [ANALYZERS-FSAC-UNUSED-OPEN] [ANALYZERS-FSAC-SIMPLIFY-NAME]
 let private fileAnalyzers context checkedFile =
-    match context.AnalyzersEnabled, checkedFile with
-    | true, Some(_, check, source) -> FSharpAnalyzers.fileAnalyzerDiagnostics check source
+    match context.Analyzers, checkedFile with
+    | Some _, Some(_, check, source) -> FSharpAnalyzers.fileAnalyzerDiagnostics check source
     | _ -> async { return [] }
 
 /// The same project scope and monorepo policy govern dead-code findings.
 /// [ANALYZERS-DEADCODE-SEVERITY]
 let private projectAnalyzers context filePath ct =
-    if context.AnalyzersEnabled then
-        FSharpAnalyzers.deadCodeInFile context.Workspace context.Analyzers filePath ct
-    else
-        Task.FromResult []
+    match context.Analyzers with
+    | Some config -> FSharpAnalyzers.deadCodeInFile context.Workspace config filePath ct
+    | None -> Task.FromResult []
 
 /// One mapper supplies both real source locations and root-owned setup failures.
 let private checkedFindings context filePath data ct =
@@ -155,8 +154,8 @@ let private checkedFindings context filePath data ct =
         let! local = Async.StartAsTask(fileAnalyzers context data.CheckedFile, cancellationToken = ct)
         let! project = if data.CheckedFile.IsSome then projectAnalyzers context filePath ct else Task.FromResult([])
         let! lint =
-            match context.AnalyzersEnabled, data.CheckedFile with
-            | true, Some checkedFile -> FSharpLintDiagnostics.get filePath checkedFile ct
+            match context.Analyzers, data.CheckedFile with
+            | Some _, Some checkedFile -> FSharpLintDiagnostics.get context.Workspace.LintTurn filePath checkedFile ct
             | _ -> Task.FromResult []
         let analyzers = FSharpEditorConfigSeverity.apply filePath (local @ project @ lint)
         return Array.append compiler (Array.ofList analyzers)

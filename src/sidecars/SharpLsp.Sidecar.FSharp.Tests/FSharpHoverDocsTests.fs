@@ -94,9 +94,10 @@ let private dotnetRoot (packs: (string * string) list) (runtime: string) =
 /// The documentation `tryMember` finds for `M:System.String.Trim` on `runtime`.
 let private trimDocsOn packs runtime =
     let root, assembly = dotnetRoot packs runtime
+    let docs = Hover.FSharpXmlDocFiles.XmlDocs()
 
     try
-        Hover.FSharpXmlDocFiles.tryMember assembly "M:System.String.Trim"
+        Hover.FSharpXmlDocFiles.tryMember docs assembly "M:System.String.Trim"
     finally
         try Directory.Delete(root, true) with _ -> ()
 
@@ -113,9 +114,10 @@ let private membersXml =
 [<Fact>]
 let ``xml doc files are cached whole: edits after the first lookup never change results`` () =
     let root, assembly = dotnetRoot [ ("10.0.11", "pack") ] "10.0.14"
+    let docs = Hover.FSharpXmlDocFiles.XmlDocs()
     try
         let xmlPath = NativePaths.Resolve(root, "packs", "Microsoft.NETCore.App.Ref", "10.0.11", "ref", "net10.0", "System.Runtime.xml")
-        let lookup memberId = Hover.FSharpXmlDocFiles.tryMember assembly memberId |> Option.defaultValue ""
+        let lookup memberId = Hover.FSharpXmlDocFiles.tryMember docs assembly memberId |> Option.defaultValue ""
         File.WriteAllText(xmlPath, membersXml)
         // [HOVER-FSHARP-RENDERING] retain all members after the first read, including duplicate order.
         Assert.Contains("first wins", lookup "M:First.Dup")
@@ -123,7 +125,7 @@ let ``xml doc files are cached whole: edits after the first lookup never change 
         Assert.Contains("second unique", lookup "M:Second.Unique")
         Assert.Contains("first wins", lookup "M:First.Dup")
         Assert.DoesNotContain("second ignored", lookup "M:First.Dup")
-        Assert.Equal(None, Hover.FSharpXmlDocFiles.tryMember assembly "M:Never.Written")
+        Assert.Equal(None, Hover.FSharpXmlDocFiles.tryMember docs assembly "M:Never.Written")
     finally
         try Directory.Delete(root, true) with _ -> ()
 
@@ -137,12 +139,12 @@ let ``unreadable or non-matching adjacent xml files yield no docs instead of thr
 
     for xml in cases do
         let root, assembly = dotnetRoot [] "10.0.14"
+        let docs = Hover.FSharpXmlDocFiles.XmlDocs()
 
         try
             // [HOVER-FSHARP-RENDERING] untrusted XML cannot expand DTD entities.
             File.WriteAllText(NativePaths.WithExtension(assembly, ".xml"), xml)
-            let docs = Hover.FSharpXmlDocFiles.tryMember assembly "M:System.String.Trim"
-            Assert.Equal(None, docs)
+            Assert.Equal(None, Hover.FSharpXmlDocFiles.tryMember docs assembly "M:System.String.Trim")
         finally
             try Directory.Delete(root, true) with _ -> ()
 

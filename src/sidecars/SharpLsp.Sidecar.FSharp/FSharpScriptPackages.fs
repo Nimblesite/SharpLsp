@@ -5,7 +5,7 @@
 module internal SharpLsp.Sidecar.FSharp.FSharpScriptPackages
 
 open System
-open System.Collections.Concurrent
+open System.Collections.Immutable
 open System.Threading
 open System.Threading.Tasks
 open FSharp.Compiler.CodeAnalysis
@@ -25,16 +25,32 @@ type Plan =
     /// Its text with the package directives blanked, while they resolve.
     | WithoutPackages of source: string
 
-// Directive sets already resolved once: FCS's dependency manager answers them from its
-// own cache from then on. Keys only, never compiler results.
-let private settled = ConcurrentDictionary<string, unit>()
-// The restore each script is running: its directive set and how to cancel it. A later
-// directive set supersedes it, so typing a package name never piles up restores.
-let private restores = Collections.Generic.Dictionary<string, string * CancellationTokenSource>()
-let private resolved = Event<string>()
+/// The restore a script is running: its directive set and how to cancel it.
+[<NoComparison; ReferenceEquality>]
+type Restore =
+    { Key: string
+      Cancellation: CancellationTokenSource }
 
-/// Fires with the script's path when its package directives have been resolved.
-let Resolved = resolved.Publish
+/// What the sidecar's scripts are resolved from, part of its root.
+/// [SHARPLSP-ARCHITECTURE-STATE]
+type Scripts(checker: FSharpChecker) =
+    /// The compiler they are resolved with.
+    member _.Checker = checker
+
+    /// Extra compiler arguments every script is checked with, from the host's
+    /// `fsharp.script_arguments`. [SCRIPT-FSX-ARGUMENTS]
+    member val Arguments = Signal<string list>([])
+
+    /// Directive sets already resolved once: FCS's dependency manager answers them from its
+    /// own cache from then on. Keys only, never compiler results.
+    member val Settled = Signal(ImmutableHashSet.Create<string>(StringComparer.Ordinal))
+
+    /// The restore each script is running. A later directive set supersedes it, so typing a
+    /// package name never piles up restores.
+    member val Restores = Signal(ImmutableDictionary.Create<string, Restore>(StringComparer.Ordinal))
+
+    /// The script whose package directives were resolved last.
+    member val Resolved = Signal<string option>(None)
 
 /// A `#r` or `#i` directive that names a package manager.
 let private packageDirective (directive: ParsedHashDirective) =
@@ -80,62 +96,72 @@ let private blank (source: string) (ranges: range list) =
 let private keyOf (scriptPath: string) (found: (range * string) list) =
     String.Join("\n", NativePaths.NormalizeFullPath scriptPath :: (found |> List.map snd))
 
-/// Forget `script`'s restore when it is still `cts`'s.
-let private release (script: string) (cts: CancellationTokenSource) =
-    lock restores (fun () ->
-        match restores.TryGetValue script with
-        | true, (_, current) when Object.ReferenceEquals(current, cts) -> restores.Remove script |> ignore
-        | _ -> ())
-    cts.Dispose()
+/// Put `next` in place of the restore `script` is running and cancel that one, unless it
+/// is for the same packages; the restores running afterwards.
+let private supersede (scripts: Scripts) (script: string) (next: Restore option) =
+    let mutable stopped = None
+
+    let running =
+        scripts.Restores.Update(fun running ->
+            let current =
+                match running.TryGetValue script with
+                | true, held -> Some held
+                | _ -> None
+
+            if current.IsSome && Option.map _.Key current = Option.map _.Key next then
+                stopped <- None
+                running
+            else
+                stopped <- current
+                next |> Option.fold (fun (held: ImmutableDictionary<_, _>) restore -> held.Add(script, restore)) (running.Remove script))
+
+    stopped |> Option.iter _.Cancellation.Cancel()
+    running
+
+/// Whether `restore` is still the one `script` is running.
+let private runs (script: string) (restore: Restore) (running: ImmutableDictionary<string, Restore>) =
+    match running.TryGetValue script with
+    | true, current -> Object.ReferenceEquals(current, restore)
+    | _ -> false
 
 /// Resolve the whole text once, then let every later request use it. A restore a later
 /// directive set superseded is cancelled and reports nothing.
-let private settle (key: string) (scriptPath: string) (cts: CancellationTokenSource) (resolve: CancellationToken -> Task) : Task =
+let private settle (scripts: Scripts) (scriptPath: string) (restore: Restore) (resolve: CancellationToken -> Task) : Task =
     task {
         try
             try
-                do! resolve cts.Token
+                do! resolve restore.Cancellation.Token
             with ex ->
-                if not cts.IsCancellationRequested then
+                if not restore.Cancellation.IsCancellationRequested then
                     Log.Warning(ex, "F# script package resolution failed for {Script}", scriptPath)
         finally
-            let superseded = cts.IsCancellationRequested
-            release (NativePaths.NormalizeFullPath scriptPath) cts
-            if not superseded then
-                settled[key] <- ()
+            let script = NativePaths.NormalizeFullPath scriptPath
+            scripts.Restores.Update(fun running -> if runs script restore running then running.Remove script else running) |> ignore
+
+            if not restore.Cancellation.IsCancellationRequested then
+                scripts.Settled.Add restore.Key |> ignore
                 Log.Information("F# script packages resolved for {Script}", scriptPath)
-                resolved.Trigger scriptPath
+                scripts.Resolved.Value <- Some scriptPath
     }
 
-/// Cancel `script`'s running restore unless it is for `key`; true when one for `key` runs.
-let private supersede (script: string) (key: string option) =
-    match restores.TryGetValue script with
-    | true, (current, _) when Some current = key -> true
-    | true, (_, cts) ->
-        cts.Cancel()
-        restores.Remove script |> ignore
-        false
-    | _ -> false
-
 /// Start resolving `key` for the script unless it already is, cancelling any other.
-let private start (key: string) (scriptPath: string) (resolve: CancellationToken -> Task) =
+let private start (scripts: Scripts) (key: string) (scriptPath: string) (resolve: CancellationToken -> Task) =
     let script = NativePaths.NormalizeFullPath scriptPath
-    lock restores (fun () ->
-        if not (supersede script (Some key)) then
-            let cts = new CancellationTokenSource()
-            restores[script] <- (key, cts)
-            Task.Run<unit>(fun () -> task { do! settle key scriptPath cts resolve }) |> ignore)
+    let restore = { Key = key; Cancellation = new CancellationTokenSource() }
+
+    if supersede scripts script (Some restore) |> runs script restore then
+        Task.Run<unit>(fun () -> task { do! settle scripts scriptPath restore resolve }) |> ignore
 
 /// Decide what `source` is resolved from, starting the background resolution of its
 /// packages when they are not resolved yet. `resolve` resolves the whole text.
-let plan (checker: FSharpChecker) (scriptPath: string) (source: string) (resolve: CancellationToken -> Task) =
+let plan (scripts: Scripts) (scriptPath: string) (source: string) (resolve: CancellationToken -> Task) =
     task {
-        let! found = directives checker scriptPath source
+        let! found = directives scripts.Checker scriptPath source
         let key = keyOf scriptPath found
-        if found.IsEmpty || settled.ContainsKey key then
-            lock restores (fun () -> supersede (NativePaths.NormalizeFullPath scriptPath) None |> ignore)
+        if found.IsEmpty || scripts.Settled.Value.Contains key then
+            supersede scripts (NativePaths.NormalizeFullPath scriptPath) None |> ignore
             return Whole
         else
-            start key scriptPath resolve
+            start scripts key scriptPath resolve
             return WithoutPackages(blank source (found |> List.map fst))
     }

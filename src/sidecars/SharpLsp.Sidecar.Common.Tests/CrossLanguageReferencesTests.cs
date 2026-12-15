@@ -76,7 +76,7 @@ public sealed class CrossLanguageReferencesTests : IDisposable
             "a missing target has no projects"
         );
         Assert.False(
-            CrossLanguageReferences.None.Contains(_fsLib),
+            CrossLanguageReferences.None().Contains(_fsLib),
             "no workspace references nothing"
         );
     }

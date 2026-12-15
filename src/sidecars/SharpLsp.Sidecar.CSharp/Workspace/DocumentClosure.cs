@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using SharpLsp.Sidecar.Common;
@@ -201,7 +202,7 @@ internal static class DocumentClosure
 
     // `#:include` maps to an item type by extension, as the SDK does. Only source is compiled;
     // everything else is recorded for the synthesized project. [SCRIPT-FILEBASED-DIRECTIVES]
-    private static readonly (string Extension, string ItemType)[] ItemTypes =
+    private static readonly ImmutableArray<(string Extension, string ItemType)> ItemTypes =
     [
         (".resx", "EmbeddedResource"),
         (".json", "None"),

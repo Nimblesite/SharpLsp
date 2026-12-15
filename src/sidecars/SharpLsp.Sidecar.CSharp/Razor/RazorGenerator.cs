@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Microsoft.AspNetCore.Razor.Language;
@@ -15,7 +16,7 @@ namespace SharpLsp.Sidecar.CSharp.Razor;
 internal static class RazorGenerator
 {
     private const string Compiler = "Microsoft.CodeAnalysis.Razor.Compiler.dll";
-    private static readonly string[] Files =
+    private static readonly ImmutableArray<string> Files =
     [
         Compiler,
         "Microsoft.AspNetCore.Razor.Utilities.Shared.dll",

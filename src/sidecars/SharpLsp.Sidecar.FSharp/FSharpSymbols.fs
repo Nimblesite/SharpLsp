@@ -81,9 +81,6 @@ let private posMin (a: pos) (b: pos) : pos =
 let private posMax (a: pos) (b: pos) : pos =
     if a.Line > b.Line || (a.Line = b.Line && a.Column >= b.Column) then a else b
 
-/// FCS's own lexer, which finds a declaration's name among its tokens.
-let private tokenizer = FSharpSourceTokenizer([], None, None, None)
-
 /// True when `token` on `text`, at or after `fromColumn`, is the identifier `name`
 /// (a backticked name's ticks stripped).
 let private isName (text: string) (name: string) fromColumn (token: FSharpTokenInfo) =
@@ -96,6 +93,8 @@ let private isName (text: string) (name: string) fromColumn (token: FSharpTokenI
 /// FCS widens a type's or module's range over its doc comment and attributes, and
 /// LSP's selectionRange is the name alone. None when no identifier token spells it.
 let private nameRange (lines: string[]) (name: string) (range: range) =
+    let tokenizer = FSharpSourceTokenizer([], None, None, None)
+
     let rec search line fromColumn state =
         if line >= min lines.Length range.EndLine then
             None

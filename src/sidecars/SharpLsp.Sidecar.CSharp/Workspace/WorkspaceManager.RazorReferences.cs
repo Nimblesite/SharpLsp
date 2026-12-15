@@ -15,7 +15,7 @@ internal sealed partial class WorkspaceManager
     /// <summary>Whether any project lists a Razor file: only then can markup name a symbol.</summary>
     private bool HasRazorFiles()
     {
-        return _solution?.Projects.Any(project =>
+        return _state.Solution.Value?.Projects.Any(project =>
                 project.AdditionalDocuments.Any(document => NativePaths.IsRazor(document.FilePath))
             ) == true;
     }
@@ -136,7 +136,7 @@ internal sealed partial class WorkspaceManager
         }
 
         var scope = await SearchScope
-            .OfAsync(projection.Generated, _activeFrameworks, ct)
+            .OfAsync(projection.Generated, _state, ct)
             .ConfigureAwait(false);
         var found = await ReferenceResolver
             .ReferencesOfAsync(symbol, scope, includeDeclaration, ct)
@@ -170,7 +170,7 @@ internal sealed partial class WorkspaceManager
     )
     {
         var tags = new List<LocationResult>();
-        if (RazorComponentTags.IdOf(symbol) is not { } id || _solution is null)
+        if (RazorComponentTags.IdOf(symbol) is not { } id || _state.Solution.Value is null)
         {
             return tags;
         }
@@ -183,7 +183,7 @@ internal sealed partial class WorkspaceManager
         return tags;
     }
 
-    private static async Task<List<LocationResult>> ProjectTagsAsync(
+    private async Task<List<LocationResult>> ProjectTagsAsync(
         Project project,
         string typeId,
         string? onlyFile,
@@ -194,7 +194,9 @@ internal sealed partial class WorkspaceManager
         var found = new List<LocationResult>();
         foreach (var razor in project.AdditionalDocuments.Where(d => Searched(d, onlyFile)))
         {
-            var markup = await RazorMarkupEngine.ProcessAsync(razor, ct).ConfigureAwait(false);
+            var markup = await RazorMarkupEngine
+                .ProcessAsync(_state, razor, ct)
+                .ConfigureAwait(false);
             if (markup is not null && compilation is not null)
             {
                 found.AddRange(

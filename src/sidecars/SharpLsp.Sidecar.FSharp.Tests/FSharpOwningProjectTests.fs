@@ -172,11 +172,11 @@ let ``a superseded owner adoption never repopulates an empty replacement`` () =
             Assert.True(inner.IsSome, "an out-of-solution file in an empty selection starts an adoption")
             do! inner.Value
 
-            Assert.DoesNotContain(state.Projects.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
-            Assert.DoesNotContain(state.References.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
-            Assert.True(state.ProjectOptions.IsNone, "an empty selection keeps no project options")
-            Assert.False(state.IsLoaded, "an empty selection stays unloaded")
-            Assert.True(state.LastLoadWasEmpty, "an empty selection stays empty")
+            Assert.DoesNotContain(state.Projects.Value.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
+            Assert.DoesNotContain(state.References.Value.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
+            Assert.True(state.ProjectOptions.Value.IsNone, "an empty selection keeps no project options")
+            Assert.False(state.IsLoaded.Value, "an empty selection stays unloaded")
+            Assert.True(state.LastLoadWasEmpty.Value, "an empty selection stays empty")
         finally
             try Directory.Delete(loneDir, true) with _ -> ()
             try Directory.Delete(emptyDir, true) with _ -> ()
@@ -199,10 +199,10 @@ let ``a superseded owner adoption never joins a real replacement workspace`` () 
             Assert.True(inner.IsSome, "an out-of-solution file in an empty selection starts an adoption")
             do! inner.Value
 
-            Assert.DoesNotContain(state.Projects.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
-            Assert.DoesNotContain(state.References.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
-            Assert.Equal(1, state.Projects.Count)
-            Assert.Contains(state.Projects.Keys, fun key -> NativePaths.NameOf key = "TestProject.fsproj")
+            Assert.DoesNotContain(state.Projects.Value.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
+            Assert.DoesNotContain(state.References.Value.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
+            Assert.Equal(1, state.Projects.Value.Count)
+            Assert.Contains(state.Projects.Value.Keys, fun key -> NativePaths.NameOf key = "TestProject.fsproj")
         finally
             try Directory.Delete(loneDir, true) with _ -> ()
             try Directory.Delete(emptyDir, true) with _ -> ()
@@ -224,21 +224,21 @@ let ``a failed reload after an empty selection still lets an opened file adopt i
         try
             let! initial = FSharpWorkspaceLoading.loadWorkspaceWithCancellation state emptyDir false CancellationToken.None
             Assert.True(initial.IsOk, "empty workspace opens cleanly")
-            Assert.True(state.LastLoadWasEmpty, "empty workspace marks LastLoadWasEmpty")
+            Assert.True(state.LastLoadWasEmpty.Value, "empty workspace marks LastLoadWasEmpty")
 
             let! failedWorkspace = FSharpWorkspaceLoading.loadWorkspaceWithCancellation state vanished false CancellationToken.None
             Assert.True(failedWorkspace.IsError, "reloading a deleted solution fails")
             let! failedProject = FSharpWorkspaceLoading.loadProject state vanished
             Assert.True(failedProject.IsError, "loading a deleted project fails")
-            Assert.True(state.LastLoadWasEmpty, "failed reloads never clear LastLoadWasEmpty")
+            Assert.True(state.LastLoadWasEmpty.Value, "failed reloads never clear LastLoadWasEmpty")
 
             let! adoption = FSharpOwningProject.adoptOwner state shapes
             Assert.True(adoption.IsSome, "an out-of-solution file still adopts its owner after a failed reload")
             do! adoption.Value
 
-            Assert.True(state.IsLoaded, "adoption activates the workspace")
-            Assert.False(state.LastLoadWasEmpty, "adoption clears LastLoadWasEmpty once loaded")
-            Assert.Contains(state.Projects.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
+            Assert.True(state.IsLoaded.Value, "adoption activates the workspace")
+            Assert.False(state.LastLoadWasEmpty.Value, "adoption clears LastLoadWasEmpty once loaded")
+            Assert.Contains(state.Projects.Value.Keys, fun key -> NativePaths.NameOf key = "Lone.fsproj")
         finally
             try Directory.Delete(loneDir, true) with _ -> ()
             try Directory.Delete(emptyDir, true) with _ -> ()

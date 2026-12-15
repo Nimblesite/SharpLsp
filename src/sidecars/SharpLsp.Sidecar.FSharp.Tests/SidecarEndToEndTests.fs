@@ -1321,8 +1321,8 @@ let ``loadProject on a directory with no fsproj opens an empty workspace`` () = 
     try
         let! r = FSharpWorkspaceLoading.loadProject st empty
         Assert.True(Result.isOk r, $"a directory with no .fsproj is a valid workspace, got {r}")
-        Assert.False(st.IsLoaded, "no project is loaded")
-        Assert.True(st.ProjectOptions.IsNone, "and no project's options stand in for one")
+        Assert.False(st.IsLoaded.Value, "no project is loaded")
+        Assert.True(st.ProjectOptions.Value.IsNone, "and no project's options stand in for one")
     finally
         try Directory.Delete(empty, true) with _ -> ()
 }

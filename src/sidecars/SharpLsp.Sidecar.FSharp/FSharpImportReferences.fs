@@ -25,7 +25,7 @@ let private projectName path = NativePaths.NameOf path |> string
 let private projectStem path = NativePaths.StemOf path |> string
 
 let private directReferences (state: FSharpWorkspace.FSharpWorkspaceState) (project: string) =
-    match state.References.TryGetValue(NativePaths.NormalizeFullPath project) with
+    match state.References.Value.TryGetValue(NativePaths.NormalizeFullPath project) with
     | true, references -> references
     | _ -> []
 
@@ -38,7 +38,7 @@ let private reaches state (from: string) (target: string) =
     walk [] from
 
 let private otherProjects (state: FSharpWorkspace.FSharpWorkspaceState) ownProject =
-    state.Projects.Values
+    state.Projects.Value.Values
     |> Seq.filter (fun entry -> not (NativePaths.AreEqual(entry.Path, ownProject)))
     |> List.ofSeq
 

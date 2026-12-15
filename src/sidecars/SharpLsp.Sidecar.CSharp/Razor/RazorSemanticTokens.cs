@@ -86,7 +86,7 @@ internal static class RazorSemanticTokens
 
     private static int TokenType(string name)
     {
-        return Array.IndexOf(SemanticTokensResolver.GetTokenTypes(), name);
+        return SemanticTokensResolver.TokenTypes.IndexOf(name);
     }
 
     /// <summary>A classified generated span moved into the Razor file, when it lies inside its fragment.</summary>

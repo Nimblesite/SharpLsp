@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Mvc.Razor.Extensions;
 using Microsoft.AspNetCore.Razor.Language;
 using Microsoft.CodeAnalysis;
@@ -15,13 +14,10 @@ namespace SharpLsp.Sidecar.CSharp.Razor;
 /// </summary>
 internal static class RazorTagHelpers
 {
-    private static readonly ConditionalWeakTable<Compilation, TagHelperCollection> ByCompilation =
-    [];
-
     /// <summary>The tag helpers of <paramref name="compilation"/>.</summary>
-    public static TagHelperCollection Of(Compilation compilation)
+    public static TagHelperCollection Of(CSharpState state, Compilation compilation)
     {
-        return ByCompilation.GetValue(compilation, Discover);
+        return state.TagHelpers.GetValue(compilation, Discover);
     }
 
     private static TagHelperCollection Discover(Compilation compilation)

@@ -245,7 +245,7 @@ let ``interface stubs insert correctly for a bare with keyword and an object exp
 
 let private conversionTitlesAt state path line =
     task {
-        let fixes = FSharpCodeFixes.createState ()
+        let fixes = FSharpPendingEdits.PendingEdits()
         let! actions = FSharpCodeFixes.getCodeActions fixes state None path line 0 line 80 CancellationToken.None
         return actions |> List.map _.Title
     }

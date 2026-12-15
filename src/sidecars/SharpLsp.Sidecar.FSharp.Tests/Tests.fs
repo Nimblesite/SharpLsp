@@ -66,5 +66,5 @@ let ``LocationResult can serialize standalone`` () =
 [<Fact>]
 let ``FSharpWorkspace create initializes state`` () =
     let state = FSharpWorkspace.create ()
-    Assert.False(state.IsLoaded)
-    Assert.True(state.ProjectOptions.IsNone)
+    Assert.False(state.IsLoaded.Value)
+    Assert.True(state.ProjectOptions.Value.IsNone)

@@ -13,7 +13,7 @@ open SharpLsp.Sidecar.Common
 /// The loaded projects, wired as every query sees them, in project-path order:
 /// one order across a workspace's requests, so an index names one project.
 let private projects (state: FSharpWorkspace.FSharpWorkspaceState) : FSharpProjectOptions list =
-    state.Projects.Values
+    state.Projects.Value.Values
     |> Seq.map (fun entry -> FSharpWorkspace.wired state entry.Options)
     |> Seq.sortWith (fun a b -> NativePaths.SpellingComparer.Compare(a.ProjectFileName, b.ProjectFileName))
     |> List.ofSeq

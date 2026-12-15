@@ -17,7 +17,7 @@ let ``rename from a later F# file preserves project compile order and every use`
               "YLast.fs", source [ "module YLast"; "let three = ZFirst.number + AMiddle.two" ] ]
     try
         let sourceOrder =
-            state.ProjectOptions.Value.SourceFiles
+            state.ProjectOptions.Value.Value.SourceFiles
             |> Array.map NativePaths.NameOf
         Assert.Equal<string array>([| "ZFirst.fs"; "AMiddle.fs"; "YLast.fs" |], sourceOrder)
         let! renamed = FSharpRename.renameResult state paths[2] 1 20 "renamed" CancellationToken.None

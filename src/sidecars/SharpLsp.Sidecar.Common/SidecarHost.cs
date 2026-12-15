@@ -35,13 +35,6 @@ public abstract partial class SidecarHost : IAsyncDisposable
         true
     );
 
-    /// The process-lifetime Job Object. Never disposed: closing it kills this
-    /// process and every descendant, which is exactly what process exit does
-    /// ([SIDECAR-PROCESS-TREE]).
-    private static ProcessContainment? s_containment;
-
-    private static readonly Lock s_containmentGate = new();
-
     private readonly MessageRouter _router = new();
     private readonly CancellationTokenSource _shutdownCts = new();
 
@@ -67,11 +60,13 @@ public abstract partial class SidecarHost : IAsyncDisposable
     /// </summary>
     public bool StartupFailed { get; private set; }
 
-    /// <summary>Initializes the host, structured logging, and built-in handlers.</summary>
-    /// <param name="name">Identifies the sidecar (e.g. "csharp") for its log file.</param>
-    protected SidecarHost(string name)
+    private readonly SidecarState _state;
+
+    /// <summary>Initializes the host over its root of state, and its built-in handlers.</summary>
+    /// <param name="state">What this sidecar remembers. [SHARPLSP-ARCHITECTURE-STATE]</param>
+    protected SidecarHost(SidecarState state)
     {
-        SidecarLog.Initialize(name);
+        _state = state;
         _router.Register("ping", HandlePingAsync);
         _router.Register("shutdown", HandleShutdownAsync);
     }
@@ -99,7 +94,11 @@ public abstract partial class SidecarHost : IAsyncDisposable
             // answers, so none arrives after the load is done. [PERF-PROGRESSIVE-LOAD]
             var sent = new System.Collections.Concurrent.ConcurrentQueue<Task>();
             var target = OpenTarget(payload);
-            LoadProgress.Attach(announces ? ProgressSink(target, sent, ct) : null);
+            var announcing = announces
+                ? _state.Progress.Subscribe(step =>
+                    sent.Enqueue(NotifyProgressAsync(step, target, ct))
+                )
+                : null;
             ByteResult opened;
             try
             {
@@ -107,27 +106,24 @@ public abstract partial class SidecarHost : IAsyncDisposable
             }
             finally
             {
-                LoadProgress.Attach(null);
+                announcing?.Dispose();
                 await Task.WhenAll(sent).ConfigureAwait(false);
             }
             return await CompleteWorkspaceAsync(opened, announces, ct).ConfigureAwait(false);
         });
     }
 
-    /// Send each step of the open of <paramref name="target" />, remembering the send.
-    private Action<string, string, int, int> ProgressSink(
-        string target,
-        System.Collections.Concurrent.ConcurrentQueue<Task> sent,
-        CancellationToken ct
-    )
+    /// Send one step of the open of <paramref name="target" />.
+    private Task NotifyProgressAsync(LoadProgressEvent? step, string target, CancellationToken ct)
     {
-        return (phase, project, done, total) =>
-        {
-            var step = new LoadProgressEvent(phase, project, done, total, target);
-            // Tuples encode as positional arrays in the typeDiagram model's field order.
-            var payload = (step.phase, step.project, step.done, step.total, step.target);
-            sent.Enqueue(NotifyAsync("workspace/progress", payload, ct));
-        };
+        // Tuples encode as positional arrays in the typeDiagram model's field order.
+        return step is null
+            ? Task.CompletedTask
+            : NotifyAsync(
+                "workspace/progress",
+                (step.phase, step.project, step.done, step.total, target),
+                ct
+            );
     }
 
     /// The path a <c>workspace/open</c> payload names; empty when it names none.
@@ -306,24 +302,19 @@ public abstract partial class SidecarHost : IAsyncDisposable
         return EnsureContained();
     }
 
-    /// Join the process-lifetime job exactly once, under a lock: a second job
-    /// would be dropped and, when finalized, kill this process.
+    /// Join a job that only process exit closes ([SIDECAR-PROCESS-TREE]).
     private static SupervisionResult EnsureContained()
     {
-        lock (s_containmentGate)
-        {
-            if (s_containment is not null)
-            {
-                return Supervised;
-            }
-
-            var containment = ProcessContainment.ContainCurrentProcess();
-            s_containment = containment.Match<ProcessContainment?>(c => c, _ => null);
-            return containment.Match(
-                _ => Supervised,
-                e => SupervisionResult.Failure($"process containment failed: {e}")
+        return ProcessContainment
+            .ContainCurrentProcess()
+            .Match(
+                containment =>
+                {
+                    containment.KeepUntilExit();
+                    return Supervised;
+                },
+                error => SupervisionResult.Failure($"process containment failed: {error}")
             );
-        }
     }
 
     private void OnParentExit()

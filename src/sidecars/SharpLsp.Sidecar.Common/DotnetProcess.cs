@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 
 namespace SharpLsp.Sidecar.Common;
@@ -8,7 +9,7 @@ namespace SharpLsp.Sidecar.Common;
 /// </summary>
 public static class DotnetProcess
 {
-    private static readonly string[] MsBuildRegistrationVariables =
+    private static readonly ImmutableArray<string> MsBuildRegistrationVariables =
     [
         "MSBUILD_EXE_PATH",
         "MSBuildExtensionsPath",

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
 namespace SharpLsp.Sidecar.CSharp.Workspace;
@@ -15,7 +16,7 @@ internal static class DiagnosticTags
     internal const int Deprecated = 2;
 
     /// <summary>The compiler's findings on a use of an <c>[Obsolete]</c> symbol.</summary>
-    private static readonly HashSet<string> ObsoleteUses = ["CS0612", "CS0618", "CS0619"];
+    private static readonly ImmutableHashSet<string> ObsoleteUses = ["CS0612", "CS0618", "CS0619"];
 
     /// <summary>
     /// The tags of <paramref name="diagnostic"/>: unnecessary when its rule says so through the

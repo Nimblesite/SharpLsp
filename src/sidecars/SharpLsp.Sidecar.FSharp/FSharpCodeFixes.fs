@@ -2,7 +2,6 @@
 /// Maps FCS diagnostic codes to concrete text edits.
 module SharpLsp.Sidecar.FSharp.FSharpCodeFixes
 
-open System.Collections.Concurrent
 open System.Threading
 open System.Threading.Tasks
 open FSharp.Compiler.CodeAnalysis
@@ -10,6 +9,7 @@ open FSharp.Compiler.Diagnostics
 open FSharp.Compiler.Text
 open Serilog
 open SharpLsp.Sidecar.Common.Messages
+open SharpLsp.Sidecar.FSharp.FSharpPendingEdits
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -54,38 +54,7 @@ module FixAllKeys =
     /// Every batch-capable fix runs at these three scopes. [FIXALL-SCOPES]
     let scopes: string list = [ "document"; "project"; "solution" ]
 
-[<NoComparison; NoEquality>]
-type TextEdit =
-    { StartLine: int
-      StartCharacter: int
-      EndLine: int
-      EndCharacter: int
-      NewText: string }
-
-[<NoComparison; NoEquality>]
-type DocumentEdit =
-    { FilePath: string
-      Edits: TextEdit list }
-
-[<NoComparison; NoEquality>]
-type WorkspaceEdit =
-    { DocumentChanges: DocumentEdit list }
-
-[<NoComparison; NoEquality>]
-type CodeFixState =
-    { PendingEdits: ConcurrentDictionary<int, WorkspaceEdit>
-      mutable NextId: int }
-
-/// Create a new code fix state for caching pending edits.
-let createState () : CodeFixState =
-    { PendingEdits = ConcurrentDictionary<int, WorkspaceEdit>()
-      NextId = 0 }
-
 // ── Helpers ──────────────────────────────────────────────────────
-
-/// Allocate a unique action ID (thread-safe).
-let private nextId (state: CodeFixState) =
-    Interlocked.Increment(&state.NextId)
 
 /// The wire-shaped edit of one raw edit (0-based LSP coordinates).
 let ofRawEdit (e: FSharpCodeActions.RawEdit) : TextEdit =
@@ -95,30 +64,15 @@ let ofRawEdit (e: FSharpCodeActions.RawEdit) : TextEdit =
       EndCharacter = e.EndCharacter
       NewText = e.NewText }
 
-/// Maximum unresolved code-action edits retained in memory (#713).
-[<Literal>]
-let internal MaxPendingEdits = 256
-
-/// Evict the oldest cached edits so `PendingEdits` stays bounded over long sessions (#713).
-let private prunePendingEdits (state: CodeFixState) (newestId: int) =
-    let cutoff = newestId - MaxPendingEdits
-    if cutoff > 0 && state.PendingEdits.Count > MaxPendingEdits then
-        for key in state.PendingEdits.Keys do
-            if key <= cutoff then
-                state.PendingEdits.TryRemove(key) |> ignore
-
 /// Cache a workspace edit and return a CodeActionItem.
 let internal cacheAction
-    (state: CodeFixState)
+    (state: PendingEdits)
     (title: string)
     (kind: string)
     (isPreferred: bool)
     (edit: WorkspaceEdit)
     : CodeActionItem =
-    let id = nextId state
-    state.PendingEdits[id] <- edit
-    prunePendingEdits state id
-    { Id = id
+    { Id = hold state edit
       Title = title
       Kind = kind
       IsPreferred = isPreferred
@@ -142,7 +96,7 @@ let private overlapsRange
 
 /// Wrap a GeneratedAction from FSharpCodeActions into a cached CodeActionItem.
 let private wrapGeneratedAction
-    (state: CodeFixState)
+    (state: PendingEdits)
     (action: FSharpCodeActions.GeneratedAction)
     : CodeActionItem =
     let edit =
@@ -160,7 +114,7 @@ let private wrapImportAction fixKey state (action, reference) =
 
 /// Collect type-informed code actions (union stubs, record stubs).
 let private collectTypeInformedActions
-    (state: CodeFixState)
+    (state: PendingEdits)
     (filePath: string)
     (source: string)
     (checkResults: FSharpCheckFileResults)
@@ -197,7 +151,7 @@ let private simplifyNameActions filePath (names: (range * string) list) startLin
 /// and these fixes are always computed from the same FCS results. Each carries
 /// its batch identity for the host's fix-all menu. [FIXALL-SCOPES]
 let private collectAnalyzerActions
-    (state: CodeFixState)
+    (state: PendingEdits)
     (filePath: string)
     (checkResults: FSharpCheckFileResults)
     (source: string)
@@ -373,7 +327,7 @@ let private getCodeActionsCore state workspace analyzers filePath startLine star
 /// Get all code actions for a file range. `analyzers` is the analyzer configuration
 /// while the analyzers are on, whose findings offer their own fixes; None while off.
 let getCodeActions
-    (state: CodeFixState)
+    (state: PendingEdits)
     (workspace: FSharpWorkspace.FSharpWorkspaceState)
     (analyzers: FSharpAnalyzers.AnalyzerConfig option)
     (filePath: string)
@@ -384,9 +338,3 @@ let getCodeActions
     (ct: CancellationToken)
     =
     getCodeActionsCore state workspace analyzers filePath startLine startCharacter endLine ct
-
-/// Resolve a cached code action by ID.
-let resolveCodeAction (state: CodeFixState) (actionId: int) : WorkspaceEdit option =
-    match state.PendingEdits.TryRemove(actionId) with
-    | true, edit -> Some edit
-    | false, _ -> None

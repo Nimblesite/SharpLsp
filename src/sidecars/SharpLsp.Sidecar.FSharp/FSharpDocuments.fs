@@ -31,7 +31,7 @@ let private distinctDocuments (documents: DiagnosticDocument seq) =
 /// Real loaded projects, without compiling them or changing the source-only RPC.
 /// Implements [DIAG-CATEGORIES-COMPILER].
 let projectDocuments (state: FSharpWorkspace.FSharpWorkspaceState) : DiagnosticDocument array =
-    state.Projects.Values
+    state.Projects.Value.Values
     |> Seq.map (fun entry -> documentOf entry.Options entry.Options.ProjectFileName)
     |> distinctDocuments
 

@@ -118,7 +118,7 @@ let private openSolution () =
 
 /// The loaded project that compiles `file`.
 let private entryOf (state: FSharpWorkspace.FSharpWorkspaceState) (file: string) =
-    state.Projects.Values
+    state.Projects.Value.Values
     |> Seq.find (fun entry -> entry.Options.SourceFiles |> Array.exists (fun source -> NativePaths.AreEqual(source, file)))
 
 /// The errors FCS reports for `file`, as (0-based line, message).
@@ -153,7 +153,7 @@ let private landsOn (file: string) (line: int) (identifier: string) (foundFile: 
 
 /// The reference to Core MSBuild resolved for `entry` under `framework`.
 let private resolvedCore (entry: FSharpDesignTime.FSharpProjectEntry) (framework: string) =
-    entry.Resolved[framework] |> List.find (fun reference -> NativePaths.NameOf reference.Project = "Core.csproj")
+    entry.Resolved.Value[framework] |> List.find (fun reference -> NativePaths.NameOf reference.Project = "Core.csproj")
 
 /// The C# assemblies `options` read in memory, by the name each is read under, sorted.
 let private assembliesReadBy (options: FSharpProjectOptions) =
@@ -181,12 +181,12 @@ let ``a project reads the C# project it references in memory, never built, and n
             // under MSBuild's own -r:, and no second -r: is added.
             let wired = (FSharpWorkspace.optionsFor state app).Value
             Assert.Equal<string array>(entry.Options.OtherOptions, wired.OtherOptions)
-            let resolved = entry.Resolved["net48"] |> List.map _.Assembly |> List.sort |> Array.ofList
+            let resolved = entry.Resolved.Value["net48"] |> List.map _.Assembly |> List.sort |> Array.ofList
             Assert.Equal(2, resolved.Length)
             Assert.Contains(reference.Assembly, resolved)
             Assert.Equal<string array>(resolved, assembliesReadBy wired)
             // Core and the Base it reads, both for net48; Roslyn tolerated Broken's body.
-            Assert.Equal(2, state.CSharpBuilds.Count)
+            Assert.Equal(2, state.CSharpBuilds.Value.Count)
 
             let! appErrors = errorsIn state app
             Assert.Empty(appErrors)
@@ -211,7 +211,7 @@ let ``a project reads the C# project it references in memory, never built, and n
             Assert.Empty(modernErrors)
             let! onModern = definitionOf state app 8 29
             landsOn greeter 9 "OnModern" onModern
-            Assert.Equal(4, state.CSharpBuilds.Count)
+            Assert.Equal(4, state.CSharpBuilds.Value.Count)
         finally
             cleanup root
     }
@@ -269,11 +269,11 @@ let ``a C# project MSBuild cannot compile leaves the reference on its DLL, and t
             Assert.Empty(entry.Frameworks)
             Assert.Equal(None, entry.Active)
             Assert.Equal(Some "net10.0", FSharpDesignTime.builtFramework entry)
-            let reference = entry.Resolved["net10.0"] |> List.exactlyOne
+            let reference = entry.Resolved.Value["net10.0"] |> List.exactlyOne
             Assert.EndsWith("Bad.dll", reference.Assembly)
             Assert.Contains($"-r:{reference.Assembly}", entry.Options.OtherOptions)
             Assert.Empty((FSharpWorkspace.optionsFor state app).Value.ReferencedProjects)
-            Assert.Empty(state.CSharpBuilds)
+            Assert.Empty(state.CSharpBuilds.Value)
 
             match! FSharpCSharpReferences.prepare state.CSharpBuilds [] reference CancellationToken.None with
             | Ok _ -> failwith "the C# compile fails on purpose"
@@ -313,8 +313,7 @@ let ``a build is stamped by the newest of its project, its sources and the build
               FSharpCSharpReferences.Reference = NativePaths.WithExtension(project, ".dll") |> string
               FSharpCSharpReferences.Arguments = CSharpCommandLineParser.Default.Parse(sources, NativePaths.DirectoryOf project |> string, null)
               FSharpCSharpReferences.References = references
-              FSharpCSharpReferences.Gate = obj ()
-              FSharpCSharpReferences.Emitted = None }
+              FSharpCSharpReferences.Emitted = Signal None }
 
         let baseBuild = buildOf inner [ innerSource ] []
         Assert.Equal(day 5.0, FSharpCSharpReferences.stampOf baseBuild)
@@ -344,7 +343,7 @@ let ``a project reading C# in memory still offers the FS0001 conversion`` () =
             let state = FSharpWorkspace.create ()
             let! loaded = FSharpWorkspaceLoading.loadProject state root
             Assert.True(Result.isOk loaded, $"the project loads: {loaded}")
-            Assert.Equal(1, state.CSharpBuilds.Count)
+            Assert.Equal(1, state.CSharpBuilds.Value.Count)
 
             // The message keeps its line breaks: MSBuild's `--flaterrors` is for its console.
             let! errors = errorsIn state app
@@ -355,12 +354,12 @@ let ``a project reading C# in memory still offers the FS0001 conversion`` () =
             Assert.Contains("'decimal'", message)
             Assert.DoesNotContain("--flaterrors", (FSharpWorkspace.optionsFor state app).Value.OtherOptions)
 
-            let fixes = FSharpCodeFixes.createState ()
+            let fixes = FSharpPendingEdits.PendingEdits()
             let! actions = FSharpCodeFixes.getCodeActions fixes state None app 4 19 4 30 CancellationToken.None
             let conversion = actions |> List.filter (fun action -> action.Title = "Convert to float using 'float'")
             let action = Assert.Single conversion
             Assert.Equal("quickfix", action.Kind)
-            let edit = (FSharpCodeFixes.resolveCodeAction fixes action.Id).Value
+            let edit = (FSharpPendingEdits.take fixes action.Id).Value
             let change = (Assert.Single edit.DocumentChanges).Edits |> Assert.Single
             Assert.Equal((4, 19, 4, 30), (change.StartLine, change.StartCharacter, change.EndLine, change.EndCharacter))
             Assert.Equal("(float actualValue)", change.NewText)
@@ -410,7 +409,7 @@ let ``a C# project its source generator completes for .NET Framework is read in 
 
             let! errors = errorsIn state shop
             Assert.Empty(errors)
-            Assert.Equal(1, state.CSharpBuilds.Count)
+            Assert.Equal(1, state.CSharpBuilds.Value.Count)
             let wired = (FSharpWorkspace.optionsFor state shop).Value
             Assert.Equal(1, (assembliesReadBy wired).Length)
             Assert.Empty(Directory.GetFiles(root, "*.dll", SearchOption.AllDirectories))

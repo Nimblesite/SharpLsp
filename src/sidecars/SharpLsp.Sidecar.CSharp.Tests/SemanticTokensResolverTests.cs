@@ -13,7 +13,7 @@ public sealed class SemanticTokensResolverTests
     [Fact]
     public void GetTokenTypes_lists_the_full_lsp_legend_in_index_order()
     {
-        var types = SemanticTokensResolver.GetTokenTypes();
+        var types = SemanticTokensResolver.TokenTypes;
 
         Assert.Equal("namespace", types[0]);
         Assert.Equal("type", types[1]);

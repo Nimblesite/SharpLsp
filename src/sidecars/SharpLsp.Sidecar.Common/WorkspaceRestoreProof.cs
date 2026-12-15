@@ -1,44 +1,41 @@
-using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using SharpLsp.Sidecar.Common.Solutions;
 
 namespace SharpLsp.Sidecar.Common;
 
-/// <summary>Process-local inherited inputs last proven for each project graph. [DIAG-RESTORE]</summary>
+/// <summary>Inherited inputs last proven for each project graph. [DIAG-RESTORE]</summary>
 internal static class WorkspaceRestoreProof
 {
-    private static readonly ConcurrentDictionary<string, string[]> Ancestors = new(
-        NativePaths.Comparer
-    );
-
-    internal static bool AreCurrent(string project)
+    internal static bool AreCurrent(SidecarState state, string project)
     {
-        return Visit(project, new HashSet<string>(NativePaths.Comparer), RememberedCurrent);
-    }
-
-    internal static void Record(string project)
-    {
-        _ = Visit(project, new HashSet<string>(NativePaths.Comparer), Remember);
-    }
-
-    private static bool Visit(string project, HashSet<string> visited, Func<string, bool> inspect)
-    {
-        return !visited.Add(project)
-            || (
-                inspect(project)
-                && ProjectReferences
-                    .ReadReferencedProjects(project)
-                    .All(reference => Visit(reference, visited, inspect))
+        return Graph(project)
+            .All(member =>
+                !state.ProvenInputs.Value.TryGetValue(member, out var inputs)
+                || inputs.All(File.Exists)
             );
     }
 
-    private static bool RememberedCurrent(string project)
+    internal static void Record(SidecarState state, string project)
     {
-        return !Ancestors.TryGetValue(project, out var inputs) || inputs.All(File.Exists);
+        foreach (var member in Graph(project))
+        {
+            var inputs = NativePaths.RestoreAncestorFiles(member).ToImmutableArray();
+            _ = state.ProvenInputs.Update(proven => proven.SetItem(member, inputs));
+        }
     }
 
-    private static bool Remember(string project)
+    /// <summary><paramref name="project"/> and every project it reaches, each once.</summary>
+    private static IEnumerable<string> Graph(string project)
     {
-        Ancestors[project] = [.. NativePaths.RestoreAncestorFiles(project)];
-        return true;
+        var visited = new HashSet<string>(NativePaths.Comparer);
+        var pending = new Queue<string>([project]);
+        while (pending.TryDequeue(out var next))
+        {
+            if (visited.Add(next))
+            {
+                yield return next;
+                ProjectReferences.ReadReferencedProjects(next).ToList().ForEach(pending.Enqueue);
+            }
+        }
     }
 }

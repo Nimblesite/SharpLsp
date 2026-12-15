@@ -208,7 +208,7 @@ let private computeRenameIdentity state parseResults checkResults source line ch
 let getRenameIdentity (state: FSharpWorkspace.FSharpWorkspaceState) filePath line character =
     task {
         try
-            if not state.IsLoaded then
+            if not state.IsLoaded.Value then
                 return raise (InvalidOperationException("F# workspace is not loaded"))
             else
                 let! fileCheck = FSharpWorkspace.checkFileWithParse state filePath
@@ -437,7 +437,7 @@ let private transientForeignEdits
 let renameForeign (state: FSharpWorkspace.FSharpWorkspaceState) assemblyName xmlDocSig newName ct =
     task {
         try
-            if not state.IsLoaded then
+            if not state.IsLoaded.Value then
                 return raise (InvalidOperationException("F# workspace is not loaded"))
             elif [ assemblyName; xmlDocSig; newName ] |> List.exists String.IsNullOrWhiteSpace then
                 return []

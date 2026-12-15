@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CSharp;
@@ -7,6 +6,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 
 namespace SharpLsp.Sidecar.CSharp.Workspace.ImportFixes;
+
+/// <summary>The static classes one assembly declares.</summary>
+internal sealed record StaticClasses(ImmutableArray<INamedTypeSymbol> Types);
 
 /// <summary>
 /// The static row: <c>using static N.C</c> for each static class whose static member, or type
@@ -18,14 +20,9 @@ internal static class StaticImportFixes
 {
     private const int Most = 3;
 
-    /// <summary>The static classes each referenced assembly declares, kept as long as Roslyn keeps the assembly.</summary>
-    private static readonly ConditionalWeakTable<
-        IAssemblySymbol,
-        IReadOnlyList<INamedTypeSymbol>
-    > StaticClassesOf = [];
-
     /// <summary>Up to three static rows for <paramref name="subject"/>, by the type's full name.</summary>
     public static async Task<ImmutableArray<ImportFix>> OfferAsync(
+        CSharpState state,
         Document document,
         ImportSubject subject,
         CancellationToken ct
@@ -39,7 +36,7 @@ internal static class StaticImportFixes
         var nested = await NestedContainersAsync(document, subject, ct).ConfigureAwait(false);
         return
         [
-            .. MemberContainers(model.Compilation, subject.Text)
+            .. MemberContainers(state, model.Compilation, subject.Text)
                 .Concat(nested)
                 .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
                 .Where(type => Importable(model.Compilation, type) && Binds(model, subject, type))
@@ -55,23 +52,24 @@ internal static class StaticImportFixes
     /// <c>Vector128.Sqrt</c> but not <c>Math.Sqrt</c> — so the static classes are walked instead.
     /// </summary>
     private static IEnumerable<INamedTypeSymbol> MemberContainers(
+        CSharpState state,
         Compilation compilation,
         string name
     )
     {
         return compilation
             .SourceModule.ReferencedAssemblySymbols.SelectMany(assembly =>
-                StaticClassesOf.GetValue(assembly, StaticClassesIn)
+                state.StaticClasses.GetValue(assembly, StaticClassesIn).Types
             )
-            .Concat(StaticClassesIn(compilation.Assembly))
+            .Concat(StaticClassesIn(compilation.Assembly).Types)
             .Where(type =>
                 type.MemberNames.Contains(name) && type.GetMembers(name).Any(IsStaticallyImportable)
             );
     }
 
-    private static IReadOnlyList<INamedTypeSymbol> StaticClassesIn(IAssemblySymbol assembly)
+    private static StaticClasses StaticClassesIn(IAssemblySymbol assembly)
     {
-        return [.. TypesIn(assembly.GlobalNamespace).Where(type => type.IsStatic)];
+        return new([.. TypesIn(assembly.GlobalNamespace).Where(type => type.IsStatic)]);
     }
 
     private static IEnumerable<INamedTypeSymbol> TypesIn(INamespaceSymbol ns)

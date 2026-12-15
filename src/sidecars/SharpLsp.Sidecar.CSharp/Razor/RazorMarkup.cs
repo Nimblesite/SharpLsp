@@ -120,7 +120,7 @@ internal sealed record RazorMarkup(
     public ImmutableArray<TextSpan> CodeBlocks { get; init; } = [];
 
     /// <summary>The MVC tag helpers the file's directives bring into scope. [RAZOR-MVC-SCOPE]</summary>
-    public RazorTagHelperScope Scope { get; init; } = RazorTagHelperScope.Empty;
+    public RazorTagHelperScope Scope { get; init; } = RazorTagHelperScope.None();
 
     /// <summary>The caret's HTML context, [RAZOR-ARCHITECTURE-HTML].</summary>
     public MarkupContext ContextAt(int offset)

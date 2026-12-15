@@ -397,7 +397,7 @@ public sealed class RazorCSharpFeatureTests : IClassFixture<RazorFixture>
         // A markup line carries its markup token alone: no C# scaffolding leaks onto it.
         // [RAZOR-FEATURES-SEMANTIC-TOKENS]
         var closing = RazorFixture.Locate(Board, "</Panel>", "Panel");
-        var classType = Array.IndexOf(SemanticTokensResolver.GetTokenTypes(), "class");
+        var classType = SemanticTokensResolver.TokenTypes.IndexOf("class");
         Assert.Equal(
             [(closing, "Panel".Length, classType)],
             tokens.Where(t => t.At.Line == closing.Line)

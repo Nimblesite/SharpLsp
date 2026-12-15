@@ -19,7 +19,7 @@ public sealed class SidecarHostSupervisionTests
     private sealed class BareHost : SidecarHost
     {
         public BareHost()
-            : base("test") { }
+            : base(new SidecarState()) { }
     }
 
     [Fact]

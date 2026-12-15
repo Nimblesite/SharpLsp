@@ -16,14 +16,14 @@ let private layoutToString (layout: TaggedText seq) : string =
 /// A symbol's XML documentation, rooted for the shared renderer. FCS hands a source
 /// symbol's `///` text without a wrapper element, so it is wrapped in `<doc>`; a .NET
 /// symbol's comes from its assembly's documentation file as a `<member>` element.
-let private documentation (xmlDoc: FSharpXmlDoc) : string option =
+let private documentation docs (xmlDoc: FSharpXmlDoc) : string option =
     match xmlDoc with
     | FSharpXmlDoc.FromXmlText text -> Some $"<doc>{text.GetXmlText()}</doc>"
-    | FSharpXmlDoc.FromXmlFile(assembly, memberId) -> FSharpXmlDocFiles.tryMember assembly memberId
+    | FSharpXmlDoc.FromXmlFile(assembly, memberId) -> FSharpXmlDocFiles.tryMember docs assembly memberId
     | FSharpXmlDoc.None -> None
 
 /// Render a single ToolTipElementData item to Markdown.
-let private renderGroupItem (item: ToolTipElementData) : string option =
+let private renderGroupItem docs (item: ToolTipElementData) : string option =
     let mainText = layoutToString item.MainDescription
     if System.String.IsNullOrWhiteSpace mainText then
         None
@@ -33,7 +33,7 @@ let private renderGroupItem (item: ToolTipElementData) : string option =
         sb.AppendLine(mainText) |> ignore
         sb.AppendLine("```") |> ignore
 
-        match documentation item.XmlDoc |> Option.map XmlDocRenderer.Render with
+        match documentation docs item.XmlDoc |> Option.map XmlDocRenderer.Render with
         | Some rendered when rendered.Length > 0 -> sb.AppendLine().Append(rendered) |> ignore
         | _ -> ()
 
@@ -51,11 +51,11 @@ let private renderGroupItem (item: ToolTipElementData) : string option =
         Some(sb.ToString().TrimEnd())
 
 /// Render a single ToolTipElement to Markdown.
-let private renderElement (element: ToolTipElement) : string option =
+let private renderElement docs (element: ToolTipElement) : string option =
     match element with
     | ToolTipElement.Group items when items.Length > 0 ->
         items
-        |> List.choose renderGroupItem
+        |> List.choose (renderGroupItem docs)
         |> function
             | [] -> None
             | parts -> Some(System.String.Join("\n\n", parts))
@@ -63,12 +63,12 @@ let private renderElement (element: ToolTipElement) : string option =
         Some $"*Error: {msg}*"
     | _ -> None
 
-/// Render a ToolTipText result into Markdown hover content.
-let renderToolTip (tip: ToolTipText) : string option =
+/// Render a ToolTipText result into Markdown hover content, with the documentation files `docs` holds.
+let renderToolTip docs (tip: ToolTipText) : string option =
     match tip with
     | ToolTipText elements when elements.Length > 0 ->
         elements
-        |> List.choose renderElement
+        |> List.choose (renderElement docs)
         |> function
             | [] -> None
             | parts -> Some(System.String.Join("\n\n---\n\n", parts))

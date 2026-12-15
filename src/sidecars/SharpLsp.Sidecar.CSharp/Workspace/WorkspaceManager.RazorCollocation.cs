@@ -59,7 +59,7 @@ internal sealed partial class WorkspaceManager
             return new LocationListResult(Locations: []);
         }
 
-        var markup = await RazorMarkupEngine.ProcessAsync(razor, ct).ConfigureAwait(false);
+        var markup = await RazorMarkupEngine.ProcessAsync(_state, razor, ct).ConfigureAwait(false);
         return
             markup is not null
             && DocumentText.TryOffset(markup.Text, new LinePosition(line, character)) is { } offset

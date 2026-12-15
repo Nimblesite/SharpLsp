@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace SharpLsp.Sidecar.Common;
 
 public static partial class NativePaths
@@ -8,7 +10,7 @@ public static partial class NativePaths
         return Resolve(DirectoryOf(project), "obj", "project.assets.json");
     }
 
-    private static readonly string[] RestoreAncestorNames =
+    private static readonly ImmutableArray<string> RestoreAncestorNames =
     [
         "Directory.Build.props",
         "Directory.Build.targets",

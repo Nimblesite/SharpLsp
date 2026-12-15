@@ -20,11 +20,13 @@ public sealed class LoadProgressEndToEndTests
 
     private sealed class LoadingHost : SidecarHost
     {
+        private readonly SidecarState _state;
         private bool _announces;
 
-        public LoadingHost()
-            : base("load-progress")
+        public LoadingHost(SidecarState state)
+            : base(state)
         {
+            _state = state;
             Register("announce", (_, ct) =>
             {
                 _announces = true;
@@ -34,14 +36,14 @@ public sealed class LoadProgressEndToEndTests
         }
 
         /// One restore step, then every project loading concurrently.
-        private static async Task<ByteResult> LoadAsync(byte[] payload, CancellationToken ct)
+        private async Task<ByteResult> LoadAsync(byte[] payload, CancellationToken ct)
         {
-            LoadProgress.Report("restoring", "/w/Restored.csproj", 1, 1);
+            _state.Report("restoring", "/w/Restored.csproj", 1, 1);
             await Parallel
                 .ForAsync(1, Projects + 1, ct, async (index, _) =>
                 {
                     await Task.Yield();
-                    LoadProgress.Report("loaded", $"/w/P{index}.csproj", index, Projects);
+                    _state.Report("loaded", $"/w/P{index}.csproj", index, Projects);
                 })
                 .ConfigureAwait(false);
             return new ByteResult.Ok<byte[], string>(payload);
@@ -52,7 +54,8 @@ public sealed class LoadProgressEndToEndTests
     public async Task Every_load_step_names_its_open_and_arrives_before_the_answer()
     {
         var socketPath = IpcConnection.GenerateSocketPath($"progress-{Guid.NewGuid():N}");
-        var host = new LoadingHost();
+        var state = new SidecarState();
+        var host = new LoadingHost(state);
         await using (host.ConfigureAwait(false))
         {
             var runTask = host.RunAsync(socketPath);
@@ -82,7 +85,7 @@ public sealed class LoadProgressEndToEndTests
                 AssertSteps(big, "/w/Big.sln");
 
                 // 3. A step reported outside any open reaches no one.
-                LoadProgress.Report("loaded", "/w/Stray.csproj", 1, 1);
+                state.Report("loaded", "/w/Stray.csproj", 1, 1);
                 var pong = await SendAsync(client, SidecarHostEndToEndTests.Request(4, "ping"))
                     .ConfigureAwait(true);
                 Assert.Equal(4u, pong.Id);

@@ -1,9 +1,9 @@
-using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Mvc.Razor.Extensions;
 using Microsoft.AspNetCore.Razor.Language;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Razor;
 using Serilog;
+using SharpLsp.Sidecar.Common;
 
 namespace SharpLsp.Sidecar.CSharp.Razor;
 
@@ -16,16 +16,16 @@ namespace SharpLsp.Sidecar.CSharp.Razor;
 /// </summary>
 internal static class RazorMarkupEngine
 {
-    private static readonly ConcurrentDictionary<string, byte> LoggedProjects = new(
-        StringComparer.Ordinal
-    );
-
     /// <summary>The markup facts of <paramref name="razor"/>, or null when the engine cannot read it.</summary>
-    public static async Task<RazorMarkup?> ProcessAsync(TextDocument razor, CancellationToken ct)
+    public static async Task<RazorMarkup?> ProcessAsync(
+        CSharpState state,
+        TextDocument razor,
+        CancellationToken ct
+    )
     {
         try
         {
-            return await ProcessCoreAsync(razor, ct).ConfigureAwait(false);
+            return await ProcessCoreAsync(state, razor, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -33,12 +33,13 @@ internal static class RazorMarkupEngine
         }
         catch (Exception ex)
         {
-            LogOnce(razor.Project, ex);
+            LogOnce(state, razor.Project, ex);
             return null;
         }
     }
 
     private static async Task<RazorMarkup?> ProcessCoreAsync(
+        CSharpState state,
         TextDocument razor,
         CancellationToken ct
     )
@@ -53,7 +54,7 @@ internal static class RazorMarkupEngine
         var fileSystem = await WorkspaceRazorFileSystem
             .CreateAsync(razor, settings, ct)
             .ConfigureAwait(false);
-        var tagHelpers = RazorTagHelpers.Of(compilation);
+        var tagHelpers = RazorTagHelpers.Of(state, compilation);
         var capture = new RazorMarkupCapture();
         var engine = CreateEngine(settings, fileSystem, tagHelpers, capture);
         var document = engine.Process(fileSystem.GetItem(settings.RazorPathOf(razor), null), ct);
@@ -83,9 +84,9 @@ internal static class RazorMarkupEngine
         });
     }
 
-    private static void LogOnce(Project project, Exception ex)
+    private static void LogOnce(CSharpState state, Project project, Exception ex)
     {
-        if (LoggedProjects.TryAdd(project.FilePath ?? project.Name, 0))
+        if (state.LoggedRazorProjects.Add(project.FilePath ?? project.Name))
         {
             Log.Warning(
                 "[Razor] Markup engine unavailable for {Project}: {ExceptionType}",

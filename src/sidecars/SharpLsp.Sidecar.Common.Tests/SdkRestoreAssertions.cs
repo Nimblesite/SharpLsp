@@ -33,10 +33,10 @@ internal static class SdkRestoreAssertions
         Assert.True(result.IsOk, result.Match(_ => string.Empty, error => error));
     }
 
-    internal static async Task EnsureRestoredAsync(string project)
+    internal static async Task EnsureRestoredAsync(SidecarState state, string project)
     {
         var result = await WorkspaceRestore
-            .EnsureTargetAsync(project, CancellationToken.None)
+            .EnsureTargetAsync(state, project, CancellationToken.None)
             .ConfigureAwait(false);
         Assert.True(result.IsOk, result.Match(_ => string.Empty, error => error));
     }

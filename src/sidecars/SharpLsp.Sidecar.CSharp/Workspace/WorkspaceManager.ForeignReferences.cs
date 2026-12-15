@@ -38,7 +38,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        var solution = _solution;
+        var solution = _state.Solution.Value;
         if (
             solution is null
             || string.IsNullOrWhiteSpace(query.AssemblyName)

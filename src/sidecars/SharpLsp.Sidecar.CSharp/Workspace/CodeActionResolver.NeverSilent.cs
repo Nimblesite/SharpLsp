@@ -31,7 +31,7 @@ internal sealed partial class CodeActionResolver
         CancellationToken ct
     )
     {
-        if (!_pendingActions.TryRemove(actionId, out var pending))
+        if (_state.Actions.Take(actionId) is not { } pending)
         {
             return ActionFailure($"action {actionId}", StaleActionReason);
         }

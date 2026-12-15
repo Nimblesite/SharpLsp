@@ -36,8 +36,8 @@ let ``standalone fsx loads without an fsproj`` () =
              | Error _ -> false),
             $"expected the script to load, got {result}")
 
-        Assert.True(ws.IsLoaded)
-        Assert.True(ws.ProjectOptions.IsSome)
+        Assert.True(ws.IsLoaded.Value)
+        Assert.True(ws.ProjectOptions.Value.IsSome)
         Directory.Delete(dir, true)
     }
 
@@ -54,7 +54,7 @@ let ``fsx load closure includes the loaded script`` () =
         let! _ = FSharpWorkspaceLoading.loadProject ws script
 
         let sourceFiles =
-            ws.ProjectOptions
+            ws.ProjectOptions.Value
             |> Option.map (fun o -> o.SourceFiles)
             |> Option.defaultValue [||]
 
@@ -79,7 +79,7 @@ let ``fsx defines INTERACTIVE and EDITING but not COMPILED`` () =
         let! _ = FSharpWorkspaceLoading.loadProject ws script
 
         let otherOptions =
-            ws.ProjectOptions
+            ws.ProjectOptions.Value
             |> Option.map (fun o -> o.OtherOptions)
             |> Option.defaultValue [||]
 
@@ -132,7 +132,7 @@ let ``a script beside a project that does not compile it answers from its own co
 
         let! opened = FSharpWorkspaceLoading.loadWorkspaceWithCancellation ws dir true CancellationToken.None
         Assert.True(Result.isOk opened, $"the project loads, got {opened}")
-        Assert.True(ws.IsLoaded, "the project is the workspace")
+        Assert.True(ws.IsLoaded.Value, "the project is the workspace")
 
         let! scriptHover = hoverText ws script 1 13
         Assert.Contains("triple", scriptHover)

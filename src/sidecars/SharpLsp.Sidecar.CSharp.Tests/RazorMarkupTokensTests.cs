@@ -62,7 +62,7 @@ public sealed class RazorMarkupTokensTests : IClassFixture<RazorFixture>
 
     private static int Legend(string type)
     {
-        return Array.IndexOf(SemanticTokensResolver.GetTokenTypes(), type);
+        return SemanticTokensResolver.TokenTypes.IndexOf(type);
     }
 
     /// <summary>LSP semantic token data as absolute (position, length, type) triples.</summary>

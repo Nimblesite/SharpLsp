@@ -19,7 +19,7 @@ internal sealed partial class WorkspaceManager
     {
         try
         {
-            var project = _solution?.Projects.FirstOrDefault(project =>
+            var project = _state.Solution.Value?.Projects.FirstOrDefault(project =>
                 project.FilePath is { } file && NativePaths.AreEqual(file, projectPath)
             );
             var compilation = project is null
@@ -38,7 +38,7 @@ internal sealed partial class WorkspaceManager
     }
 
     // Implements [DIAG-CATEGORIES-COMPILER]: source diagnostics keep their existing owner.
-    private static List<DiagnosticResult> MapProjectDiagnostics(
+    private List<DiagnosticResult> MapProjectDiagnostics(
         Project project,
         Compilation compilation,
         string projectPath,
@@ -57,7 +57,7 @@ internal sealed partial class WorkspaceManager
         // is reported like the SDK build does — CS9057/CS8032 — never dropped
         // into a silent clean answer ([DIAG-CATEGORIES-ANALYZER]).
         var loadFailures = AnalyzerLoadMonitor
-            .ProjectFailures(project)
+            .ProjectFailures(_state, project)
             .Select(failure => failure.ToDiagnostic(projectPath));
         return
         [

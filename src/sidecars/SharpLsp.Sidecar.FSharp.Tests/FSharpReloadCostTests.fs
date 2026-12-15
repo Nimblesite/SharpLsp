@@ -14,6 +14,7 @@ open Xunit
 open SharpLsp.Sidecar.Common
 open SharpLsp.Sidecar.FSharp
 open SharpLsp.Sidecar.FSharp.FSharpMemoryBudget
+open SharpLsp.Sidecar.FSharp.FSharpWorkspace
 open SharpLsp.Sidecar.FSharp.Tests.FSharpCoverageTests
 open SharpLsp.Sidecar.FSharp.Tests.FSharpMultiProjectTests
 
@@ -101,7 +102,7 @@ let ``a reload forces no collection, a budget trim forces one, and both still an
                         for round in 1..reloads do
                             let! reloaded = FSharpWorkspaceLoading.loadProject state root
                             Assert.True(Result.isOk reloaded, $"reload {round} succeeds: {reloaded}")
-                            Assert.True(state.Reads.IsEmpty, $"reload {round} dropped the read digests")
+                            Assert.True(state.Reads.Value.IsEmpty, $"reload {round} dropped the read digests")
                     })
 
             Assert.Equal(0, forced)
@@ -120,7 +121,7 @@ let ``a reload forces no collection, a budget trim forces one, and both still an
 
             Assert.True(trimmed >= 1, $"a trim collects: {trimmed}")
             Assert.Empty(stops)
-            Assert.True(state.Reads.IsEmpty, "and drops the read digests")
+            Assert.True(state.Reads.Value.IsEmpty, "and drops the read digests")
 
             // Interaction 3 — and the workspace answers again after it.
             let! afterTrim = FSharpWorkspace.checkFile state file

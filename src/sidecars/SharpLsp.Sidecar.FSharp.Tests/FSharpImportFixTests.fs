@@ -34,7 +34,7 @@ let private applySole state path original title line column =
         let action = actionNamed title actions
         Assert.Equal("quickfix", action.Kind)
         Assert.False(action.IsPreferred)
-        let edit = FSharpCodeFixes.resolveCodeAction fixes action.Id |> Option.defaultWith (fun () -> failwith "action did not resolve")
+        let edit = FSharpPendingEdits.take fixes action.Id |> Option.defaultWith (fun () -> failwith "action did not resolve")
         let document = Assert.Single(edit.DocumentChanges)
         Assert.Equal(path, document.FilePath)
         let change = Assert.Single(document.Edits)
@@ -222,7 +222,7 @@ let ``a solution package row and a project row coexist for one unresolved type``
             let packageTitle = "Add package MessagePack 3.1.12 to App.fsproj (as in Packages.fsproj) and add 'open MessagePack'"
             let projectTitle = "Reference project Declares from App.fsproj and add 'open MessagePack' — Declares declares MessagePack.MessagePackSerializer"
             let path = libraryPath root "App"
-            let packageEntry = state.Projects.Values |> Seq.find (fun entry -> entry.Path.EndsWith("Packages.fsproj"))
+            let packageEntry = state.Projects.Value.Values |> Seq.find (fun entry -> entry.Path.EndsWith("Packages.fsproj"))
             let! packageCheck = state.Checker.ParseAndCheckProject(FSharpWorkspace.wired state packageEntry.Options)
             Assert.True(
                 packageEntry.Options.OtherOptions |> Array.exists (fun argument -> argument.Contains("MessagePack.dll")),
@@ -431,7 +431,7 @@ let ``a name declared by a later file offers moving that file above, and nothing
             Assert.DoesNotContain(actions, fun action -> action.Title.Contains("Install package"))
             Assert.DoesNotContain(actions, fun action -> action.Title.Contains("Reference project"))
             // The move is the command alone: its action carries no text edit.
-            let edit = FSharpCodeFixes.resolveCodeAction fixes move.Id |> Option.defaultWith (fun () -> failwith "move did not resolve")
+            let edit = FSharpPendingEdits.take fixes move.Id |> Option.defaultWith (fun () -> failwith "move did not resolve")
             Assert.Empty(edit.DocumentChanges)
             // Interaction 2: a name no later file declares offers no move.
             let! _, typoActions = actionsAt state aPath 3 11

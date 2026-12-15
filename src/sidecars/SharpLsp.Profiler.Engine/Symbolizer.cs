@@ -16,7 +16,7 @@ using Microsoft.Diagnostics.Tracing.EventPipe;
 
 namespace SharpLsp.Profiler.Engine;
 
-internal sealed class Symbolizer(bool includeNative) : IDisposable
+internal sealed class Symbolizer(bool includeNative, Emit emit) : IDisposable
 {
     private const string SampleProvider = "Microsoft-DotNETCore-SampleProfiler";
     private const int TicksPerMessage = 256;
@@ -41,7 +41,7 @@ internal sealed class Symbolizer(bool includeNative) : IDisposable
             SecurityCheck = _ => true,
         };
         _frames.Begin(reader);
-        var output = new TickWriter(_frames);
+        var output = new TickWriter(_frames, emit);
         foreach (var sample in log.Events.Where(e => e.ProviderName == SampleProvider))
         {
             output.Add(sample);
@@ -65,7 +65,7 @@ internal sealed class Symbolizer(bool includeNative) : IDisposable
     }
 
     /// <summary>Groups per-thread samples into ticks and flushes them in batches.</summary>
-    private sealed class TickWriter(FrameTable frames)
+    private sealed class TickWriter(FrameTable frames, Emit emit)
     {
         private readonly List<TickRecord> _pending = [];
         private readonly List<TickThread> _current = [];
@@ -119,11 +119,11 @@ internal sealed class Symbolizer(bool includeNative) : IDisposable
             var fresh = frames.TakeFresh();
             if (fresh.Count > 0)
             {
-                Emit.Message(new Frames("frames", fresh));
+                emit.Message(new Frames("frames", fresh));
             }
             if (_pending.Count > 0)
             {
-                Emit.Message(new Ticks("ticks", [.. _pending]));
+                emit.Message(new Ticks("ticks", [.. _pending]));
                 _pending.Clear();
             }
         }

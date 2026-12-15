@@ -11,18 +11,8 @@ open SharpLsp.Sidecar.Common.Solutions
 open MessagePack
 open Serilog
 
-type FSharpSidecar() as this =
-    inherit SidecarHost("fsharp")
-
-    let workspace = FSharpWorkspace.create ()
-    let codeFixState = FSharpCodeFixes.createState ()
-    let mutable analyzerConfig = FSharpAnalyzers.AnalyzerConfig.Default
-    // The analyzer gate from `diagnostics/configure` ([DIAG-CATEGORIES-ANALYZER]):
-    // when false the F# file analyzers and the dead-code analyzer fall silent, but
-    // the FCS compiler diagnostics always stand. Default on.
-    let mutable analyzersEnabled = true
-    let mutable refreshSupported = false
-    let mutable autoRestoreOnOpen = true
+type FSharpSidecar private (workspace: FSharpWorkspace.FSharpWorkspaceState) as this =
+    inherit SidecarHost(workspace)
 
     let diagnosticMetadata enumerate =
         Func<byte[], CancellationToken, Task<ByteResult>>(fun _payload ct ->
@@ -30,7 +20,7 @@ type FSharpSidecar() as this =
             with ex -> Task.FromResult(ByteResult.Failure(ex.Message)))
 
     /// One fix's edits as the wire-shaped workspace edit the host applies.
-    let toWorkspaceEditResult (edits: FSharpCodeFixes.DocumentEdit list) : WorkspaceEditResult =
+    let toWorkspaceEditResult (edits: FSharpPendingEdits.DocumentEdit list) : WorkspaceEditResult =
         { DocumentChanges =
             edits
             |> List.map (fun dc ->
@@ -48,12 +38,13 @@ type FSharpSidecar() as this =
 
     do
         // A script's packages landed off the request path. [SCRIPT-FSX-NUGET]
-        FSharpScriptPackages.Resolved.Add(fun path -> this.ScriptPackagesResolvedAsync(path) |> ignore)
+        workspace.Scripts.Resolved.Subscribe(Option.iter (fun path -> this.ScriptPackagesResolvedAsync(path) |> ignore)) |> ignore
         // Analyzer configuration push from the host ([analyzers] in sharplsp.toml).
         base.Register("analyzers/configure", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             try
                 let req = MessagePackSerializer.Deserialize<AnalyzerConfigRequest>(payload)
-                analyzerConfig <- FSharpAnalyzers.AnalyzerConfig.Create(req.DeadCode, req.Monorepo)
+                workspace.DeadCodeEnabled.Value <- req.DeadCode
+                workspace.Monorepo.Value <- req.Monorepo
                 Task.FromResult<ByteResult>(Helpers.serializeOk "ok" ct)
             with ex ->
                 Task.FromResult<ByteResult>(ByteResult.Failure(ex.Message))))
@@ -65,7 +56,7 @@ type FSharpSidecar() as this =
                     // callers break MSBuild-style project resolution —
                     // normalize at the boundary. [GitHub #110]
                     let path = NativePaths.NormalizeFullPath path
-                    let! result = FSharpWorkspaceLoading.loadWorkspaceWithCancellation workspace path autoRestoreOnOpen ct
+                    let! result = FSharpWorkspaceLoading.loadWorkspaceWithCancellation workspace path workspace.AutoRestoreOnOpen.Value ct
                     // A source or signature file opened with no workspace root arrived
                     // before this workspace existed: load the project that compiles it
                     // now. [SCRIPT-DETECT] [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-OWNING]
@@ -77,7 +68,7 @@ type FSharpSidecar() as this =
                         return ByteResult.Failure(msg)
                 with ex ->
                     return ByteResult.Failure(ex.Message)
-            }), Func<bool>(fun () -> refreshSupported))
+            }), Func<bool>(fun () -> workspace.RefreshSupported.Value))
 
         base.Register("solution/read", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             task {
@@ -101,7 +92,7 @@ type FSharpSidecar() as this =
 
         base.Register("workspace/status", Func<byte[], CancellationToken, Task<ByteResult>>(fun _payload ct ->
             try
-                let status = if workspace.IsLoaded then "loaded" else "not_loaded"
+                let status = if workspace.IsLoaded.Value then "loaded" else "not_loaded"
                 Task.FromResult<ByteResult>(Helpers.serializeOk status ct)
             with ex ->
                 Task.FromResult<ByteResult>(ByteResult.Failure(ex.Message))))
@@ -149,10 +140,10 @@ type FSharpSidecar() as this =
         base.Register("diagnostics/configure", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             try
                 let request = MessagePackSerializer.Deserialize<DiagnosticsConfiguration>(payload)
-                analyzersEnabled <- request.AnalyzersEnabled
-                refreshSupported <- request.RefreshSupported
-                autoRestoreOnOpen <- request.AutoRestoreOnOpen.GetValueOrDefault(true)
-                workspace.ScriptArguments <- request.ScriptArguments |> Option.ofObj |> Option.map Array.ofSeq |> Option.defaultValue [||]
+                workspace.AnalyzersEnabled.Value <- request.AnalyzersEnabled
+                workspace.RefreshSupported.Value <- request.RefreshSupported
+                workspace.AutoRestoreOnOpen.Value <- request.AutoRestoreOnOpen.GetValueOrDefault(true)
+                workspace.Scripts.Arguments.Value <- request.ScriptArguments |> Option.ofObj |> Option.map List.ofSeq |> Option.defaultValue []
                 Task.FromResult<ByteResult>(Helpers.serializeOk "ok" ct)
             with ex ->
                 Task.FromResult<ByteResult>(ByteResult.Failure(ex.Message))))
@@ -219,10 +210,10 @@ type FSharpSidecar() as this =
             task {
                 try
                     let request = MessagePackSerializer.Deserialize<CodeActionRequest>(payload)
-                    let analyzers = if analyzersEnabled then Some analyzerConfig else None
+                    let analyzers = FSharpAnalyzers.configured workspace
                     let! actions =
                         FSharpCodeFixes.getCodeActions
-                            codeFixState workspace analyzers
+                            workspace.PendingEdits workspace analyzers
                             request.FilePath
                             request.StartLine request.StartCharacter
                             request.EndLine request.EndCharacter ct
@@ -246,7 +237,7 @@ type FSharpSidecar() as this =
             task {
                 try
                     let request = MessagePackSerializer.Deserialize<FixAllRequest>(payload)
-                    let analyzers = if analyzersEnabled then Some analyzerConfig else None
+                    let analyzers = FSharpAnalyzers.configured workspace
 
                     match! FSharpFixAll.fixAll workspace analyzers request.FilePath request.FixKey request.Scope ct with
                     | FSharpFixAll.Applied(edits, dropped) ->
@@ -270,7 +261,7 @@ type FSharpSidecar() as this =
         base.Register("codeAction/resolve", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             try
                 let request = MessagePackSerializer.Deserialize<CodeActionResolveRequest>(payload)
-                match FSharpCodeFixes.resolveCodeAction codeFixState request.Id with
+                match FSharpPendingEdits.take workspace.PendingEdits request.Id with
                 | Some edit -> Task.FromResult<ByteResult>(Helpers.serializeOk (toWorkspaceEditResult edit.DocumentChanges) ct)
                 | None ->
                     // [REFACTOR-NEVER-SILENT] Never turn an expired action into an empty edit.
@@ -288,8 +279,7 @@ type FSharpSidecar() as this =
         base.Register("workspace/diagnostics", Helpers.handleWithCancellation (fun (requestPath: string) ct ->
             FSharpDiagnosticQueries.get
                 { Workspace = workspace
-                  AnalyzersEnabled = analyzersEnabled
-                  Analyzers = analyzerConfig
+                  Analyzers = FSharpAnalyzers.configured workspace
                   NotifyScopeChanged = fun changed token -> this.NotifyScopeChangeAsync(changed, token) }
                 requestPath ct) Helpers.resultOf)
 
@@ -351,9 +341,9 @@ type FSharpSidecar() as this =
         // Live C# text, so definition lands where the editor shows the declaration. [DEFINITION-CROSSLANG]
         base.Register("workspace/csharpBuffers", Func<byte[], CancellationToken, Task<ByteResult>>(fun payload ct ->
             let request = MessagePackSerializer.Deserialize<CSharpBuffersRequest>(payload)
-            workspace.CSharpBuffers.Clear()
-            for buffer in request.Buffers do
-                workspace.CSharpBuffers[buffer.FilePath] <- buffer.NewText
+            workspace.CSharpBuffers.Update(fun held ->
+                held.Clear().SetItems(request.Buffers |> Seq.map (fun buffer -> Collections.Generic.KeyValuePair(buffer.FilePath, buffer.NewText))))
+            |> ignore
             Task.FromResult(Helpers.serializeOk "ok" ct)))
 
         base.Register("workspace/declarationForeign", Helpers.foreignLocationsHandler (FSharpForeignSymbols.declarations workspace))
@@ -377,6 +367,12 @@ type FSharpSidecar() as this =
         // Subtypes [SHARPLSP-FEATURES-NAVIGATION]
         base.Register("typeHierarchy/subtypes", Helpers.atPositionWithCancellation (FSharpHierarchy.subtypes workspace) (Helpers.listOf Helpers.toHierItem))
 
+    /// A sidecar with a root of its own. F# reports dead code unless the host says otherwise.
+    new() =
+        let state = FSharpWorkspace.create ()
+        state.DeadCodeEnabled.Value <- true
+        FSharpSidecar(state)
+
     /// The owning project changes compiler inputs after didChange has returned.
     /// Invalidate the host query even when the IPC request stream is idle. [DIAG-IPC-REFRESH]
     member private this.NotifyDiagnosticChange(ct: CancellationToken) =
@@ -389,7 +385,7 @@ type FSharpSidecar() as this =
 
     member private this.NotifyScopeChangeAsync(changed: bool, ct: CancellationToken) =
         task {
-            if changed && refreshSupported then
+            if changed && workspace.RefreshSupported.Value then
                 let! result = this.NotifyDiagnosticChange(ct)
                 return not result.IsError
             else return true
@@ -401,7 +397,7 @@ type FSharpSidecar() as this =
         task {
             try
                 let! _ = FSharpDiagnosticQueries.refreshInputs workspace path CancellationToken.None
-                if refreshSupported then
+                if workspace.RefreshSupported.Value then
                     let! result = this.NotifyDiagnosticChange(CancellationToken.None)
                     if result.IsError then
                         Serilog.Log.Warning("F# diagnostic invalidation delivery failed")
@@ -415,7 +411,7 @@ type FSharpSidecar() as this =
             | None -> ()
             | Some adoption ->
                 do! adoption
-                if refreshSupported then
+                if workspace.RefreshSupported.Value then
                     let! result = this.NotifyDiagnosticChange(ct)
                     if result.IsError then
                         Serilog.Log.Warning("F# diagnostic invalidation delivery failed")

@@ -32,6 +32,7 @@ internal static class FileBasedPackageResolver
     private static readonly TimeSpan RestoreLockTimeout = TimeSpan.FromMinutes(5);
 
     public static async Task<FileBasedProjectResult> ResolveAsync(
+        CSharpState state,
         Closure closure,
         string rootPath,
         long generation,
@@ -40,7 +41,8 @@ internal static class FileBasedPackageResolver
     {
         try
         {
-            return await ResolveCoreAsync(closure, rootPath, generation, ct).ConfigureAwait(false);
+            return await ResolveCoreAsync(state, closure, rootPath, generation, ct)
+                .ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -49,6 +51,7 @@ internal static class FileBasedPackageResolver
     }
 
     private static async Task<FileBasedProjectResult> ResolveCoreAsync(
+        CSharpState state,
         Closure closure,
         string rootPath,
         long generation,
@@ -65,7 +68,7 @@ internal static class FileBasedPackageResolver
             var restored = await RestoreAsync(context, closure.Packages, ct).ConfigureAwait(false);
             return restored.IsError
                 ? FileBasedProjectResult.Failure(!restored ?? "MSBuild restore failed.")
-                : await LoadReferencesAsync(context, ct).ConfigureAwait(false);
+                : await LoadReferencesAsync(state, context, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -241,6 +244,7 @@ internal static class FileBasedPackageResolver
     }
 
     private static async Task<FileBasedProjectResult> LoadReferencesAsync(
+        CSharpState state,
         RestoreContext context,
         CancellationToken ct
     )
@@ -254,10 +258,13 @@ internal static class FileBasedPackageResolver
         );
         return failure is not null
             ? FileBasedProjectResult.Failure(failure.Message)
-            : ResolvedProject(project);
+            : ResolvedProject(state, project);
     }
 
-    private static FileBasedProjectResult ResolvedProject(Microsoft.CodeAnalysis.Project project)
+    private static FileBasedProjectResult ResolvedProject(
+        CSharpState state,
+        Microsoft.CodeAnalysis.Project project
+    )
     {
         return
             project.ParseOptions is CSharpParseOptions parseOptions
@@ -266,6 +273,7 @@ internal static class FileBasedPackageResolver
                 new ResolvedFileBasedProject(
                     // One reference per assembly file across every app (#661).
                     SharedMetadataReferences.Share(
+                        state,
                         project.MetadataReferences.OfType<PortableExecutableReference>()
                     ),
                     parseOptions,

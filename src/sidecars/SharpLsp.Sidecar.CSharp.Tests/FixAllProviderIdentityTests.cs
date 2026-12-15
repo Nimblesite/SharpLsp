@@ -26,7 +26,7 @@ public sealed class FixAllProviderIdentityTests
         var document = workspace
             .AddProject("Identity", LanguageNames.CSharp)
             .AddDocument("Sample.cs", SourceText.From("class Sample { }\n"), filePath: path);
-        var resolver = new CodeActionResolver();
+        var resolver = new CodeActionResolver(new CSharpState());
         var first = Offer(resolver, new FirstProvider());
         var second = Offer(resolver, new SecondProvider());
 

@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace SharpLsp.Sidecar.Common;
 
 /// <summary>
@@ -158,45 +160,6 @@ public static partial class NativePaths
         return Portable(path).Contains($"{separator}{segment}{separator}", Comparison);
     }
 
-    /// <summary>Probed case rules, per directory: whether it tells names apart by case.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<
-        string,
-        bool
-    > CaseSensitiveDirectories = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// The one identity of <paramref name="path"/>: its <see cref="NormalizeFullPath"/> spelling,
-    /// exact in a directory that tells names apart by case and folded in one that does not. Two
-    /// names differing only in case are two files in a case-sensitive directory and one elsewhere;
-    /// folding everywhere dropped the second of two such files from a closure without a word. A
-    /// directory that cannot be probed (the file is missing) keeps every spelling apart, so a
-    /// missing file is reported, never merged. The probe is cached per directory.
-    /// Implements [SHARPLSP-ARCHITECTURE-PATHS] and [SCRIPT-CLOSURE] (GitHub #190).
-    /// </summary>
-    public static string IdentityOf(string path)
-    {
-        var fullPath = WithLinksResolved(path);
-        return TellsCaseApart(fullPath) ? fullPath : fullPath.ToUpperInvariant();
-    }
-
-    /// <summary>Whether the directory holding <paramref name="fullPath"/> tells names apart by case; true when it cannot be probed.</summary>
-    private static bool TellsCaseApart(string fullPath)
-    {
-        var directory = DirectoryOf(fullPath) is { Length: > 0 } parent ? parent : fullPath;
-        if (CaseSensitiveDirectories.TryGetValue(directory, out var known))
-        {
-            return known;
-        }
-
-        var probed = IsCaseSensitive(fullPath);
-        if (probed is { } sensitive)
-        {
-            CaseSensitiveDirectories[directory] = sensitive;
-        }
-
-        return probed ?? true;
-    }
-
     /// <summary>The directories a search-path value such as <c>PATH</c> lists, empty entries dropped.</summary>
     public static string[] SearchPathEntries(string? value)
     {
@@ -240,7 +203,7 @@ public static partial class NativePaths
     /// it alone would leave <c>&lt;</c>, <c>&gt;</c>, <c>:</c>, <c>,</c> and spaces
     /// intact on Linux while stripping them on Windows.
     /// </summary>
-    private static readonly char[] UnsafeNameChars =
+    private static readonly ImmutableArray<char> UnsafeNameChars =
     [
         '<',
         '>',
@@ -258,14 +221,18 @@ public static partial class NativePaths
             for (var index = 0; index < source.Length; index++)
             {
                 var candidate = source[index];
-                destination[index] =
-                    Array.IndexOf(UnsafeNameChars, candidate) >= 0 ? '_' : candidate;
+                destination[index] = UnsafeNameChars.Contains(candidate) ? '_' : candidate;
             }
         });
     }
 
     /// <summary>Directories a workspace walk never enters, besides every dot-directory.</summary>
-    private static readonly string[] UnwalkedDirectories = ["bin", "obj", "node_modules"];
+    private static readonly ImmutableArray<string> UnwalkedDirectories =
+    [
+        "bin",
+        "obj",
+        "node_modules",
+    ];
 
     /// <summary>
     /// Every file under <paramref name="root"/> ending in one of <paramref name="extensions"/>
@@ -319,7 +286,7 @@ public static partial class NativePaths
         return false;
     }
 
-    private static bool IsNamedAny(ReadOnlySpan<char> name, string[] names)
+    private static bool IsNamedAny(ReadOnlySpan<char> name, ImmutableArray<string> names)
     {
         foreach (var candidate in names)
         {
@@ -370,15 +337,6 @@ public static partial class NativePaths
     }
 
     /// <summary>
-    /// Path identity after normalization, by the case rule. <c>null</c>
-    /// (e.g. Roslyn documents without a file path) never matches.
-    /// </summary>
-    public static bool AreEqual(string? left, string? right)
-    {
-        return left is not null && right is not null && Comparer.Equals(left, right);
-    }
-
-    /// <summary>
     /// Whether the directory holding <paramref name="existingFile"/> tells names apart by
     /// case, probed rather than assumed from the OS: a macOS volume and a Windows directory
     /// can each be either. Read-only: the name with its case flipped must not open the same
@@ -425,7 +383,7 @@ public static partial class NativePaths
         );
     }
 
-    private static string StripVerbatim(string path)
+    internal static string StripVerbatim(string path)
     {
         return path.StartsWith(VerbatimUncPrefix, StringComparison.Ordinal)
                 ? string.Concat(@"\\", path.AsSpan(VerbatimUncPrefix.Length))

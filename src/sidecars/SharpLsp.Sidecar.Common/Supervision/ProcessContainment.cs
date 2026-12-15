@@ -22,9 +22,9 @@ namespace SharpLsp.Sidecar.Common.Supervision;
 /// </summary>
 public sealed class ProcessContainment : IDisposable
 {
-    private readonly IDisposable? _job;
+    private readonly SafeHandle? _job;
 
-    private ProcessContainment(IDisposable? job)
+    private ProcessContainment(SafeHandle? job)
     {
         _job = job;
     }
@@ -71,9 +71,18 @@ public sealed class ProcessContainment : IDisposable
         "CA2000:Dispose objects before losing scope",
         Justification = "Containment ownership transfers to the caller via Result"
     )]
-    private static ContainmentResult Owned(IDisposable? job)
+    private static ContainmentResult Owned(SafeHandle? job)
     {
         return new ContainmentResult.Ok<ProcessContainment, string>(new ProcessContainment(job));
+    }
+
+    /// <summary>
+    /// Leave the job to the kernel, which closes it as this process exits. Nothing managed
+    /// owns it any more, so no finalizer can close it early and kill a running sidecar.
+    /// </summary>
+    public void KeepUntilExit()
+    {
+        _job?.SetHandleAsInvalid();
     }
 
     /// <summary>Close the job, terminating every process still in it.</summary>

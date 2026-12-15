@@ -18,45 +18,50 @@ namespace SharpLsp.Profiler.Engine
         public static int Run(string[] args)
         {
             var options = Options.Parse(args);
+            var emit = Emit.ToStdout();
             try
             {
-                return Dispatch(options);
+                return Dispatch(options, emit);
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                Emit.Message(Errors.Describe(error, options.Target));
+                emit.Message(Errors.Describe(error, options.Target));
                 return 1;
             }
         }
 
-        private static int Dispatch(Options options)
+        private static int Dispatch(Options options, Emit emit)
         {
             return options.Command switch
             {
-                "cpu" => CpuCommand.Run(options.Int("pid"), options.Flag("native")),
+                "cpu" => CpuCommand.Run(emit, options.Int("pid"), options.Flag("native")),
                 "snapshot" => HeapCommands.Snapshot(
+                    emit,
                     options.Int("pid"),
                     options.Text("graph"),
                     options.Int("max-types", 50),
                     new(options.Optional("buffer-mb"), options.Optional("max-buffer-mb"))
                 ),
                 "analyze" => HeapCommands.Analyze(
+                    emit,
                     options.Text("graph"),
                     options.Int("max-types", 50)
                 ),
                 "refs" => HeapCommands.References(
+                    emit,
                     options.Text("graph"),
                     options.Text("type"),
                     options.Int("max-depth", 8),
                     options.Int("max-nodes", 200)
                 ),
                 "objects" => HeapCommands.ObjectsOfType(
+                    emit,
                     options.Text("graph"),
                     options.Text("type"),
                     options.Int("limit", 50)
                 ),
-                "gc" => GcCommand.Run(options.Int("pid")),
-                _ => Emit.Fail(ErrorKind.Failed, $"unknown command '{options.Command}'"),
+                "gc" => GcCommand.Run(emit, options.Int("pid")),
+                _ => emit.Fail(ErrorKind.Failed, $"unknown command '{options.Command}'"),
             };
         }
     }

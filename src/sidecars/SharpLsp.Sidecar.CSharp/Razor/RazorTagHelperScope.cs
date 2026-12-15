@@ -22,7 +22,10 @@ internal sealed record RazorTagHelperScope(
     private const string Global = "global::";
 
     /// <summary>No tag helpers and no prefix: a component file's scope.</summary>
-    public static RazorTagHelperScope Empty { get; } = new("", []);
+    public static RazorTagHelperScope None()
+    {
+        return new("", []);
+    }
 
     /// <summary>The scope <paramref name="directives"/> declare, in order, over <paramref name="all"/>.</summary>
     public static RazorTagHelperScope Of(
@@ -31,7 +34,7 @@ internal sealed record RazorTagHelperScope(
     )
     {
         var mvc = all.Where(IsMvc).ToArray();
-        return directives.Aggregate(Empty, (scope, directive) => scope.Apply(directive, mvc));
+        return directives.Aggregate(None(), (scope, directive) => scope.Apply(directive, mvc));
     }
 
     /// <summary>Whether a directive named <paramref name="name"/> declares the scope.</summary>

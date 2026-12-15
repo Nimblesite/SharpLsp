@@ -24,7 +24,7 @@ type UsedReferences =
       Root: string }
 
 /// Fail-safe empty result — the host flags nothing.
-let private emptyUsage = { Used = [||]; All = [||]; Root = "" }
+let private noUsage root = { Used = [||]; All = [||]; Root = root }
 
 /// Assembly simple name owning a symbol, if determinable.
 let private assemblyOf (sym: FSharpSymbol) : string option =
@@ -57,15 +57,15 @@ let getReferenceUsage
     task {
         try
             match FSharpAssets.parseAssets fsprojPath with
-            | None -> return emptyUsage
-            | Some(root, assemblies) when List.isEmpty assemblies -> return { emptyUsage with Root = root }
+            | None -> return noUsage ""
+            | Some(root, assemblies) when List.isEmpty assemblies -> return noUsage root
             | Some(root, assemblies) ->
                 let! options = FSharpWorkspace.buildProjectOptions state fsprojPath Threading.CancellationToken.None
                 let! results = state.Checker.ParseAndCheckProject(options)
                 let allUses = results.GetAllUsesOfAllSymbols()
 
                 if results.HasCriticalErrors || Array.isEmpty allUses then
-                    return { emptyUsage with Root = root }
+                    return noUsage root
                 else
                     let used = usedAssemblyNames allUses
                     let allPaths = assemblies |> List.map (fun a -> a.Path) |> List.toArray
@@ -79,5 +79,5 @@ let getReferenceUsage
                     return { Used = usedPaths; All = allPaths; Root = root }
         with ex ->
             Log.Debug(ex, "[F# Packages] usage failed")
-            return emptyUsage
+            return noUsage ""
     }

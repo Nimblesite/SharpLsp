@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.MSBuild;
@@ -16,9 +15,6 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 /// </summary>
 internal sealed partial class WorkspaceManager
 {
-    /// <summary>The owning-project loads in flight, so a burst of edits loads each owner once.</summary>
-    private readonly ConcurrentDictionary<string, Task> _owningLoads = new(NativePaths.Comparer);
-
     /// <summary>
     /// Start loading the project that owns <paramref name="filePath"/>, holding
     /// <paramref name="newText"/> until it lands. A failure when no unloaded project owns it,
@@ -28,17 +24,20 @@ internal sealed partial class WorkspaceManager
     /// </summary>
     private VoidResult AdoptOwner(string filePath, string newText)
     {
-        var workspace = _workspace;
+        var workspace = _state.Workspace.Value;
         var owner =
             workspace is null || !NativePaths.HasExtension(filePath, ".cs")
                 ? null
                 : OwningProject(filePath);
-        if (owner is null || _solution!.Projects.Any(p => NativePaths.AreEqual(p.FilePath, owner)))
+        if (
+            owner is null
+            || _state.Solution.Value!.Projects.Any(p => NativePaths.AreEqual(p.FilePath, owner))
+        )
         {
             return VoidResult.Failure($"Document not found: {filePath}");
         }
 
-        if (_restoreFailures?.TryGetValue(owner, out var failed) == true)
+        if (_state.RestoreFailures.Value?.TryGetValue(owner, out var failed) == true)
         {
             return VoidResult.Failure(failed);
         }
@@ -48,12 +47,13 @@ internal sealed partial class WorkspaceManager
             return VoidResult.Failure(NeverRestored(filePath, owner));
         }
 
-        _pendingTextEdits[filePath] = newText;
+        _state.PendingTextEdits.Set(filePath, newText);
         // Loaded as the user's restore spelled it, so its obj stays as their build wrote it.
-        var solution = _solution!;
-        _ = _owningLoads.GetOrAdd(owner, _ =>
+        var solution = _state.Solution.Value!;
+        var adoption = new Lazy<Task>(() =>
             Task.Run(() => AdoptNowAsync(workspace!, solution, owner, filePath))
         );
+        _ = _state.OwningLoads.GetOrAdd(owner, adoption).Value;
         return new VoidResult.Ok<Unit, string>(Unit.Value);
     }
 
@@ -79,7 +79,9 @@ internal sealed partial class WorkspaceManager
             null => null,
             // Opened on a file-based app, the workspace keeps it: the source stays outside,
             // as one no loaded project compiles always has. [SCRIPT-MULTIROOT]
-            _ when !_isProjectlessDirectory => new VoidResult.Ok<Unit, string>(Unit.Value),
+            _ when !_state.IsProjectlessDirectory.Value => new VoidResult.Ok<Unit, string>(
+                Unit.Value
+            ),
             _ when !Restored(owner) => VoidResult.Failure(NeverRestored(filePath, owner)),
             _ => await OpenCoreAsync(owner, ct).ConfigureAwait(false),
         };
@@ -185,7 +187,7 @@ internal sealed partial class WorkspaceManager
         }
         finally
         {
-            _ = _owningLoads.TryRemove(owner, out _);
+            _state.OwningLoads.Remove(owner);
         }
     }
 
@@ -198,12 +200,12 @@ internal sealed partial class WorkspaceManager
         await _solutionMutationLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!ReferenceEquals(workspace, _workspace) || infos.Any(HasFailedRestore))
+            if (!ReferenceEquals(workspace, _state.Workspace.Value) || infos.Any(HasFailedRestore))
             {
                 return false;
             }
-            _solution = AddCrossLanguageMetadataReferences(
-                RoslynProjectLoading.WithNew(_solution!, infos)
+            _state.Solution.Value = AddCrossLanguageMetadataReferences(
+                RoslynProjectLoading.WithNew(_state.Solution.Value!, infos)
             );
             ReplayPendingTextEdits();
             return true;
@@ -216,6 +218,6 @@ internal sealed partial class WorkspaceManager
 
     private bool HasFailedRestore(Microsoft.CodeAnalysis.ProjectInfo info)
     {
-        return info.FilePath is { } path && _restoreFailures?.ContainsKey(path) == true;
+        return info.FilePath is { } path && _state.RestoreFailures.Value?.ContainsKey(path) == true;
     }
 }

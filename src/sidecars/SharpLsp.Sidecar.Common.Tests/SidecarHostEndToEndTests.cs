@@ -26,7 +26,7 @@ public sealed class SidecarHostEndToEndTests
     private sealed class TestHost : SidecarHost
     {
         public TestHost()
-            : base("test")
+            : base(new SidecarState())
         {
             Register("echo", (payload, _) =>
                 Task.FromResult<ByteResult>(new ByteResult.Ok<byte[], string>(payload))
