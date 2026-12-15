@@ -5,9 +5,6 @@
 // that builds it does: a `newobj` of one of its constructors, or for a union
 // case the static `New<Case>` factory F# emits on the union. Only code with
 // visible sequence points counts, which leaves out the generated factories.
-using System.Collections.Frozen;
-using System.Reflection;
-using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -16,12 +13,6 @@ namespace SharpLsp.Profiler.Engine;
 
 internal static class ConstructionSites
 {
-    private static readonly FrozenDictionary<ILOpCode, OperandType> Operands = typeof(OpCodes)
-        .GetFields(BindingFlags.Public | BindingFlags.Static)
-        .Select(field => (OpCode)field.GetValue(null)!)
-        .DistinctBy(code => code.Value)
-        .ToFrozenDictionary(code => (ILOpCode)(ushort)code.Value, code => code.OperandType);
-
     /// <summary>Each constructed type's lowest construction site that `locate` places, over every method body.</summary>
     public static Dictionary<TypeDefinitionHandle, (string File, int Line)> Index(
         PEReader pe,
@@ -76,7 +67,7 @@ internal static class ConstructionSites
             ];
     }
 
-    private static List<(TypeDefinitionHandle Type, int Offset)> Constructions(
+    internal static List<(TypeDefinitionHandle Type, int Offset)> Constructions(
         MetadataReader metadata,
         BlobReader il
     )
@@ -99,7 +90,7 @@ internal static class ConstructionSites
                 }
                 continue;
             }
-            Skip(ref il, Operands.GetValueOrDefault(code, OperandType.InlineNone));
+            Skip(ref il, code);
         }
         return found;
     }
@@ -110,28 +101,62 @@ internal static class ConstructionSites
         return (ILOpCode)(first == 0xFE ? 0xFE00 | il.ReadByte() : first);
     }
 
-    /// <summary>Operand widths other than the common four bytes; a switch's width depends on its count.</summary>
-    private static readonly FrozenDictionary<OperandType, int> OperandSizes = new Dictionary<
-        OperandType,
-        int
-    >
+    /// <summary>Step over an operand. Reading a switch's count moves the offset its targets start at.</summary>
+    private static void Skip(ref BlobReader il, ILOpCode code)
     {
-        [OperandType.InlineNone] = 0,
-        [OperandType.ShortInlineBrTarget] = 1,
-        [OperandType.ShortInlineI] = 1,
-        [OperandType.ShortInlineVar] = 1,
-        [OperandType.InlineVar] = 2,
-        [OperandType.InlineI8] = 8,
-        [OperandType.InlineR] = 8,
-    }.ToFrozenDictionary();
+        var width = code == ILOpCode.Switch ? 4 * il.ReadInt32() : OperandSize(code);
+        il.Offset += width;
+    }
 
-    /// <summary>Step over an operand. A switch's count is read first, so its targets follow it.</summary>
-    private static void Skip(ref BlobReader il, OperandType operand)
+    private static int OperandSize(ILOpCode code)
     {
-        il.Offset +=
-            operand == OperandType.InlineSwitch
-                ? 4 * il.ReadInt32()
-                : OperandSizes.GetValueOrDefault(operand, 4);
+        return code.IsBranch() ? code.GetBranchOperandSize() : PlainOperandSize(code);
+    }
+
+    /// <summary>The operand width ECMA-335 III gives each instruction that neither branches nor switches.</summary>
+    private static int PlainOperandSize(ILOpCode code)
+    {
+        return TakesByte(code) ? 1
+            : TakesVariableNumber(code) ? 2
+            : code is ILOpCode.Ldc_i8 or ILOpCode.Ldc_r8 ? 8
+            : code is ILOpCode.Ldc_i4 or ILOpCode.Ldc_r4 || TakesToken(code) ? 4
+            : 0;
+    }
+
+    private static bool TakesByte(ILOpCode code)
+    {
+        return code
+            is (>= ILOpCode.Ldarg_s and <= ILOpCode.Stloc_s)
+                or ILOpCode.Ldc_i4_s
+                or ILOpCode.Unaligned;
+    }
+
+    private static bool TakesVariableNumber(ILOpCode code)
+    {
+        return code is >= ILOpCode.Ldarg and <= ILOpCode.Stloc;
+    }
+
+    private static bool TakesToken(ILOpCode code)
+    {
+        return code
+            is ILOpCode.Jmp
+                or ILOpCode.Call
+                or ILOpCode.Calli
+                or (>= ILOpCode.Callvirt and <= ILOpCode.Isinst)
+                or ILOpCode.Unbox
+                or (>= ILOpCode.Ldfld and <= ILOpCode.Stobj)
+                or ILOpCode.Box
+                or ILOpCode.Newarr
+                or ILOpCode.Ldelema
+                or (>= ILOpCode.Ldelem and <= ILOpCode.Unbox_any)
+                or ILOpCode.Refanyval
+                or ILOpCode.Mkrefany
+                or ILOpCode.Ldtoken
+                or ILOpCode.Ldftn
+                or ILOpCode.Ldvirtftn
+                or ILOpCode.Initobj
+                or ILOpCode.Constrained
+                or ILOpCode.Sizeof;
     }
 
     /// <summary>The type a `newobj` or a `New&lt;Case&gt;` call builds, when this module defines it.</summary>

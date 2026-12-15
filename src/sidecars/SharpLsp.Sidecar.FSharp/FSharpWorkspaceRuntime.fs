@@ -52,75 +52,6 @@ let projectSourcePath (options: FSharpProjectOptions) (filePath: string) : strin
     tryProjectSourcePath options filePath
     |> Option.defaultValue (NativePaths.NormalizeFullPath filePath)
 
-let private requiredFcs (message: string) (value: 'T | null) : 'T =
-    match value with
-    | null -> invalidOp message
-    | value -> value
-
-let private publicStatic = BindingFlags.Public ||| BindingFlags.Static
-
-let private documentSourceType () =
-    typeof<FSharpChecker>.Assembly.GetType("FSharp.Compiler.CodeAnalysis.DocumentSource", true)
-    |> requiredFcs "FCS DocumentSource type was not found."
-
-let private isCustomFactory
-    (sourceType: Type)
-    (readDocument: string -> Async<ISourceText option>)
-    (methodInfo: MethodInfo)
-    =
-    let parameters = methodInfo.GetParameters()
-
-    methodInfo.Name = "NewCustom"
-    && methodInfo.ReturnType = sourceType
-    && parameters.Length = 1
-    && parameters[0].ParameterType.IsAssignableFrom(readDocument.GetType())
-
-let private customFactory (sourceType: Type) (readDocument: string -> Async<ISourceText option>) =
-    sourceType.GetMethods(publicStatic)
-    |> Array.tryFind (isCustomFactory sourceType readDocument)
-    |> Option.defaultWith (fun () -> invalidOp "FCS DocumentSource.Custom factory was not found.")
-
-let private createDocumentSource sourceType (readDocument: string -> Async<ISourceText option>) =
-    customFactory sourceType readDocument
-    |> fun factory -> factory.Invoke(null, [| box readDocument |])
-    |> requiredFcs "FCS DocumentSource.Custom returned null."
-
-let private isSomeFactory (sourceType: Type) (optionType: Type) (methodInfo: MethodInfo) =
-    let parameters = methodInfo.GetParameters()
-
-    methodInfo.Name = "Some"
-    && methodInfo.ReturnType = optionType
-    && parameters.Length = 1
-    && parameters[0].ParameterType = sourceType
-
-let private wrapDocumentSource (sourceType: Type) (documentSource: obj) =
-    let optionType = typedefof<option<_>>.MakeGenericType sourceType
-
-    let factory =
-        optionType.GetMethods(publicStatic)
-        |> Array.tryFind (isSomeFactory sourceType optionType)
-        |> Option.defaultWith (fun () -> invalidOp "FCS DocumentSource option factory was not found.")
-
-    let value =
-        factory.Invoke(null, [| documentSource |])
-        |> requiredFcs "FCS DocumentSource option factory returned null."
-
-    optionType, value
-
-let private hasNamedParameter name parameterType (parameters: ParameterInfo array) =
-    parameters
-    |> Array.exists (fun parameter -> parameter.Name = name && parameter.ParameterType = parameterType)
-
-let private isCheckerFactory (documentSourceOptionType: Type) (methodInfo: MethodInfo) =
-    let parameters = methodInfo.GetParameters()
-
-    methodInfo.Name = "Create"
-    && methodInfo.ReturnType = typeof<FSharpChecker>
-    && parameters.Length = 14
-    && hasNamedParameter "projectCacheSize" typeof<int option> parameters
-    && hasNamedParameter "keepAssemblyContents" typeof<bool option> parameters
-    && hasNamedParameter "documentSource" documentSourceOptionType parameters
-
 /// How many project builders the checker keeps. FCS's default of three suits an editor
 /// checking one project at a time; a project-wide query here checks the declaring project
 /// and every project that reads it, and a builder evicted during one query is rebuilt from
@@ -128,66 +59,29 @@ let private isCheckerFactory (documentSourceOptionType: Type) (methodInfo: Metho
 /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-REFERENCES]
 let private projectCacheSize = 200
 
-let private checkerFactory (documentSourceOptionType: Type) =
-    typeof<FSharpChecker>.GetMethods(publicStatic)
-    |> Array.tryFind (isCheckerFactory documentSourceOptionType)
-    |> Option.defaultWith (fun () -> invalidOp "Overlay-aware FSharpChecker.Create overload was not found.")
-
-let private setArgument (parameters: ParameterInfo array) (arguments: objnull array) name value =
-    let index =
-        parameters
-        |> Array.tryFindIndex (fun parameter -> parameter.Name = name)
-        |> Option.defaultWith (fun () -> invalidOp $"FSharpChecker.Create parameter '{name}' was not found.")
-
-    arguments[index] <- value
-
-let private checkerArguments (factory: MethodInfo) (documentSourceOption: obj) =
-    let parameters = factory.GetParameters()
-    let arguments = Array.zeroCreate<objnull> parameters.Length
-    setArgument parameters arguments "projectCacheSize" (box (Some projectCacheSize))
-    setArgument parameters arguments "keepAssemblyContents" (box (Some true))
-    setArgument parameters arguments "keepAllBackgroundResolutions" (box (Some false))
-    setArgument parameters arguments "enableBackgroundItemKeyStoreAndSemanticClassification" (box (Some true))
-    setArgument parameters arguments "documentSource" documentSourceOption
-    arguments
+// FCS marks document sources and NotifyFileChanged experimental (FS0057). Calling them
+// directly makes a change to their shape a build error, where reflection made it a crash.
+#nowarn "57"
 
 /// Create a checker whose project-wide reads honor in-memory editor overlays.
 let createOverlayAwareChecker (readDocument: string -> Async<ISourceText option>) : FSharpChecker =
-    let sourceType = documentSourceType ()
-    let documentSource = createDocumentSource sourceType readDocument
-    let optionType, documentSourceOption = wrapDocumentSource sourceType documentSource
-    let factory = checkerFactory optionType
+    FSharpChecker.Create(
+        projectCacheSize = projectCacheSize,
+        keepAssemblyContents = true,
+        keepAllBackgroundResolutions = false,
+        enableBackgroundItemKeyStoreAndSemanticClassification = true,
+        documentSource = DocumentSource.Custom readDocument
+    )
 
-    factory.Invoke(null, checkerArguments factory documentSourceOption)
-    |> requiredFcs "FSharpChecker.Create returned null."
-    :?> FSharpChecker
-
-let private isNotifyMethod (methodInfo: MethodInfo) =
-    let parameters = methodInfo.GetParameters()
-
-    methodInfo.Name = "NotifyFileChanged"
-    && methodInfo.ReturnType = typeof<Async<unit>>
-    && parameters.Length = 3
-    && parameters[0].ParameterType = typeof<string>
-    && parameters[1].ParameterType = typeof<FSharpProjectOptions>
-    && parameters[2].ParameterType = typeof<string option>
-
-let private notifyMethod () =
-    typeof<FSharpChecker>.GetMethods(BindingFlags.Public ||| BindingFlags.Instance)
-    |> Array.tryFind isNotifyMethod
-    |> Option.defaultWith (fun () -> invalidOp "FSharpChecker.NotifyFileChanged was not found.")
-
-/// Notify a custom-document-source checker without exposing experimental APIs.
+/// Mark `filePath` stale in a checker that reads its sources from the overlays.
 let notifyFileChanged (checker: FSharpChecker) (filePath: string) (options: FSharpProjectOptions) =
-    let arguments: objnull array = [| box filePath; box options; null |]
-
-    (notifyMethod ()).Invoke(checker, arguments)
-    |> requiredFcs "FSharpChecker.NotifyFileChanged returned null."
-    :?> Async<unit>
+    checker.NotifyFileChanged(filePath, options)
     // Called only for a build the checker holds (`holdsBuilder`), so it marks the file stale
     // without building anything; its callers are synchronous notification handlers. (#678)
     // fsharplint:disable-next-line NoAsyncRunSynchronouslyInLibrary
     |> Async.RunSynchronously
+
+#warnon "57"
 
 let private internalMember = BindingFlags.NonPublic ||| BindingFlags.Instance
 
