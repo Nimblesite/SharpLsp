@@ -36,7 +36,7 @@ pub(crate) fn handle(
             continue;
         }
         let content = entry.value().content.clone();
-        if let Ok(tree) = parsers.parse(lang, &content, None) {
+        if let Ok(tree) = parsers.parse(lang, &content) {
             collect_matching(
                 &uri,
                 tree.root_node(),
@@ -181,7 +181,7 @@ mod tests {
     fn csharp_declarations_are_collected_with_ranges_and_kinds() {
         let source = "namespace App;\nclass Order { int Total; void Ship() {} }\nenum Kind { A }";
         let parsers = TsParsers::new();
-        let tree = parsers.parse(LangId::CSharp, source, None).unwrap();
+        let tree = parsers.parse(LangId::CSharp, source).unwrap();
         let uri: Uri = "file:///app/Order.cs".parse().unwrap();
         let mut all = Vec::new();
         collect_matching(&uri, tree.root_node(), source.as_bytes(), "", &mut all);

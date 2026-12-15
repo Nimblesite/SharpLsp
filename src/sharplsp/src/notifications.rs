@@ -135,16 +135,14 @@ fn closed(uri: Uri, ctx: &mut DocumentContext<'_>) {
 
 /// Re-parse a document with tree-sitter and cache the result.
 ///
-/// We always do a fresh parse (no old tree) because `textDocument/didChange`
-/// with full sync replaces the entire document text. Passing a stale old tree
-/// without calling `tree.edit()` causes tree-sitter to reuse invalid byte
-/// ranges — producing wrong results for longer content and panicking
-/// (index out of bounds) for shorter content.
+/// `textDocument/didChange` with full sync replaces the entire text, so nothing says
+/// which of the old tree's nodes still hold: the parse is a fresh one. Requests answer
+/// from this tree, so no text is parsed twice.
 fn reparse(parsers: &TsParsers, trees: &mut Trees, uri: &Uri, source: &str) {
     let Some(lang) = LangId::from_uri(uri).filter(|lang| lang.has_grammar()) else {
         return;
     };
-    match parsers.parse(lang, source, None) {
+    match parsers.parse(lang, source) {
         Ok(tree) => {
             drop(trees.insert(uri, tree));
         }

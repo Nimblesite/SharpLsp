@@ -113,7 +113,6 @@ mod tests {
         let parsed = TsParsers::new().parse(
             LangId::FSharp,
             "let root seed =\n    task {\n        return seed\n    }\n",
-            None,
         );
         assert!(parsed.is_ok(), "F# task fixture must parse");
         if let Ok(tree) = parsed {

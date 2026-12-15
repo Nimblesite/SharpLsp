@@ -78,7 +78,7 @@ mod tests {
         assert!(!LangId::Template.has_grammar());
         assert!(
             TsParsers::new()
-                .parse(LangId::Template, "<p>{x}</p>", None)
+                .parse(LangId::Template, "<p>{x}</p>")
                 .is_err()
         );
 

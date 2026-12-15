@@ -10,10 +10,12 @@ use tracing::debug;
 use tree_sitter::Node;
 
 use crate::paths::uri_to_path;
-use crate::tree_sitter_parse::{TsParsers, parse_file};
+use crate::tree_sitter_parse::{TsParsers, parse_file_directives};
 use crate::utils::usize_to_u32;
 
+mod blocks;
 mod edits;
+use blocks::{Blocks, End};
 use edits::build_edits;
 
 /// Request params for `sharplsp/sortMembers`.
@@ -105,7 +107,7 @@ pub fn handle(
     vfs: &crate::vfs::Vfs,
 ) -> Result<SortMembersResponse> {
     let file_path = uri_to_path(&params.uri)?;
-    let (source, tree) = parse_file(&file_path, parsers, vfs)?;
+    let (source, tree) = parse_file_directives(&file_path, parsers, vfs)?;
 
     let type_node = find_type_at_range(tree.root_node(), &params.range)
         .context("no type declaration at the given range")?;
@@ -198,34 +200,50 @@ fn node_matches_range(node: &Node<'_>, range: &SortRange) -> bool {
         && usize_to_u32(end.row) <= range.end.line
 }
 
-/// Collect direct member declarations from a type body.
+/// Collect the members of a type body that can move, each with what leads to it: the
+/// comments, directives and directive blocks since the member before it. A block is
+/// never taken apart: what it holds belongs to the member after it, or to the member
+/// it opens inside of. Implements [SE-CONTEXT-SORT-DIRECTIVES].
 fn collect_members(type_node: Node<'_>, source: &[u8]) -> Vec<MemberInfo> {
-    let body = find_body_node(type_node);
-    let parent = body.unwrap_or(type_node);
+    let parent = find_body_node(type_node).unwrap_or(type_node);
+    let blocks = Blocks::of(parent, source);
     let mut members = Vec::new();
+    let mut lead = parent.start_byte();
     let mut cursor = parent.walk();
-
     for (index, child) in parent.children(&mut cursor).enumerate() {
-        if let Some(category) = member_category(&child, source) {
-            let name = extract_member_name(&child, source).unwrap_or_default();
-            let access = extract_access_modifiers(&child, source);
-            // Find leading trivia (comments/attributes) by looking at
-            // the gap between previous sibling's end and this node's start.
-            let trivia_byte = leading_trivia_start(&child, &parent);
-
-            members.push(MemberInfo {
-                index,
-                name,
-                category: category.to_string(),
-                access,
-                trivia_byte,
-                end_byte: child.end_byte(),
-                end_row: usize_to_u32(child.end_position().row),
-                end_col: usize_to_u32(child.end_position().column),
-            });
+        if child.start_byte() < lead || blocks.hold(child.start_byte()) {
+            continue;
+        }
+        if matches!(child.kind(), "{" | ",") {
+            lead = child.end_byte();
+        } else if let Some(category) = member_category(&child, source) {
+            let end = blocks.end_of(child, source);
+            members.push(member_info(child, category, index, (lead, end), source));
+            lead = end.byte;
         }
     }
     members
+}
+
+/// `node` as a member of `category` that moves with all of `span`.
+fn member_info(
+    node: Node<'_>,
+    category: &str,
+    index: usize,
+    span: (usize, End),
+    source: &[u8],
+) -> MemberInfo {
+    let (trivia_byte, end) = span;
+    MemberInfo {
+        index,
+        name: extract_member_name(&node, source).unwrap_or_default(),
+        category: category.to_string(),
+        access: extract_access_modifiers(&node, source),
+        trivia_byte,
+        end_byte: end.byte,
+        end_row: usize_to_u32(end.point.row),
+        end_col: usize_to_u32(end.point.column),
+    }
 }
 
 /// Find the `declaration_list` or `enum_member_declaration_list` body node.
@@ -330,44 +348,6 @@ pub(crate) fn extract_access_modifiers(node: &Node<'_>, source: &[u8]) -> Option
     } else {
         Some(parts.join(" "))
     }
-}
-
-/// Find where leading trivia (comments, preprocessor directives) starts
-/// for a given member node by walking backwards through non-member siblings.
-fn leading_trivia_start(node: &Node<'_>, parent: &Node<'_>) -> usize {
-    let mut current = *node;
-    while let Some(prev) = current.prev_sibling() {
-        if prev.kind() == "{" {
-            return prev.end_byte();
-        }
-        if !is_trivia_node(&prev) {
-            return prev.end_byte();
-        }
-        current = prev;
-    }
-    parent.start_byte()
-}
-
-/// Check if a node is trivia that should travel with the next member.
-fn is_trivia_node(node: &Node<'_>) -> bool {
-    matches!(
-        node.kind(),
-        "#" | "comment"
-            | "documentation_comment"
-            | "preprocessor_directive"
-            | "preproc_region"
-            | "preproc_endregion"
-            | "preproc_pragma"
-            | "preproc_if"
-            | "preproc_else"
-            | "preproc_endif"
-            | "preproc_define"
-            | "preproc_undef"
-            | "preproc_nullable"
-            | "preproc_line"
-            | "preproc_error"
-            | "preproc_warning"
-    )
 }
 
 /// Sort members according to the hierarchy config.

@@ -9,6 +9,8 @@ use tree_sitter::{Language, Parser, Tree};
 
 use crate::vfs::Vfs;
 
+mod branches;
+
 /// Language identifier for routing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LangId {
@@ -77,27 +79,36 @@ impl TsParsers {
         }
     }
 
-    /// Parse source code for a given language. Returns the tree-sitter Tree.
-    pub fn parse(&self, lang: LangId, source: &str, old_tree: Option<&Tree>) -> Result<Tree> {
-        let mut parser = Parser::new();
+    /// Parse source code for a given language, every branch of a C# conditional as
+    /// code. [SHARPLSP-ARCHITECTURE-SYNTAX-BRANCHES]
+    pub fn parse(&self, lang: LangId, source: &str) -> Result<Tree> {
+        let mut parser = self.parser(lang)?;
         match lang {
-            LangId::CSharp => {
-                parser
-                    .set_language(&self.csharp_language)
-                    .context("failed to set C# language")?;
-            }
-            LangId::FSharp => {
-                parser
-                    .set_language(&self.fsharp_language)
-                    .context("failed to set F# language")?;
-            }
+            LangId::CSharp => branches::parse_all(&mut parser, source),
+            _ => branches::parse_first(&mut parser, source),
+        }
+    }
+
+    /// Parse source code with its directives as nodes: what an edit that moves code
+    /// must see. Only the first branch of a C# conditional is code.
+    pub fn parse_directives(&self, lang: LangId, source: &str) -> Result<Tree> {
+        branches::parse_first(&mut self.parser(lang)?, source)
+    }
+
+    /// A parser for `lang`.
+    fn parser(&self, lang: LangId) -> Result<Parser> {
+        let language = match lang {
+            LangId::CSharp => &self.csharp_language,
+            LangId::FSharp => &self.fsharp_language,
             LangId::Razor | LangId::Template => {
                 anyhow::bail!("Template language has no tree-sitter grammar")
             }
-        }
+        };
+        let mut parser = Parser::new();
         parser
-            .parse(source, old_tree)
-            .context("tree-sitter parse returned None")
+            .set_language(language)
+            .with_context(|| format!("failed to set {lang:?} language"))?;
+        Ok(parser)
     }
 }
 
@@ -109,10 +120,27 @@ impl TsParsers {
 /// half wrong analyses the last save instead of what the user is looking at.
 /// Sharing it means that can only ever be wrong in one place.
 pub fn parse_file(file_path: &str, parsers: &TsParsers, vfs: &Vfs) -> Result<(String, Tree)> {
+    let (lang, source) = live_source(file_path, vfs)?;
+    let tree = parsers.parse(lang, &source)?;
+    Ok((source, tree))
+}
+
+/// [`parse_file`] with its directives as nodes ([`TsParsers::parse_directives`]).
+pub fn parse_file_directives(
+    file_path: &str,
+    parsers: &TsParsers,
+    vfs: &Vfs,
+) -> Result<(String, Tree)> {
+    let (lang, source) = live_source(file_path, vfs)?;
+    let tree = parsers.parse_directives(lang, &source)?;
+    Ok((source, tree))
+}
+
+/// The language and current text of the file at `file_path`.
+fn live_source(file_path: &str, vfs: &Vfs) -> Result<(LangId, String)> {
     let source = vfs.read_live_or_disk(file_path)?;
     let lang = LangId::from_path(Path::new(file_path)).context("unsupported file type")?;
-    let tree = parsers.parse(lang, &source, None)?;
-    Ok((source, tree))
+    Ok((lang, source))
 }
 
 /// Parsed syntax trees keyed by document URI. The key is the URI's string
@@ -186,7 +214,7 @@ mod tests {
         assert_eq!(LangId::from_uri(&view), Some(LangId::Razor));
         assert!(!LangId::Razor.has_grammar());
         assert!(LangId::CSharp.has_grammar() && LangId::FSharp.has_grammar());
-        let parsed = TsParsers::new().parse(LangId::Razor, "<p>@x</p>", None);
+        let parsed = TsParsers::new().parse(LangId::Razor, "<p>@x</p>");
         assert!(
             parsed.is_err(),
             "Razor must never reach a tree-sitter parser"

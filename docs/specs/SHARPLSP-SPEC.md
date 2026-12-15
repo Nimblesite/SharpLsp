@@ -53,6 +53,12 @@ Primary implementations: [main.rs](../../src/sharplsp/src/main.rs) (start-up and
 
 Rust-host salsa MUST be the only memoization mechanism. Sidecars and clients MAY retain authoritative compiler, document, protocol, and rendered UI state, but MUST NOT cache feature results. LRU, dictionary/map-backed, sidecar-local, client-local, and other ad-hoc result caches are forbidden.
 
+### [SHARPLSP-ARCHITECTURE-SYNTAX-BRANCHES] Conditional Branches in Syntax
+
+The host's C# syntax answers (outline, folding, selection, linked editing, statement stops) MUST treat every branch of `#if … #elif … #else … #endif` as code at its own position. Which branch a project builds is the compiler's to know, and one file may build under several frameworks. Where the branches do not form one program together, such as two headers for the same declaration, that conditional reads as its first branch alone and costs the others nothing.
+
+An open document is parsed once per text. Every syntax request answers from that tree.
+
 ### [SHARPLSP-WORKSPACE-FOOTPRINT] Workspace Footprint
 
 SharpLsp MUST NOT write into a workspace unless a feature the user invoked needs it. Startup, requests and shutdown create nothing, `.sharplsp` included. A folder holding no .NET project or solution never gets `.sharplsp`: its profiler exports go to the per-user temp directory.

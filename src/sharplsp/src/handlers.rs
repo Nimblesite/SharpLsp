@@ -121,7 +121,10 @@ fn parsed(
             .context("unsupported file type");
     };
     let source = vfs.get_content(uri).context("document not found in VFS")?;
-    let tree = parsers.parse(lang, &source, trees.get(uri))?;
+    let tree = match trees.get(uri) {
+        Some(tree) => tree.clone(),
+        None => parsers.parse(lang, &source)?,
+    };
     Ok(Some((source, tree)))
 }
 

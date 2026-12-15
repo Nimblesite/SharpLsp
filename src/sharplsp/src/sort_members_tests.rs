@@ -157,3 +157,206 @@ fn handle_on_single_member_type_makes_no_edits() {
     let response = handle(&params, &TsParsers::new(), &crate::vfs::Vfs::new()).unwrap();
     assert!(response.edits.is_empty());
 }
+
+/// `source` after Sort Members ran on the type that starts at its first line.
+fn sorted_source(source: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Sorted.cs");
+    std::fs::write(&file, source).unwrap();
+    let order = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let params = SortMembersParams {
+        uri: crate::paths::path_to_uri(&file.to_string_lossy()).unwrap(),
+        range: SortRange {
+            start: SortPosition {
+                line: 0,
+                character: 0,
+            },
+            end: SortPosition {
+                line: u32::MAX,
+                character: 0,
+            },
+        },
+        sort_config: SortConfig {
+            hierarchy: order(&["accessibility", "category", "alphabetical"]),
+            accessibility_order: order(&["public", "protected", "internal", "private"]),
+            category_order: order(&["field", "constructor", "property", "method"]),
+        },
+    };
+    let response = handle(&params, &TsParsers::new(), &crate::vfs::Vfs::new()).unwrap();
+    let offset = |at: &EditPosition| {
+        let line = usize::try_from(at.line).unwrap();
+        source
+            .split_inclusive('\n')
+            .take(line)
+            .map(str::len)
+            .sum::<usize>()
+            + usize::try_from(at.character).unwrap()
+    };
+    response.edits.iter().fold(source.to_owned(), |text, edit| {
+        let mut text = text;
+        text.replace_range(
+            offset(&edit.range.start)..offset(&edit.range.end),
+            &edit.new_text,
+        );
+        text
+    })
+}
+
+/// Every line of `text` that holds something, sorted: what a reorder must preserve.
+fn lines_held(text: &str) -> Vec<&str> {
+    let mut lines: Vec<_> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines.sort_unstable();
+    lines
+}
+
+/// Where `needle` starts in `text`.
+fn at(text: &str, needle: &str) -> usize {
+    text.find(needle)
+        .unwrap_or_else(|| panic!("{needle} is missing from:\n{text}"))
+}
+
+/// A conditional block or a region is one unit: a directive is never parted from
+/// the directive it pairs with, and no branch loses a member. [SE-CONTEXT-SORT-DIRECTIVES]
+#[test]
+fn a_directive_block_is_never_taken_apart() {
+    let source = "class C
+{
+    public void Zeta() { }
+
+#if DEBUG
+    public void Dbg() { }
+#elif TRACE
+    public void Trc() { }
+#else
+    public void Rel() { }
+#endif
+    public int Alpha() => 2;
+
+#if X
+#if Y
+    private int _xy;
+#endif
+    private int _x;
+#endif
+    private int _b;
+
+    #region Made
+    public int Made1;
+    private int _made2;
+    #endregion
+    public int Beta;
+}
+";
+    for source in [source.to_owned(), source.replace('\n', "\r\n")] {
+        let sorted = sorted_source(&source);
+        assert_ne!(sorted, source, "members out of order are reordered");
+        assert_eq!(lines_held(&sorted), lines_held(&source), "nothing is lost");
+        let newline = if source.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        for block in [
+            "#if DEBUG
+    public void Dbg() { }
+#elif TRACE
+    public void Trc() { }
+#else
+    public void Rel() { }
+#endif
+    public int Alpha() => 2;",
+            "#if X
+#if Y
+    private int _xy;
+#endif
+    private int _x;
+#endif
+    private int _b;",
+            "    #region Made
+    public int Made1;
+    private int _made2;
+    #endregion
+    public int Beta;",
+        ] {
+            let block = block.replace('\n', newline);
+            assert!(sorted.contains(&block), "split block in:\n{sorted}");
+        }
+        assert!(at(&sorted, "Beta") < at(&sorted, "Alpha"), "{sorted}");
+        assert!(at(&sorted, "Alpha") < at(&sorted, "Zeta"), "{sorted}");
+        assert!(at(&sorted, "Zeta") < at(&sorted, "_b"), "{sorted}");
+        assert_eq!(
+            sorted_source(&sorted),
+            sorted,
+            "sorting twice changes nothing"
+        );
+    }
+}
+
+/// A block no member follows stays last, and one that opens the type or that the
+/// type never closes moves nothing out of it. [SE-CONTEXT-SORT-DIRECTIVES]
+#[test]
+fn a_block_at_either_end_of_the_type_keeps_its_members() {
+    let trailing = sorted_source(
+        "class C\n{\n    private int _b;\n    public int A;\n#if X\n    public int X;\n#else\n    private int _y;\n#endif\n}\n",
+    );
+    assert_eq!(
+        trailing,
+        "class C\n{\n    public int A;\n\n    private int _b;\n#if X\n    public int X;\n#else\n    private int _y;\n#endif\n}\n"
+    );
+    let whole = "class C\n{\n#if X\n    private int _b;\n    public int A;\n#else\n    public int Z;\n#endif\n}\n";
+    assert_eq!(sorted_source(whole), whole, "one block holds every member");
+    let unclosed = "class C\n{\n    #region Open\n    private int _b;\n    public int A;\n}\n";
+    assert_eq!(
+        sorted_source(unclosed),
+        unclosed,
+        "an unclosed region holds them all"
+    );
+}
+
+/// A conditional that opens inside a member ends the member where it closes: both of
+/// its tails, and whatever else the later branches declare, travel with it.
+#[test]
+fn a_conditional_that_opens_inside_a_member_travels_with_it() {
+    let tails = "    private string Zed() =>
+#if A
+        \"a\";
+#elif B
+        \"b\";
+#else
+        \"c\";
+    private int _later;
+#endif";
+    let body = "    public bool Yes
+    {
+#if A
+        get => true;
+#else
+        get => false;
+#endif
+    }";
+    let source = format!("class C\n{{\n{tails}\n\n{body}\n\n    public int Alpha;\n}}\n");
+    let sorted = sorted_source(&source);
+    assert_eq!(
+        sorted,
+        format!("class C\n{{\n    public int Alpha;\n\n{body}\n\n{tails}\n}}\n")
+    );
+    assert_eq!(
+        sorted_source(&sorted),
+        sorted,
+        "sorting twice changes nothing"
+    );
+}
+
+/// The members of an enum keep their commas around a conditional.
+#[test]
+fn an_enum_with_a_conditional_keeps_every_member_and_comma() {
+    let sorted = sorted_source("enum E\n{\n    C,\n#if X\n    B,\n#endif\n    A,\n    D\n}\n");
+    assert_eq!(
+        sorted,
+        "enum E\n{\n#if X\n    B,\n#endif\n    A,\n    C,\n    D\n}\n"
+    );
+}
