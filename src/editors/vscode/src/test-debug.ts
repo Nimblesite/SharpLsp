@@ -27,6 +27,7 @@ import { announcesEnd } from './dap-debuggee';
 import { asksToStop } from './dap-shutdown';
 import { error, info, warn } from './log';
 import type { TestRunOptions, TestRunOutcome } from './test-execution';
+import { DebugRunSessions, pidOf } from './test-debug-sessions';
 import { TestHostWatcher } from './test-host-announce';
 import { filterBatches } from './test-filter';
 import { runTarget } from './test-targets';
@@ -181,24 +182,11 @@ export async function debugSelectedTests(
 class DebugRunFlow {
   /** Aborting kills the whole `dotnet test` tree — no host is left waiting. */
   private readonly stop = new AbortController();
-  private readonly ownedPids = new Set<number>();
+  private readonly sessions: DebugRunSessions;
   /** Every process this run STARTED; a test host announced by none of them is a child. */
   private readonly startedPids = new Set<number>();
-  /** The live session on each pid this flow attached to. */
-  private readonly sessions = new Map<number, vscode.DebugSession>();
   /** Controllers detached on purpose: their `disconnect` is no Stop. */
   private readonly releasedPids = new Set<number>();
-  /** Pids whose session terminate event has already fired. */
-  private readonly endedPids = new Set<number>();
-  /** Resolves `whenSessionEnded` promises as their sessions terminate. */
-  private readonly endedWaiters = new Map<number, () => void>();
-  private readonly sessionEnds = vscode.debug.onDidTerminateDebugSession((session) => {
-    const pid = Number(session.configuration.processId);
-    this.sessions.delete(pid);
-    this.endedPids.add(pid);
-    this.endedWaiters.get(pid)?.();
-    this.endedWaiters.delete(pid);
-  });
   private readonly stopObserver = vscode.debug.registerDebugAdapterTrackerFactory(DEBUG_TYPE, {
     createDebugAdapterTracker: (session) => this.trackStop(session),
   });
@@ -235,6 +223,7 @@ class DebugRunFlow {
     private readonly cwd: string,
     private readonly filterIds: readonly string[],
   ) {
+    this.sessions = new DebugRunSessions(app, this.stop.signal);
     this.terminal = new DebugRunTerminal(app, () => {
       this.stop.abort();
     });
@@ -255,11 +244,11 @@ class DebugRunFlow {
       });
       this.window.show(true);
     }
-    try {
-      await Promise.race([this.attached, this.settle()]);
-    } finally {
+    // The run outlives this gesture, so its Stop button must reach it until it settles.
+    const settled = this.settle().finally(() => {
       bridge.dispose();
-    }
+    });
+    await Promise.race([this.attached, settled]);
   }
 
   /** Run the invocation to completion and report it, whatever start() raced. */
@@ -277,9 +266,11 @@ class DebugRunFlow {
     } finally {
       this.finished = true;
       this.stopObserver.dispose();
-      this.sessionEnds.dispose();
-      for (const release of this.endedWaiters.values()) release();
-      this.endedWaiters.clear();
+      this.sessions.settle();
+      // An attach still in flight can start its session after this run ended.
+      void this.announcements.then(() => {
+        this.sessions.dispose();
+      });
       this.run.end();
       this.terminal.end();
       // The pty's close only reaches a terminal VS Code has opened; disposing
@@ -360,7 +351,7 @@ class DebugRunFlow {
    * and ABORTS the run: an unattached host waits forever.
    */
   private async attach(pid: number): Promise<void> {
-    this.ownedPids.add(pid);
+    this.sessions.own(pid);
     info(this.app, `Test debug: attaching to waiting test host pid ${String(pid)}`);
     try {
       const config = testHostAttachConfig(pid, this.label());
@@ -388,10 +379,10 @@ class DebugRunFlow {
    * one). DETACH from it — the test host's session is the one left. */
   private async releaseControllers(pid: number): Promise<void> {
     if (this.startedPids.has(pid)) return;
-    for (const [owner, session] of this.sessions) {
+    for (const [owner, session] of this.sessions.entries()) {
       if (!this.startedPids.has(owner)) continue;
       this.releasedPids.add(owner);
-      this.sessions.delete(owner);
+      this.sessions.handOver(owner);
       info(
         this.app,
         `Test debug: releasing controller pid ${String(owner)} for test host pid ${String(pid)}`,
@@ -403,7 +394,7 @@ class DebugRunFlow {
   /** Release one controller for real — its session TERMINATED, never a mere request reply — before any host is attached ([TEST-MTP-DEBUG]). */
   private async detachController(owner: number, session: vscode.DebugSession): Promise<void> {
     // Registered BEFORE the disconnect: the terminate event can beat the request.
-    const ended = this.whenSessionEnded(owner);
+    const ended = this.sessions.whenEnded(owner);
     try {
       await session.customRequest('disconnect', { [TEST_HOST_RELEASE_FLAG]: true });
     } catch (cause) {
@@ -430,25 +421,10 @@ class DebugRunFlow {
     await this.attach(pid);
   }
 
-  /** Settles once the session on `pid` TERMINATED — not a mere request reply — or at once when it already ended or the run is dying. */
-  private async whenSessionEnded(pid: number): Promise<void> {
-    if (this.endedPids.has(pid) || this.stop.signal.aborted) return;
-    await new Promise<void>((resolve) => {
-      const onAbort = (): void => {
-        resolve();
-      };
-      this.stop.signal.addEventListener('abort', onAbort, { once: true });
-      this.endedWaiters.set(pid, () => {
-        this.stop.signal.removeEventListener('abort', onAbort);
-        resolve();
-      });
-    });
-  }
-
   /** Stop owns every host of this invocation; natural completion may advance frameworks. */
   private trackStop(session: vscode.DebugSession): vscode.DebugAdapterTracker | undefined {
-    const pid = Number(session.configuration.processId);
-    if (!this.ownedPids.has(pid)) return undefined;
+    const pid = pidOf(session);
+    if (!this.sessions.owns(pid)) return undefined;
     let ended = false;
     return {
       onDidSendMessage: (message: unknown) => {
@@ -458,6 +434,8 @@ class DebugRunFlow {
         if (!isRecord(message) || ended || this.releasedPids.has(pid)) return;
         if (!asksToStop(message)) return;
         if (isRecord(message.arguments) && message.arguments.restart === true) return;
+        // This session is already being asked to stop; only its siblings are left to end.
+        this.sessions.handOver(pid);
         this.stop.abort();
       },
     };
@@ -478,11 +456,8 @@ class DebugRunFlow {
         // are attached under labels that differ only by the tests selected, and
         // the workbench is free to decorate a name it displays. The pid is the
         // identity this flow actually chose.
-        if (Number(candidate.configuration.processId) !== pid) return;
+        if (pidOf(candidate) !== pid) return;
         listener.dispose();
-        // Kept the moment it starts: a controller's test host can announce
-        // itself before `startDebugging` has even resolved.
-        this.sessions.set(pid, candidate);
         resolve(candidate);
       });
       // The workbench refusing the attach resolves `startDebugging` without
