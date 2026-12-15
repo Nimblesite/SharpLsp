@@ -65,7 +65,7 @@ The framework-dependent `net10.0` sidecars require a .NET 10 SDK, not merely a r
 
 **Failure path:** Surface per [DIST-FAILURE-UX]. The notification MUST name the .NET 10 **SDK** in plain language. Activation enters a degraded state and registers a `SharpLsp: Retry .NET acquisition` command. Activation MUST NOT crash the extension host or block other extensions.
 
-Shipwright continues to verify sidecar startup via `verifyStartup: true`. With `DOTNET_ROOT` pointed at the SDK, the apphost finds the runtime, MSBuild loads, and the version probe succeeds.
+Shipwright continues to verify sidecar startup via `verifyStartup: true`. With `DOTNET_ROOT` pointed at the SDK, the apphost finds the runtime, MSBuild loads, and the version probe succeeds. Each binary gets `STARTUP_PROBE_MS` (60 s, `deployment.ts`) to answer: an antivirus scan holds up a first run far beyond Shipwright's own 10 s, and a healthy binary that is slow to start MUST NOT be reported as missing.
 
 ## [DIST-SDK-DISCOVERY] Workspace-Independent SDK Discovery
 
@@ -1286,7 +1286,7 @@ The invariant: a poll's budget plus the work that precedes it MUST sit strictly 
 
 Every suite of the extension ends with the same assertions, added by the runner (`src/editors/vscode/src/test/suite/leak-guard.ts`), so no suite can forget them:
 
-- **Processes.** The extension host runs at most one language server and one sidecar per language, and no debug adapter. Work a suite ended gets `PROCESS_START_MS` to wind down.
+- **Processes.** The extension host runs at most one language server and one sidecar per language, and no debug adapter. Work a suite ended gets `PROCESS_START_MS` to wind down, counted from the first reading of the process table. That reading is asynchronous, so a cold runner's first PowerShell never freezes the extension host.
 - **Resident memory.** Each of those processes is under its cap.
 - **The root.** `App` holds no debug session router, Blazor launch, host process or project symbol request for work that ended.
 - **The heap.** After a forced collection the extension host holds no more than a fixed amount above what it held before the suite, and above what it held after the chunk's first suite.

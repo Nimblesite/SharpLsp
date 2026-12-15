@@ -17,7 +17,7 @@ import {
   sampleOwnedProcesses,
   sidecarLanguage,
 } from './real-repo-process-helpers';
-import { ACTIVATION_MS, PROCESS_START_MS } from './test-timeouts';
+import { DOTNET_CLI_MS, PROCESS_START_MS } from './test-timeouts';
 
 const MIB = 1024 ** 2;
 
@@ -66,7 +66,7 @@ export function fleetLeaks(samples: readonly ProcessSample[]): string[] {
 }
 
 /** Every leak visible now, in words. */
-function leaksNow(app: App): string[] {
+async function leaksNow(app: App): Promise<string[]> {
   const held = Object.entries(inFlight(app))
     .filter(([, count]) => count > 0)
     .map(([what, count]) => `${count.toString()} ${what} held`);
@@ -74,17 +74,18 @@ function leaksNow(app: App): string[] {
   return [
     ...held,
     ...(session === undefined ? [] : [`debug session "${session.name}" still runs`]),
-    ...fleetLeaks(sampleOwnedProcesses()),
+    ...fleetLeaks(await sampleOwnedProcesses()),
   ];
 }
 
 /** Give ended work the time a process takes to come or go, then fail with whatever never did. */
 async function assertNothingLeft(app: App, title: string): Promise<void> {
+  // The wind-down clock starts at the first answer: reading the process table is not winding down.
+  let leaks = await leaksNow(app);
   const deadline = Date.now() + PROCESS_START_MS;
-  let leaks = leaksNow(app);
   while (leaks.length > 0 && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    leaks = leaksNow(app);
+    leaks = await leaksNow(app);
   }
   assert.deepStrictEqual(leaks, [], `"${title}" left work running`);
 }
@@ -107,10 +108,11 @@ export function guardEverySuite(root: Mocha.Suite): void {
       run.first ??= before;
     });
     suite.afterAll('leaks nothing', async function () {
-      this.timeout(ACTIVATION_MS);
+      // One cold process query, the wind-down poll, then two warm queries.
+      this.timeout(DOTNET_CLI_MS);
       const app = await liveApp();
       await assertNothingLeft(app, suite.title);
-      const samples = sampleOwnedProcesses();
+      const samples = await sampleOwnedProcesses();
       for (const sample of samples) assertProcessResourceBound(sample);
       const after = collectedHeapBytes();
       assertGrowth(after - before, SUITE_HEAP_GROWTH_MAX_BYTES, `"${suite.title}"`);

@@ -1,8 +1,10 @@
 // Process-tree resource assertions for the real-repository extension-host suites.
 import * as assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
 import { splitTrimmed } from '../../utils';
+import { ACTIVATION_MS } from './test-timeouts';
 
 export interface ProcessSample {
   pid: number;
@@ -24,15 +26,36 @@ interface Win32ProcessRow {
 }
 
 const WINDOWS_PROCESS_QUERY =
-  'Get-CimInstance Win32_Process | ' +
+  'Get-CimInstance Win32_Process ' +
+  '-Property ProcessId,ParentProcessId,Name,CommandLine,' +
+  'WorkingSetSize,UserModeTime,KernelModeTime | ' +
   'Select-Object ProcessId,ParentProcessId,Name,CommandLine,' +
   'WorkingSetSize,UserModeTime,KernelModeTime | ConvertTo-Json -Compress';
 
 const ownedProcessIdentities = new Map<number, string>();
 
+/**
+ * What `program` printed. Asynchronous, so a process table that is slow to read —
+ * the first PowerShell of a cold Windows runner — never freezes the extension host,
+ * which VS Code would then report as unresponsive and profile.
+ */
+async function outputOf(program: string, args: readonly string[]): Promise<string> {
+  const { stdout } = await promisify(execFile)(program, [...args], {
+    encoding: 'utf8',
+    timeout: ACTIVATION_MS,
+    maxBuffer: 64 * 1024 ** 2,
+  });
+  return stdout.trim();
+}
+
+/** Every process on the machine. */
+async function sampleAll(): Promise<ProcessSample[]> {
+  return await (process.platform === 'win32' ? sampleWindows() : samplePosix());
+}
+
 /** Sample the SharpLsp fleet started by this host, retaining any surviving orphans. */
-export function sampleServerProcesses(rootPid = process.pid): ProcessSample[] {
-  const all = process.platform === 'win32' ? sampleWindows() : samplePosix();
+export async function sampleServerProcesses(rootPid = process.pid): Promise<ProcessSample[]> {
+  const all = await sampleAll();
   const descendants = descendantPids(all, rootPid);
   pruneOwnedProcesses(all);
   rememberOwnedProcesses(all, descendants);
@@ -40,8 +63,8 @@ export function sampleServerProcesses(rootPid = process.pid): ProcessSample[] {
 }
 
 /** The SharpLsp fleet and every debug adapter this extension host is running. */
-export function sampleOwnedProcesses(): ProcessSample[] {
-  const all = process.platform === 'win32' ? sampleWindows() : samplePosix();
+export async function sampleOwnedProcesses(): Promise<ProcessSample[]> {
+  const all = await sampleAll();
   const descendants = descendantPids(all, process.pid);
   return all.filter(
     (sample) =>
@@ -83,12 +106,13 @@ function processIdentity(sample: ProcessSample): string {
   return `${sample.name}\u001f${sample.commandLine}`;
 }
 
-function sampleWindows(): ProcessSample[] {
-  const raw = execFileSync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_PROCESS_QUERY],
-    { encoding: 'utf8', timeout: 30_000 },
-  ).trim();
+async function sampleWindows(): Promise<ProcessSample[]> {
+  const raw = await outputOf('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    WINDOWS_PROCESS_QUERY,
+  ]);
   if (raw.length === 0) return [];
   const parsed = JSON.parse(raw) as Win32ProcessRow | Win32ProcessRow[];
   const rows = Array.isArray(parsed) ? parsed : [parsed];
@@ -106,11 +130,8 @@ function windowsProcessSample(row: Win32ProcessRow): ProcessSample {
   };
 }
 
-function samplePosix(): ProcessSample[] {
-  const raw = execFileSync('ps', ['-eo', 'pid=,ppid=,rss=,time=,args='], {
-    encoding: 'utf8',
-    timeout: 30_000,
-  });
+async function samplePosix(): Promise<ProcessSample[]> {
+  const raw = await outputOf('ps', ['-eo', 'pid=,ppid=,rss=,time=,args=']);
   return splitTrimmed(raw, '\n')
     .map(parsePosixSample)
     .filter((sample): sample is ProcessSample => sample !== undefined);
@@ -211,9 +232,9 @@ export async function assertCpuSettles(windowMs: number, maxCpuSeconds: number):
   const attempts = 12;
   let lastDelta = 0;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const before = totalCpuSeconds(sampleServerProcesses());
+    const before = totalCpuSeconds(await sampleServerProcesses());
     await new Promise((resolve) => setTimeout(resolve, windowMs));
-    lastDelta = totalCpuSeconds(sampleServerProcesses()) - before;
+    lastDelta = totalCpuSeconds(await sampleServerProcesses()) - before;
     if (lastDelta < maxCpuSeconds) return;
   }
   assert.fail(

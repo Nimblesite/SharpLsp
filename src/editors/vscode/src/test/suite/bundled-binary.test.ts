@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { STARTUP_PROBE_MS, verifyDeployment, type ProbeExec } from '../../deployment.js';
 import { detectRuntimePlatform, exeName } from '../../platform.js';
 import { comparablePath } from './test-helpers.js';
 import { COMMAND_MS, SETTLE_MS } from './test-timeouts';
@@ -56,6 +57,80 @@ suite('Bundled binary resolution', () => {
     assert.strictEqual(comparablePath(resolvedPath), comparablePath(bundledBin));
   });
 });
+
+/** How a stand-in for the operating system starts one binary: how long it takes to answer. */
+type StartTimes = (file: string) => number | 'hangs' | 'absent';
+
+/**
+ * Runs `--version` the way `execFile` does, on a clock of its own: a binary that
+ * needs longer than the caller allows is killed, exactly as the real one is.
+ */
+function execTaking(startTimes: StartTimes, asked: string[]): ProbeExec {
+  return (file, _args, options, callback) => {
+    asked.push(file);
+    const takes = startTimes(file);
+    if (takes === 'absent') {
+      callback(Object.assign(new Error(`spawn ${file} ENOENT`), { code: 'ENOENT' }), '', '');
+    } else if (takes === 'hangs' || takes > (options.timeout ?? Number.POSITIVE_INFINITY)) {
+      callback(Object.assign(new Error('killed'), { killed: true, signal: 'SIGTERM' }), '', '');
+    } else {
+      callback(null, `${path.basename(file, '.exe')} 0.1.0\n`, '');
+    }
+  };
+}
+
+suite(
+  '[DIST-RUNTIME-ACQUIRE] the startup check on a machine that is slow to start binaries',
+  () => {
+    const root = (): string => {
+      const ext = vscode.extensions.getExtension(extensionId);
+      assert.ok(ext !== undefined, `${extensionId} must be loaded in the VS Code test host`);
+      return ext.extensionPath;
+    };
+    const bundled = (file: string): boolean =>
+      comparablePath(file).startsWith(comparablePath(path.join(root(), 'bin')));
+    const components = [lspComponentId, 'sharplsp-sidecar-csharp', 'sharplsp-sidecar-fsharp'];
+
+    test('bundled binaries a first-run scan holds up for 45 s start; they are not "missing"', async () => {
+      for (const seconds of [0, 9, 11, 25, 45]) {
+        const asked: string[] = [];
+        const exec = execTaking((file) => (bundled(file) ? seconds * 1_000 : 'absent'), asked);
+        const result = await verifyDeployment(root(), 'dotnet', exec);
+        const when = `when each binary takes ${seconds.toString()} s to answer`;
+        const blocking = result.diagnostics.filter((each) => each.blocking);
+        assert.deepStrictEqual(
+          blocking.map((each) => each.message),
+          [],
+          `the language server must start ${when}`,
+        );
+        assert.deepStrictEqual(
+          result.diagnostics.map((each) => [each.componentId, each.resolution.source]),
+          components.map((id) => [id, 'bundled']),
+          `every component is the bundled one ${when}`,
+        );
+        assert.equal(asked.filter(bundled).length, components.length, `each is asked once ${when}`);
+      }
+    });
+
+    test('a binary that never answers, or is not there, still blocks the start', async () => {
+      assert.ok(STARTUP_PROBE_MS > 45_000, 'the check outlasts a first-run scan');
+      assert.ok(STARTUP_PROBE_MS <= 60_000, 'the check is bounded, so a hang is still reported');
+      for (const broken of ['hangs', 'absent'] as const) {
+        const exec = execTaking(
+          (file) => (bundled(file) && !file.includes('fsharp') ? 0 : broken),
+          [],
+        );
+        const result = await verifyDeployment(root(), 'dotnet', exec);
+        assert.equal(result.ok, false, `a sidecar that ${broken} must block`);
+        assert.deepStrictEqual(
+          result.diagnostics.filter((each) => each.blocking).map((each) => each.componentId),
+          ['sharplsp-sidecar-fsharp'],
+          'only the broken component is blamed',
+        );
+      }
+    });
+  },
+);
 
 // Implements [DIST-VSIX-ASSET-INTEGRITY]. The icon files are tracked as
 // symlinks into docs/designs/logo/; on checkouts without core.symlinks Git
