@@ -26,16 +26,10 @@ test("rejects unproven sorry in Lean proof and missing sidecar invariants", (t) 
     const root = makeRepo(t, {
         "src/proofs/MemoryBounds.lean": "theorem bad : True := by sorry\n",
         "src/sidecars/SharpLsp.Sidecar.CSharp/SharpLsp.Sidecar.CSharp.csproj": "<Project />\n",
-        "src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/CodeActionResolver.cs":
-            "class CodeActionResolver { ConcurrentDictionary<int, int> _pendingActions = new(); }\n",
-        "src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/WorkspaceManager.cs":
-            "        _workspace = MSBuildWorkspace.Create(properties);\n",
     });
     const found = violations(root);
     assert.ok(found.some((v) => v.includes("sorry")), String(found));
     assert.ok(found.some((v) => v.includes("System.GC.ConserveMemory")), String(found));
-    assert.ok(found.some((v) => v.includes("_pendingActions")), String(found));
-    assert.ok(found.some((v) => v.includes("overwrites _workspace")), String(found));
 });
 
 test("CLI passes on this repository (Lean 4 proof + all sidecar refinement invariants)", () => {

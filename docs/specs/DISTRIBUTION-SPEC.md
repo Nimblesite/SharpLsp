@@ -1282,6 +1282,15 @@ The invariant: a poll's budget plus the work that precedes it MUST sit strictly 
 | `REAL_REPO_MS`, `REAL_REPO_WARMUP_MS` | 600 s, 480 s | A real repository loaded end to end; its warm-up poll, under the hook that contains it |
 | `WHOLE_RUN_MS` | 20 min | The runner's ceiling for one shard; MUST stay below the job's `timeout-minutes` so a hang still gets a mocha report |
 
+### [DIST-CI-VSIX-LEAKS] Leak Guard
+
+Every suite of the extension ends with the same assertions, added by the runner (`src/editors/vscode/src/test/suite/leak-guard.ts`), so no suite can forget them:
+
+- **Processes.** The extension host runs at most one language server and one sidecar per language, and no debug adapter. Work a suite ended gets `PROCESS_START_MS` to wind down.
+- **Resident memory.** Each of those processes is under its cap.
+- **The root.** `App` holds no debug session router, Blazor launch, host process or project symbol request for work that ended.
+- **The heap.** After a forced collection the extension host holds no more than a fixed amount above what it held before the suite, and above what it held after the chunk's first suite.
+
 ## [DIST-CI-COVERAGE-THRESHOLDS] Coverage Thresholds
 
 `coverage-thresholds.json` at the repository root is the single source of truth

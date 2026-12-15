@@ -39,6 +39,21 @@ export function sampleServerProcesses(rootPid = process.pid): ProcessSample[] {
   return all.filter((sample) => ownedProcessIdentities.get(sample.pid) === processIdentity(sample));
 }
 
+/** The SharpLsp fleet and every debug adapter this extension host is running. */
+export function sampleOwnedProcesses(): ProcessSample[] {
+  const all = process.platform === 'win32' ? sampleWindows() : samplePosix();
+  const descendants = descendantPids(all, process.pid);
+  return all.filter(
+    (sample) =>
+      descendants.has(sample.pid) && (isSharpLspProcess(sample) || isDebugAdapter(sample)),
+  );
+}
+
+/** Whether `sample` is the .NET debugger an F5 session runs. */
+export function isDebugAdapter(sample: ProcessSample): boolean {
+  return /^(netcoredbg|vsdbg)/i.test(sample.name);
+}
+
 function pruneOwnedProcesses(samples: readonly ProcessSample[]): void {
   const live = new Map(samples.map((sample) => [sample.pid, sample]));
   for (const [pid, identity] of ownedProcessIdentities) {
@@ -144,7 +159,7 @@ function isSharpLspProcess(sample: ProcessSample): boolean {
   );
 }
 
-function sidecarLanguage(sample: ProcessSample): 'csharp' | 'fsharp' | undefined {
+export function sidecarLanguage(sample: ProcessSample): 'csharp' | 'fsharp' | undefined {
   const processText = `${sample.name} ${sample.commandLine}`.toLowerCase();
   if (processText.includes('sidecar-csharp') || processText.includes('sidecar.csharp')) {
     return 'csharp';
@@ -180,7 +195,7 @@ export function assertServerResourceBounds(samples: ProcessSample[]): void {
   }
 }
 
-function assertProcessResourceBound(sample: ProcessSample): void {
+export function assertProcessResourceBound(sample: ProcessSample): void {
   const isHost =
     sample.name.toLowerCase().startsWith('sharplsp') && !sample.commandLine.includes('sidecar');
   const cap = isHost ? HOST_RSS_MAX_BYTES : SIDECAR_RSS_MAX_BYTES;

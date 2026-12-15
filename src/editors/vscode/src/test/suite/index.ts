@@ -5,6 +5,7 @@ import Mocha from 'mocha';
 import { globSync } from 'glob';
 import { splitTrimmed } from '../../utils';
 import { pathKey, resolvePath } from '../../paths';
+import { guardEverySuite } from './leak-guard';
 import { DEFAULT_TEST_MS } from './test-timeouts';
 
 /** Every compiled suite — the default when no chunk filter is supplied. */
@@ -145,7 +146,7 @@ function canonicaliseTempRoot(): void {
   }
 }
 
-export function run(): Promise<void> {
+export async function run(): Promise<void> {
   canonicaliseTempRoot();
   const mocha = new Mocha({
     ui: 'tdd',
@@ -164,7 +165,11 @@ export function run(): Promise<void> {
     mocha.addFile(path.resolve(testsRoot, file));
   }
 
-  return new Promise((resolve, reject) => {
+  // Loaded here, not by `run`, so every suite exists to be guarded ([DIST-CI-VSIX-LEAKS]).
+  await mocha.loadFilesAsync();
+  guardEverySuite(mocha.suite);
+
+  await new Promise<void>((resolve, reject) => {
     mocha.run((failures) => {
       if (failures > 0) {
         reject(new Error(`${failures} test(s) failed.`));
