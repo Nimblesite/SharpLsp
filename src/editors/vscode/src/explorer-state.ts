@@ -15,6 +15,7 @@ import {
 } from 'vscode';
 import { fsharpProjectOfNode } from './add-source-file.js';
 import { CONTEXT_FS_PROJECT_SELECTED } from './constants.js';
+import type { ProjectDependencies } from './dependencies.js';
 import {
   progressForSolution,
   projectLoadStateFor,
@@ -56,6 +57,8 @@ export interface ExplorerTreeSnapshot {
   readonly projectNodes: Map<string, ExplorerNode>;
   readonly uriIndex: Map<string, ExplorerNode>;
   readonly projectDirs: readonly ProjectDirEntry[];
+  /** The dependency map the project nodes were built from. */
+  readonly dependencies: ReadonlyMap<string, ProjectDependencies>;
 }
 
 export type ExplorerInvalidation =
@@ -102,14 +105,13 @@ export function mountExplorerDerivation(app: App): () => void {
   };
 }
 
-/** A synchronous structural render already includes the new dependency snapshot. */
+/** Rebuild once per turn, unless a structural render already drew the newest dependencies. */
 function refreshChangedDependencies(app: App): void {
-  const snapshot = app.explorerTree.peek();
   queueMicrotask(() => {
     if (
       app.derivationRefCount.peek() > 0 &&
       app.symbolsState.peek().kind === 'loaded' &&
-      app.explorerTree.peek() === snapshot
+      app.explorerTree.peek().dependencies !== app.projectDependencies.peek()
     ) {
       rebuildExplorerTree(app);
     }
@@ -210,6 +212,7 @@ export function wireFsProjectContext(
 // ── Internal derivation helpers ──────────────────────────────────
 
 function rebuildExplorerTree(app: App): void {
+  const dependencies = app.projectDependencies.peek();
   const roots = currentRoots(app);
   const projectNodes = indexProjectNodes(roots);
   app.explorerTree.value = {
@@ -217,6 +220,7 @@ function rebuildExplorerTree(app: App): void {
     projectNodes,
     uriIndex: buildUriIndex(roots),
     projectDirs: buildProjectDirIndex(projectNodes),
+    dependencies,
   };
   app.explorerInvalidation.value = { kind: 'all' };
   app.explorerRevealTick.value = app.explorerRevealTick.peek() + 1;

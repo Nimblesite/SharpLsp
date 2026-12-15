@@ -184,6 +184,7 @@ export class App {
     projectNodes: new Map(),
     uriIndex: new Map(),
     projectDirs: [],
+    dependencies: new Map(),
   });
 
   /** Latest invalidation emitted whenever `explorerTree` or project load icons change. */
