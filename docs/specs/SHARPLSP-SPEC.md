@@ -278,7 +278,7 @@ An F# project that references a C# project always loads from MSBuild's design-ti
 
 Roslyn emits a metadata-only image that tolerates errors in method bodies, and FCS reads that image under the exact `-r:` MSBuild wrote, so the F# command line is unchanged. The compilation first runs the C# source generators that the command line's `/analyzer:` assemblies hold, as the build does. A project that polyfills .NET Framework through one, such as PolySharp writing `IsExternalInit` for an `init` accessor, emits nothing without them, and F# would read a DLL nobody built.
 
-A build is stamped with the newest last-write time of its project file, its sources and the builds it reads. When the stamp moves, Roslyn compiles again and FCS reads the new image. When the changed sources no longer emit, the last image stays and the log says why. Unsaved C# edits live in the C# sidecar, so F# sees a C# edit once it is saved.
+A build is stamped with the newest last-write time of its project file, its sources and the builds it reads. When the stamp moves, Roslyn compiles again and FCS reads the new image. When the changed sources no longer emit, the last image stays and the log says why. A build that has never emitted, because a signature names a type that does not resolve, leaves F# on the built DLL until it does, and its compilation still answers navigation: definition lands in the C# source, never in decompiled code. Unsaved C# edits live in the C# sidecar, so F# sees a C# edit once it is saved.
 
 Definition finds the declaration in Roslyn's compilation by the documentation id both compilers give it (FCS's `XmlDocSig`, Roslyn's `DocumentationCommentId`) and lands on its first location in source.
 

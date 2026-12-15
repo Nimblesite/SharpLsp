@@ -162,7 +162,7 @@ let private referencedBuilds (state: FSharpWorkspaceState) (options: FSharpProje
 let private referencedAssemblies (state: FSharpWorkspaceState) (options: FSharpProjectOptions) =
     resolvedFor state options
     |> List.choose (FSharpCSharpReferences.tryFind state.CSharpBuilds)
-    |> List.map FSharpCSharpReferences.referencedProject
+    |> List.choose FSharpCSharpReferences.referencedProject
 
 /// `options` with the loaded F# projects and the C# projects it references wired in, in
 /// memory. [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-REFERENCES]

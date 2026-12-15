@@ -4,8 +4,9 @@
 /// `-r:` MSBuild wrote: a C# project nobody built still resolves, a saved C# edit reaches
 /// F# on the next check without a build, and definition lands in the C# source. The C#
 /// projects it references in turn are compiled the same way. When MSBuild cannot report
-/// the command line, or Roslyn cannot emit, the reference stands on its DLL and the log
-/// says why. Implements [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES] and
+/// the command line, the reference stands on its DLL and the log says why. While Roslyn
+/// cannot emit, FCS reads the DLL too, and definition still lands in the source.
+/// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES] and
 /// [DEFINITION-CROSSLANG] (GitHub #313).
 module SharpLsp.Sidecar.FSharp.FSharpCSharpReferences
 
@@ -36,8 +37,9 @@ type CSharpBuild =
         Arguments: CSharpCommandLineArguments
         /// The C# projects it references in turn, compiled the same way.
         References: CSharpBuild list
-        /// The compilation and image of the sources as they stood at a stamp.
-        Emitted: Signal<(DateTime * CSharpCompilation * byte array) option>
+        /// The compilation of the sources as they stood at a stamp, and the last image
+        /// Roslyn could emit of them, if any.
+        Emitted: Signal<(DateTime * CSharpCompilation * byte array option) option>
     }
 
 /// Every build prepared, keyed by project and framework.
@@ -168,60 +170,56 @@ and private compile (build: CSharpBuild) =
     CSharpCompilation.Create(name, syntaxTrees build.Arguments, metadataReferences build, options)
     |> generated build.Arguments
 
-/// `build` compiled and emitted at `stamp`, else the last image it had, or why it has none.
-and private emittedAt (build: CSharpBuild) stamp previous =
+/// `build` compiled at `stamp`, with the image Roslyn emits of it, else the `last` image it had.
+and private emittedAt (build: CSharpBuild) stamp last =
     let compilation = compile build
 
-    match emit compilation, previous with
-    | Ok image, _ -> Ok(stamp, compilation, image)
-    | Error reason, Some held ->
-        Log.Warning("C# project {Path} keeps its last image: {Reason}", build.Project, reason)
-        Ok held
-    | Error reason, None -> Error reason
+    match emit compilation with
+    | Ok image -> stamp, compilation, Some image
+    | Error reason ->
+        let kept = if Option.isSome last then "its last image" else "its DLL"
+        Log.Warning("C# project {Path} does not emit, so F# reads {Kept}: {Reason}", build.Project, kept, reason)
+        stamp, compilation, last
 
-/// The compilation and image of `build` as its inputs stand now: emitted again when they
-/// changed, and the last ones kept when Roslyn cannot emit the changed sources. The change
-/// is one step, so concurrent readers of a build emit it once.
+/// The compilation of `build` as its inputs stand now, and its image: compiled again when
+/// they changed. The change is one step, so concurrent readers of a build compile it once.
 and private emitted (build: CSharpBuild) =
-    let mutable outcome = Error ""
-
-    build.Emitted.Update(fun previous ->
+    let refresh held =
         let stamp = stampOf build
 
-        outcome <-
-            match previous with
-            | Some((at, _, _) as held) when at = stamp -> Ok held
-            | _ -> emittedAt build stamp previous
+        match held with
+        | Some(at, _, _) when at = stamp -> held
+        | _ -> Some(emittedAt build stamp (held |> Option.bind (fun (_, _, image) -> image)))
 
-        outcome |> Result.toOption)
-    |> ignore
-
-    outcome |> Result.map (fun (_, compilation, image) -> compilation, image)
+    build.Emitted.Update refresh |> Option.get |> fun (_, compilation, image) -> compilation, image
 
 /// The compilation of `build` as its inputs stand now, whether or not it emits.
-and private compilationOf (build: CSharpBuild) : CSharpCompilation =
-    match emitted build with
-    | Ok(compilation, _) -> compilation
-    | Error _ -> compile build
+and private compilationOf (build: CSharpBuild) : CSharpCompilation = fst (emitted build)
 
-/// The build's image now, as the stream FCS reads a PE from. A build is wired only once
-/// it has emitted, and keeps its last image after, so there is always one to read.
+/// The build's image now, as the stream FCS reads a PE from.
 let private imageStream (build: CSharpBuild) : Stream option =
-    match emitted build with
-    | Ok(_, image) -> Some(new MemoryStream(image, false))
-    | Error reason ->
-        Log.Warning("C# project {Path} has no image to read: {Reason}", build.Project, reason)
-        None
+    snd (emitted build) |> Option.map (fun image -> new MemoryStream(image, false))
 
-/// FCS's reference to the build: read under the `-r:` MSBuild wrote, through the reader
-/// FCS gives in-memory assemblies. The reader keeps the first image it opens, so this is
+/// Whether `build` has an image for FCS. One it already holds answers without touching the
+/// disk; one that did not emit is asked again, so a repaired source is read in memory at once.
+let private hasImage (build: CSharpBuild) =
+    match build.Emitted.Value with
+    | Some(_, _, Some _) -> true
+    | _ -> (snd (emitted build)).IsSome
+
+/// FCS's reference to the build, once it has an image: read under the `-r:` MSBuild wrote,
+/// through the reader FCS gives in-memory assemblies. The reader keeps the first image it opens, so this is
 /// made again on every wiring; FCS keeps the builder while the stamp stands and reads the
 /// new reference — the image as it stands then — once the stamp moves.
 let referencedProject (build: CSharpBuild) =
-    FSharpReferencedProject.PEReference((fun () -> stampOf build), DelayedILModuleReader(build.Reference, (fun _ -> imageStream build)))
+    if hasImage build then
+        Some(FSharpReferencedProject.PEReference((fun () -> stampOf build), DelayedILModuleReader(build.Reference, (fun _ -> imageStream build))))
+    else
+        None
 
-/// The build of `reference` from `args`, kept in `builds` once Roslyn has emitted it.
-let private validated (builds: CSharpBuilds) (reference: ResolvedReference) (args: string array) references =
+/// The build of `reference` from `args`, compiled once and kept in `builds`. One that does
+/// not emit is kept too: its source is where definition lands. [DEFINITION-CROSSLANG]
+let private kept (builds: CSharpBuilds) (reference: ResolvedReference) (args: string array) references =
     let arguments = CSharpCommandLineParser.Default.Parse(args, NativePaths.DirectoryOf reference.Project, null)
 
     let build =
@@ -232,10 +230,9 @@ let private validated (builds: CSharpBuilds) (reference: ResolvedReference) (arg
           References = references
           Emitted = Signal None }
 
-    emitted build
-    |> Result.map (fun _ ->
-        builds.Set(keyOf reference.Project reference.Framework, build)
-        build)
+    emitted build |> ignore
+    builds.Set(keyOf reference.Project reference.Framework, build)
+    build
 
 /// The build of `reference`'s project for the framework MSBuild picked, compiled once and
 /// kept in `builds`, the C# projects it references first; or why it could not be. A
@@ -251,7 +248,7 @@ let rec prepare (builds: CSharpBuilds) (trail: string list) (reference: Resolved
             | Error reason -> return Error reason
             | Ok(args, resolved) ->
                 let! references = prepareReferenced builds (reference.Project :: trail) resolved ct
-                return validated builds reference args references
+                return Ok(kept builds reference args references)
     }
 
 /// The builds of the C# projects among `resolved` that could be prepared; one that could

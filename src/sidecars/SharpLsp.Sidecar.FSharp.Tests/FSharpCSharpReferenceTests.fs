@@ -287,6 +287,52 @@ let ``a C# project MSBuild cannot compile leaves the reference on its DLL, and t
             cleanup root
     }
 
+/// A C# project that does not compile when the workspace loads still navigates: one
+/// unresolved type in a signature stops Roslyn emitting an image, so F# checks against the
+/// built DLL, but the source is right there and F12 must open it, never decompiled code.
+/// Once the source compiles, F# reads the project in memory, without a reload.
+/// [DEFINITION-CROSSLANG]
+[<Fact>]
+let ``a C# project that does not emit at load navigates into its source, and is read in memory once it does`` () =
+    task {
+        let root = NativePaths.Temp($"sharplsp-fs-cs-noemit-{Guid.NewGuid():N}")
+
+        try
+            let thing (memberLine: string) =
+                String.Join("\n", [ "namespace Lib"; "{"; "    public static class Thing"; "    {"; "        public static int Value = 1;"; memberLine; "    }"; "}"; "" ])
+
+            let lib = writeProject root "Lib" "csproj" "net10.0" "Thing.cs" (thing "") [] []
+            let app = writeProject root "App" "fsproj" "net10.0" "App.fs" "module App.Main\n\nlet value = Lib.Thing.Value\n" [ NativePaths.Join("..", "Lib", "Lib.csproj") ] []
+            let project = NativePaths.Resolve(root, "App", "App.fsproj")
+            FSharpDesignTimeTests.dotnet root $"build \"{project}\" --nologo -v q"
+            File.WriteAllText(lib, thing "        public static Missing.Type Broken() { return null; }")
+
+            let state = FSharpWorkspace.create ()
+            let! loaded = FSharpWorkspaceLoading.loadProject state root
+            Assert.True(Result.isOk loaded, $"the project loads: {loaded}")
+
+            // No image: F# checks against the DLL the build left.
+            Assert.Empty((FSharpWorkspace.optionsFor state app).Value.ReferencedProjects)
+            let! errors = errorsIn state app
+            Assert.Empty(errors)
+
+            let! value = definitionOf state app 2 22
+            landsOn lib 4 "Value" value
+            let! thingType = definitionOf state app 2 17
+            landsOn lib 2 "Thing" thingType
+
+            // The source compiles again: its image is read in memory, and F12 still lands in it.
+            File.WriteAllText(lib, thing "        public static int Added = 2;")
+            File.SetLastWriteTimeUtc(lib, File.GetLastWriteTimeUtc(lib).AddSeconds 2.0)
+            Assert.Equal(1, (assembliesReadBy (FSharpWorkspace.optionsFor state app).Value).Length)
+            let! repaired = errorsIn state app
+            Assert.Empty(repaired)
+            let! valueAgain = definitionOf state app 2 22
+            landsOn lib 4 "Value" valueAgain
+        finally
+            cleanup root
+    }
+
 /// A build's stamp is when its inputs last changed: project file, sources, and the builds
 /// it references — the reason a saved edit anywhere in the graph is read again.
 [<Fact>]
