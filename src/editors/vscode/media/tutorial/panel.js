@@ -95,6 +95,18 @@
     report('ready', video);
   }
 
+  /** Waits before each reload of a film that failed, in ms: one dropped request is not offline. */
+  const RETRY_DELAYS = [500, 2000, 5000];
+
+  /** Load the failed `video` again, until the retries run out and the panel says so. */
+  /** @param {HTMLVideoElement} video @param {number} failures how often it failed before */
+  function retryFilm(video, failures) {
+    const delay = RETRY_DELAYS[failures];
+    report(delay === undefined ? 'error' : 'loading', video);
+    if (delay === undefined) document.getElementById('offline').removeAttribute('hidden');
+    else setTimeout(() => video.isConnected && video.load(), delay);
+  }
+
   function filmElement(film) {
     const video = document.createElement('video');
     Object.assign(video, {
@@ -121,10 +133,8 @@
     }
     video.addEventListener('loadedmetadata', () => report('ready', video));
     video.addEventListener('volumechange', () => renderSound(video));
-    video.addEventListener('error', () => {
-      document.getElementById('offline').removeAttribute('hidden');
-      report('error', video);
-    });
+    let failures = 0;
+    video.addEventListener('error', () => retryFilm(video, failures++));
     return video;
   }
 
