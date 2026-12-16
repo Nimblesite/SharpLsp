@@ -6,7 +6,6 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 
 ## Still open
 
-- [ ] **Profiler, "the profiler tells the truth about four sustained F# workloads"** (Windows, 15 December, `37d938b9`): a workload sampled at 44.1% measured 25.1%. Sampling and the stopwatch cover different windows, and the fixture switches workload without waiting for the step in progress. Tracked in #477.
 - [ ] **Profiler, "Run & Profile CPU to start profiling" stays `idle` for 60 s** (Windows and Linux, 14 December, `a5bc5a1c`). The launch window can expire before the poll starts. Tracked in #690.
 - [ ] **Real repository, F# `GlobTests`, 600 s timeout** (Windows, twice, 14 December, `a5bc5a1c`). Cause unknown. Tracked in #705 and #367.
 - [ ] **Compiler Problems never appear within 15 s** (Windows, 14 December, `230df29f` and 8 December, `74ae2ad3`): "preserved timestamps cannot hide changed restore inputs", the first diagnostic report in the `lsp` chunk, and "editing during real analyzer work cancels it". Same symptom as #686; cause unknown.
@@ -20,6 +19,7 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 
 ## Fixed in v0.41.1
 
+- [x] **Profiler, "the profiler tells the truth about four sustained F# workloads"** (Windows, 15 December, `37d938b9`): a workload sampled at 44.1% measured 25.1%. Shares counted sampling ticks, and a busy machine ticks slower. They now count time. #477.
 - [x] **First request after a compiler crash fails with `Broken pipe`** (Linux, 14 December, `a5bc5a1c`, and 8 December, `1b301c3c`). A product fault that v0.40.2 has too: only the idle ping, five seconds apart or more, noticed that a compiler had exited. Each request now checks first and connects to a new compiler ([SIDECAR-RECOVERY-EXITED]). Pinned by `the_first_request_after_a_crash_is_answered_by_a_new_compiler`.
 - [x] **Debugging: a stop leaves a live session, and the tests after it cascade** (Windows and Linux, 15 December, `ea660b92`). A stop sent before VS Code had focused the stopped thread was lost. Fixed in `b60b89c0`.
 - [x] **Test Explorer, "Debug shows each debugged test its output"** (Windows, 15 December, `ea660b92`). A retried run attached its host while the previous attempt's sessions were still ending. Fixed in `10c66820`. The session named "Debug test: Fails_OnPurpose" that the leak guard found once on Linux (`3c103cb6`) fits the same cause, which its log does not prove.
