@@ -33,7 +33,7 @@ import type { App } from './app.js';
 export const DOTNET_TIMEOUT_MS = 600_000;
 
 const MAX_LOGGED_FILTER_CHARS = 120;
-const VSTEST_FILTER_PREFIX = '--TestCaseFilter:';
+const LONG_VALUE_PREFIXES = ['--TestCaseFilter:', 'NUnit.Where='] as const;
 
 /** A full solution build log easily exceeds Node's 1 MiB default. */
 export const DOTNET_MAX_BUFFER = 64 * 1024 * 1024;
@@ -286,13 +286,9 @@ function redactArg(arg: string, previous: string | undefined): string {
   if (previous === '--filter' && arg.length > MAX_LOGGED_FILTER_CHARS) {
     return `<${String(arg.length)} chars>`;
   }
-  if (arg.startsWith(VSTEST_FILTER_PREFIX)) {
-    const value = arg.slice(VSTEST_FILTER_PREFIX.length);
-    if (value.length > MAX_LOGGED_FILTER_CHARS) {
-      return `${VSTEST_FILTER_PREFIX}<${String(value.length)} chars>`;
-    }
-  }
-  return arg;
+  const prefix = LONG_VALUE_PREFIXES.find((each) => arg.startsWith(each)) ?? arg;
+  const width = arg.length - prefix.length;
+  return width > MAX_LOGGED_FILTER_CHARS ? `${prefix}<${String(width)} chars>` : arg;
 }
 
 /**

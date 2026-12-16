@@ -33,7 +33,7 @@ import {
   type TestRunOptions,
   type TestRunOutcome,
 } from './test-execution.js';
-import { filterBatches, filterExpression } from './test-filter.js';
+import { filterBatches, filterExpression, nunitSelectionArgs } from './test-filter.js';
 import { compareFrameworks, TFM_TAG_PREFIX, FrameworkIndex } from './test-frameworks.js';
 import { buildTarget, dirOf } from './test-mtp-modules.js';
 import { mergeKeepingFailures } from './test-mtp-run.js';
@@ -85,17 +85,18 @@ async function invokeVsTest(
   cwd: string,
   dir: string,
   options: TestRunOptions,
+  settings: readonly string[] = [],
 ): Promise<TestRunOutcome> {
   fs.mkdirSync(dir, { recursive: true });
   const before = new Set(trxFiles(dir));
   const started = Date.now();
   const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
-  const args = vstestArgs(assemblies, ids, dir);
+  const args = [...vstestArgs(assemblies, ids, dir), ...settings];
   const meta = {
     phase: 'vstest',
     frameworks,
     assemblies,
-    filtered: ids.length > 0,
+    filtered: ids.length + settings.length > 0,
     command: formatCommand(currentDotnetExecutable(app), args),
     timeoutMs,
   };
@@ -114,7 +115,7 @@ async function invokeVsTest(
 }
 
 /**
- * One batch, plus the unfiltered retry an adapter's refused filter earns — the
+ * One batch, plus the retry without `--TestCaseFilter` an adapter's refused filter earns — the
  * same recovery `dotnet test` gets, on the same terms ([TEST-FILTER-ESCAPE]).
  */
 async function runBatch(
@@ -130,7 +131,16 @@ async function runBatch(
   if (!earnsUnfilteredRetry(filtered, ids, options)) return filtered;
   return mergeRuns(
     filtered,
-    await invokeVsTest(app, frameworks, assemblies, [], cwd, dir, options),
+    await invokeVsTest(
+      app,
+      frameworks,
+      assemblies,
+      [],
+      cwd,
+      dir,
+      options,
+      nunitSelectionArgs(ids, 'vstest'),
+    ),
   );
 }
 

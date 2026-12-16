@@ -33,7 +33,12 @@ import {
 import { info } from './log.js';
 import { parseAnnouncedFrameworks } from './test-discovery.js';
 import { runTarget } from './test-targets.js';
-import { filterBatches, filterExpression } from './test-filter.js';
+import {
+  filterBatches,
+  filterExpression,
+  msbuildArgument,
+  nunitSelectionArgs,
+} from './test-filter.js';
 import { parseFailureMessage, parseRunSummary, type TestRunSummary } from './test-run-output.js';
 import { isRunError, refusedSelection, type TrxRunInfo, type TrxTestResult } from './test-trx.js';
 import { collectReport, trxFiles } from './test-trx-collect.js';
@@ -50,7 +55,7 @@ export interface TestRunOutcome {
   readonly failure: string | undefined;
   /** Run-level messages VSTest recorded, outside any individual test. */
   readonly runInfos: readonly TrxRunInfo[];
-  /** True when the selection had to be re-run WITHOUT a filter to get results. */
+  /** True when the selection had to be re-run WITHOUT `--filter` to get results. */
   readonly retriedUnfiltered: boolean;
   /** True when the underlying process was terminated by timeout, overflow, or cancellation. */
   readonly killed?: boolean;
@@ -177,9 +182,9 @@ function freshTempDir(): string {
  * test (`Unexpected Word 'on' at position 43 in selection expression`). The run
  * then reports no result for a test that is perfectly runnable, and the Testing
  * view shows a phantom failure. TRX records that refusal as a run-level
- * `RunInfo` with `outcome="Error"`, so when it happens the batch is re-run
- * WITHOUT a filter and the per-test outcomes are picked out of the report by
- * name — slower, but correct, and only ever on the adapter's say-so.
+ * `RunInfo` with `outcome="Error"`, so when it happens the batch is re-run with
+ * the selection in NUnit's own language, which can quote such a name. Running
+ * the whole project instead would start tests nobody selected (#705).
  */
 async function runInto(
   app: App,
@@ -212,7 +217,7 @@ async function runInto(
   );
 }
 
-/** One filter batch: the invocation, plus its unfiltered recovery attempt. */
+/** One filter batch: the invocation, plus its recovery from a refused filter. */
 async function runBatch(
   app: App,
   testIds: readonly string[],
@@ -220,16 +225,37 @@ async function runBatch(
   resultsDirectory: string,
   options: TestRunOptions,
 ): Promise<TestRunOutcome> {
-  const filtered = await invoke(app, testIds, cwd, resultsDirectory, options);
+  const filtered = await invoke(app, byFilter(testIds), cwd, resultsDirectory, options);
   if (!earnsUnfilteredRetry(filtered, testIds, options)) return filtered;
-  const unfiltered = await invoke(app, [], cwd, resultsDirectory, options);
-  return mergeRuns(filtered, unfiltered);
+  const retry = byNunitSelection(testIds);
+  return mergeRuns(filtered, await invoke(app, retry, cwd, resultsDirectory, options));
+}
+
+/** How one invocation names its tests; `nunit` is the retry after a refused filter. */
+interface RunSelection {
+  readonly phase: 'filtered' | 'unfiltered' | 'nunit';
+  readonly filter: readonly string[];
+  /** Run settings, which end the command line. */
+  readonly settings: readonly string[];
+}
+
+function byFilter(testIds: readonly string[]): RunSelection {
+  return {
+    phase: testIds.length === 0 ? 'unfiltered' : 'filtered',
+    filter: buildFilterArgs(testIds.map((id) => ({ id }))).map(msbuildArgument),
+    settings: [],
+  };
+}
+
+function byNunitSelection(testIds: readonly string[]): RunSelection {
+  const settings = nunitSelectionArgs(testIds, 'test');
+  return { phase: settings.length === 0 ? 'unfiltered' : 'nunit', filter: [], settings };
 }
 
 /** One `dotnet test` invocation into `resultsDirectory`. */
 async function invoke(
   app: App,
-  testIds: readonly string[],
+  selection: RunSelection,
   cwd: string,
   resultsDirectory: string,
   options: TestRunOptions,
@@ -237,11 +263,12 @@ async function invoke(
   fs.mkdirSync(resultsDirectory, { recursive: true });
   const before = new Set(trxFiles(resultsDirectory));
   const args = [
-    ...runArgs(testIds, resultsDirectory, options),
+    ...runArgs(selection.filter, resultsDirectory, options),
     ...(await testConfigurationArgs(app, options.target ?? cwd)),
+    ...selection.settings,
   ];
   const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
-  const meta = testRunMeta(app, testIds, cwd, args, options, timeoutMs);
+  const meta = testRunMeta(app, selection.phase, cwd, args, options, timeoutMs);
   info(app, JSON.stringify({ event: 'testRun', state: 'started', ...meta }));
   const started = Date.now();
   const run = await runDotnet(app, args, cwd, timeoutMs, options.signal, options.hooks);
@@ -252,7 +279,7 @@ async function invoke(
 
 /** Structured fields identifying one `dotnet test` invocation (#705). */
 interface TestRunMeta {
-  readonly phase: 'filtered' | 'unfiltered';
+  readonly phase: RunSelection['phase'];
   readonly target: string;
   readonly frameworks: readonly string[];
   readonly command: string;
@@ -261,14 +288,14 @@ interface TestRunMeta {
 
 function testRunMeta(
   app: App,
-  testIds: readonly string[],
+  phase: RunSelection['phase'],
   cwd: string,
   args: readonly string[],
   options: TestRunOptions,
   timeoutMs: number,
 ): TestRunMeta {
   return {
-    phase: testIds.length === 0 ? 'unfiltered' : 'filtered',
+    phase,
     target: options.target ?? cwd,
     frameworks: options.frameworks ?? [],
     command: formatCommand(currentDotnetExecutable(app), args),
@@ -318,7 +345,7 @@ export function outcomeOf(
 }
 
 /**
- * True when `filtered` earns its ONE unfiltered retry ([TEST-FILTER-ESCAPE]). A
+ * True when `filtered` earns its ONE retry without `--filter` ([TEST-FILTER-ESCAPE]). A
  * stopped run never does. A DEBUG run does only when the adapter's own message
  * says it refused the filter: a stopped or crashed host is no refused filter,
  * and retrying it would start another waiting host ([DEBUG-FEATURES-TESTS]).
@@ -341,7 +368,7 @@ export function needsUnfilteredRetry(run: TestRunOutcome, testIds: readonly stri
   return testIds.some((id) => !run.results.has(id));
 }
 
-/** Prefer the unfiltered retry's results; keep everything the first run proved. */
+/** Prefer the retry's results; keep everything the first run proved. */
 export function mergeRuns(filtered: TestRunOutcome, unfiltered: TestRunOutcome): TestRunOutcome {
   const results = new Map(filtered.results);
   for (const [name, result] of unfiltered.results) {
@@ -361,14 +388,14 @@ export function mergeRuns(filtered: TestRunOutcome, unfiltered: TestRunOutcome):
 
 /** The argument vector for one run. */
 function runArgs(
-  testIds: readonly string[],
+  filter: readonly string[],
   resultsDirectory: string,
   options: TestRunOptions,
 ): string[] {
   return [
     'test',
     ...(options.target === undefined ? [] : [options.target]),
-    ...buildFilterArgs(testIds.map((id) => ({ id }))),
+    ...filter,
     '--logger',
     'trx',
     '--results-directory',
