@@ -9,11 +9,10 @@ use lsp_server::{Connection, Message, Request, Response};
 use lsp_types::{
     Uri,
     request::{
-        CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, CallHierarchyPrepare,
         CodeActionResolveRequest, DocumentDiagnosticRequest, DocumentSymbolRequest,
         FoldingRangeRequest, HoverRequest, LinkedEditingRange, PrepareRenameRequest, Request as _,
-        ResolveCompletionItem, SelectionRangeRequest, TypeHierarchyPrepare, TypeHierarchySubtypes,
-        TypeHierarchySupertypes, WorkspaceDiagnosticRequest, WorkspaceSymbolRequest,
+        ResolveCompletionItem, SelectionRangeRequest, WorkspaceDiagnosticRequest,
+        WorkspaceSymbolRequest,
     },
 };
 use tracing::{debug, error};
@@ -25,8 +24,8 @@ use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::{
-    call_hierarchy, code_actions, document_symbols, handlers, hierarchy, nuget, razor, semantic,
-    solution_load, target_framework, type_hierarchy, workspace_symbol_query,
+    code_actions, document_symbols, handlers, nuget, razor, semantic, solution_load,
+    target_framework, workspace_symbol_query,
 };
 
 mod custom;
@@ -114,7 +113,6 @@ fn route(req: Request, ctx: RequestContext<'_>) -> Result<serde_json::Value> {
     let sidecar = pick_sidecar(host, &req, ctx.csharp, ctx.fsharp);
     syntax_route(req, ctx, sidecar)
         .or_else(|req| semantic_route(req, ctx, sidecar))
-        .or_else(|req| hierarchy_route(req, ctx, sidecar))
         .or_else(|req| workspace_route(req, ctx, sidecar))
         .unwrap_or_else(|req| handle_custom_request(req, ctx))
 }
@@ -188,41 +186,6 @@ fn semantic_route(
         }
         CodeActionResolveRequest::METHOD => {
             code_actions::handle_code_action_resolve(host, req, runtime, sidecar)
-        }
-        _ => return Err(req),
-    })
-}
-
-/// Call and type hierarchies.
-fn hierarchy_route(
-    req: Request,
-    ctx: RequestContext<'_>,
-    sidecar: Option<&Arc<SidecarManager>>,
-) -> Routed {
-    let runtime = ctx.runtime;
-    Ok(match req.method.as_str() {
-        CallHierarchyPrepare::METHOD => {
-            hierarchy::handle_prepare(req, runtime, sidecar, call_hierarchy::map_hierarchy_item)
-        }
-        CallHierarchyIncomingCalls::METHOD => {
-            hierarchy::handle_related(req, runtime, sidecar, call_hierarchy::incoming_call)
-        }
-        CallHierarchyOutgoingCalls::METHOD => {
-            hierarchy::handle_related(req, runtime, sidecar, call_hierarchy::outgoing_call)
-        }
-        TypeHierarchyPrepare::METHOD => hierarchy::handle_prepare(
-            req,
-            runtime,
-            sidecar,
-            type_hierarchy::map_type_hierarchy_item,
-        ),
-        TypeHierarchySupertypes::METHOD | TypeHierarchySubtypes::METHOD => {
-            hierarchy::handle_related(
-                req,
-                runtime,
-                sidecar,
-                type_hierarchy::map_type_hierarchy_item,
-            )
         }
         _ => return Err(req),
     })
@@ -378,7 +341,7 @@ pub(crate) fn pick_sidecar_with_fallback<'a>(
 /// the hierarchy item, not a `textDocument`), then falls back to
 /// `params.data.uri` for code-action-resolve requests. Without the `item`
 /// fallback, F# hierarchy follow-up requests misroute to the C# sidecar.
-fn extract_document_uri(req: &Request) -> Option<Uri> {
+pub(crate) fn extract_document_uri(req: &Request) -> Option<Uri> {
     nested_uri(&req.params, "textDocument")
         .or_else(|| nested_uri(&req.params, "item"))
         .or_else(|| nested_uri(&req.params, "data"))

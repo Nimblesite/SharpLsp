@@ -4,14 +4,18 @@
 
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use lsp_server::Request;
+use lsp_types::request::{
+    CallHierarchyIncomingCalls, CallHierarchyOutgoingCalls, CallHierarchyPrepare, Request as _,
+    TypeHierarchyPrepare, TypeHierarchySubtypes, TypeHierarchySupertypes,
+};
 use lsp_types::{Position, Range, TextDocumentPositionParams, Uri};
 use tracing::debug;
 
 use crate::paths::path_to_lsp_uri;
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{SidecarPositionReq, request_sidecar, with_sidecar};
+use crate::utils::{Caller, SidecarPositionReq, request_sidecar, with_sidecar};
 
 /// A hierarchy item returned by the sidecar for call- and type-hierarchy
 /// requests. Shared by `call_hierarchy` and `type_hierarchy`, which map it
@@ -108,23 +112,60 @@ pub fn hierarchy_item_location(item: &SidecarHierarchyItem) -> Option<(Uri, Rang
     Some((parsed_uri, range, range))
 }
 
+/// Every hierarchy request. Expanding an item can read a whole solution, so none of
+/// them may hold the input loop. [DIAG-ANALYSIS-CANCELLATION] (#562)
+pub(crate) const METHODS: [&str; 6] = [
+    CallHierarchyPrepare::METHOD,
+    CallHierarchyIncomingCalls::METHOD,
+    CallHierarchyOutgoingCalls::METHOD,
+    TypeHierarchyPrepare::METHOD,
+    TypeHierarchySupertypes::METHOD,
+    TypeHierarchySubtypes::METHOD,
+];
+
+/// Answer one of [`METHODS`] for `caller`, who can end it.
+pub(crate) fn answer(
+    req: Request,
+    caller: Caller<'_>,
+    sidecar: Option<&Arc<SidecarManager>>,
+) -> Result<serde_json::Value> {
+    use crate::{call_hierarchy as call, type_hierarchy as types};
+    match req.method.as_str() {
+        CallHierarchyPrepare::METHOD => {
+            handle_prepare(req, caller, sidecar, call::map_hierarchy_item)
+        }
+        CallHierarchyIncomingCalls::METHOD => {
+            handle_related(req, caller, sidecar, call::incoming_call)
+        }
+        CallHierarchyOutgoingCalls::METHOD => {
+            handle_related(req, caller, sidecar, call::outgoing_call)
+        }
+        TypeHierarchyPrepare::METHOD => {
+            handle_prepare(req, caller, sidecar, types::map_type_hierarchy_item)
+        }
+        TypeHierarchySupertypes::METHOD | TypeHierarchySubtypes::METHOD => {
+            handle_related(req, caller, sidecar, types::map_type_hierarchy_item)
+        }
+        _ => bail!("Unknown hierarchy request {}", req.method),
+    }
+}
+
 /// Handle `prepare` for either hierarchy: the item at the cursor, mapped by
 /// `map`. The sidecar method is the LSP method, so one handler serves both.
 ///
 /// JSON `null` when no sidecar is attached or it is unreachable; an empty list
 /// when it answered that nothing hierarchical sits at the cursor.
-pub fn handle_prepare<T: serde::Serialize>(
+fn handle_prepare<T: serde::Serialize>(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
     map: impl Fn(&SidecarHierarchyItem) -> Option<T>,
 ) -> Result<serde_json::Value> {
     let method = req.method.clone();
     with_sidecar(req, sidecar, |sidecar, at: TextDocumentPositionParams| {
         let request = SidecarPositionReq::at(&at.text_document.uri, at.position)?;
-        let Some(item) = request_sidecar::<Option<SidecarHierarchyItem>, _>(
-            runtime, sidecar, &method, &request,
-        )?
+        let Some(item) =
+            request_sidecar::<Option<SidecarHierarchyItem>, _>(caller, sidecar, &method, &request)?
         else {
             return Ok(serde_json::Value::Null);
         };
@@ -162,9 +203,9 @@ struct ItemParams {
 ///
 /// An unreachable sidecar answers an empty list, the same as an item with no
 /// relatives: the tree shows nothing rather than an error.
-pub fn handle_related<W: serde::de::DeserializeOwned, T: serde::Serialize>(
+fn handle_related<W: serde::de::DeserializeOwned, T: serde::Serialize>(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
     map: impl Fn(&W) -> Option<T>,
 ) -> Result<serde_json::Value> {
@@ -172,7 +213,7 @@ pub fn handle_related<W: serde::de::DeserializeOwned, T: serde::Serialize>(
     with_sidecar(req, sidecar, |sidecar, params: ItemParams| {
         let request = SidecarPositionReq::at(&params.item.uri, params.item.selection_range.start)?;
         let related: Vec<W> =
-            request_sidecar(runtime, sidecar, &method, &request)?.unwrap_or_default();
+            request_sidecar(caller, sidecar, &method, &request)?.unwrap_or_default();
         debug!(
             method,
             count = related.len(),

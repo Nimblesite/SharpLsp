@@ -17,10 +17,10 @@ use lspkit_server::{CancellationToken, HandlerResult, JsonRpcError};
 use serde_json::Value;
 
 use super::Route;
-use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::signal::Signal;
 use crate::tree_sitter_parse::LangId;
+use crate::{hierarchy, host_state::Host};
 
 pub(crate) mod editor;
 
@@ -142,10 +142,10 @@ pub fn asks_again(host: &Host, request: &Request, result: &HandlerResult) -> boo
     })
 }
 
-/// Whether `method` is a user's own position request — one of [`METHODS`] or
-/// a rename — whose failure reaches the user, never a retriggered pull.
+/// Whether `method` is a user's own position request — one of [`METHODS`], a
+/// hierarchy or a rename — whose failure reaches the user, never a retriggered pull.
 pub fn user_request(method: &str) -> bool {
-    handles(method) || method == "textDocument/rename"
+    handles(method) || hierarchy::METHODS.contains(&method) || method == "textDocument/rename"
 }
 
 /// Whether `method` is answered here.
@@ -155,7 +155,7 @@ pub fn handles(method: &str) -> bool {
 
 /// Whether the shared dispatcher owns this compiler-backed editor request.
 pub(crate) fn handles_background(method: &str) -> bool {
-    handles(method) || editor::handles(method)
+    handles(method) || editor::methods().any(|owned| owned == method)
 }
 
 /// A document changed: requests arriving inside the debounce window wait it
@@ -210,7 +210,7 @@ pub fn answer(
         primary: primary.cloned(),
         fallback: fallback.cloned(),
     };
-    let editor_query = editor::handles(&request.method);
+    let editor_query = !handles(&request.method);
     if route.cancel.is_cancelled() || (!editor_query && !still_wanted(host, &route)) {
         return Ok(Value::Null);
     }
@@ -297,8 +297,8 @@ mod tests {
             HandlerResult::Err(error) => Some(error.code),
             _ => None,
         };
-        for method in METHODS {
-            assert!(handles(method));
+        for method in METHODS.into_iter().chain(editor::methods()) {
+            assert!(handles_background(method));
             assert_eq!(
                 code(superseded(method, superseded_error())),
                 Some(CONTENT_MODIFIED),
