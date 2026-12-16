@@ -1,0 +1,49 @@
+# agent-pmo:0b21609
+---
+# Implements [DIST-CI-BUILD-CACHE]. Caches are ref-scoped and ci.yml only runs on
+# pull requests, so without this every new pull request downloads and compiles every
+# dependency before its first test. Runs the pull request's own build jobs, so the
+# cache keys are the same, and only when an input of those keys changes.
+name: Seed build caches
+'on':
+  push:
+    branches:
+      - main
+    paths:
+      - Cargo.lock
+      - rust-toolchain.toml
+      - '**/Cargo.toml'
+      - 'src/sidecars/**/*.csproj'
+      - src/Directory.Build.props
+      - src/editors/vscode/package-lock.json
+      - src/editors/rider/build.gradle.kts
+      - src/editors/rider/gradle.properties
+      - 'src/editors/rider/gradle/**'
+      - '.github/actions/**'
+      - .github/workflows/ci-build.yml
+      - .github/workflows/seed-build-caches.yml
+  workflow_dispatch: {}
+concurrency:
+  group: seed-build-caches
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci-build.yml
+
+  cargo-sources:
+    name: Cargo sources
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.UBUNTU_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/cargo-sources
+      - name: Download every dependency
+        run: cargo fetch --locked

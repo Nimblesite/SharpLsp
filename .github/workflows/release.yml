@@ -214,26 +214,11 @@ jobs:
       RIDER_REQUIRED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Before the version stamp, which edits a file the cache key hashes.
+      - uses: ./.github/actions/rider-environment
       - name: Stamp release version
         shell: bash
         run: make _stamp-version VERSION="${{ needs.version.outputs.version }}"
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-      # Mirrors ci-test-editors.yml: the IntelliJ Platform SDK is a multi-GB Gradle
-      # download that otherwise dominates this job.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            src/editors/rider/.intellijPlatform
-          key: "${{ runner.os }}-gradle-${{ hashFiles('src/editors/rider/build.gradle.kts', 'src/editors/rider/gradle.properties', 'src/editors/rider/gradle/**') }}"
-          restore-keys: "${{ runner.os }}-gradle-"
       - name: Build Rider plugin
         run: make _build-rider
       - name: Verify plugin zip is versioned and non-empty

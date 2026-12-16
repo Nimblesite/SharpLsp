@@ -2,8 +2,8 @@
 ---
 # PHASE 4 — TEST. The .NET sidecar leg.
 #
-# EVERY TEST RUNS EXACTLY ONCE. The two Ubuntu shards run the whole sidecar
-# solution between them, each project in exactly one ([DIST-CI-DOTNET-SHARDS]).
+# EVERY TEST RUNS EXACTLY ONCE. The three Ubuntu shards run the whole sidecar
+# solution between them, each test in exactly one ([DIST-CI-DOTNET-SHARDS]).
 # The Windows job runs ONLY tests whose behaviour is platform-dependent -
 # named-pipe connection setup, the real sidecar handshake, NTFS-held compiler reads
 # and project metadata sharing with editor saves
@@ -26,11 +26,10 @@ jobs:
   test-dotnet:
     name: Sidecars (${{ matrix.shard }})
     runs-on: ${{ vars.UBUNTU_RUNNER || 'ubuntu-latest' }}
-    # [DIST-CI-DOTNET-SHARDS] Two shards, split by test project. In one job the
-    # C# assembly (981 real-SDK cases) took 20m32s on the 4-core runner while
-    # the F# and Common assemblies ran beside it, which made this the slowest
-    # leg of the pipeline. Alone it has the cores to itself; the F#, Common and
-    # profiler-engine assemblies run one after another in the second shard.
+    # [DIST-CI-DOTNET-SHARDS] Three shards. The C# assembly alone (1017 real-SDK
+    # cases) took 14 minutes, the slowest test job, so two shards halve it by
+    # measured time; the F#, Common and profiler-engine assemblies run one after
+    # another in the third.
     # Each shard uploads its Cobertura reports and gates nothing; the ratchet
     # runs over their union in PHASE 5 (ci-coverage.yml). A cancelled job costs
     # a whole rerun; headroom costs nothing on a normal run.
@@ -39,7 +38,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: csharp
+          - shard: csharp-razor
+            half: razor
+            projects: src/sidecars/SharpLsp.Sidecar.CSharp.Tests/SharpLsp.Sidecar.CSharp.Tests.csproj
+          - shard: csharp-rest
+            half: rest
             projects: src/sidecars/SharpLsp.Sidecar.CSharp.Tests/SharpLsp.Sidecar.CSharp.Tests.csproj
           - shard: fsharp-common
             projects: >-
@@ -72,7 +75,7 @@ jobs:
           # artifacts instead of rebuilding them.
           VSIX_PREBUILT: '1'
           DOTNET_TESTS_PREBUILT: '1'
-        run: make _test-dotnet-shard DOTNET_TEST_PROJECTS="${{ matrix.projects }}"
+        run: make _test-dotnet-shard DOTNET_TEST_PROJECTS="${{ matrix.projects }}" DOTNET_HALF="${{ matrix.half }}"
       - name: Upload shard coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -82,7 +85,7 @@ jobs:
           # round trip, or two shards' coverage.cobertura.xml would collide.
           path: target/coverage-dotnet
       - name: Verify sidecar version flags
-        if: ${{ matrix.shard == 'csharp' }}
+        if: ${{ matrix.shard == 'csharp-rest' }}
         shell: bash
         run: |-
           set -euo pipefail

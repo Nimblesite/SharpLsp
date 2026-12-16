@@ -13,11 +13,13 @@ runs:
         node-version: '24'
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
+        # [DIST-CI-BUILD-CACHE] Downloads only. With what Gradle unpacks from them the
+        # entry was 7.1 GB of the repository's 10 GB and evicted every other cache.
         path: |
-          ~/.gradle/caches
+          ~/.gradle/caches/modules-2
           ~/.gradle/wrapper
           src/editors/rider/.intellijPlatform
         key: >-
-          ${{ runner.os }}-gradle-${{ hashFiles('src/editors/rider/build.gradle.kts',
+          ${{ runner.os }}-gradle-downloads-${{ hashFiles('src/editors/rider/build.gradle.kts',
           'src/editors/rider/gradle.properties', 'src/editors/rider/gradle/**') }}
-        restore-keys: "${{ runner.os }}-gradle-"
+        restore-keys: "${{ runner.os }}-gradle-downloads-"

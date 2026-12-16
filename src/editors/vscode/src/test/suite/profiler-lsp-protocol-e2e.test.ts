@@ -11,6 +11,7 @@ import type {
   ProfileSessionList,
   ProcessList,
 } from '@nimblesite/lsp-profiler-ui/out/src/wire-generated';
+import { isProcessAlive } from '../../attach-target.js';
 import { execute, executeError, lspClient, profilingSuite } from './profiler-kit';
 import { CODE, raw, rawError } from './profiler-fsharp-soak-kit';
 import { endProfiling, LEDGER, STOP_MS } from './profiler-fsharp-kit';
@@ -43,15 +44,6 @@ function sleeper(): ChildProcess {
   const child = spawn('sleep', ['240'], { stdio: 'ignore' });
   assert.ok(child.pid !== undefined, 'the decoy process started');
   return child;
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 suite('LSP-level profiler protocol — FsOrderLedger behind the same server', () => {
@@ -294,7 +286,7 @@ suite('LSP-level profiler protocol — FsOrderLedger behind the same server', ()
         CODE.UNSUPPORTED_RUNTIME,
         `[PROF-PROCESSES-KILL] ${JSON.stringify(decoyKill)}`,
       );
-      assert.equal(isAlive(decoyPid), true, 'the unprofilable process is still alive');
+      assert.equal(isProcessAlive(decoyPid), true, 'the unprofilable process is still alive');
 
       // ── [PROF-ERRORS] the editor itself is not a profiler target either.
       const selfStart = await executeError('cpu.start', { pid: process.pid });

@@ -1090,17 +1090,17 @@ Stable toolchain. Cross-compilation targets must be added via `dtolnay/rust-tool
 
 ### [DIST-CI-DOTNET-SHARDS] .NET Test Shards
 
-The sidecar suite runs as two jobs split by test project (`make _test-dotnet-shard DOTNET_TEST_PROJECTS="<projects>"`): `csharp` runs the C# assembly alone, and `fsharp-common` runs the F#, Common and profiler-engine assemblies one after another. Side by side on the 4-core runner the three big assemblies fought for cores and the C# one took 20m32s, the slowest leg of the pipeline.
+The sidecar suite runs as three jobs (`make _test-dotnet-shard DOTNET_TEST_PROJECTS="<projects>" DOTNET_HALF=<half>`). `csharp-razor` and `csharp-rest` each run half of the C# assembly, split by measured time: in one job it took 14 minutes, the slowest test job of the pipeline. `fsharp-common` runs the F#, Common and profiler-engine assemblies one after another, because side by side the big assemblies fight for the runner's 4 cores.
 
 Invariants:
 
-- **Every project in exactly one shard.** The shards together list every test project in `SharpLsp.Sidecars.sln`; none is filtered or run twice.
-- **One gate, over the union.** A shard uploads its Cobertura reports (`coverage-dotnet-<shard>`) and gates nothing. The `.NET` job of `ci-coverage.yml` downloads both and runs `make _gate-dotnet-coverage`: the same `merge-cobertura.cs` merge and `check-coverage.mjs` ratchet per sidecar project that a single run applies.
+- **Every test in exactly one shard.** The shards together list every test project in `SharpLsp.Sidecars.sln`, and the filter of one C# half is the negation of the other's, so a new test class always lands in one.
+- **One gate, over the union.** A shard uploads its Cobertura reports (`coverage-dotnet-<shard>`) and gates nothing. The `.NET` job of `ci-coverage.yml` downloads them all and runs `make _gate-dotnet-coverage`: the same `merge-cobertura.cs` merge and `check-coverage.mjs` ratchet per sidecar project that a single run applies.
 - **Local runs stay unsharded.** `make test` / `make _test-dotnet` test the whole solution in one invocation and gate inline.
 
 ### [DIST-CI-RUST-SHARDS] Rust Test Shards
 
-The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (4) nextest **count partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition count:<n>/<count>`), run as the `test-rust` job matrix. Count deals the tests out in turn, so every shard holds the same number of them: measured on one run, hash partitions spanned 11.8 to 17.5 minutes of tests and count partitions 13.6 to 15.2.
+The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (6) nextest **count partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition count:<n>/<count>`), run as the `test-rust` job matrix. Count deals the tests out in turn, so every shard holds the same number of them: measured on one run of four shards, hash partitions spanned 11.8 to 17.5 minutes of tests and count partitions 13.6 to 15.2.
 
 Invariants:
 
@@ -1257,6 +1257,14 @@ Every shard runs against a VS Code test host of about 340MB. GitHub caches are r
 - `.github/actions/vscode-test-host-key` is the one definition of the key: the runner OS and the current stable release. If the release feed is unreachable the key is `unresolved`, no shard fails on it, the OS prefix still restores an earlier host, and nothing is saved under that key.
 - `.vscode-test.mjs` raises Node's per-address connection attempt from 250ms to 10s. At 250ms a slow first address and a refused second one fail the host download with `AggregateError [ETIMEDOUT]` before any test runs.
 
+### [DIST-CI-BUILD-CACHE] Build Caches
+
+Caches are ref-scoped, so a new pull request can restore only what `main` saved. With nothing on `main`, its first run took 15.7 minutes to build for Linux instead of 7, and every test waits for that build.
+
+- `seed-build-caches.yml` runs `ci-build.yml` itself on `main`, so the keys are the ones a pull request looks up. It runs only when a push changes an input of those keys: a lockfile, a project file, the toolchain or the build workflow.
+- `.github/actions/cargo-sources` is the one definition of the sources-only Cargo cache. The formal-verification job reads it: downloading the dependencies takes over three minutes, most of it one grammar repository's history, and the proofs take 18 seconds.
+- The Gradle cache holds downloads only (`modules-2`), never what Gradle unpacks from them. The unpacked Rider SDK made the entry 7.1 GB of the repository's 10 GB quota, which evicted the other caches.
+
 ### [DIST-CI-VSIX-SHARDS-TIMEOUTS] Test Timeout Tiers
 
 Every wait in the suite is a poll for the STATE the next step needs, never a count of events and never a fixed sleep, and every poll takes its budget from one tier in `src/editors/vscode/src/test/suite/test-timeouts.ts`. A test that needs longer names the slow process it waits on, in a comment, at the site.
@@ -1286,7 +1294,7 @@ The invariant: a poll's budget plus the work that precedes it MUST sit strictly 
 
 Every suite of the extension ends with the same assertions, added by the runner (`src/editors/vscode/src/test/suite/leak-guard.ts`), so no suite can forget them:
 
-- **Processes.** The extension host runs at most one language server and one sidecar per language, and no debug adapter. Work a suite ended gets `PROCESS_START_MS` to wind down, counted from the first reading of the process table. That reading is asynchronous, so a cold runner's first PowerShell never freezes the extension host.
+- **Processes.** The extension host runs at most one language server and one sidecar per language, and no debug adapter. Work a suite ended gets `PROCESS_START_MS` to wind down, counted from the first reading of the process table. Waiting only asks whether the listed processes still run; the table is read again once they have ended, so a slow wind-down never starts a PowerShell per poll. A reading is asynchronous, so a cold runner's first PowerShell never freezes the extension host.
 - **Resident memory.** Each of those processes is under its cap.
 - **The root.** `App` holds no debug session router, Blazor launch, host process or project symbol request for work that ended.
 - **The heap.** After a forced collection the extension host holds no more than a fixed amount above what it held before the suite, and above what it held after the chunk's first suite.
@@ -1309,7 +1317,7 @@ hide one project behind another.
    lands through the reviewed PR diff, never a bot commit ([DIST-CI-LAYOUT]).
 4. **Where each number comes from.** `sharplsp` (Rust) is the union of the shard
    tracefiles ([DIST-CI-RUST-SHARDS]); each sidecar project is its merged
-   Cobertura report over both test shards ([DIST-CI-DOTNET-SHARDS]) (`src/build/coverage/merge-cobertura.cs`, with the exclusions of
+   Cobertura report over every test shard ([DIST-CI-DOTNET-SHARDS]) (`src/build/coverage/merge-cobertura.cs`, with the exclusions of
    `src/build/coverage/coverlet.runsettings`); `vscode-extension` is the union of
    every VS Code shard on both platforms ([DIST-CI-VSIX-COVERAGE]);
    `sharplsp-zed` and `sharplsp-rider` come from their own legs

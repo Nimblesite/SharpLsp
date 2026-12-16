@@ -9,6 +9,7 @@ import * as v8 from 'node:v8';
 import * as vm from 'node:vm';
 import * as vscode from 'vscode';
 import type { App } from '../../app.js';
+import { isProcessAlive } from '../../attach-target.js';
 import { liveApp } from './app-kit.js';
 import {
   type ProcessSample,
@@ -65,8 +66,8 @@ export function fleetLeaks(samples: readonly ProcessSample[]): string[] {
   });
 }
 
-/** Every leak visible now, in words. */
-async function leaksNow(app: App): Promise<string[]> {
+/** Every leak among `fleet`'s processes still running and what the root holds now, in words. */
+function leaksNow(app: App, fleet: readonly ProcessSample[]): string[] {
   const held = Object.entries(inFlight(app))
     .filter(([, count]) => count > 0)
     .map(([what, count]) => `${count.toString()} ${what} held`);
@@ -74,20 +75,28 @@ async function leaksNow(app: App): Promise<string[]> {
   return [
     ...held,
     ...(session === undefined ? [] : [`debug session "${session.name}" still runs`]),
-    ...fleetLeaks(await sampleOwnedProcesses()),
+    ...fleetLeaks(fleet.filter((sample) => isProcessAlive(sample.pid))),
   ];
 }
 
-/** Give ended work the time a process takes to come or go, then fail with whatever never did. */
-async function assertNothingLeft(app: App, title: string): Promise<void> {
+/**
+ * Give ended work the time a process takes to come or go, then fail with whatever never did.
+ * Answers the processes that remain.
+ *
+ * Reading the process table starts a PowerShell on Windows, so waiting asks only whether the
+ * processes already listed still run. The table is read again once they end, because work that
+ * was ending can have started another.
+ */
+async function assertNothingLeft(app: App, title: string): Promise<ProcessSample[]> {
   // The wind-down clock starts at the first answer: reading the process table is not winding down.
-  let leaks = await leaksNow(app);
+  let fleet = await sampleOwnedProcesses();
   const deadline = Date.now() + PROCESS_START_MS;
-  while (leaks.length > 0 && Date.now() < deadline) {
+  while (leaksNow(app, fleet).length > 0 && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    leaks = await leaksNow(app);
+    if (leaksNow(app, fleet).length === 0) fleet = await sampleOwnedProcesses();
   }
-  assert.deepStrictEqual(leaks, [], `"${title}" left work running`);
+  assert.deepStrictEqual(leaksNow(app, fleet), [], `"${title}" left work running`);
+  return fleet;
 }
 
 function assertGrowth(grown: number, limit: number, what: string): void {
@@ -108,11 +117,10 @@ export function guardEverySuite(root: Mocha.Suite): void {
       run.first ??= before;
     });
     suite.afterAll('leaks nothing', async function () {
-      // One cold process query, the wind-down poll, then two warm queries.
+      // One cold process query, the wind-down poll, then a warm query.
       this.timeout(DOTNET_CLI_MS);
       const app = await liveApp();
-      await assertNothingLeft(app, suite.title);
-      const samples = await sampleOwnedProcesses();
+      const samples = await assertNothingLeft(app, suite.title);
       for (const sample of samples) assertProcessResourceBound(sample);
       const after = collectedHeapBytes();
       assertGrowth(after - before, SUITE_HEAP_GROWTH_MAX_BYTES, `"${suite.title}"`);

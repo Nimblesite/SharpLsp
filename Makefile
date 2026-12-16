@@ -88,7 +88,7 @@ RUST_TEST_LOG     ?= info
 # partitions (`_test-rust-shard`); SHARD_COUNT is the total number of slices.
 # Count deals the tests out in turn, so the slices hold equal numbers of them;
 # hash left one slice at 17.5 minutes beside another at 11.8.
-SHARD_COUNT       ?= 4
+SHARD_COUNT       ?= 6
 PLAYWRIGHT_DEPS_FLAG = $(if $(filter windows,$(DETECTED_OS)),,--with-deps)
 RUST_PARTITION = count:$(SHARD)/$(SHARD_COUNT)
 
@@ -776,6 +776,13 @@ _test-rider:
 # three big assemblies fought for the runner's four cores.
 DOTNET_TEST_PROJECTS ?= $(SIDECAR_SLN)
 
+# [DIST-CI-DOTNET-SHARDS] The half of the C# assembly one CI shard runs: the Razor and
+# file-based suites, or every other test. The second filter negates the first, so a new
+# test always lands in exactly one half.
+DOTNET_HALF_razor = FullyQualifiedName~.Razor|FullyQualifiedName~.FileBased
+DOTNET_HALF_rest = FullyQualifiedName!~.Razor&FullyQualifiedName!~.FileBased
+DOTNET_TEST_FILTER = $(if $(DOTNET_HALF),--filter "$(or $(DOTNET_HALF_$(DOTNET_HALF)),$(error unknown DOTNET_HALF '$(DOTNET_HALF)'))",)
+
 # Runs the tests and collects coverage; gates nothing, because a shard holds
 # only part of the tracefile. Every project runs even after one fails, so one
 # run names every failing assembly.
@@ -784,7 +791,7 @@ _test-dotnet-shard: $(if $(VSIX_PREBUILT),,_build-dotnet)
 	@rm -rf target/coverage-dotnet
 	@failed=0; for project in $(DOTNET_TEST_PROJECTS); do \
 	  $(DOTNET_SDK) test "$$project" --configuration $(DOTNET_CFG) \
-		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) \
+		$(if $(DOTNET_TESTS_PREBUILT),--no-build --no-restore,) $(DOTNET_TEST_FILTER) \
 		--collect:"XPlat Code Coverage" \
 		--results-directory target/coverage-dotnet \
 		--settings src/build/coverage/coverlet.runsettings \

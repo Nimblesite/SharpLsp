@@ -1,0 +1,16 @@
+---
+# Implements [DIST-CI-BUILD-CACHE]. The one definition of the sources-only cache: the
+# job that seeds it on main and the jobs that read it must share every key input.
+name: Cargo sources
+description: The pinned Rust toolchain and every downloaded dependency, without build output.
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # toolchain pinned below, as in rust-toolchain.toml
+      with:
+        toolchain: 1.100.1
+    - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+      with:
+        shared-key: sources
+        cache-targets: "false"
+        cache-bin: "false"

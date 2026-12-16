@@ -4,7 +4,9 @@
 //! host and of each compiler, once warm, stops growing: the last switches stay
 //! within an allowance of the first ones. Measured over 30 switches the
 //! compilers plateau (F# ~300-340 MB, C# ~220-260 MB, host ~29 MB) with GC dips;
-//! a per-switch retention of even 20 MB fails this test.
+//! a per-switch retention of even 20 MB fails this test. Every F# project carries a
+//! type error whose report each switch pulls: a compiler error names the build that
+//! made it, so whatever keeps the error keeps that whole build (45 MB a switch).
 //! Implements [PERF-PROGRESSIVE-LOAD] (GitHub #563): "do not leak on reload".
 
 use std::collections::BTreeSet;
@@ -92,6 +94,29 @@ fn switch_to(client: &mut LspClient, slnx: &Path) {
     }
 }
 
+/// Put a type error in the first file of every project in `names`, beside library calls
+/// that make the compiler compare types: that file's check starts the build's type cache.
+fn break_projects(root: &Path, names: &[String]) {
+    for name in names {
+        let source = format!(
+            "module {name}.File0\n\nlet broken: int = \"{name}\"\n\n\
+             let joined = [ 1..10 ] |> List.map string |> String.concat \",\"\n"
+        );
+        std::fs::write(root.join(name).join("File0.fs"), source).expect("break the project");
+    }
+}
+
+/// Pull each project's report and see exactly its one type error.
+fn assert_reports_its_errors(client: &mut LspClient, root: &Path, names: &[String]) {
+    for name in names {
+        let uri = path_to_file_uri(&root.join(name).join("File0.fs"));
+        let errors = pull_error_diagnostics(client, &uri, name);
+        assert_eq!(errors.len(), 1, "{name} has one error: {errors:?}");
+        assert_eq!(errors[0]["code"], "FS0001", "{name}: a type error");
+        assert_eq!(errors[0]["range"]["start"]["line"], 2, "{name}: in place");
+    }
+}
+
 /// Each process's peak over `rounds`.
 fn peak(rounds: &[Resident]) -> Resident {
     rounds.iter().fold(
@@ -132,6 +157,7 @@ fn switching_solutions_repeatedly_retains_no_memory() {
     require_dotnet();
     let solution = Solution::create();
     solution.release();
+    break_projects(&solution.root, &solution.fsharp);
     let a = solution.root.join("A.slnx");
     let b = solution.root.join("B.slnx");
     Solution::write_slnx(
@@ -167,6 +193,7 @@ fn switching_solutions_repeatedly_retains_no_memory() {
     // 1. The first load settles, and the explorer lists exactly A.
     switch_to(&mut client, &a);
     assert_eq!(listed(&mut client, &a), in_a, "A's projects, and only A's");
+    assert_reports_its_errors(&mut client, &solution.root, &solution.fsharp[..SPLIT]);
     let first = resident(&client);
     assert!(
         first.host > 0 && first.csharp > 0 && first.fsharp > 0,
@@ -176,10 +203,10 @@ fn switching_solutions_repeatedly_retains_no_memory() {
 
     // 2. Every later switch shows the chosen solution and retains nothing.
     for round in 1..=SWITCHES {
-        let (target, expected) = if round % 2 == 1 {
-            (&b, &in_b)
+        let (target, expected, fsharp) = if round % 2 == 1 {
+            (&b, &in_b, &solution.fsharp[SPLIT..])
         } else {
-            (&a, &in_a)
+            (&a, &in_a, &solution.fsharp[..SPLIT])
         };
         switch_to(&mut client, target);
         assert_eq!(
@@ -187,6 +214,7 @@ fn switching_solutions_repeatedly_retains_no_memory() {
             expected,
             "round {round}: the chosen projects"
         );
+        assert_reports_its_errors(&mut client, &solution.root, fsharp);
         rounds.push(resident(&client));
     }
     assert_no_retained_growth(&rounds);

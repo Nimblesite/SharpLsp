@@ -124,9 +124,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # toolchain pinned below, as in rust-toolchain.toml
-        with:
-          toolchain: 1.100.1
+      # Kani resolves the whole workspace first, downloading every dependency:
+      # over three silent minutes, where the proofs take 18 seconds. Sources only;
+      # Kani builds its own target.
+      - uses: ./.github/actions/cargo-sources
       - name: Cache the Kani verifier
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

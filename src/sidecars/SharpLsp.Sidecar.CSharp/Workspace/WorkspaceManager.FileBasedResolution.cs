@@ -266,7 +266,7 @@ internal sealed partial class WorkspaceManager
         var generation = edit.Generation;
         try
         {
-            await Task.Delay(edit.Debounce, ct).ConfigureAwait(false);
+            await Task.Delay(edit.Debounce, Clock, ct).ConfigureAwait(false);
             var resolution = await RestoreInTurnAsync(rootPath, closure, generation, ct)
                 .ConfigureAwait(false);
             if (resolution is null)

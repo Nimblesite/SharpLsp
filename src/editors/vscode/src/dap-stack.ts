@@ -20,10 +20,16 @@ import {
   enrichAsyncFrames,
   frameStateMachineType,
   logicalFrameName,
-  splitQualifiedName,
-  withoutArguments,
   type RawFrame,
 } from './dap-frames';
+import {
+  bareMethod,
+  findLastRenamed,
+  isFrameList,
+  nameKey,
+  syntheticFrame,
+  withWindow,
+} from './dap-stack-frames';
 import { armAsyncDebugging, readAsyncChain, topFrameId, type AsyncChain } from './dap-async-chain';
 import { delay } from './utils';
 import { resolveMethodSource } from './dap-frame-sources';
@@ -54,36 +60,6 @@ const FULL_STACK_LEVELS = 1_000;
 /** Threads examined when stitching a cut chain from other threads' stacks. */
 const MAX_STITCH_THREADS = 16;
 
-/** Narrow the parsed frames to the shape the transform reads. */
-function isFrameList(value: unknown): value is RawFrame[] {
-  return Array.isArray(value);
-}
-
-/** Apply the caller's `startFrame`/`levels` window to enriched frames. */
-function withWindow(message: DapMessage, args: Record<string, unknown> | undefined): DapMessage {
-  const body = isRecord(message.body) ? message.body : {};
-  const frames = isFrameList(body.stackFrames) ? body.stackFrames : [];
-  const start = Number(args?.startFrame ?? 0);
-  const levels = Number(args?.levels ?? 0);
-  if ((start <= 0 || !Number.isInteger(start)) && (levels <= 0 || !Number.isInteger(levels))) {
-    return message;
-  }
-  const from = Number.isInteger(start) && start > 0 ? start : 0;
-  const count = Number.isInteger(levels) && levels > 0 ? levels : frames.length;
-  return { ...message, body: { ...body, stackFrames: frames.slice(from, from + count) } };
-}
-
-/** A frame's identity for dedup: its qualified name without arguments. */
-function nameKey(name: string): string {
-  return withoutArguments(name);
-}
-
-/** The bare method a logical frame name renders. */
-function bareMethod(name: string): string {
-  const segments = splitQualifiedName(nameKey(name));
-  return segments[segments.length - 1] ?? name;
-}
-
 /** What stack delivery needs from its owning router. */
 export interface StackHost {
   /** Request in the router's own name and await the response. */
@@ -102,7 +78,7 @@ interface Arming {
 
 /** One stop's reconstructed logical stack, reused across window requests. */
 /** No awaiting frames recovered. */
-const NO_CHAIN: AsyncChain = { frames: [], complete: false };
+const NO_CHAIN: AsyncChain = { frames: [], complete: false, refused: false };
 
 /** A heap walk's chain, and whether a retry could change it. */
 interface Recovered {
@@ -371,8 +347,8 @@ export class StackDelivery {
 
   /**
    * Walk the heap for the awaiting callers of the paused async method. Settled
-   * unless the walk threw or the registry did not hold the paused activation:
-   * a retry can only change those answers.
+   * unless the walk threw, a read was refused, or the registry did not hold the
+   * paused activation: a retry can only change those answers.
    */
   private async recoverChain(raw: RawFrame[]): Promise<Recovered> {
     if (!this.asyncRegistryArmed) return { chain: NO_CHAIN, settled: true };
@@ -391,8 +367,12 @@ export class StackDelivery {
           this.app,
           `async chain unavailable for ${String(pausedMethod)}: the paused activation is not in the task registry`,
         );
+        return { chain: NO_CHAIN, settled: false };
       }
-      return chain === undefined ? { chain: NO_CHAIN, settled: false } : { chain, settled: true };
+      if (chain.refused) {
+        error(this.app, `async chain cut for ${String(pausedMethod)}: a read was refused twice`);
+      }
+      return { chain, settled: !chain.refused };
     } catch (cause) {
       // Fail open — the physical stack still serves — but never silently: a
       // walk that threw and a walk that found nothing must read differently.
@@ -492,29 +472,4 @@ export class StackDelivery {
     );
     this.host.emit(this.handles.translateResponseBody(windowed));
   }
-}
-
-/** The index of the last enriched frame that was renamed from a machine. */
-function findLastRenamed(enriched: readonly RawFrame[], renamedKeys: Set<string>): number {
-  for (let index = enriched.length - 1; index >= 0; index -= 1) {
-    if (renamedKeys.has(nameKey(enriched[index]?.name ?? ''))) return index;
-  }
-  return enriched.length - 1;
-}
-
-/** Build one injected awaiting frame. */
-function syntheticFrame(
-  id: number,
-  name: string,
-  source: { path: string; line: number } | undefined,
-): RawFrame {
-  if (source === undefined) return { id, name, line: 0, column: 0 };
-  const segments = source.path.split(/[\\/]/);
-  return {
-    id,
-    name,
-    line: source.line,
-    column: 1,
-    source: { name: segments[segments.length - 1] ?? source.path, path: source.path },
-  };
 }
