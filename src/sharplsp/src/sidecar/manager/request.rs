@@ -81,6 +81,7 @@ impl SidecarManager {
         let mut transport_guard =
             lspkit::sidecar::cancellation::until_cancelled(self.transport.lock(), cancel).await?;
         self.session.remember(method, &payload)?;
+        self.discard_exited(&mut transport_guard).await;
         let fresh = transport_guard.is_none();
         self.connect_if_needed(&mut transport_guard).await?;
         let exported = crate::telemetry::sidecar_span(&self.host, &self.name, method);

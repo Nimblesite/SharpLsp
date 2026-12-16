@@ -1,0 +1,50 @@
+# CI flakes
+
+What failed in CI from 4 to 15 December 2026 without a code fault to explain it, why, and whether it is fixed. It covers the logs of every failed job in 39 pull-request runs: 61 VS Code jobs, and the Rust, .NET, tooling, lint and Rider jobs. A flake leaves this list when its root cause is fixed; a rerun, a longer timeout or a skipped test never removes one.
+
+A date and commit name the run a flake was last seen in. *Cause unknown* means the log does not show it.
+
+## Still open
+
+- [ ] **Profiler, "the profiler tells the truth about four sustained F# workloads"** (Windows, 15 December, `37d938b9`): a workload sampled at 44.1% measured 25.1%. Sampling and the stopwatch cover different windows, and the fixture switches workload without waiting for the step in progress. Tracked in #477.
+- [ ] **Profiler, "Run & Profile CPU to start profiling" stays `idle` for 60 s** (Windows and Linux, 14 December, `a5bc5a1c`). The launch window can expire before the poll starts. Tracked in #690.
+- [ ] **Real repository, F# `GlobTests`, 600 s timeout** (Windows, twice, 14 December, `a5bc5a1c`). Cause unknown. Tracked in #705 and #367.
+- [ ] **Compiler Problems never appear within 15 s** (Windows, 14 December, `230df29f` and 8 December, `74ae2ad3`): "preserved timestamps cannot hide changed restore inputs", the first diagnostic report in the `lsp` chunk, and "editing during real analyzer work cancels it". Same symptom as #686; cause unknown.
+- [ ] **Test Explorer, "the Cobertura reader survives empty, multi-class and malformed reports"** (Windows, 15 December, `3c103cb6`): a parser test with a 1 s budget timed out. It shares the extension host's event loop with every other suite, so another suite's stall is billed to it. Fix: run the pure parser tests under Node's test runner.
+- [ ] **Leak guard, PowerShell times out reading the process table** (Windows, 15 December, `f3e4a71f`). The call no longer blocks the extension host since `ea660b92`, but the guard still starts PowerShell on every poll. Fix: one query per wind-down.
+- [ ] **"live complexity thresholds 10 → 2 → 10 apply in the same compiler process", 120 s timeout** (Windows, once, 14 December, `1c131139`). Cause unknown.
+- [ ] **"project node: adds .fs before the last Compile item", no hover in 90 s** (Windows and Linux in one run, 14 December, `230df29f`). Cause unknown.
+- [ ] **"'Extract local function' must RESOLVE to an edit or a command"** (Windows, once, 8 December, `aaee16ca`). Cause unknown.
+- [ ] **`transitive_pin_under_central_management_follows_the_pinning_setting` still sees NU1903 after the pin** (Linux, once, 9 December, `734c2497`). Cause unknown.
+- [ ] **F# MTP project compiled again by the first Run after discovery** (seen locally under load, not in these logs). Tracked in #733.
+
+## Fixed in v0.41.1
+
+- [x] **First request after a compiler crash fails with `Broken pipe`** (Linux, 14 December, `a5bc5a1c`, and 8 December, `1b301c3c`). A product fault that v0.40.2 has too: only the idle ping, five seconds apart or more, noticed that a compiler had exited. Each request now checks first and connects to a new compiler ([SIDECAR-RECOVERY-EXITED]). Pinned by `the_first_request_after_a_crash_is_answered_by_a_new_compiler`.
+- [x] **Debugging: a stop leaves a live session, and the tests after it cascade** (Windows and Linux, 15 December, `ea660b92`). A stop sent before VS Code had focused the stopped thread was lost. Fixed in `b60b89c0`.
+- [x] **Test Explorer, "Debug shows each debugged test its output"** (Windows, 15 December, `ea660b92`). A retried run attached its host while the previous attempt's sessions were still ending. Fixed in `10c66820`. The session named "Debug test: Fails_OnPurpose" that the leak guard found once on Linux (`3c103cb6`) fits the same cause, which its log does not prove.
+- [x] **Test listing: two names glued into one** (Windows, 14 December, `230df29f`). Parallel passes write to one output at once, so the listing now takes such a line apart. #722.
+- [x] **Status lens shows an earlier result before any run** (Linux, 14 December, `230df29f`). Results outlived the solution they belonged to. Fixed in `85b82199`.
+- [x] **Sidecar listed twice by the memory profiler** (Linux, 14 December, `a5bc5a1c`). The process list counted a thread as a process. Fixed in `85b82199`.
+- [x] **F# → C# opens decompiled source while loading** (Linux, 15 December, `a62d1426`). Fixed in `9fa2d199`.
+- [x] **Tutorial film: `MediaError 4`** (Windows, 15 December, `a62d1426`). One dropped request hid the film; it is now loaded again (`f3e4a71f`). The test still needs the live website.
+- [x] **Profiler engine polls 1250 times in the last millisecond** (Linux, 14 December, `230df29f`). A wait under 1 ms rounded to none; it now rounds up.
+- [x] **F# XML documentation cache empty right after a lookup** (Linux, 15 December, `9b5a90b2`). The cache was one static shared by every test, so another test's clear emptied it. Each workspace now owns its cache.
+- [x] **Rider plugin: Maven Central answers 429** (Linux, 14 December, `b904b877`). The build leg now fetches the coverage agent with the rest of the cached dependencies (`85b82199`).
+
+## Not flakes
+
+These failed for a reason in their own commit, and the next commit passed: the `global.json` move (`e6f7d326`), the solution-load regression (`1b301c3c`), unfinished work in `9b5a90b2`, the `openArtifact` command list (`3c103cb6`), and lint, format or coverage gates.
+
+## Slowest jobs
+
+| Job | Minutes |
+| --- | --- |
+| Windows `realrepo-netfx-fsharp` | 8–19 |
+| Rust shard 3/4 | 12–19 |
+| Windows `debug-tests` | 12–17 |
+| .NET C# sidecar | 9–17 |
+| Windows `profiler` | 11–15 |
+| Linux build | 6–15 |
+
+Measured cuts are tracked in #693.
