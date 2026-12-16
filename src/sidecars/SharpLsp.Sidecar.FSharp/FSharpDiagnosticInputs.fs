@@ -3,7 +3,6 @@
 module SharpLsp.Sidecar.FSharp.FSharpDiagnosticInputs
 
 open FSharp.Compiler.CodeAnalysis
-open SharpLsp.Sidecar.Common
 
 /// A different, successfully evaluated framework keeps its independent compiler identity.
 let private ownError (state: FSharpWorkspace.FSharpWorkspaceState) (options: FSharpProjectOptions) =

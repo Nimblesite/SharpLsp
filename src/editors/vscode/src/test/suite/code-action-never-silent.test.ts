@@ -37,7 +37,7 @@ import { useUiStubs } from './ui-stubs';
 import * as log from '../../log.js';
 import { mustHave } from './test-helpers';
 import type { App } from '../../app.js';
-import { testApp } from './app-kit.js';
+import { liveApp } from './app-kit.js';
 
 /** One unresolved `StringBuilder` — the CS0246 the quick fix clears. */
 const MISSING_USING =
@@ -188,7 +188,7 @@ async function healthyResolve(fixture: RefactorFixture): Promise<{
   };
 }
 
-/** Count reveals of the SharpLsp channel until `restore` puts `show` back. */
+/** Count reveals of the live extension's SharpLsp channel until `restore` puts `show` back. */
 function stubShowLog(app: App): { readonly shown: () => number; readonly restore: () => void } {
   const channel = log.output(app);
   // Read and replace `show` without naming its deprecated two-argument overload.
@@ -204,7 +204,6 @@ function stubShowLog(app: App): { readonly shown: () => number; readonly restore
 }
 
 suite('Code actions never fail silently [REFACTOR-NEVER-SILENT]', function () {
-  const app = testApp();
   this.timeout(120_000);
   const stubs = useUiStubs();
   const refactor = useRefactorFixture('RefactorCore.cs');
@@ -223,7 +222,7 @@ suite('Code actions never fail silently [REFACTOR-NEVER-SILENT]', function () {
     // Interaction 2 — the SAME item again: the sidecar consumed its id, the
     // resolve fails, and exactly ONE error message appears, in the exact words.
     stubs().queueError('Show Log');
-    const showLog = stubShowLog(app);
+    const showLog = stubShowLog(await liveApp());
     let expired: vscode.CodeAction | null | undefined;
     try {
       expired = await again();
