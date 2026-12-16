@@ -19,6 +19,7 @@ import {
 import { findNetcoredbg, getNetcoredbgCandidates } from './netcoredbg';
 import { info, warn } from './log';
 import { DapRouter } from './dap-router';
+import { workbenchFocus } from './dap-stop-focus';
 import { baseConfiguration, planLaunch, programFor, targetSource } from './launch-plan';
 import { resolveAttachTarget } from './attach-target';
 import { BlazorWasmDebugProvider } from './blazor-wasm-launch';
@@ -342,7 +343,7 @@ export class SharpLspDebugAdapterFactory implements vscode.DebugAdapterDescripto
     // inline adapter has no executable boundary to contain that, so the throw
     // reached the extension host; refusing the descriptor is what tells VS Code
     // to start no session at all.
-    const started = DapRouter.start(this.app, netcoredbgPath);
+    const started = DapRouter.start(this.app, netcoredbgPath, workbenchFocus(session));
     if (!started.ok) {
       void vscode.window.showErrorMessage(
         `netcoredbg could not be started from ${netcoredbgPath}: ${started.error}. ` +

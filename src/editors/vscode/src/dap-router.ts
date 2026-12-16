@@ -26,6 +26,7 @@ import {
   UnansweredRequests,
   asksToStop,
 } from './dap-shutdown';
+import { StopFocusGate, type WorkbenchFocus } from './dap-stop-focus';
 import { belongsToUserCode, carriesUserCode } from './dap-statement';
 import { VariableExpander } from './dap-variables';
 import { DapHotReload } from './dap-hot-reload';
@@ -161,6 +162,8 @@ export class DapRouter
   private readonly shutdown: ShutdownDeadline;
   /** Stop requests the adapter has not answered; settled if it dies first. */
   private readonly unanswered = new UnansweredRequests();
+  /** Keeps a stop request back while VS Code is still focusing the last stop. */
+  private readonly stopFocus: StopFocusGate;
   /** True once the session is being torn down; nothing may fire or write. */
   private disposed = false;
   /** The child's latest advertised capabilities, from `capabilities` events. */
@@ -173,9 +176,9 @@ export class DapRouter
   private readonly stacks: StackDelivery;
   public readonly onDidSendMessage: vscode.Event<vscode.DebugProtocolMessage> = this.emitter.event;
   /** Spawn the router, returning synchronous process failures to its caller. */
-  public static start(app: App, adapterPath: string): Result<DapRouter> {
+  public static start(app: App, adapterPath: string, focus?: WorkbenchFocus): Result<DapRouter> {
     try {
-      return ok(new DapRouter(app, adapterPath));
+      return ok(new DapRouter(app, adapterPath, SHUTDOWN_DEADLINE_MS, focus));
     } catch (cause) {
       return err(getErrorMessage(cause));
     }
@@ -184,6 +187,7 @@ export class DapRouter
     private readonly app: App,
     public readonly adapterPath: string,
     shutdownDeadlineMs: number = SHUTDOWN_DEADLINE_MS,
+    focus?: WorkbenchFocus,
   ) {
     // A real vscode.Disposable, as DebugAdapterInlineImplementation expects;
     // `dispose()` below overrides the base and owns the teardown.
@@ -192,6 +196,9 @@ export class DapRouter
     this.debuggee = new LaunchedDebuggee(app);
     this.shutdown = new ShutdownDeadline(shutdownDeadlineMs, () => {
       this.onShutdownWedged();
+    });
+    this.stopFocus = new StopFocusGate(focus, (message) => {
+      this.handleMessage(message);
     });
     this.correlator = new RequestCorrelator((message) => {
       this.write(message);
@@ -323,6 +330,7 @@ export class DapRouter
         `[dap->] ${String(message.command ?? message.type)} ${JSON.stringify(message.arguments ?? message.body ?? {}).slice(0, TRACE_PAYLOAD_CHARS)}`,
       );
     }
+    if (this.stopFocus.holds(message)) return;
     if (message.type === 'response') {
       this.onClientResponse(message);
       return;
@@ -335,12 +343,6 @@ export class DapRouter
     this.shutdown.armFor(message);
     if (this.cancelPendingTerminal(message, command)) return;
     this.unanswered.expect(message);
-    if (process.env.SHARPLSP_DAP_TRACE === '1' && command !== '') {
-      traceInfo(
-        this.app,
-        `[dap->] ${command} ${JSON.stringify(args ?? {}).slice(0, TRACE_PAYLOAD_CHARS)}`,
-      );
-    }
     const breakpointPath = command === 'setBreakpoints' ? sourcePathOf(args ?? {}) : undefined;
     // An F# condition is spelled in F#; netcoredbg only evaluates C#. Translate
     // BEFORE anything records the message, so the replayer re-arms the same
@@ -483,6 +485,7 @@ export class DapRouter
     this.disposed = true;
     this.replayer.cancelTerminalLaunch();
     this.shutdown.cancel();
+    this.stopFocus.dispose();
     this.hotReload.dispose();
     // An adapter signalled away while it still held a debuggee never ends it:
     // the debuggee stays suspended under a debugger that is gone, so the job
@@ -562,6 +565,7 @@ export class DapRouter
       );
     }
     this.emitter.fire(outbound);
+    this.stopFocus.observe(outbound);
   }
 
   /** Respond to a client request on the router's behalf. */

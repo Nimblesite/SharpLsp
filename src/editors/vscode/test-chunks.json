@@ -142,6 +142,7 @@
         "debug-protocol-capabilities-e2e.test.js",
         "debug-session-lifecycle-e2e.test.js",
         "dap-shutdown-wedge.test.js",
+        "dap-stop-focus.test.js",
         "dap-cold-start.test.js",
         "debug-router-dispose-e2e.test.js",
         "debug-output-routing-e2e.test.js",
