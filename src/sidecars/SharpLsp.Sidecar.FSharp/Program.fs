@@ -19,12 +19,21 @@ let private usageError (error: string) : int =
     eprintfn $"FATAL: {error} (SharpLsp.Sidecar.FSharp)"
     1
 
+/// Turns on FCS's inline cache eviction. By default each build's type cache starts a
+/// mailbox that waits for evictions for the life of the process, and that wait captures
+/// the diagnostics logger of the check that started it: one compiler error there kept the
+/// whole build alive, 45 MB for every reload. [SIDECAR-PROCESS-MEMORY]
+[<Literal>]
+let private InlineCacheEviction = "FSharp_CacheEvictionImmediate"
+
 /// Serve until shutdown or host exit. A listener that never bound — or
 /// supervision that could not be installed — maps to a non-zero exit so the
 /// failure is visible to the host, not an opaque clean exit before READY.
 /// [DIST-FAILURE-UX] (GitHub #150), [SIDECAR-PROCESS-PARENT] (GitHub #163)
 let private runSidecar (options: SidecarStartupOptions) : int =
     SidecarLog.Initialize "fsharp"
+    // FCS reads it once, when its first cache is made: set it before the sidecar is.
+    Environment.SetEnvironmentVariable(InlineCacheEviction, "1")
 
     try
         let sidecar = FSharpSidecar()
