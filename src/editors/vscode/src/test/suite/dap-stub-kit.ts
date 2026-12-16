@@ -8,10 +8,12 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { DapRouter } from '../../dap-router';
 import { isRecord, type DapMessage } from '../../dap-emulate';
+import type { WorkbenchFocus } from '../../dap-stop-focus';
 import { buildProjectXml, writeProject } from './dotnet-project-kit';
 import { TFM, buildProject, isolateFromRepoMsbuild } from './run-debug-fixtures';
 import { COMMAND_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { eq, pollUntilResult, removeDirRecursive, shown } from './test-helpers';
+import type { App } from '../../app.js';
 
 /** How long this suite gives the router's own deadline to fire. */
 export const TEST_DEADLINE_MS = 400;
@@ -115,7 +117,7 @@ let besideStub (name: string) = Path.Combine(AppContext.BaseDirectory, name)
 let cold = behaviour = "${BEHAVIOUR.coldStart}" || behaviour = "${BEHAVIOUR.coldStartAlways}"
 
 let record (entry: string) =
-    if cold then File.AppendAllText(besideStub "${COMMANDS_FILE}", entry + "\n")
+    File.AppendAllText(besideStub "${COMMANDS_FILE}", entry + "\n")
 
 let readLine () =
     let line = StringBuilder()
@@ -237,11 +239,13 @@ export class WedgeDriver {
   private seq = 0;
 
   constructor(
+    app: App,
     apphost: string,
     deadlineMs: number,
     private readonly outDir = '',
+    focus?: WorkbenchFocus,
   ) {
-    this.router = new DapRouter(apphost, deadlineMs);
+    this.router = new DapRouter(app, apphost, deadlineMs, focus);
     this.router.onDidSendMessage((message) => {
       this.emitted.push({ ...(message as DapMessage) });
     });
@@ -317,7 +321,10 @@ export async function assertAnswered(
  * Build the stub once for the calling suite, and remove it after. The returned
  * `start` tells the stub how to misbehave, then puts a fresh router over it.
  */
-export function useStub(prefix: string): (behaviour: string) => WedgeDriver {
+export function useStub(
+  app: App,
+  prefix: string,
+): (behaviour: string, focus?: WorkbenchFocus) => WedgeDriver {
   let dir = '';
   let built = { apphost: '', outDir: '' };
   suiteSetup(async function () {
@@ -331,10 +338,10 @@ export function useStub(prefix: string): (behaviour: string) => WedgeDriver {
   suiteTeardown(() => {
     removeDirRecursive(dir);
   });
-  return (behaviour) => {
+  return (behaviour, focus) => {
     writeFileSync(path.join(built.outDir, BEHAVIOUR_FILE), behaviour, 'utf8');
     rmSync(path.join(built.outDir, COMMANDS_FILE), { force: true });
     rmSync(path.join(built.outDir, COLD_MARKER), { force: true });
-    return new WedgeDriver(built.apphost, TEST_DEADLINE_MS, built.outDir);
+    return new WedgeDriver(app, built.apphost, TEST_DEADLINE_MS, built.outDir, focus);
   };
 }

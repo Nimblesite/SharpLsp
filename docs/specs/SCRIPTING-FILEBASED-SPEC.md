@@ -116,6 +116,10 @@ Defaults applied when no directive overrides them, matching the SDK: `TargetFram
 
 Restore runs from the app directory and MUST honor `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props`, `nuget.config`, and `global.json`.
 
+#### Restore turns `[SCRIPT-FILEBASED-REFERENCES-TURNS]`
+
+A folder of loose files opens one app per file, and each restore is a `dotnet` process and an MSBuild host. At most two apps of a workspace restore at once; the rest keep their tier 2 answers until their turn. An app whose directives change while it waits gives up that turn, so only its latest directives are restored.
+
 #### Tier 2 — in-memory reference assemblies `[SCRIPT-FILEBASED-REFERENCES-FALLBACK]`
 
 When the .NET SDK is unavailable, restore fails, or restore has not yet completed, the sidecar builds an `AdhocWorkspace` using `Basic.Reference.Assemblies` for the target framework band. This gives immediate BCL-level IntelliSense with zero I/O so the editor is never dead while restore runs.

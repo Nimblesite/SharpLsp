@@ -6,13 +6,14 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { SharpLspClient } from '../../client';
 import { sharedDebugConfiguration } from '../../debug-configuration';
-import * as state from '../../state';
 import { authoredConfigurationAttributes, fakeFolder } from './run-debug-kit';
 import { assertSchemaProperty, ATTACH_SCHEMA, LAUNCH_SCHEMA } from './run-debug-manifest-kit';
 import { findSharpLspBinary, removeDirRecursive } from './test-helpers';
 import { DEBUG_TEST_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 suite('Editor bridge to shared configuration', () => {
+  const app = testApp();
   test('launch and attach exception options inherit shared TOML settings', () => {
     const schemas = authoredConfigurationAttributes();
     for (const [kind, expected] of [
@@ -58,17 +59,17 @@ suite('Editor bridge to shared configuration', () => {
       { command: binary, options: { cwd: root } },
       { documentSelector: [], workspaceFolder: folder, outputChannel },
     );
-    const previous = state.client.value;
+    const previous = app.client.value;
     try {
       await client.start();
-      state.client.value = client;
+      app.client.value = client;
       const config = {
         type: 'sharplsp-coreclr',
         request: 'attach',
         name: 'config test',
         exceptionPolicy: { ignore: [] },
       };
-      assert.deepEqual((await sharedDebugConfiguration(folder, config)).exceptionPolicy, {
+      assert.deepEqual((await sharedDebugConfiguration(app, folder, config)).exceptionPolicy, {
         just_my_code: true,
         break_on: 'all',
         ignore: [],
@@ -78,22 +79,22 @@ suite('Editor bridge to shared configuration', () => {
         file,
         `${base}break_on = "user-unhandled"\nexternal_code = "user-boundary"\n`,
       );
-      const changed = await sharedDebugConfiguration(folder, config);
+      const changed = await sharedDebugConfiguration(app, folder, config);
       assert.equal(changed.justMyCode, true);
       assert.equal(changed.exceptionPolicy?.external_code, 'user-boundary');
       assert.deepEqual(config.exceptionPolicy, { ignore: [] });
-      const allCode = await sharedDebugConfiguration(folder, {
+      const allCode = await sharedDebugConfiguration(app, folder, {
         ...config,
         exceptionPolicy: { just_my_code: false },
       });
       assert.equal(allCode.exceptionPolicy?.just_my_code, false);
       fs.writeFileSync(file, `${base}break_on = "typo"\n`);
       await assert.rejects(
-        sharedDebugConfiguration(folder, config),
+        sharedDebugConfiguration(app, folder, config),
         /invalid SharpLsp configuration/,
       );
     } finally {
-      state.client.value = previous;
+      app.client.value = previous;
       // A client that never started cannot stop, and its error would mask why.
       if (client.isRunning()) await client.stop();
       removeDirRecursive(root);

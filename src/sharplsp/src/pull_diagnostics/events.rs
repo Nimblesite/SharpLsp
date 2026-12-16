@@ -5,8 +5,8 @@ use std::sync::Arc;
 use lsp_server::{Message, Notification};
 use tracing::warn;
 
+use crate::host_state::Host;
 use crate::sidecar::manager::{CompilerEvent, SidecarManager};
-use crate::vfs::Vfs;
 
 /// Wire both engines' idle notification readers before workspace initialization.
 /// `sidecars` are the F# and then the C# engine.
@@ -14,14 +14,13 @@ pub fn start(
     sidecars: [Option<&Arc<SidecarManager>>; 2],
     runtime: &tokio::runtime::Runtime,
     sender: &crossbeam_channel::Sender<Message>,
-    vfs: &Arc<Vfs>,
 ) {
     for (sidecar, fsharp) in sidecars.into_iter().zip([true, false]) {
         let Some(sidecar) = sidecar else { continue };
         let Some(mut notifications) = sidecar.take_notification_receiver() else {
             continue;
         };
-        let (sender, sidecar, vfs) = (sender.clone(), Arc::clone(sidecar), Arc::clone(vfs));
+        let (sender, sidecar) = (sender.clone(), Arc::clone(sidecar));
         drop(runtime.spawn(async move {
             while let Some(event) = notifications.recv().await {
                 let notification = match event {
@@ -32,11 +31,11 @@ pub fn start(
                     }
                 };
                 let method = notification.method.as_deref();
-                if let Err(error) = refresh(method, &sender) {
+                if let Err(error) = refresh(sidecar.host(), method, &sender) {
                     warn!(%error, "Sidecar diagnostic event failed");
                 }
                 if method == Some("diagnostics/refresh") {
-                    republish(&sidecar, fsharp, &sender, &vfs);
+                    republish(&sidecar, fsharp, &sender);
                 }
             }
         }));
@@ -56,14 +55,14 @@ fn republish(
     sidecar: &Arc<SidecarManager>,
     fsharp: bool,
     sender: &crossbeam_channel::Sender<Message>,
-    vfs: &Arc<Vfs>,
 ) {
-    if super::state::is_pull() {
+    let host = sidecar.host();
+    if super::state::is_pull(host) {
         return;
     }
-    let (sender, sidecar, vfs) = (sender.clone(), Arc::clone(sidecar), Arc::clone(vfs));
+    let (sender, sidecar) = (sender.clone(), Arc::clone(sidecar));
     drop(tokio::spawn(async move {
-        if let Err(error) = crate::diagnostics::reconcile(&sidecar, fsharp, &sender, &vfs).await {
+        if let Err(error) = crate::diagnostics::reconcile(&sidecar, fsharp, &sender).await {
             warn!(%error, "Published diagnostics not reconciled");
         }
     }));
@@ -71,12 +70,13 @@ fn republish(
 
 /// Diagnostic values stay in the query; notifications only mutate its inputs.
 fn refresh(
+    host: &Host,
     method: Option<&str>,
     sender: &crossbeam_channel::Sender<Message>,
 ) -> anyhow::Result<()> {
     match method {
         Some("diagnostics/refresh") => {
-            super::state::engine_changed();
+            super::state::engine_changed(host);
             Ok(())
         }
         Some("workspace/initializationComplete") => {
@@ -85,7 +85,7 @@ fn refresh(
                 serde_json::Value::Null,
             );
             sender.send(Message::Notification(notification))?;
-            super::state::engine_loaded();
+            super::state::engine_loaded(host);
             Ok(())
         }
         _ => Ok(()),

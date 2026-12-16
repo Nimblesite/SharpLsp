@@ -14,9 +14,8 @@ export interface RestoreEffect {
   readonly clearMs?: number;
 }
 
-const TERMINAL: Record<
-  'succeeded' | 'failed',
-  { kind: ToastState['kind']; text: string; clearMs: number }
+const TERMINAL: Readonly<
+  Record<'succeeded' | 'failed', { kind: ToastState['kind']; text: string; clearMs: number }>
 > = {
   succeeded: { kind: 'success', text: 'Restore succeeded', clearMs: 2000 },
   failed: { kind: 'error', text: 'Restore failed', clearMs: 5000 },

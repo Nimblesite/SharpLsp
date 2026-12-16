@@ -83,7 +83,7 @@ internal sealed partial class WorkspaceManager
     /// <summary>The locations hierarchy answers search, in each project's active framework.</summary>
     private Task<SearchScope> ScopeAsync(Document document, CancellationToken ct)
     {
-        return SearchScope.OfAsync(document, _activeFrameworks, ct);
+        return SearchScope.OfAsync(document, _state, ct);
     }
 
     /// <summary>
@@ -166,10 +166,10 @@ internal sealed partial class WorkspaceManager
     /// </summary>
     private async Task<string?> FileMemberAsync(LocationResult declaration, CancellationToken ct)
     {
-        var projection = _solution is null
+        var projection = _state.Solution.Value is null
             ? null
             : await RazorLocations
-                .FindProjectionAsync(_solution, declaration.FilePath, ct)
+                .FindProjectionAsync(_state.Paths, _state.Solution.Value, declaration.FilePath, ct)
                 .ConfigureAwait(false);
         return projection is not null && Owns(projection, declaration)
             ? projection.RazorPath

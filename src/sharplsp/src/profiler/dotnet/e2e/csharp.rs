@@ -105,6 +105,15 @@ async fn cpu_profiling_finds_the_hot_function_and_its_lines() {
         "hot line inside Hot.Spin expected: {report}"
     );
     assert_only_busy_threads_count(&report, ENTRY_POINT, HOT_FUNCTION);
+    // The report carries its diagnostics to the editor; the service must not
+    // keep a second copy of every finished session for the server's lifetime.
+    assert!(
+        report["diagnostics"]
+            .as_array()
+            .is_some_and(|files| !files.is_empty()),
+        "{report}"
+    );
+    assert!(service.all_diagnostics().is_empty(), "retained after stop");
     for key in ["speedscope_path", "flamegraph_path", "cpuprofile_path"] {
         let path = report["artifacts"][key]
             .as_str()

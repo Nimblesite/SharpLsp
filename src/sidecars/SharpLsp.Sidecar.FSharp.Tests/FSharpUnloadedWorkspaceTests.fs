@@ -26,7 +26,7 @@ let ``didChange before a project loads still records the live buffer`` () =
 
     FSharpWorkspace.applyDidChange fresh path text
 
-    Assert.False(fresh.IsLoaded)
+    Assert.False(fresh.IsLoaded.Value)
     Assert.Equal(text, FSharpWorkspace.readSource fresh path)
 
 /// With no project options there is no canonical spelling to map onto, so the
@@ -78,6 +78,33 @@ let ``no symbol belongs to a workspace that has not been loaded`` () = task {
                 Assert.True(FSharpWorkspace.isSymbolInProject state found.Symbol)
                 // ...and is not in one that owns no project options.
                 Assert.False(FSharpWorkspace.isSymbolInProject (FSharpWorkspace.create ()) found.Symbol)
+    finally
+        cleanup dir
+}
+
+/// Every request looks its file up among the project's sources. The root's path identity
+/// answers, so the next look-up asks it rather than the disk about each file again: one
+/// identity per comparison read every folder on the path for every file, on every request.
+/// [SHARPLSP-ARCHITECTURE-PATHS] [SHARPLSP-ARCHITECTURE-STATE]
+[<Fact>]
+let ``looking a file up among a project's sources is remembered by the root`` () = task {
+    let! (state, dir, fsproj, paths) = kindProject ()
+
+    try
+        // The project file is a source of nothing, so it is compared with every source.
+        let remembers (ask: FSharpWorkspace.FSharpWorkspaceState -> unit) =
+            let root = FSharpWorkspace.create ()
+            root.ProjectOptions.Value <- state.ProjectOptions.Value
+            for entry in state.Projects.Value do root.Projects.Set(entry.Key, entry.Value)
+            Assert.False(root.Paths.Remembers paths[0], "a new root remembers nothing")
+            ask root
+            Assert.True(root.Paths.Remembers paths[0], "the source is remembered")
+            Assert.True(root.Paths.Remembers fsproj, "and so is the file asked about")
+
+        remembers (fun root -> Assert.True((FSharpWorkspace.projectOf root fsproj).IsNone))
+        remembers (fun root -> Assert.True((FSharpWorkspace.optionsFor root fsproj).IsSome))
+        remembers (fun root -> Assert.Equal(fsproj, FSharpWorkspace.projectFilePath root fsproj))
+        remembers (fun root -> FSharpWorkspace.applyDidChange root fsproj "unsaved")
     finally
         cleanup dir
 }

@@ -61,6 +61,7 @@ import {
 } from './test-explorer-outcome-assertions';
 import { removeDirRecursive } from './test-helpers';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 /** The multi-targeted F# module: TWO builds sharing one file name. */
 const PROJECT = 'ModulesMtpFs';
@@ -169,6 +170,7 @@ function rowLine(api: SharpLspExtensionApi, id: string): number {
 }
 
 suite('Test Explorer e2e — Microsoft.Testing.Platform on F# modules', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let migrateRoot: string;
@@ -202,7 +204,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform on F# modules', () => {
     // 1. [TEST-MTP-MODULES] one module per target framework, sharing ONE file
     //    name; [TEST-MTP-DISCOVERY] each theory ROW is its own uid under the one
     //    id; and the tree shows ONE root, split Namespace → module-as-Class.
-    const listing = await listMtpTests(slnPath, root);
+    const listing = await listMtpTests(app, slnPath, root);
     assert.ok(listing.mtp, 'an MTP solution must come back with a run plan');
     const modules = listing.mtp.modules;
     assert.deepStrictEqual(
@@ -243,7 +245,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform on F# modules', () => {
     //    shared directory, and every one of them is read.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-mtp-fsharp-trx-'));
     try {
-      const outcome = await runMtpTests(listing.mtp, [], root, { resultsDirectory: dir });
+      const outcome = await runMtpTests(app, listing.mtp, [], root, { resultsDirectory: dir });
       assert.deepStrictEqual(
         sorted(trxFiles(dir).map((file) => path.basename(file))),
         sorted(modules.map((_, index) => `${PROJECT}.${String(index)}.trx`)),
@@ -338,7 +340,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform on F# modules', () => {
       [MIGRATED],
     );
     assert.equal(rowLine(api, MIGRATED_ADDS), MIGRATED_SOURCE.line('adds-fact'));
-    const plan = (await listMtpTests(sln, migrateRoot)).mtp;
+    const plan = (await listMtpTests(app, sln, migrateRoot)).mtp;
     assert.ok(plan, 'the migrated solution now lists with a run plan');
     assert.deepStrictEqual(
       plan.modules.map((module) => path.basename(module.modulePath)),

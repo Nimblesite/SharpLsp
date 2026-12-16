@@ -12,6 +12,7 @@ import { type SolutionLoader, solutionLoader } from '../../solution-load.js';
 import type { SolutionExplorerProvider } from '../../tree.js';
 import { fakeFolder } from './run-debug-kit';
 import { findSharpLspBinary } from './test-helpers';
+import type { App } from '../../app.js';
 
 /** No compiler: a client that only answers which solution `sharplsp.toml` configures. */
 export const NO_COMPILERS = '[fsharp]\nenabled = false\n[csharp]\nenabled = false\n';
@@ -68,6 +69,7 @@ export class WorkspaceMemory implements vscode.Memento {
  * a count no other activation's picker (the live extension's own) can reach.
  */
 export function activation(
+  app: App,
   memory: vscode.Memento,
   loaded: string[],
   client?: LanguageClient,
@@ -83,5 +85,5 @@ export function activation(
       dismissed.push(offered);
     },
   } as unknown as SolutionExplorerProvider;
-  return solutionLoader({ client: () => client, explorer: () => explorer, memory });
+  return solutionLoader(app, { client: () => client, explorer: () => explorer, memory });
 }

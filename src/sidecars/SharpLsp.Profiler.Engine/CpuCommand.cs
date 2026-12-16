@@ -20,26 +20,27 @@ internal static class CpuCommand
     /// <summary>Segments double up to this length, bounding the rundown overhead of a long session.</summary>
     private static readonly TimeSpan LongestSegment = TimeSpan.FromSeconds(10);
 
-    public static int Run(int pid, bool includeNative)
+    public static int Run(Emit emit, int pid, bool includeNative)
     {
         var (client, failure) = Errors.Connect(pid);
         if (client is null)
         {
-            Emit.Message(failure);
+            emit.Message(failure);
             return 1;
         }
         var control = new CpuControl();
         var segment = CpuSegment.Start(client, pid);
         // The public diagnostics client exposes no process-info command; the version stays unknown.
-        Emit.Message(new Attached("attached", pid, null));
-        using var symbolizer = new Symbolizer(includeNative);
-        Record(client, pid, segment, control, symbolizer);
-        Emit.Message(new Stopped("stopped", symbolizer.TickCount));
+        emit.Message(new Attached("attached", pid, null));
+        using var symbolizer = new Symbolizer(includeNative, emit);
+        Record(emit, client, pid, segment, control, symbolizer);
+        emit.Message(new Stopped("stopped", symbolizer.TickCount));
         return 0;
     }
 
     /// <summary>Record segment after segment until stop is asked for or the target is gone.</summary>
     private static void Record(
+        Emit emit,
         DiagnosticsClient client,
         int pid,
         CpuSegment segment,
@@ -56,7 +57,7 @@ internal static class CpuCommand
             current.Symbolize(symbolizer);
             if (ended == CpuEnd.Snapshot)
             {
-                Emit.Message(new Flushed("flushed"));
+                emit.Message(new Flushed("flushed"));
             }
 
             current = next;

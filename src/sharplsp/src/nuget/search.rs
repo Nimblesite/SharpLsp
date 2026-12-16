@@ -6,7 +6,8 @@
 use anyhow::{Context, Result};
 use tracing::debug;
 
-use super::cache;
+use crate::host_state::Host;
+
 use super::types::{NuGetApiSearchResponse, NuGetApiVersionIndex, PackageInfo};
 
 /// Base URL for the `NuGet` v3 Search API.
@@ -16,6 +17,7 @@ const VERSIONS_URL: &str = "https://api.nuget.org/v3-flatcontainer";
 
 /// Search nuget.org for packages. Returns raw API response with `total_hits`.
 pub async fn search_packages(
+    host: &Host,
     query: &str,
     prerelease: bool,
     take: u32,
@@ -23,7 +25,7 @@ pub async fn search_packages(
 ) -> Result<(Vec<PackageInfo>, u64)> {
     let cache_key = format!("{query}|{prerelease}|{take}|{skip}");
 
-    if let Some(cached) = cache::search_cache().get(&cache_key) {
+    if let Some(cached) = host.nuget.feeds.searches.get(&cache_key) {
         debug!("nuget/search: cache hit for {cache_key}");
         let resp: NuGetApiSearchResponse =
             serde_json::from_value(cached).context("deserialize cached search")?;
@@ -31,7 +33,7 @@ pub async fn search_packages(
     }
 
     debug!("nuget/search: fetching query={query} prerelease={prerelease} take={take} skip={skip}");
-    let client = cache::http_client();
+    let client = host.nuget.feeds.client();
     let resp = client
         .get(SEARCH_URL)
         .query(&[
@@ -48,7 +50,7 @@ pub async fn search_packages(
 
     let body: serde_json::Value = resp.json().await.context("NuGet search JSON parse")?;
 
-    cache::search_cache().insert(cache_key, body.clone());
+    host.nuget.feeds.searches.insert(cache_key, body.clone());
 
     let parsed: NuGetApiSearchResponse =
         serde_json::from_value(body).context("deserialize NuGet search response")?;
@@ -57,10 +59,10 @@ pub async fn search_packages(
 }
 
 /// Fetch all versions for a package from the flat-container API.
-pub async fn fetch_versions(package_id: &str) -> Result<Vec<String>> {
+pub async fn fetch_versions(host: &Host, package_id: &str) -> Result<Vec<String>> {
     let lower_id = package_id.to_lowercase();
 
-    if let Some(cached) = cache::versions_cache().get(&lower_id) {
+    if let Some(cached) = host.nuget.feeds.versions.get(&lower_id) {
         debug!("nuget/versions: cache hit for {lower_id}");
         return Ok(cached);
     }
@@ -68,7 +70,7 @@ pub async fn fetch_versions(package_id: &str) -> Result<Vec<String>> {
     let url = format!("{VERSIONS_URL}/{lower_id}/index.json");
     debug!("nuget/versions: fetching {url}");
 
-    let client = cache::http_client();
+    let client = host.nuget.feeds.client();
     let resp = client
         .get(&url)
         .send()
@@ -83,14 +85,14 @@ pub async fn fetch_versions(package_id: &str) -> Result<Vec<String>> {
     let mut versions = index.versions;
     versions.reverse();
 
-    cache::versions_cache().insert(lower_id, versions.clone());
+    host.nuget.feeds.versions.insert(lower_id, versions.clone());
     Ok(versions)
 }
 
 /// The newest version of `package_id` on nuget.org that is not a prerelease.
 /// [REFACTOR-IMPORT-REFERENCE]
-pub async fn latest_stable(package_id: &str) -> Result<String> {
-    fetch_versions(package_id)
+pub async fn latest_stable(host: &Host, package_id: &str) -> Result<String> {
+    fetch_versions(host, package_id)
         .await?
         .into_iter()
         .find(|version| super::consolidate::split_prerelease(version).1.is_empty())

@@ -12,9 +12,9 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::contract::{apply_over, graph, pull_session_over, rescan, select_and_open};
+use crate::host_state::Host;
 use crate::sidecar::fake_compiler::{Fake, answering};
 use crate::tree_sitter_parse::LangId;
-use crate::vfs::Vfs;
 
 /// A fixture workspace of `files` under a fresh directory.
 pub(super) fn workspace(files: &[(&str, &str)]) -> Result<tempfile::TempDir> {
@@ -40,20 +40,24 @@ pub(super) fn write_later(path: &std::path::Path, text: &str) -> Result<()> {
 }
 
 /// Connect an F# fake compiler with `entries` and initialize a pull session on it.
-fn fsharp_session(runtime: &tokio::runtime::Runtime, entries: &[(&str, &str)]) -> Result<Fake> {
-    let fsharp = Fake::connect_as(runtime, LangId::FSharp, answering(graph(entries)));
-    pull_session_over(runtime, [None, Some(&fsharp.manager)])?;
+fn fsharp_session(
+    host: &Host,
+    runtime: &tokio::runtime::Runtime,
+    entries: &[(&str, &str)],
+) -> Result<Fake> {
+    let fsharp = Fake::connect_as(host, runtime, LangId::FSharp, answering(graph(entries)));
+    pull_session_over(host, runtime, [None, Some(&fsharp.manager)])?;
     Ok(fsharp)
 }
 
 /// Apply one rescan to `fsharp` and return how many `workspace/open` calls landed since `mark`.
 fn rescan_reopens(
+    host: &Host,
     runtime: &tokio::runtime::Runtime,
     fsharp: &Fake,
-    vfs: &Arc<Vfs>,
     mark: usize,
 ) -> Result<usize> {
-    apply_over(runtime, [None, Some(&fsharp.manager)], vfs, &rescan())?;
+    apply_over(host, runtime, [None, Some(&fsharp.manager)], &rescan())?;
     Ok(fsharp.opened(mark)?.len())
 }
 
@@ -64,6 +68,7 @@ fn rescan_reopens(
 /// the workspace. [DIAG-LSP-REFRESH] [SIDECAR-PROCESS-MEMORY] (#566)
 #[test]
 fn a_rescan_reloads_only_a_compiler_whose_inputs_changed_since_its_open() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = tempfile::tempdir()?;
     let path = |relative: &str| dir.path().join(relative).to_string_lossy().into_owned();
@@ -78,13 +83,13 @@ fn a_rescan_reloads_only_a_compiler_whose_inputs_changed_since_its_open() -> Res
         std::fs::write(path(relative), text)?;
     }
     let fsharp = fsharp_session(
+        host,
         &runtime,
         &[(&path("App/Program.fs"), &path("App/App.fsproj"))],
     )?;
-    select_and_open(&runtime, &fsharp, &path("App/App.fsproj"))?;
+    select_and_open(host, &runtime, &fsharp, &path("App/App.fsproj"))?;
     let mark = fsharp.mark()?;
-    let vfs = Arc::new(Vfs::new());
-    let reopens_after_rescan = || rescan_reopens(&runtime, &fsharp, &vfs, mark);
+    let reopens_after_rescan = || rescan_reopens(host, &runtime, &fsharp, mark);
     // A real edit lands well after the open it follows; Linux stamps files from
     // a coarse clock, so writing within its tick would predate the open.
     let write_later = |relative: &str, text: &str| -> Result<()> {
@@ -143,6 +148,7 @@ fn a_rescan_reloads_only_a_compiler_whose_inputs_changed_since_its_open() -> Res
 /// on every rescan, and a check of loaded files alone never reloaded these.
 #[test]
 fn a_rescan_reloads_when_the_opened_solution_or_folder_changed() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = workspace(&[
         ("All.sln", "sln v1"),
@@ -152,13 +158,13 @@ fn a_rescan_reloads_when_the_opened_solution_or_folder_changed() -> Result<()> {
     ])?;
     let path = |relative: &str| dir.path().join(relative).to_string_lossy().into_owned();
     let fsharp = fsharp_session(
+        host,
         &runtime,
         &[(&path("src/App/Program.fs"), &path("src/App/App.fsproj"))],
     )?;
-    let vfs = Arc::new(Vfs::new());
-    let reopens_after_rescan = |mark| rescan_reopens(&runtime, &fsharp, &vfs, mark);
+    let reopens_after_rescan = |mark| rescan_reopens(host, &runtime, &fsharp, mark);
 
-    select_and_open(&runtime, &fsharp, &path("All.sln"))?;
+    select_and_open(host, &runtime, &fsharp, &path("All.sln"))?;
     let solution = fsharp.mark()?;
     assert_eq!(
         reopens_after_rescan(solution)?,
@@ -177,7 +183,7 @@ fn a_rescan_reloads_when_the_opened_solution_or_folder_changed() -> Result<()> {
         "that reload's open consumed the edit"
     );
 
-    select_and_open(&runtime, &fsharp, &path(""))?;
+    select_and_open(host, &runtime, &fsharp, &path(""))?;
     let folder = fsharp.mark()?;
     assert_eq!(
         reopens_after_rescan(folder)?,
@@ -201,21 +207,21 @@ fn a_rescan_reloads_when_the_opened_solution_or_folder_changed() -> Result<()> {
 /// Only the folder it opened can tell it anything: a project new to it reloads.
 #[test]
 fn a_rescan_never_reloads_a_compiler_that_loaded_nothing_until_its_folder_changes() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = workspace(&[
         ("README.md", "no .NET here"),
         ("target/debug/output.bin", "built"),
     ])?;
     let path = |relative: &str| dir.path().join(relative).to_string_lossy().into_owned();
-    let fsharp = Fake::connect_as(&runtime, LangId::FSharp, answering(graph(&[])));
-    let csharp = Fake::connect_as(&runtime, LangId::CSharp, answering(graph(&[])));
+    let fsharp = Fake::connect_as(host, &runtime, LangId::FSharp, answering(graph(&[])));
+    let csharp = Fake::connect_as(host, &runtime, LangId::CSharp, answering(graph(&[])));
     let compilers = [Some(&csharp.manager), Some(&fsharp.manager)];
-    pull_session_over(&runtime, compilers)?;
-    select_and_open(&runtime, &fsharp, &path(""))?;
+    pull_session_over(host, &runtime, compilers)?;
+    select_and_open(host, &runtime, &fsharp, &path(""))?;
     let (folder, unopened) = (fsharp.mark()?, csharp.mark()?);
-    let vfs = Arc::new(Vfs::new());
     let reopens_after_rescan = || -> Result<(usize, usize)> {
-        apply_over(&runtime, compilers, &vfs, &rescan())?;
+        apply_over(host, &runtime, compilers, &rescan())?;
         Ok((fsharp.opened(folder)?.len(), csharp.opened(unopened)?.len()))
     };
 
@@ -285,6 +291,7 @@ fn a_rescan_never_reloads_a_compiler_that_loaded_nothing_until_its_folder_change
 /// mtime never moved — while ignoring projects of the other language. (#694)
 #[test]
 fn a_rescan_finds_projects_in_existing_subdirectories_without_false_reloads() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = workspace(&[
         ("README.md", "existing root file"),
@@ -294,11 +301,10 @@ fn a_rescan_finds_projects_in_existing_subdirectories_without_false_reloads() ->
         ("target/debug/output.bin", "built"),
     ])?;
     let path = |relative: &str| dir.path().join(relative).to_string_lossy().into_owned();
-    let empty_fsharp = fsharp_session(&runtime, &[])?;
-    select_and_open(&runtime, &empty_fsharp, &path(""))?;
+    let empty_fsharp = fsharp_session(host, &runtime, &[])?;
+    select_and_open(host, &runtime, &empty_fsharp, &path(""))?;
     let mark = empty_fsharp.mark()?;
-    let vfs = Arc::new(Vfs::new());
-    let reopens = || rescan_reopens(&runtime, &empty_fsharp, &vfs, mark);
+    let reopens = || rescan_reopens(host, &runtime, &empty_fsharp, mark);
 
     assert_eq!(reopens()?, 0, "untouched folder reloads nothing");
     write_later(&dir.path().join("src/CSharpOnly/App.csproj"), "<Project/>")?;
@@ -333,24 +339,25 @@ fn a_rescan_finds_projects_in_existing_subdirectories_without_false_reloads() ->
     // Non-empty-graph compiler that loaded `other/App` only: `src/` is NOT between
     // root and its loaded files, yet creating `src/Sibling/Sibling.fsproj` must reload.
     let loaded_fsharp = fsharp_session(
+        host,
         &runtime,
         &[(&path("other/App/Program.fs"), &path("other/App/App.fsproj"))],
     )?;
-    select_and_open(&runtime, &loaded_fsharp, &path(""))?;
+    select_and_open(host, &runtime, &loaded_fsharp, &path(""))?;
     let loaded_mark = loaded_fsharp.mark()?;
     assert_eq!(
-        rescan_reopens(&runtime, &loaded_fsharp, &vfs, loaded_mark)?,
+        rescan_reopens(host, &runtime, &loaded_fsharp, loaded_mark)?,
         0,
         "untouched loaded graph"
     );
     write_later(&dir.path().join("src/Sibling/Sibling.fsproj"), "<Project/>")?;
     assert_eq!(
-        rescan_reopens(&runtime, &loaded_fsharp, &vfs, loaded_mark)?,
+        rescan_reopens(host, &runtime, &loaded_fsharp, loaded_mark)?,
         1,
         "a project created in an unrelated existing subdir reloads a folder-opened compiler"
     );
     assert_eq!(
-        rescan_reopens(&runtime, &loaded_fsharp, &vfs, loaded_mark)?,
+        rescan_reopens(host, &runtime, &loaded_fsharp, loaded_mark)?,
         1,
         "and reloads once"
     );
@@ -392,6 +399,7 @@ fn park_in_flight_request(
 
 /// Query the semantic memo for a hover on `file_path`, incrementing `computes` on misses.
 fn ask_hover_memo(
+    host: &Host,
     file_path: &str,
     computes: &Arc<std::sync::atomic::AtomicUsize>,
 ) -> Result<usize> {
@@ -404,7 +412,7 @@ fn ask_hover_memo(
         character: 0,
     };
     let count = Arc::clone(computes);
-    drop(crate::semantic_memo::memo().answer(
+    drop(host.memo.answer(
         &key,
         1,
         Box::new(move || {
@@ -419,6 +427,7 @@ fn ask_hover_memo(
 /// changed inputs reload, supersede, and invalidate. (#694)
 #[test]
 fn an_idle_rescan_preserves_requests_and_semantic_memo_until_an_input_changes() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = workspace(&[
         ("App/App.fsproj", "<Project/>"),
@@ -428,40 +437,44 @@ fn an_idle_rescan_preserves_requests_and_semantic_memo_until_an_input_changes() 
     ])?;
     let path = |relative: &str| dir.path().join(relative).to_string_lossy().into_owned();
     let fsharp = fsharp_session(
+        host,
         &runtime,
         &[(&path("App/Program.fs"), &path("App/App.fsproj"))],
     )?;
     let dispatcher = lspkit_server::Dispatcher::new();
     let cancellation = dispatcher.cancellation_handle();
     let (inbound_tx, _inbound_rx) = crossbeam_channel::unbounded();
-    crate::pull_diagnostics::state::connect_inputs(inbound_tx, cancellation.clone())?;
-    select_and_open(&runtime, &fsharp, &path("App/App.fsproj"))?;
+    crate::pull_diagnostics::state::connect_inputs(host, inbound_tx, cancellation.clone())?;
+    select_and_open(host, &runtime, &fsharp, &path("App/App.fsproj"))?;
     let program = path("App/Program.fs");
     let (cancel, release, in_flight) =
         park_in_flight_request(&runtime, &dispatcher, &cancellation, &program)?;
 
-    crate::semantic_memo::memo().release();
+    host.memo.release();
     let computes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    assert_eq!(ask_hover_memo(&program, &computes)?, 1);
-    let before_result_id = crate::pull_diagnostics::state::store()?.result_id(0);
+    assert_eq!(ask_hover_memo(host, &program, &computes)?, 1);
+    let before_result_id = crate::pull_diagnostics::state::store(host)?.result_id(0);
 
     let idle_notice = lsp_server::Notification::new(
         "workspace/didChangeWatchedFiles".to_owned(),
         serde_json::json!({ "changes": [], "sharplspRescan": true }),
     );
-    crate::pull_diagnostics::requests::Requests::changed(&cancellation, &idle_notice);
-    let vfs = Arc::new(Vfs::new());
+    crate::pull_diagnostics::requests::Requests::changed(host, &cancellation, &idle_notice);
     let mark = fsharp.mark()?;
     write_later(&dir.path().join("target/debug/output.bin"), "more churn")?;
     assert_eq!(
-        rescan_reopens(&runtime, &fsharp, &vfs, mark)?,
+        rescan_reopens(host, &runtime, &fsharp, mark)?,
         0,
         "no reload on idle rescan"
     );
     assert!(!cancel.is_cancelled(), "idle rescan must not cancel");
-    assert_eq!(ask_hover_memo(&program, &computes)?, 1, "memo stays warm");
     assert_eq!(
-        crate::pull_diagnostics::state::store()?.result_id(0),
+        ask_hover_memo(host, &program, &computes)?,
+        1,
+        "memo stays warm"
+    );
+    assert_eq!(
+        crate::pull_diagnostics::state::store(host)?.result_id(0),
         before_result_id
     );
 
@@ -470,14 +483,18 @@ fn an_idle_rescan_preserves_requests_and_semantic_memo_until_an_input_changes() 
         "module Program\nlet y = 2",
     )?;
     assert_eq!(
-        rescan_reopens(&runtime, &fsharp, &vfs, mark)?,
+        rescan_reopens(host, &runtime, &fsharp, mark)?,
         1,
         "edit triggers reload"
     );
     assert!(cancel.is_cancelled(), "changed input supersedes work");
-    assert_eq!(ask_hover_memo(&program, &computes)?, 2, "memo invalidated");
+    assert_eq!(
+        ask_hover_memo(host, &program, &computes)?,
+        2,
+        "memo invalidated"
+    );
     assert_ne!(
-        crate::pull_diagnostics::state::store()?.result_id(0),
+        crate::pull_diagnostics::state::store(host)?.result_id(0),
         before_result_id
     );
     release.notify_one();

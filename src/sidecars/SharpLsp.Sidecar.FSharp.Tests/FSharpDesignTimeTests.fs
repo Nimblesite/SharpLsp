@@ -297,7 +297,7 @@ let ``a lone framework, a framework MSBuild cannot compile, and a broken evaluat
         let! futureEntry = load unbuildable
         Assert.Equal<string list>([ "net99.0"; "net10.0" ], futureEntry.Frameworks)
         Assert.Equal(Some "net99.0", futureEntry.Active)
-        Assert.Empty(futureEntry.ByFramework)
+        Assert.Empty(futureEntry.ByFramework.Value)
 
         let! brokenEntry = load broken
         Assert.Empty(brokenEntry.Frameworks)
@@ -359,7 +359,7 @@ let ``a failed design-time compile is reported by its error, on one line`` () = 
         let state = FSharpWorkspace.create ()
         let! entry = FSharpDesignTime.loadEntry state.Checker (FSharpWorkspace.buildProjectOptions state) fsproj CancellationToken.None
         Assert.Equal(Some "net48", entry.Active)
-        Assert.Empty(entry.ByFramework)
+        Assert.Empty(entry.ByFramework.Value)
 
         match! FSharpDesignTime.optionsForFramework state.Checker entry "net10.0" CancellationToken.None with
         | Ok _ -> failwith "the design-time compile fails on purpose"
@@ -439,7 +439,7 @@ let private assertUnavailableContext result =
 /// Exercise the actual diagnostic boundary with compiler findings and no analyzer substitutions.
 let private contextFindings state path =
     FSharpDiagnosticQueries.get
-        { Workspace = state; AnalyzersEnabled = false; Analyzers = FSharpAnalyzers.AnalyzerConfig.Default
+        { Workspace = state; Analyzers = None
           NotifyScopeChanged = fun _ _ -> Task.FromResult true }
         path CancellationToken.None
 
@@ -481,7 +481,7 @@ let ``SDK failures remain scoped and framework switching restores trustworthy di
         let state = FSharpWorkspace.create ()
         let! loaded = FSharpWorkspaceLoading.loadProject state (NativePaths.Resolve(dir, "Contexts.slnx"))
         ok loaded
-        Assert.Equal(2, state.Projects.Count)
+        Assert.Equal(2, state.Projects.Value.Count)
         Assert.True(FSharpDiagnosticInputs.project state peer |> Result.isOk)
         do! diagnosticContextCycle state project probe peerSource
     finally

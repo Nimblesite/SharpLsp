@@ -43,6 +43,7 @@ A full review of `main` HEAD against the last tag. Each confirmed regression is 
 ### 6. Loop or tag
 
 - **Regressions:** branch off `main`, fix each by root cause with a pinning test, and go back to step 1.
+- 🛑 **Adversarial review before every tag:** attack ALL the code changed since the last release tag (`git diff <last tag>..HEAD`), reading every changed file of every tier and assuming each change is broken until proven otherwise. Run it on the exact HEAD you tag; code changed after the review gets reviewed too. Each regression found is fixed before tagging. ❌ tagging on green CI alone.
 - **Clean on the exact HEAD:** bump from `gh release view --json tagName -q .tagName` (minor for features, patch for fixes only), then `git tag vX.Y.Z && git push origin vX.Y.Z`. Watch `release.yml` as in step 3.
 
 ### 7. `verify-release`

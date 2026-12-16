@@ -10,6 +10,7 @@ import {
   type NuGetUpdatePreview,
   type NuGetVersionsResponse,
 } from './types.js';
+import type { App } from '../app.js';
 
 // ── LSP request wrappers ──────────────────────────────────────
 //
@@ -32,12 +33,14 @@ function fail<T>(error: string): LspResult<T> {
  * or walks the whole workspace when it is empty ([NUGET-REQUESTS-TARGET-ENUMERATE]).
  */
 export async function fetchTargets(
+  app: App,
   lsp: LanguageClient,
   workspaceRoot: string,
   solutionProjects: readonly string[] = [],
 ): Promise<LspResult<NuGetTargetsResponse>> {
   try {
     log.info(
+      app,
       `nuget/lsp: fetchTargets workspace=${workspaceRoot} solutionProjects=${solutionProjects.length.toString()}`,
     );
     const result = await lsp.sendRequest<NuGetTargetsResponse>('sharplsp/nuget/targets', {
@@ -47,17 +50,18 @@ export async function fetchTargets(
     return ok(result);
   } catch (err: unknown) {
     const msg = getErrorMessage(err);
-    log.error(`nuget/lsp: fetchTargets failed: ${msg}`);
+    log.error(app, `nuget/lsp: fetchTargets failed: ${msg}`);
     return fail(msg);
   }
 }
 
 export async function fetchInstalled(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
 ): Promise<LspResult<NuGetInstalledResponse>> {
   try {
-    log.info(`nuget/lsp: fetchInstalled target=${target.id}`);
+    log.info(app, `nuget/lsp: fetchInstalled target=${target.id}`);
     const result = await lsp.sendRequest<NuGetInstalledResponse>('sharplsp/nuget/installed', {
       target,
       projectPath: target.path,
@@ -69,13 +73,14 @@ export async function fetchInstalled(
 }
 
 export async function searchPackages(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
   query: string,
   take = 50,
 ): Promise<LspResult<NuGetSearchResponse>> {
   try {
-    log.info(`nuget/lsp: searchPackages target=${target.id} query="${query}"`);
+    log.info(app, `nuget/lsp: searchPackages target=${target.id} query="${query}"`);
     const result = await lsp.sendRequest<NuGetSearchResponse>('sharplsp/nuget/search', {
       query,
       target,
@@ -123,6 +128,7 @@ export async function fetchUpdatePreview(
 }
 
 export async function installPackage(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
   packageId: string,
@@ -131,7 +137,7 @@ export async function installPackage(
   expectedRequestedVersion?: string,
 ): Promise<LspResult<NuGetMutationResponse>> {
   try {
-    log.info(`nuget/lsp: install ${packageId} v${version} into ${target.id}`);
+    log.info(app, `nuget/lsp: install ${packageId} v${version} into ${target.id}`);
     const result = await lsp.sendRequest<NuGetMutationResponse>('sharplsp/nuget/install', {
       target,
       projectPath: target.path,
@@ -147,12 +153,13 @@ export async function installPackage(
 }
 
 export async function uninstallPackage(
+  app: App,
   lsp: LanguageClient,
   target: NuGetTarget,
   packageId: string,
 ): Promise<LspResult<NuGetMutationResponse>> {
   try {
-    log.info(`nuget/lsp: uninstall ${packageId} from ${target.id}`);
+    log.info(app, `nuget/lsp: uninstall ${packageId} from ${target.id}`);
     const result = await lsp.sendRequest<NuGetMutationResponse>('sharplsp/nuget/uninstall', {
       target,
       projectPath: target.path,

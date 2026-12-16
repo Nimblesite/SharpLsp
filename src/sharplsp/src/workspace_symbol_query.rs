@@ -10,25 +10,26 @@ use lsp_types::{SymbolInformation, SymbolKind, Uri};
 use tree_sitter::Node;
 
 use crate::document_symbols;
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::syntax::{extract_symbol_name, ts_range_to_lsp};
 use crate::tree_sitter_parse::{LangId, TsParsers};
-use crate::vfs::Vfs;
 
 /// Answer `workspace/symbol` over every open document.
 pub(crate) fn handle(
+    host: &Host,
     req: Request,
     parsers: &TsParsers,
-    vfs: &Vfs,
     runtime: &tokio::runtime::Runtime,
     fsharp_sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let params: lsp_types::WorkspaceSymbolParams = serde_json::from_value(req.params)?;
     let query = params.query.to_lowercase();
     let mut symbols = Vec::new();
-    for entry in vfs.iter() {
+    for entry in host.vfs.iter() {
         let uri = entry.key().clone();
-        let Some(lang) = LangId::from_uri(&uri).filter(|lang| lang.has_grammar()) else {
+        let Some(lang) = LangId::from_uri(&uri, &host.templates).filter(|lang| lang.has_grammar())
+        else {
             continue;
         };
         if matches!(lang, LangId::FSharp) {
@@ -36,7 +37,7 @@ pub(crate) fn handle(
             continue;
         }
         let content = entry.value().content.clone();
-        if let Ok(tree) = parsers.parse(lang, &content, None) {
+        if let Ok(tree) = parsers.parse(lang, &content) {
             collect_matching(
                 &uri,
                 tree.root_node(),
@@ -181,7 +182,7 @@ mod tests {
     fn csharp_declarations_are_collected_with_ranges_and_kinds() {
         let source = "namespace App;\nclass Order { int Total; void Ship() {} }\nenum Kind { A }";
         let parsers = TsParsers::new();
-        let tree = parsers.parse(LangId::CSharp, source, None).unwrap();
+        let tree = parsers.parse(LangId::CSharp, source).unwrap();
         let uri: Uri = "file:///app/Order.cs".parse().unwrap();
         let mut all = Vec::new();
         collect_matching(&uri, tree.root_node(), source.as_bytes(), "", &mut all);

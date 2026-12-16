@@ -37,6 +37,7 @@ import { sorted } from './test-explorer-outcome-assertions';
 import { assertContainsAll } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
 import { useScratchSuite } from './test-explorer-harness';
+import { testApp } from './app-kit.js';
 
 /** The awkward id shapes, the label each renders as, and why it is hard. */
 const AWKWARD_SHAPES: readonly (readonly [string, string, string])[] = [
@@ -76,6 +77,7 @@ function prefixOf(fixture: MtpFixture): string {
 }
 
 suite('Test Explorer e2e — Microsoft.Testing.Platform discovery', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let slnPath: string;
@@ -97,7 +99,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform discovery', () => {
     );
 
     // 2. MSBuild — not a banner and not a guess — names every test module.
-    const scan = await scanMtpProjects(slnPath, root);
+    const scan = await scanMtpProjects(app, slnPath, root);
     assert.equal(
       scan.projects.length,
       MTP_FIXTURES.length,
@@ -267,7 +269,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform discovery', () => {
       // The VSTest passes cannot enumerate an `xunit.v3` module at all, so the
       // MSBuild probe is the only thing standing between the user and an empty
       // Testing view. It must find every project on its own.
-      const listing = await listMtpTests(slnPath, root);
+      const listing = await listMtpTests(app, slnPath, root);
       assert.equal(listing.ok, true, `the MTP sweep must succeed: ${listing.warnings.join(' | ')}`);
       assert.deepStrictEqual(
         sorted([...listing.names]),

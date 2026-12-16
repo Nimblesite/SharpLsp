@@ -31,6 +31,7 @@ import { recordProgress } from './progress-kit';
 import { EXTENSION_ID, pollUntilResult, removeDirRecursive, mustHave } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
+import { testApp } from './app-kit.js';
 
 function iconIdOf(node: ExplorerNode): string {
   return node.iconPath instanceof vscode.ThemeIcon ? node.iconPath.id : '';
@@ -90,15 +91,16 @@ function writeRealMixedSolution(liveDir: string): string {
 }
 
 suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-ERRORS]', () => {
+  const app = testApp();
   let tmpRoot: string;
 
   setup(() => {
     tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-proge2e-')));
-    state.clear();
+    state.clear(app);
   });
 
   teardown(() => {
-    state.clear();
+    state.clear(app);
     removeDirRecursive(tmpRoot);
   });
 
@@ -113,7 +115,7 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
         return Promise.resolve({ success: true, languages: ['fsharp'] });
       },
     } as unknown as LanguageClient;
-    const loader = solutionLoader({ client: () => client, explorer: () => undefined });
+    const loader = solutionLoader(app, { client: () => client, explorer: () => undefined });
     const select = async (target: string): Promise<void> => {
       await loader.load({ path: target, name: 'FreshMixed.slnx' });
     };
@@ -125,34 +127,34 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
         loadId,
       });
       assert.ok(event);
-      state.recordLoadProgress(event);
+      state.recordLoadProgress(app, event);
     };
     await select(first);
-    const retired = state.selectionGeneration.peek();
+    const retired = app.selectionGeneration.peek();
     await select(second);
     await select(first);
-    const current = state.selectionGeneration.peek();
+    const current = app.selectionGeneration.peek();
     assert.ok(current > retired);
-    assert.equal(state.pendingLoadLanguages.peek().has('fsharp'), true);
+    assert.equal(app.pendingLoadLanguages.peek().has('fsharp'), true);
 
     ready(retired);
     assert.equal(
-      state.pendingLoadLanguages.peek().has('fsharp'),
+      app.pendingLoadLanguages.peek().has('fsharp'),
       true,
       'an old ready must not settle the current open',
     );
     assert.equal(
       loadingHoverMessage(
-        state.loadPhase.peek(),
-        state.loadProgress.peek(),
+        app.loadPhase.peek(),
+        app.loadProgress.peek(),
         'fsharp',
-        state.pendingLoadLanguages.peek(),
+        app.pendingLoadLanguages.peek(),
       ),
       'Loading solution…',
     );
     ready(current);
-    assert.equal(state.pendingLoadLanguages.peek().size, 0);
-    assert.equal(state.loadProgress.peek()?.languages.get('fsharp')?.phase, 'ready');
+    assert.equal(app.pendingLoadLanguages.peek().size, 0);
+    assert.equal(app.loadProgress.peek()?.languages.get('fsharp')?.phase, 'ready');
     assert.deepEqual(
       requests.map((request) => request.solutionPath),
       [first, second, first],
@@ -168,36 +170,36 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
 
     // Interaction 1: early loadPhase=loading AND post-fetch pendingLoadLanguages (warm-load gap)
     // promptly say "Loading solution…", then per-language loadProgress scopes it per language.
-    const earlyPhase = state.beginLoading(sln);
+    const earlyPhase = state.beginLoading(app, sln);
     assert.strictEqual(
       loadingHoverMessage(
-        state.loadPhase.peek(),
-        state.loadProgress.peek(),
+        app.loadPhase.peek(),
+        app.loadProgress.peek(),
         'fsharp',
-        state.pendingLoadLanguages.peek(),
+        app.pendingLoadLanguages.peek(),
       ),
       'Loading solution…',
       'loadPhase=loading provides immediate hover fallback before first host loadProgress arrives',
     );
-    state.endLoadPhase(earlyPhase);
+    state.endLoadPhase(app, earlyPhase);
 
-    state.markSidecarLoadPending(['fsharp']);
+    state.markSidecarLoadPending(app, ['fsharp']);
     assert.strictEqual(
       loadingHoverMessage(
-        state.loadPhase.peek(),
-        state.loadProgress.peek(),
+        app.loadPhase.peek(),
+        app.loadProgress.peek(),
         'fsharp',
-        state.pendingLoadLanguages.peek(),
+        app.pendingLoadLanguages.peek(),
       ),
       'Loading solution…',
       'pendingLoadLanguages closes the warm-load hover gap after loadPhase returns to idle',
     );
     assert.strictEqual(
       loadingHoverMessage(
-        state.loadPhase.peek(),
-        state.loadProgress.peek(),
+        app.loadPhase.peek(),
+        app.loadProgress.peek(),
         'csharp',
-        state.pendingLoadLanguages.peek(),
+        app.pendingLoadLanguages.peek(),
       ),
       undefined,
       'non-pending language proceeds directly to semantic hover',
@@ -234,14 +236,15 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
       return done;
     };
     const syncBar = wireLoadProgressBar(
-      state.loadPhase,
-      state.loadProgress,
-      state.pendingLoadLanguages,
-      state.solutionPath,
+      app,
+      app.loadPhase,
+      app.loadProgress,
+      app.pendingLoadLanguages,
+      app.solutionPath,
     );
     try {
-      state.prepareSolutionSwitch(sln);
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'restoring', fsProjPath, 2, 2));
+      state.prepareSolutionSwitch(app, sln);
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'restoring', fsProjPath, 2, 2));
       await waitMs(20);
       assert.strictEqual(syncBarSettled, false, 'synchronous withProgress stays open until ready');
       const restoreTotal = syncReports.reduce((sum, r) => sum + (r.increment ?? 0), 0);
@@ -249,81 +252,82 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
         restoreTotal <= 40 && restoreTotal > 0,
         `restore share <=40%; got ${String(restoreTotal)}`,
       );
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'restoring', fsProjPath, 2, 2));
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'restoring', fsProjPath, 2, 2));
       assert.strictEqual(
         syncReports[syncReports.length - 1]?.increment,
         0,
         'determinate progress bar keeps increment: 0 on message-only updates',
       );
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'loaded', fsProjPath, 1, 2));
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'loaded', fsProjPath, 1, 2));
       const loadTotal = syncReports.reduce((sum, r) => sum + (r.increment ?? 0), 0);
       assert.ok(loadTotal > 40 && loadTotal < 100, `load share >40%; got ${String(loadTotal)}`);
-      state.recordLoadProgress(progressEvent(sln, 'fsharp', 'ready', undefined, 2, 2));
+      state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'ready', undefined, 2, 2));
       await waitMs(20);
       assert.strictEqual(syncBarSettled, true, 'synchronous withProgress settles once idle');
     } finally {
       syncBar.dispose();
-      state.clearLoadProgress();
+      state.clearLoadProgress(app);
       (vscode.window as { withProgress: typeof vscode.window.withProgress }).withProgress =
         origWithProgress;
     }
 
     // Interaction 3: per-project loaded holds Loading hover until terminal ready; init options carry solutionPath.
-    state.solutionPath.value = sln;
-    state.recordLoadProgress(progressEvent(sln, 'fsharp', 'restoring', fsProjPath, 0, 2));
+    app.solutionPath.value = sln;
+    state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'restoring', fsProjPath, 0, 2));
     assert.ok(
-      loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'fsharp')?.startsWith(
+      loadingHoverMessage(app.loadPhase.peek(), app.loadProgress.peek(), 'fsharp')?.startsWith(
         'Loading solution…',
       ),
     );
     assert.strictEqual(
-      loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'csharp'),
+      loadingHoverMessage(app.loadPhase.peek(), app.loadProgress.peek(), 'csharp'),
       undefined,
     );
-    state.recordLoadProgress(progressEvent(sln, 'fsharp', 'loaded', fsProjPath, 1, 2));
+    state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'loaded', fsProjPath, 1, 2));
     assert.ok(
-      loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'fsharp')?.startsWith(
+      loadingHoverMessage(app.loadPhase.peek(), app.loadProgress.peek(), 'fsharp')?.startsWith(
         'Loading solution…',
       ),
       'Loading hover stays active until language terminal ready frees IPC',
     );
-    state.recordLoadProgress(progressEvent(sln, 'fsharp', 'ready', undefined, 2, 2));
+    state.recordLoadProgress(app, progressEvent(sln, 'fsharp', 'ready', undefined, 2, 2));
     assert.strictEqual(
-      loadingHoverMessage(state.loadPhase.peek(), state.loadProgress.peek(), 'fsharp'),
+      loadingHoverMessage(app.loadPhase.peek(), app.loadProgress.peek(), 'fsharp'),
       undefined,
       'terminal ready immediately unlocks full semantic hover',
     );
     // Project-scoped `failed` restore progress (even when done === total) MUST NOT end the
     // language, clear pending hover, close the progress bar, or jump past restore percent.
-    state.markSidecarLoadPending(['csharp']);
+    state.markSidecarLoadPending(app, ['csharp']);
     const failProj = path.join(tmpRoot, 'BadRestore', 'BadRestore.csproj');
-    state.recordLoadProgress(progressEvent(sln, 'csharp', 'restoring', failProj, 0, 1));
+    state.recordLoadProgress(app, progressEvent(sln, 'csharp', 'restoring', failProj, 0, 1));
     state.recordLoadProgress(
+      app,
       progressEvent(sln, 'csharp', 'failed', failProj, 1, 1, 'restore timed out'),
     );
     assert.strictEqual(
-      state.loadProgress.peek()?.languages.get('csharp')?.active,
+      app.loadProgress.peek()?.languages.get('csharp')?.active,
       true,
       'project-scoped failed restore keeps language active even when done === total',
     );
     assert.strictEqual(
-      state.pendingLoadLanguages.peek().has('csharp'),
+      app.pendingLoadLanguages.peek().has('csharp'),
       true,
       'project-scoped failed restore keeps pendingLoadLanguages active',
     );
     assert.ok(
       loadingHoverMessage(
-        state.loadPhase.peek(),
-        state.loadProgress.peek(),
+        app.loadPhase.peek(),
+        app.loadProgress.peek(),
         'csharp',
-        state.pendingLoadLanguages.peek(),
+        app.pendingLoadLanguages.peek(),
       )?.includes('Loading solution…'),
       'project-scoped failed restore keeps loading hover active',
     );
     const restoreFailSummary = summarizeLoadProgress(
-      state.loadPhase.peek(),
-      state.loadProgress.peek(),
-      state.pendingLoadLanguages.peek(),
+      app.loadPhase.peek(),
+      app.loadProgress.peek(),
+      app.pendingLoadLanguages.peek(),
       sln,
     );
     assert.ok(restoreFailSummary !== undefined, 'progress summary stays active after project fail');
@@ -332,15 +336,15 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
       `restore-band project failure must stay <=40%, got ${String(restoreFailSummary.percent)}`,
     );
     assert.strictEqual(
-      projectLoadStateFor(state.loadProgress.peek(), failProj)?.phase,
+      projectLoadStateFor(app.loadProgress.peek(), failProj)?.phase,
       'failed',
       'failed project itself records failed phase',
     );
-    state.recordLoadProgress(progressEvent(sln, 'csharp', 'ready', undefined, 1, 1));
-    assert.strictEqual(state.loadProgress.peek()?.languages.get('csharp')?.active, false);
-    assert.strictEqual(state.pendingLoadLanguages.peek().has('csharp'), false);
+    state.recordLoadProgress(app, progressEvent(sln, 'csharp', 'ready', undefined, 1, 1));
+    assert.strictEqual(app.loadProgress.peek()?.languages.get('csharp')?.active, false);
+    assert.strictEqual(app.pendingLoadLanguages.peek().has('csharp'), false);
     assert.strictEqual(
-      projectLoadStateFor(state.loadProgress.peek(), failProj)?.phase,
+      projectLoadStateFor(app.loadProgress.peek(), failProj)?.phase,
       'failed',
       'terminal ready preserves per-project failed state',
     );
@@ -371,7 +375,7 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
     const ext = vscode.extensions.getExtension<SharpLspExtensionApi>(EXTENSION_ID);
     assert.ok(ext, 'SharpLsp extension must be installed');
     const api = await ext.activate();
-    assert.ok(api.loadProgress, 'extension exposes centralized loadProgress signal seam');
+    assert.ok(api.app.loadProgress, 'extension exposes centralized loadProgress signal seam');
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     assert.ok(root, 'fixture workspace folder exists');
 
@@ -403,7 +407,7 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
     const stopTree = api.explorerProvider.onDidChangeTreeData(() => {
       checkTree();
     });
-    const stopProgress = api.loadProgress.subscribe((snapshot) => {
+    const stopProgress = api.app.loadProgress.subscribe((snapshot) => {
       if (snapshot?.solutionPath.endsWith('FreshMixed.slnx') !== true) return;
       for (const [lang, langState] of snapshot.languages) {
         seenLangs.add(lang);
@@ -422,7 +426,7 @@ suite('Progressive Background Solution Load E2E [PERF-PROGRESSIVE-LOAD] [HOVER-E
         async () => {
           checkTree();
           const roots = (api.explorerProvider.getChildren() as ExplorerNode[] | undefined) ?? [];
-          const snap = api.loadProgress?.peek();
+          const snap = api.app.loadProgress.peek();
           return {
             done: bothReadyAt !== undefined && treePopulatedAt !== undefined,
             treePopulatedAt,

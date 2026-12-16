@@ -25,21 +25,21 @@ let private projectName path = NativePaths.NameOf path |> string
 let private projectStem path = NativePaths.StemOf path |> string
 
 let private directReferences (state: FSharpWorkspace.FSharpWorkspaceState) (project: string) =
-    match state.References.TryGetValue(NativePaths.NormalizeFullPath project) with
+    match state.References.Value.TryGetValue(NativePaths.NormalizeFullPath project) with
     | true, references -> references
     | _ -> []
 
 /// Whether `from` reaches `target` through loaded F# project references.
-let private reaches state (from: string) (target: string) =
+let private reaches (state: FSharpWorkspace.FSharpWorkspaceState) (from: string) (target: string) =
     let rec walk trail current =
-        if NativePaths.AreEqual(current, target) then true
-        elif trail |> List.exists (fun seen -> NativePaths.AreEqual(seen, current)) then false
+        if state.Paths.AreEqual(current, target) then true
+        elif trail |> List.exists (fun seen -> state.Paths.AreEqual(seen, current)) then false
         else directReferences state current |> List.exists (walk (current :: trail))
     walk [] from
 
 let private otherProjects (state: FSharpWorkspace.FSharpWorkspaceState) ownProject =
-    state.Projects.Values
-    |> Seq.filter (fun entry -> not (NativePaths.AreEqual(entry.Path, ownProject)))
+    state.Projects.Value.Values
+    |> Seq.filter (fun entry -> not (state.Paths.AreEqual(entry.Path, ownProject)))
     |> List.ofSeq
 
 let private importable name (entity: FSharpEntity) =

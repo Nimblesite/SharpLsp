@@ -1,10 +1,8 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CodeRefactorings;
-using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using Serilog;
 using SharpLsp.Sidecar.Common;
@@ -15,30 +13,9 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 /// Discovers Roslyn code fix and refactoring providers via reflection,
 /// enumerates available code actions for a range, and resolves them to edits.
 /// </summary>
-internal sealed partial class CodeActionResolver
+internal sealed partial class CodeActionResolver(CSharpState state)
 {
-    private static readonly Lazy<ImmutableArray<CodeFixProvider>> CachedFixProviders = new(
-        LoadFixProviders
-    );
-
-    private static readonly Lazy<
-        ImmutableArray<CodeRefactoringProvider>
-    > CachedRefactoringProviders = new(LoadRefactoringProviders);
-
-    private static readonly Lazy<ImmutableArray<DiagnosticAnalyzer>> CachedDiagnosticAnalyzers =
-        new(() => AnalyzerDiagnosticResolver.DiscoverFixableAnalyzers(CachedFixProviders.Value));
-
-    private readonly ConcurrentDictionary<int, PendingAction> _pendingActions = new();
-    private int _nextId;
-
-    /// <summary>
-    /// Drop every un-resolved pending code action so closures capturing earlier
-    /// Roslyn <see cref="Solution"/> snapshots can be collected. [SIDECAR-PROCESS-MEMORY]
-    /// </summary>
-    internal void ClearPendingActions()
-    {
-        _pendingActions.Clear();
-    }
+    private readonly CSharpState _state = state;
 
     /// <summary>
     /// How many offered actions stay resolvable. An editor lists actions on every cursor
@@ -46,42 +23,6 @@ internal sealed partial class CodeActionResolver
     /// it was computed on; the oldest are forgotten past this many. [SIDECAR-PROCESS-MEMORY]
     /// </summary>
     internal const int PendingActionLimit = 512;
-
-    /// <summary>The newest id already forgotten for exceeding the limit.</summary>
-    private int _evictedThrough;
-
-    /// <summary>How many offered actions are still resolvable.</summary>
-    internal int PendingActionCount => _pendingActions.Count;
-
-    /// <summary>
-    /// Keep <paramref name="action"/> resolvable under a new id, forgetting the oldest
-    /// offers past <see cref="PendingActionLimit"/>. Several listings run at once (the
-    /// editor asks for quick fixes, refactorings and source actions together), so an
-    /// offer outlives later listings until that many newer ones exist.
-    /// </summary>
-    private int Remember(
-        CodeAction action,
-        Solution? originSolution = null,
-        DocumentId? originDocumentId = null
-    )
-    {
-        var id = Interlocked.Increment(ref _nextId);
-        _pendingActions[id] = new PendingAction(action, originSolution, originDocumentId);
-        var floor = id - PendingActionLimit;
-        for (
-            var evicted = Volatile.Read(ref _evictedThrough);
-            evicted < floor;
-            evicted = Volatile.Read(ref _evictedThrough)
-        )
-        {
-            if (Interlocked.CompareExchange(ref _evictedThrough, evicted + 1, evicted) == evicted)
-            {
-                _ = _pendingActions.TryRemove(evicted + 1, out _);
-            }
-        }
-
-        return id;
-    }
 
     /// <summary>
     /// Get available code actions (fixes + refactorings) for a document range.
@@ -146,7 +87,7 @@ internal sealed partial class CodeActionResolver
         CancellationToken ct
     )
     {
-        foreach (var provider in CachedFixProviders.Value)
+        foreach (var provider in _state.Components.Fixes)
         {
             ct.ThrowIfCancellationRequested();
             await TryRegisterFixesAsync(provider, document, diagnostics, items, ct)
@@ -163,7 +104,7 @@ internal sealed partial class CodeActionResolver
             .ToDictionary(group => group.Key, group => group.ToImmutableArray());
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> ResolveDiagnosticsAsync(
+    private async Task<ImmutableArray<Diagnostic>> ResolveDiagnosticsAsync(
         Document document,
         SemanticModel model,
         TextSpan span,
@@ -171,7 +112,7 @@ internal sealed partial class CodeActionResolver
     )
     {
         var analyzerDiagnostics = await AnalyzerDiagnosticResolver
-            .ResolveAsync(document, model, span, CachedDiagnosticAnalyzers.Value, ct)
+            .ResolveAsync(_state, document, model, span, _state.Components.FixableAnalyzers, ct)
             .ConfigureAwait(false);
         return model.GetDiagnostics(span, ct).AddRange(analyzerDiagnostics);
     }
@@ -309,7 +250,7 @@ internal sealed partial class CodeActionResolver
         CancellationToken ct
     )
     {
-        foreach (var provider in CachedRefactoringProviders.Value)
+        foreach (var provider in _state.Components.Refactorings)
         {
             ct.ThrowIfCancellationRequested();
             var before = items.Count;
@@ -513,20 +454,5 @@ internal sealed partial class CodeActionResolver
             ? NativePaths.Join(NativePaths.DirectoryOf(oldPath), newDocument.Name)
             : newPath;
         return NativePaths.AreEqual(oldPath, target) ? null : target;
-    }
-
-    private static ImmutableArray<CodeFixProvider> LoadFixProviders()
-    {
-        return AnalyzerDiagnosticResolver.DiscoverProviders<CodeFixProvider>();
-    }
-
-    private static ImmutableArray<CodeRefactoringProvider> LoadRefactoringProviders()
-    {
-        return
-        [
-            .. AnalyzerDiagnosticResolver.DiscoverProviders<CodeRefactoringProvider>(),
-            new MergeDeclarationAssignmentCodeRefactoringProvider(),
-            new MoveTypeOut.MoveTypeOutCodeRefactoringProvider(),
-        ];
     }
 }

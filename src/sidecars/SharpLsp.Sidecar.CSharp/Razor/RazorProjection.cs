@@ -41,14 +41,15 @@ internal sealed record RazorProjection(
         var byLine = (SourceGeneratedDocument?)null;
         var byLineRoot = (SyntaxNode?)null;
         var isRazor = NativePaths.IsRazor(razor.FilePath);
+        var paths = NativePaths.Comparer;
         foreach (var generated in generatedDocuments)
         {
             var root = await generated.GetSyntaxRootAsync(ct).ConfigureAwait(false);
-            if (isRazor && NativePaths.AreEqual(ChecksumPath(root), razor.FilePath))
+            if (isRazor && paths.AreEqual(ChecksumPath(root), razor.FilePath))
             {
                 return await CreateAsync(razor, generated, root!, ct).ConfigureAwait(false);
             }
-            if (!isRazor && byLine is null && MapsTo(root, razor.FilePath))
+            if (!isRazor && byLine is null && MapsTo(paths, root, razor.FilePath))
             {
                 (byLine, byLineRoot) = (generated, root);
             }
@@ -75,11 +76,12 @@ internal sealed record RazorProjection(
 
     private static TextDocument? FindAdditionalByChecksum(Project project, SyntaxNode? root)
     {
+        var paths = NativePaths.Comparer;
         var path = ChecksumPath(root);
         return string.IsNullOrEmpty(path) || !NativePaths.IsRazor(path)
             ? null
             : project.AdditionalDocuments.FirstOrDefault(document =>
-                NativePaths.AreEqual(document.FilePath, path)
+                paths.AreEqual(document.FilePath, path)
             );
     }
 
@@ -89,6 +91,7 @@ internal sealed record RazorProjection(
         {
             return null;
         }
+        var paths = NativePaths.Comparer;
         foreach (var mapping in root.SyntaxTree.GetLineMappings())
         {
             if (mapping.IsHidden || !mapping.MappedSpan.HasMappedPath)
@@ -97,7 +100,7 @@ internal sealed record RazorProjection(
             }
             var found = project.AdditionalDocuments.FirstOrDefault(document =>
                 !NativePaths.IsRazor(document.FilePath)
-                && NativePaths.AreEqual(document.FilePath, mapping.MappedSpan.Path)
+                && paths.AreEqual(document.FilePath, mapping.MappedSpan.Path)
             );
             if (found is not null)
             {
@@ -107,7 +110,7 @@ internal sealed record RazorProjection(
         return null;
     }
 
-    private static bool MapsTo(SyntaxNode? root, string? path)
+    private static bool MapsTo(PathIdentity paths, SyntaxNode? root, string? path)
     {
         return root is not null
             && !string.IsNullOrEmpty(path)
@@ -115,7 +118,7 @@ internal sealed record RazorProjection(
                 .Any(mapping =>
                     !mapping.IsHidden
                     && mapping.MappedSpan.HasMappedPath
-                    && NativePaths.AreEqual(mapping.MappedSpan.Path, path)
+                    && paths.AreEqual(mapping.MappedSpan.Path, path)
                 );
     }
 

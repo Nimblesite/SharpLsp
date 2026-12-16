@@ -15,8 +15,8 @@ use tokio::runtime::Handle;
 use tracing::{debug, warn};
 
 use super::{ProjectSymbolsParams, WorkspaceSymbolsParams};
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 
 /// The explorer's tree request.
 pub(crate) const METHOD: &str = "sharplsp/workspaceSymbols";
@@ -53,8 +53,8 @@ impl Ask {
 
 /// What every walk reads.
 struct Context {
-    /// The document store, for unsaved buffers.
-    vfs: Arc<Vfs>,
+    /// The root of the host state: unsaved buffers and cached answers.
+    host: Host,
     /// The runtime compiler requests run on.
     runtime: Handle,
     /// The C# compiler, then the F# one.
@@ -72,14 +72,14 @@ pub(crate) struct Worker {
 impl Worker {
     /// Start the worker thread.
     pub(crate) fn start(
-        vfs: &Arc<Vfs>,
+        host: &Host,
         runtime: &Handle,
         engines: [Option<&Arc<SidecarManager>>; 2],
         client: &Sender<Message>,
     ) -> Self {
         let (jobs, queue) = crossbeam_channel::unbounded();
         let context = Context {
-            vfs: Arc::clone(vfs),
+            host: host.clone(),
             runtime: runtime.clone(),
             engines: engines.map(|engine| engine.map(Arc::clone)),
             client: client.clone(),
@@ -133,12 +133,13 @@ fn answer(batch: Vec<Request>, context: &Context) {
 
 /// The explorer's answer to `ask`.
 fn walk(ask: &Ask, context: &Context) -> Result<serde_json::Value, String> {
+    let host = &context.host;
     let [csharp, fsharp] = context.engines.each_ref().map(Option::as_deref);
-    let (vfs, runtime, solution_sidecar) = (&context.vfs, &context.runtime, csharp.or(fsharp));
+    let (runtime, solution_sidecar) = (&context.runtime, csharp.or(fsharp));
     match ask {
-        Ask::Tree(params) => super::handle(params, vfs, runtime, solution_sidecar, fsharp)
+        Ask::Tree(params) => super::handle(host, params, runtime, solution_sidecar, fsharp)
             .and_then(|tree| Ok(serde_json::to_value(tree)?)),
-        Ask::Project(params) => super::project(params, vfs, runtime, solution_sidecar, fsharp)
+        Ask::Project(params) => super::project(host, params, runtime, solution_sidecar, fsharp)
             .and_then(|node| Ok(serde_json::to_value(node)?)),
         Ask::Malformed(reason) => return Err((*reason).to_owned()),
     }

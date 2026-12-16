@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::SidecarManager;
+use crate::host_state::Host;
 use crate::sidecar::protocol::Envelope;
 use crate::sidecar::transport::FramedTransport;
 
@@ -89,15 +90,16 @@ async fn round(manager: &Arc<SidecarManager>, sidecar: &mut FramedTransport) -> 
 }
 
 /// Create a connected `SidecarManager` and mock transport end for arrival-order tests.
-async fn connected_pair() -> (Arc<SidecarManager>, FramedTransport) {
+async fn connected_pair(host: &Host) -> (Arc<SidecarManager>, FramedTransport) {
     let (host_side, sidecar_side) = tokio::io::duplex(64 * 1024);
-    let manager = Arc::new(SidecarManager::connected_to_stream_for_tests(host_side).await);
+    let manager = Arc::new(SidecarManager::connected_to_stream_for_tests(host, host_side).await);
     (manager, FramedTransport::from_stream(sidecar_side))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_queued_request_is_never_overtaken_by_a_later_one() {
-    let (manager, mut sidecar) = connected_pair().await;
+    let host = &Host::default();
+    let (manager, mut sidecar) = connected_pair(host).await;
 
     for attempt in 0..ROUNDS {
         let order = round(&manager, &mut sidecar).await;
@@ -111,7 +113,8 @@ async fn a_queued_request_is_never_overtaken_by_a_later_one() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn semantic_requests_wait_behind_scheduled_workspace_open_during_read_ahead() {
-    let (manager, mut sidecar) = connected_pair().await;
+    let host = &Host::default();
+    let (manager, mut sidecar) = connected_pair(host).await;
 
     // Run TWO rounds (initial open + subsequent solution switch) to verify both are gated.
     for round_idx in 0..2 {

@@ -53,6 +53,7 @@ import {
   type MtpProject,
   type MtpProjectScan,
 } from './test-mtp-modules.js';
+import type { App } from './app.js';
 
 /** The module's own arguments asking for its tests as JSON, and nothing else. */
 const LIST_OPTIONS: readonly string[] = ['--list-tests', 'json', '--no-banner', '--no-ansi'];
@@ -72,11 +73,12 @@ interface ModuleListing {
 
 /** Run `--list-tests json` against one module. */
 async function listModule(
+  app: App,
   modulePath: string,
   cwd: string,
   timeoutMs: number,
 ): Promise<ModuleListing> {
-  const run = await runModule(modulePath, LIST_OPTIONS, cwd, { timeoutMs });
+  const run = await runModule(app, modulePath, LIST_OPTIONS, cwd, { timeoutMs });
   const output = `${run.stdout}\n${run.stderr}`;
   const rejected = rejectedMtpOption(output);
   if (rejected !== undefined) {
@@ -94,17 +96,18 @@ async function listModule(
   // option, this one included. The module still lists its tests — through ITS
   // command — so stopping here would rebuild the empty Testing view of #581.
   if (rejectedXunitOption(output) !== undefined)
-    return await listXunitModule(modulePath, cwd, timeoutMs);
+    return await listXunitModule(app, modulePath, cwd, timeoutMs);
   return { ...moduleListing(modulePath, run), cli: 'mtp' };
 }
 
 /** Run `-list full/json` against an xunit.v3 runner module. */
 async function listXunitModule(
+  app: App,
   modulePath: string,
   cwd: string,
   timeoutMs: number,
 ): Promise<ModuleListing> {
-  const run = await runModule(modulePath, XUNIT_LIST_OPTIONS, cwd, { timeoutMs });
+  const run = await runModule(app, modulePath, XUNIT_LIST_OPTIONS, cwd, { timeoutMs });
   const listing = parseXunitTestList(run.stdout);
   const failure =
     listing.tests.length === 0 && run.failed
@@ -143,11 +146,12 @@ function moduleListing(modulePath: string, run: DotnetRun): ModuleListing {
  * ([TEST-MTP-RUN]).
  */
 export async function relistModule(
+  app: App,
   module: MtpModuleRun,
   cwd: string,
   timeoutMs: number,
 ): Promise<MtpModuleRun> {
-  const listed = await listModule(module.modulePath, cwd, timeoutMs);
+  const listed = await listModule(app, module.modulePath, cwd, timeoutMs);
   if (listed.tests.length === 0 && listed.warnings.length > 0) return module;
   return {
     ...module,
@@ -173,8 +177,12 @@ interface SweepContext {
 }
 
 /** List one module and shape what it reported for both the tree and the run. */
-async function scanModule(modulePath: string, sweep: SweepContext): Promise<ModuleResult> {
-  const listed = await listModule(modulePath, sweep.cwd, sweep.timeoutMs);
+async function scanModule(
+  app: App,
+  modulePath: string,
+  sweep: SweepContext,
+): Promise<ModuleResult> {
+  const listed = await listModule(app, modulePath, sweep.cwd, sweep.timeoutMs);
   return {
     assembly: {
       name: fileNameOf(modulePath, extensionOf(modulePath)),
@@ -233,18 +241,19 @@ export type VsTestLister = (projectFile: string) => Promise<TestListing>;
  * refused pass never reaches the MTP one. Spec: [TEST-MTP-DETECT].
  */
 export async function mtpBeforeVstest(
+  app: App,
   target: string,
   cwd: string,
   options: { readonly timeoutMs: number; readonly noBuild: boolean; readonly vstest: VsTestLister },
 ): Promise<TestListing | undefined> {
   const { timeoutMs, noBuild } = options;
-  const found = await evaluatedMtpProjects(target, timeoutMs);
+  const found = await evaluatedMtpProjects(app, target, timeoutMs);
   if (found.projects.length === 0) return undefined;
   const scan = noBuild
-    ? await builtMtpProjects(target, timeoutMs)
-    : await probeScan(found, target, cwd, timeoutMs);
-  const mtp = await listScanned(scan, { target, cwd, timeoutMs });
-  const beside = await vstestProjectsBeside(target, found.projects, timeoutMs);
+    ? await builtMtpProjects(app, target, timeoutMs)
+    : await probeScan(app, found, target, cwd, timeoutMs);
+  const mtp = await listScanned(app, scan, { target, cwd, timeoutMs });
+  const beside = await vstestProjectsBeside(app, target, found.projects, timeoutMs);
   const vstest: TestListing[] = [];
   // One at a time: parallel builds of a shared dependency race on its `obj`.
   for (const project of beside) vstest.push(await options.vstest(project));
@@ -253,11 +262,12 @@ export async function mtpBeforeVstest(
 
 /** The VSTest test projects of `target` that MSBuild did not name MTP modules. */
 async function vstestProjectsBeside(
+  app: App,
   target: string,
   mtp: readonly MtpProject[],
   timeoutMs: number,
 ): Promise<string[]> {
-  const projects = await projectsOf(target, timeoutMs);
+  const projects = await projectsOf(app, target, timeoutMs);
   return projects.filter(
     (project) =>
       !mtp.some((one) => samePath(one.projectFile, project)) && referencesVsTestSdk(project),
@@ -277,15 +287,23 @@ export const probeMtpTests = sweepOf(probeMtpProjects);
 
 /** [TEST-REACTIVITY-BUILD]: list completed outputs without starting another build. */
 export const listBuiltMtpTests = sweepOf(
-  async (target, _cwd, timeoutMs) => await builtMtpProjects(target, timeoutMs),
+  async (app, target, _cwd, timeoutMs) => await builtMtpProjects(app, target, timeoutMs),
 );
+
+/** Finds a target's MTP projects. */
+type ProjectScan = (
+  app: App,
+  target: string,
+  cwd: string,
+  timeoutMs: number,
+) => Promise<MtpProjectScan>;
 
 /** A sweep that lists every test of the MTP projects `scan` finds in its target. */
 function sweepOf(
-  scan: (target: string, cwd: string, timeoutMs: number) => Promise<MtpProjectScan>,
-): (target: string, cwd: string, timeoutMs?: number) => Promise<TestListing> {
-  return async (target, cwd, timeoutMs = DOTNET_TIMEOUT_MS) =>
-    await listScanned(await scan(target, cwd, timeoutMs), { target, cwd, timeoutMs });
+  scan: ProjectScan,
+): (app: App, target: string, cwd: string, timeoutMs?: number) => Promise<TestListing> {
+  return async (app, target, cwd, timeoutMs = DOTNET_TIMEOUT_MS) =>
+    await listScanned(app, await scan(app, target, cwd, timeoutMs), { target, cwd, timeoutMs });
 }
 
 /** What every module of a sweep reported, gathered for the tree and the run. */
@@ -298,6 +316,7 @@ interface Gathered {
 
 /** List each module in turn; one module's failure never stops the next. */
 async function gather(
+  app: App,
   modules: readonly string[],
   sweep: SweepContext,
   warnings: readonly string[],
@@ -309,7 +328,7 @@ async function gather(
     warnings: [...warnings],
   };
   for (const modulePath of modules) {
-    const scanned = await scanModule(modulePath, sweep);
+    const scanned = await scanModule(app, modulePath, sweep);
     gathered.warnings.push(...scanned.warnings);
     gathered.byAssembly.push(scanned.assembly);
     gathered.runs.push(scanned.run);
@@ -319,9 +338,18 @@ async function gather(
 }
 
 /** List every module a project scan found. */
-async function listScanned(scan: MtpProjectScan, sweep: SweepContext): Promise<TestListing> {
+async function listScanned(
+  app: App,
+  scan: MtpProjectScan,
+  sweep: SweepContext,
+): Promise<TestListing> {
   const modules = modulesOf(scan.projects);
-  const { byAssembly, runs, locations, warnings } = await gather(modules, sweep, scan.warnings);
+  const { byAssembly, runs, locations, warnings } = await gather(
+    app,
+    modules,
+    sweep,
+    scan.warnings,
+  );
   const names = [...new Set(byAssembly.flatMap((assembly) => [...assembly.names]))];
   return {
     names,

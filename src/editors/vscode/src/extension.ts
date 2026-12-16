@@ -18,14 +18,11 @@ import {
 } from './constants.js';
 import { acquireDotnet10Sdk, showAcquireFailureNotification } from './dotnetRuntime.js';
 import { verifyDeployment } from './deployment.js';
-import * as activationState from './activation-state.js';
 import * as client from './client.js';
 import { wireActiveEditorReveal, wireFsProjectContext } from './explorer-state.js';
-import { type Signal } from './signals.js';
-import * as sharedState from './state.js';
 import { registerEditorNavigation } from './editor-navigation.js';
 import { registerExplorerCommands } from './explorer-commands.js';
-import { type SolutionLoaderDeps, solutionLoader } from './solution-load.js';
+import { type SolutionLoader, type SolutionLoaderDeps, solutionLoader } from './solution-load.js';
 import { wireLoadProgressBar } from './load-progress.js';
 import * as log from './log.js';
 import { registerProfiler, type SharpLspProfiler } from './profiler-host.js';
@@ -37,7 +34,7 @@ import { SolutionExplorerProvider } from './tree.js';
 import { type ExplorerNode } from './tree-nodes.js';
 import { registerScaffoldingCommands } from './scaffolding.js';
 import { registerFsiCommands } from './fsi.js';
-import { hotReloadRunning } from './hot-reload-state.js';
+
 import { registerHotReloadCommands } from './hot-reload.js';
 import { registerDebugAdapter } from './debug.js';
 import { registerTestExplorer, SharpLspTestController } from './testing.js';
@@ -49,6 +46,7 @@ import {
 } from './target-framework.js';
 import { initProjectDepsStore } from './project-deps-store.js';
 import { registerTutorial, type TutorialApi } from './tutorial/register.js';
+import { App } from './app.js';
 
 /** Public API exported from activate() for tests and other extensions. */
 export interface SharpLspExtensionApi {
@@ -70,21 +68,31 @@ export interface SharpLspExtensionApi {
   readonly tutorial?: TutorialApi;
   /** The live SharpLsp status bar item ([SE-LOADING-FEEDBACK]). */
   readonly statusBar?: SharpLspStatusBar;
-  /** The live centralized load-progress Signal ([PERF-PROGRESSIVE-LOAD]). */
-  readonly loadProgress?: Signal<sharedState.SolutionLoadProgress | undefined>;
-  /** The live centralized hot-reload running Signal ([VSCODE-REACTIVITY-STATE]). */
-  readonly hotReloadRunning?: Signal<boolean>;
+  /** Every signal of this activation ([SHARPLSP-ARCHITECTURE-STATE]). */
+  readonly app: App;
 }
 
+/**
+ * The extension's one root ([SHARPLSP-ARCHITECTURE-STATE]). Only the entry points
+ * VS Code calls read it here, since `deactivate` is handed nothing; everything
+ * else is passed it.
+ */
+const root = new App();
+
 /** Accessors backed by centralized Signals ([VSCODE-REACTIVITY-STATE]). */
-const explorerDeps: SolutionLoaderDeps = {
-  client: (): LanguageClient | undefined => sharedState.client.peek(),
-  explorer: (): SolutionExplorerProvider | undefined => activationState.explorerProvider.peek(),
-  get memory(): vscode.Memento | undefined {
-    return activationState.workspaceMemory.peek();
-  },
-};
-const solutions = solutionLoader(explorerDeps);
+function explorerDeps(app: App): SolutionLoaderDeps {
+  return {
+    client: (): LanguageClient | undefined => app.client.peek(),
+    explorer: (): SolutionExplorerProvider | undefined => app.explorerProvider.peek(),
+    get memory(): vscode.Memento | undefined {
+      return app.workspaceMemory.peek();
+    },
+  };
+}
+
+function solutions(app: App): SolutionLoader {
+  return solutionLoader(app, explorerDeps(app));
+}
 
 interface DeploymentDiagnostic {
   readonly componentId: string;
@@ -102,72 +110,74 @@ interface DeploymentResult {
 // not a re-throw. VS Code logs uncaught activation rejections to the developer
 // console where users do not see them — that is the failure mode this prevents.
 export async function activate(context: ExtensionContext): Promise<SharpLspExtensionApi> {
-  log.info('SharpLsp activating…');
-  activationState.workspaceMemory.value = context.workspaceState;
-  log.info(`File log: ${log.logFilePath()}`);
+  const app = root;
+  log.info(app, 'SharpLsp activating…');
+  app.workspaceMemory.value = context.workspaceState;
+  log.info(app, `File log: ${log.logFilePath()}`);
   try {
-    return await activateInner(context);
+    return await activateInner(app, context);
   } catch (err: unknown) {
     const msg = getErrorMessage(err);
-    log.error(`activate() caught unhandled error: ${msg}`);
+    log.error(app, `activate() caught unhandled error: ${msg}`);
     if (err instanceof Error && err.stack !== undefined) {
-      log.error(err.stack);
+      log.error(app, err.stack);
     }
-    activationState.statusBar.peek()?.setState(ServerState.Error);
+    app.statusBar.peek()?.setState(ServerState.Error);
     void notifyActivationFailure(
+      app,
       'SharpLsp failed to activate. The language server will not start.',
       msg,
     );
-    return degradedApi(context);
+    return degradedApi(app, context);
   }
 }
 
-async function activateInner(context: ExtensionContext): Promise<SharpLspExtensionApi> {
-  log.info('step 1: SharpLspStatusBar');
-  const bar = new SharpLspStatusBar();
-  activationState.statusBar.value = bar;
+async function activateInner(app: App, context: ExtensionContext): Promise<SharpLspExtensionApi> {
+  log.info(app, 'step 1: SharpLspStatusBar');
+  const bar = new SharpLspStatusBar(app);
+  app.statusBar.value = bar;
   context.subscriptions.push(bar);
-  const { provider, solutionTreeView } = createSolutionExplorer(context);
-  log.info('step 4: profiler UI');
-  const profiler = registerProfiler(context);
-  activationState.profilerUi.value = profiler;
-  const features = registerFeatureModules(context, solutionTreeView);
+  const { provider, solutionTreeView } = createSolutionExplorer(app, context);
+  log.info(app, 'step 4: profiler UI');
+  const profiler = registerProfiler(app, context);
+  app.profilerUi.value = profiler;
+  const features = registerFeatureModules(app, context, solutionTreeView);
 
-  log.info('step 10c: acquireDotnet10Sdk');
-  const dotnetPath = await acquireSdk(bar);
-  if (dotnetPath === undefined) return degradedApi(context);
+  log.info(app, 'step 10c: acquireDotnet10Sdk');
+  const dotnetPath = await acquireSdk(app, bar);
+  if (dotnetPath === undefined) return degradedApi(app, context);
 
-  log.info('step 11: activateShipwright');
-  const started = await startLanguageServer(context, bar, dotnetPath);
-  if (started === undefined) return degradedApi(context);
-  sharedState.client.value = started;
-
-  log.info('step 12: post-start wiring');
-  wirePostStart(context, started);
-  log.info('step 13: activate complete');
+  log.info(app, 'step 11: activateShipwright');
+  const started = await startLanguageServer(app, context, bar, dotnetPath);
+  if (started === undefined) return degradedApi(app, context);
+  log.info(app, 'step 12: post-start wiring');
+  wirePostStart(app, context, started);
+  log.info(app, 'step 13: activate complete');
   return {
     explorerProvider: provider,
     profiler,
-    getLspClient: () => sharedState.client.peek(),
+    getLspClient: () => app.client.peek(),
     testController: features.testController,
     logUri: context.logUri,
     targetFrameworkStatus: features.targetFrameworks.status,
     tutorial: features.tutorial,
     statusBar: bar,
-    loadProgress: sharedState.loadProgress,
-    hotReloadRunning,
+    app,
   };
 }
 
 /** The Solution Explorer view, its provider and the editor wiring around it. */
-function createSolutionExplorer(context: ExtensionContext): {
+function createSolutionExplorer(
+  app: App,
+  context: ExtensionContext,
+): {
   provider: SolutionExplorerProvider;
   solutionTreeView: vscode.TreeView<ExplorerNode>;
 } {
-  log.info('step 2: SolutionExplorerProvider');
-  const provider = new SolutionExplorerProvider();
-  activationState.explorerProvider.value = provider;
-  log.info('step 3: createTreeView SOLUTION_EXPLORER');
+  log.info(app, 'step 2: SolutionExplorerProvider');
+  const provider = new SolutionExplorerProvider(app);
+  app.explorerProvider.value = provider;
+  log.info(app, 'step 3: createTreeView SOLUTION_EXPLORER');
   const solutionTreeView = window.createTreeView<ExplorerNode>(VIEW_SOLUTION_EXPLORER, {
     treeDataProvider: provider,
     showCollapseAll: true,
@@ -176,21 +186,23 @@ function createSolutionExplorer(context: ExtensionContext): {
     provider,
     solutionTreeView,
     wireLoadProgressBar(
-      sharedState.loadPhase,
-      sharedState.loadProgress,
-      sharedState.pendingLoadLanguages,
-      sharedState.solutionPath,
+      app,
+      app.loadPhase,
+      app.loadProgress,
+      app.pendingLoadLanguages,
+      app.solutionPath,
     ),
   );
-  wireActiveEditorReveal(context, solutionTreeView);
-  wireFsProjectContext(context, solutionTreeView);
-  log.info('step 7: initSortContext');
+  wireActiveEditorReveal(app, context, solutionTreeView);
+  wireFsProjectContext(app, context, solutionTreeView);
+  log.info(app, 'step 7: initSortContext');
   provider.initSortContext();
   return { provider, solutionTreeView };
 }
 
 /** Every feature module's commands, providers and stores; none needs the server yet. */
 function registerFeatureModules(
+  app: App,
   context: ExtensionContext,
   solutionTreeView: vscode.TreeView<ExplorerNode>,
 ): {
@@ -198,26 +210,26 @@ function registerFeatureModules(
   targetFrameworks: TargetFrameworkUi;
   tutorial: TutorialApi;
 } {
-  log.info('step 8: registerCommands');
-  registerCommands(context);
-  const tour = registerTutorial(context, solutionTreeView);
-  activationState.tutorial.value = tour;
-  log.info('step 9: registerAllModuleCommands');
-  registerBuildCommands(context);
-  registerNuGetCommands(context, () => sharedState.client.peek());
-  registerScaffoldingCommands(context);
-  registerFsiCommands(context);
-  registerHotReloadCommands(context);
-  const frameworks = registerTargetFramework(context, () => sharedState.client.peek());
-  activationState.targetFrameworks.value = frameworks;
-  registerDebugAdapter(context, frameworks.answerFor);
-  const controller = registerTestExplorer(context);
-  activationState.testController.value = controller;
-  registerTestStatusLens(context, controller);
-  log.info('step 10: wireDocumentChangeRefresh');
-  solutions.wireRefresh(context);
-  log.info('step 10b: initProjectDepsStore');
-  initProjectDepsStore(context);
+  log.info(app, 'step 8: registerCommands');
+  registerCommands(app, context);
+  const tour = registerTutorial(app, context, solutionTreeView);
+  app.tutorial.value = tour;
+  log.info(app, 'step 9: registerAllModuleCommands');
+  registerBuildCommands(app, context);
+  registerNuGetCommands(app, context, () => app.client.peek());
+  registerScaffoldingCommands(app, context);
+  registerFsiCommands(app, context);
+  registerHotReloadCommands(app, context);
+  const frameworks = registerTargetFramework(app, context, () => app.client.peek());
+  app.targetFrameworks.value = frameworks;
+  registerDebugAdapter(app, context, frameworks.answerFor);
+  const controller = registerTestExplorer(app, context);
+  app.testController.value = controller;
+  registerTestStatusLens(app, context, controller);
+  log.info(app, 'step 10: wireDocumentChangeRefresh');
+  solutions(app).wireRefresh(context);
+  log.info(app, 'step 10b: initProjectDepsStore');
+  initProjectDepsStore(app, context);
   return { testController: controller, targetFrameworks: frameworks, tutorial: tour };
 }
 
@@ -226,19 +238,24 @@ function registerFeatureModules(
  * and the process spawner; `undefined` once the failure has been shown.
  * Implements [DIST-FAILURE-UX] and [DIST-RUNTIME-ACQUIRE].
  */
-async function acquireSdk(bar: SharpLspStatusBar): Promise<string | undefined> {
-  const dotnetResult = await acquireDotnet10Sdk(bar);
+async function acquireSdk(app: App, bar: SharpLspStatusBar): Promise<string | undefined> {
+  const dotnetResult = await acquireDotnet10Sdk(app, bar);
   if (!dotnetResult.ok) {
     bar.setState(ServerState.Error);
-    void showAcquireFailureNotification(dotnetResult.error, CMD_RETRY_DOTNET_ACQUISITION);
+    void showAcquireFailureNotification(app, dotnetResult.error, CMD_RETRY_DOTNET_ACQUISITION);
     return undefined;
   }
-  const dotnetPath = dotnetResult.value;
-  // Features that spawn dotnet (e.g. F# Interactive) use the resolved SDK even
-  // when `dotnet` is not on $PATH, and builds, discovery and test runs point at
-  // it too: the PATH SDK may be exactly the one `global.json` rejects (exit 155).
-  sharedState.dotnetPath.value = dotnetPath;
-  return dotnetPath;
+  publishSdk(app, dotnetResult.value);
+  return dotnetResult.value;
+}
+
+/**
+ * Features that spawn dotnet (e.g. F# Interactive) use the resolved SDK even when
+ * `dotnet` is not on $PATH, and builds, discovery and test runs point at it too:
+ * the PATH SDK may be exactly the one `global.json` rejects (exit 155).
+ */
+function publishSdk(app: App, dotnetPath: string): void {
+  app.dotnetPath.value = dotnetPath;
 }
 
 /**
@@ -246,6 +263,7 @@ async function acquireSdk(bar: SharpLspStatusBar): Promise<string | undefined> {
  * a failure has been shown. Implements [DIST-FAILURE-UX] and [BINARY-VSCODE].
  */
 async function startLanguageServer(
+  app: App,
   context: ExtensionContext,
   bar: SharpLspStatusBar,
   dotnetPath: string,
@@ -254,49 +272,54 @@ async function startLanguageServer(
   const blocking = deployResult.diagnostics.filter((diagnostic) => diagnostic.blocking);
   if (blocking.length > 0) {
     for (const diagnostic of blocking) {
-      log.error(`Deployment toolkit (${diagnostic.componentId}): ${diagnostic.message}`);
+      log.error(app, `Deployment toolkit (${diagnostic.componentId}): ${diagnostic.message}`);
     }
     bar.setState(ServerState.Error);
     void notifyActivationFailure(
+      app,
       'SharpLsp could not start: required binaries are missing or version-mismatched.',
       blocking.map((diagnostic) => diagnostic.message).join(' '),
     );
     return undefined;
   }
-  log.info('step 11b: client.start (await)');
+  log.info(app, 'step 11b: client.start (await)');
   try {
-    return await client.start(context, bar, deploymentPaths(deployResult), dotnetPath);
+    return await client.start(app, context, bar, deploymentPaths(deployResult), dotnetPath);
   } catch (err: unknown) {
     const msg = getErrorMessage(err);
-    log.error(`Failed to start server: ${msg}`);
+    log.error(app, `Failed to start server: ${msg}`);
     bar.setState(ServerState.Error);
-    void notifyActivationFailure('SharpLsp could not start the language server.', msg);
+    void notifyActivationFailure(app, 'SharpLsp could not start the language server.', msg);
     return undefined;
   }
 }
 
 /** Hand the started client to the views, load the solution, and restart on trust. */
-function wirePostStart(context: ExtensionContext, started: LanguageClient): void {
-  activationState.explorerProvider.peek()?.setClient(started);
-  activationState.profilerUi.peek()?.setClient(started);
-  activationState.targetFrameworks.peek()?.attach(started);
+function wirePostStart(app: App, context: ExtensionContext, started: LanguageClient): void {
+  app.client.value = started;
+  app.explorerProvider.peek()?.setClient(started);
+  app.profilerUi.peek()?.setClient(started);
+  app.targetFrameworks.peek()?.attach(started);
   // Fire-and-forget — don't block activation on solution loading.
-  void solutions.selectAndLoad().catch((err: unknown) => {
-    log.error(`Auto-select solution failed: ${getErrorMessage(err)}`);
-  });
+  void solutions(app)
+    .selectAndLoad()
+    .catch((err: unknown) => {
+      log.error(app, `Auto-select solution failed: ${getErrorMessage(err)}`);
+    });
   // Implements [DIST-WORKSPACE-TRUST]: granting trust activates the previously
   // restricted executable-path/extra-args settings, so restart the client
   // rather than require a window reload.
   context.subscriptions.push(
     workspace.onDidGrantWorkspaceTrust(() => {
       log.info(
+        app,
         'Workspace trust granted — restarting language server to apply trusted configuration.',
       );
-      void sharedState.client
+      void app.client
         .peek()
         ?.restart()
         .catch((err: unknown) => {
-          log.error(`Restart after trust grant failed: ${getErrorMessage(err)}`);
+          log.error(app, `Restart after trust grant failed: ${getErrorMessage(err)}`);
         });
     }),
   );
@@ -324,21 +347,20 @@ function resolvedComponentPath(
 }
 
 /** Implements [DIST-FAILURE-UX]: empty/inert API returned when activation fails. */
-function degradedApi(context: ExtensionContext): SharpLspExtensionApi {
-  const frameworks = activationState.targetFrameworks.peek();
-  const tour = activationState.tutorial.peek();
-  const bar = activationState.statusBar.peek();
+function degradedApi(app: App, context: ExtensionContext): SharpLspExtensionApi {
+  const frameworks = app.targetFrameworks.peek();
+  const tour = app.tutorial.peek();
+  const bar = app.statusBar.peek();
   return {
-    explorerProvider: activationState.explorerProvider.peek() ?? new SolutionExplorerProvider(),
-    profiler: activationState.profilerUi.peek(),
-    getLspClient: () => sharedState.client.peek(),
-    testController: activationState.testController.peek() ?? new SharpLspTestController(),
+    explorerProvider: app.explorerProvider.peek() ?? new SolutionExplorerProvider(app),
+    profiler: app.profilerUi.peek(),
+    getLspClient: () => app.client.peek(),
+    testController: app.testController.peek() ?? new SharpLspTestController(app),
     logUri: context.logUri,
     ...(frameworks === undefined ? {} : { targetFrameworkStatus: frameworks.status }),
     ...(tour === undefined ? {} : { tutorial: tour }),
     ...(bar === undefined ? {} : { statusBar: bar }),
-    loadProgress: sharedState.loadProgress,
-    hotReloadRunning,
+    app,
   };
 }
 
@@ -347,13 +369,17 @@ function degradedApi(context: ExtensionContext): SharpLspExtensionApi {
  * non-modal error notification with [Show Log] and [Restart] convenience
  * buttons, plus full diagnostic detail in the output channel.
  */
-export async function notifyActivationFailure(headline: string, detail: string): Promise<void> {
-  log.error(`Activation failure: ${headline} — ${detail}`);
+export async function notifyActivationFailure(
+  app: App,
+  headline: string,
+  detail: string,
+): Promise<void> {
+  log.error(app, `Activation failure: ${headline} — ${detail}`);
   const showLog = 'Show Log';
   const restart = 'Restart Window';
   const choice = await window.showErrorMessage(`${headline} ${detail}`, showLog, restart);
   if (choice === showLog) {
-    log.output().show();
+    log.output(app).show();
     return;
   }
   if (choice === restart) {
@@ -362,36 +388,41 @@ export async function notifyActivationFailure(headline: string, detail: string):
 }
 
 export async function deactivate(): Promise<void> {
+  const app = root;
   // Take the handle and clear it in one synchronous step. Assigning after the
   // await instead lets an activate() that runs during the stop install a NEW
   // client, which this function would then discard — leaving a live client
   // nobody can reach and a `client` of undefined.
-  const running = sharedState.client.peek();
-  sharedState.client.value = undefined;
+  const running = app.client.peek();
+  app.client.value = undefined;
   if (running !== undefined) {
     await running.stop();
   }
-  log.dispose();
+  log.dispose(app);
 }
 
-function registerCommands(context: ExtensionContext): void {
+function registerCommands(app: App, context: ExtensionContext): void {
   const cycleSort = (): void => {
-    activationState.explorerProvider.peek()?.cycleSortOrder();
+    app.explorerProvider.peek()?.cycleSortOrder();
   };
   const handlers: Record<string, (...args: never[]) => unknown> = {
-    [CMD_RESTART_SERVER]: restartServer,
-    [CMD_RETRY_DOTNET_ACQUISITION]: retryDotnetAcquisition,
+    [CMD_RESTART_SERVER]: async () => {
+      await restartServer(app);
+    },
+    [CMD_RETRY_DOTNET_ACQUISITION]: async () => {
+      await retryDotnetAcquisition(app);
+    },
     [CMD_SHOW_OUTPUT]: () => {
-      log.output().show();
+      log.output(app).show();
     },
     [CMD_SHOW_TRACE]: () => {
-      log.trace().show();
+      log.trace(app).show();
     },
-    [CMD_SELECT_SOLUTION]: solutions.pickAndLoad,
+    [CMD_SELECT_SOLUTION]: solutions(app).pickAndLoad,
     [CMD_OPEN_SOLUTION]: async (target?: unknown) => {
-      await solutions.open(target);
+      await solutions(app).open(target);
     },
-    [CMD_REFRESH_EXPLORER]: async () => await activationState.explorerProvider.peek()?.refresh(),
+    [CMD_REFRESH_EXPLORER]: async () => await app.explorerProvider.peek()?.refresh(),
     [CMD_SORT_NATURAL]: cycleSort,
     [CMD_SORT_ALPHABETICAL]: cycleSort,
     [CMD_SORT_ACCESSIBILITY]: cycleSort,
@@ -399,37 +430,37 @@ function registerCommands(context: ExtensionContext): void {
   context.subscriptions.push(
     ...Object.entries(handlers).map(([id, handler]) => commands.registerCommand(id, handler)),
   );
-  registerNamespaceLayout(context);
-  registerExplorerCommands(context, explorerDeps);
-  registerEditorNavigation(context);
+  registerNamespaceLayout(app, context);
+  registerExplorerCommands(app, context, explorerDeps(app));
+  registerEditorNavigation(app, context);
 }
 
-async function restartServer(): Promise<void> {
-  const bar = activationState.statusBar.peek();
+async function restartServer(app: App): Promise<void> {
+  const bar = app.statusBar.peek();
   if (bar === undefined) return;
-  log.info('Restarting server…');
+  log.info(app, 'Restarting server…');
   bar.setState(ServerState.Starting);
   try {
-    const running = sharedState.client.peek();
-    if (running !== undefined) await client.restart(running);
-    log.info('Server restarted.');
+    const running = app.client.peek();
+    if (running !== undefined) await client.restart(app, running);
+    log.info(app, 'Server restarted.');
   } catch (err: unknown) {
-    log.info(`Restart failed: ${getErrorMessage(err)}`);
+    log.info(app, `Restart failed: ${getErrorMessage(err)}`);
     bar.setState(ServerState.Error);
   }
 }
 
 /** Implements [DIST-FAILURE-UX]: Result-based retry with a toast on failure. */
-async function retryDotnetAcquisition(): Promise<void> {
-  const bar = activationState.statusBar.peek();
+async function retryDotnetAcquisition(app: App): Promise<void> {
+  const bar = app.statusBar.peek();
   if (bar === undefined) return;
-  log.info('Retrying .NET 10 SDK acquisition…');
-  const retryResult = await acquireDotnet10Sdk(bar);
+  log.info(app, 'Retrying .NET 10 SDK acquisition…');
+  const retryResult = await acquireDotnet10Sdk(app, bar);
   if (!retryResult.ok) {
-    await showAcquireFailureNotification(retryResult.error, CMD_RETRY_DOTNET_ACQUISITION);
+    await showAcquireFailureNotification(app, retryResult.error, CMD_RETRY_DOTNET_ACQUISITION);
     return;
   }
-  sharedState.dotnetPath.value = retryResult.value;
+  publishSdk(app, retryResult.value);
   const reload = 'Reload Window';
   const choice = await window.showInformationMessage(
     'SharpLsp: .NET 10 SDK acquired. Reload the window to start the language server.',

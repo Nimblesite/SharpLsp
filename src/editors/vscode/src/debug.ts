@@ -19,6 +19,7 @@ import {
 import { findNetcoredbg, getNetcoredbgCandidates } from './netcoredbg';
 import { info, warn } from './log';
 import { DapRouter } from './dap-router';
+import { workbenchFocus } from './dap-stop-focus';
 import { baseConfiguration, planLaunch, programFor, targetSource } from './launch-plan';
 import { resolveAttachTarget } from './attach-target';
 import { BlazorWasmDebugProvider } from './blazor-wasm-launch';
@@ -46,6 +47,7 @@ import {
   projectEntryFromFile,
   type ProjectEntry,
 } from './launch-target';
+import type { App } from './app.js';
 
 /** The name a synthesized F5 configuration carries. */
 export const SYNTHESIZED_NAME = 'Launch .NET Project';
@@ -62,6 +64,8 @@ export { findNetcoredbg, getNetcoredbgCandidates };
  * Spec: [DEBUG-FEATURES-LAUNCH-NOCONFIG].
  */
 export class SharpLspLaunchProvider implements vscode.DebugConfigurationProvider {
+  constructor(private readonly app: App) {}
+
   /**
    * Fill in whatever the user did not supply.
    *
@@ -104,7 +108,7 @@ export class SharpLspLaunchProvider implements vscode.DebugConfigurationProvider
     // contract; handing back a configuration with no `program` instead starts a
     // session that cannot run. A cancelled pick is already the user's decision,
     // so it stays silent — an unresolvable one gets the reason said out loud.
-    const outcome = await applyTarget(folder, config);
+    const outcome = await applyTarget(this.app, folder, config);
     if (outcome === 'applied') return config;
     if (outcome !== 'cancelled' && outcome !== 'reported') {
       void vscode.window.showWarningMessage(outcome.refused);
@@ -125,7 +129,7 @@ export class SharpLspLaunchProvider implements vscode.DebugConfigurationProvider
     // `processId`, so a `processName` must be resolved here and a pid that no
     // longer exists refused here — [DEBUG-FEATURES-LAUNCH]'s two attach rows.
     try {
-      Object.assign(config, await sharedDebugConfiguration(folder, config));
+      Object.assign(config, await sharedDebugConfiguration(this.app, folder, config));
     } catch (error) {
       void vscode.window.showErrorMessage(`Invalid SharpLsp configuration: ${String(error)}`);
       return undefined;
@@ -150,7 +154,9 @@ export class SharpLspLaunchProvider implements vscode.DebugConfigurationProvider
     if (folder === undefined) return [];
     // Resolve the target ONCE per invocation, not once per profile: each
     // resolution is a filesystem walk plus an MSBuild evaluation.
-    const resolved = await resolveLaunchTarget(anchorWithin(folder), folder, { choose: noPrompt });
+    const resolved = await resolveLaunchTarget(this.app, anchorWithin(folder), folder, {
+      choose: noPrompt,
+    });
     const target = resolved.ok ? resolved.value : undefined;
     const program = target?.kind === 'project' ? target.program : undefined;
     const cwd = target === undefined ? folder.uri.fsPath : target.cwd;
@@ -250,10 +256,11 @@ type TargetOutcome = 'applied' | 'cancelled' | 'reported' | { readonly refused: 
  * ([DEBUG-FEATURES-LAUNCH-BUILD] rule 3: an existing assembly, or nothing).
  */
 async function applyTarget(
+  app: App,
   folder: vscode.WorkspaceFolder,
   config: vscode.DebugConfiguration,
 ): Promise<TargetOutcome> {
-  const resolved = await resolveLaunchTarget(anchorWithin(folder), folder);
+  const resolved = await resolveLaunchTarget(app, anchorWithin(folder), folder);
   // An empty error is a user cancellation — already silent by choice.
   if (!resolved.ok) {
     return resolved.error.length === 0 ? 'cancelled' : { refused: resolved.error };
@@ -262,7 +269,7 @@ async function applyTarget(
   if (target.kind === 'script') return { refused: scriptDebugMessage(target.runner) };
   // `programFor` already named the project whose build failed, or the script it
   // cannot debug, so this path must stay quiet rather than talk over it.
-  const program = await programFor(target);
+  const program = await programFor(app, target);
   if (program === undefined) return 'reported';
   config.program = program;
   config.cwd = target.cwd;
@@ -308,10 +315,13 @@ function isBlank(value: unknown): boolean {
  * Spec: [DEBUG-ADAPTER-NETCOREDBG], [DEBUG-ARCHITECTURE-NETCOREDBG].
  */
 export class SharpLspDebugAdapterFactory implements vscode.DebugAdapterDescriptorFactory {
-  constructor(private readonly extensionPath?: string) {}
+  constructor(
+    private readonly app: App,
+    private readonly extensionPath?: string,
+  ) {}
 
   public createDebugAdapterDescriptor(
-    _session: vscode.DebugSession,
+    session: vscode.DebugSession,
   ): vscode.ProviderResult<vscode.DebugAdapterDescriptor> {
     const netcoredbgPath = findNetcoredbg(this.extensionPath);
     if (netcoredbgPath === undefined) {
@@ -333,7 +343,7 @@ export class SharpLspDebugAdapterFactory implements vscode.DebugAdapterDescripto
     // inline adapter has no executable boundary to contain that, so the throw
     // reached the extension host; refusing the descriptor is what tells VS Code
     // to start no session at all.
-    const started = DapRouter.start(netcoredbgPath);
+    const started = DapRouter.start(this.app, netcoredbgPath, workbenchFocus(session));
     if (!started.ok) {
       void vscode.window.showErrorMessage(
         `netcoredbg could not be started from ${netcoredbgPath}: ${started.error}. ` +
@@ -341,29 +351,22 @@ export class SharpLspDebugAdapterFactory implements vscode.DebugAdapterDescripto
       );
       return undefined;
     }
-    routersBySession.set(_session.id, started.value);
+    setSessionRouter(this.app, session, started.value);
     return new vscode.DebugAdapterInlineImplementation(started.value);
   }
 }
 
-/**
- * The live router for each session, so a caller can await the point where the
- * workbench has finished configuring one.
- *
- * Keyed by session id and dropped on termination; a router outlives neither.
- */
-const routersBySession = new Map<string, DapRouter>();
-
-/**
- * Drop each session's router when the workbench reports it gone.
- *
- * Registered once, at module load, rather than from `activate`: the map is
- * module state, so its only correct lifetime is the module's. Without this a
- * long-lived window accumulates one dead router per debug session ever started.
- */
-vscode.debug.onDidTerminateDebugSession((session) => {
-  routersBySession.delete(session.id);
-});
+/** Keep `router` as the live one for `session`, or forget the session when there is none. */
+function setSessionRouter(
+  app: App,
+  session: vscode.DebugSession,
+  router: DapRouter | undefined,
+): void {
+  const next = new Map(app.debugRouters.peek());
+  if (router === undefined) next.delete(session.id);
+  else next.set(session.id, router);
+  app.debugRouters.value = next;
+}
 
 /**
  * Settles once `session` is ARMED, or immediately if it is not one of ours.
@@ -374,8 +377,8 @@ vscode.debug.onDidTerminateDebugSession((session) => {
  * debugger is attached" off the back of `startDebugging` alone is reporting it
  * several round trips early.
  */
-export async function whenDebugSessionArmed(session: vscode.DebugSession): Promise<void> {
-  await routersBySession.get(session.id)?.whenArmed();
+export async function whenDebugSessionArmed(app: App, session: vscode.DebugSession): Promise<void> {
+  await app.debugRouters.peek().get(session.id)?.whenArmed();
 }
 
 /** A project the Solution Explorer passed to a run/debug command. */
@@ -407,17 +410,18 @@ function namedResource(argument: LaunchArgument): string | undefined {
 }
 
 /** Register the adapter, the configuration providers and both commands. */
-/** Reads a document's active framework for Run; set when the adapter registers. [NETFX-DEBUG] */
-let activeFrameworkReader: ActiveFrameworkReader | undefined;
-
 export function registerDebugAdapter(
+  app: App,
   context: vscode.ExtensionContext,
   readActiveFramework?: ActiveFrameworkReader,
 ): void {
-  activeFrameworkReader = readActiveFramework;
-  const provider = new SharpLspLaunchProvider();
-  const blazorWasm = new BlazorWasmDebugProvider();
+  app.activeFrameworkReader.value = readActiveFramework;
+  const provider = new SharpLspLaunchProvider(app);
+  const blazorWasm = new BlazorWasmDebugProvider(app);
   context.subscriptions.push(
+    vscode.debug.onDidTerminateDebugSession((session) => {
+      setSessionRouter(app, session, undefined);
+    }),
     // Both trigger kinds: `Initial` fills a generated launch.json, `Dynamic`
     // puts SharpLsp in the "Show all automatic debug configurations" dropdown.
     vscode.debug.registerDebugConfigurationProvider(
@@ -432,7 +436,7 @@ export function registerDebugAdapter(
     ),
     vscode.debug.registerDebugAdapterDescriptorFactory(
       DEBUG_TYPE,
-      new SharpLspDebugAdapterFactory(context.extensionPath),
+      new SharpLspDebugAdapterFactory(app, context.extensionPath),
     ),
     // The Blazor WebAssembly debugger has no adapter of its own: it starts `dotnet run`
     // and hands the app to js-debug ([DEBUG-FEATURES-LAUNCH-BLAZOR-WASM]), so only its
@@ -449,17 +453,17 @@ export function registerDebugAdapter(
       vscode.DebugConfigurationProviderTriggerKind.Dynamic,
     ),
     vscode.commands.registerCommand(CMD_DEBUG_PROGRAM, async (argument?: LaunchArgument) => {
-      await launch(argument, false);
+      await launch(app, argument, false);
     }),
     vscode.commands.registerCommand(CMD_RUN_PROGRAM, async (argument?: LaunchArgument) => {
-      await launch(argument, true);
+      await launch(app, argument, true);
     }),
   );
-  info('Debug adapter registered for sharplsp-coreclr');
+  info(app, 'Debug adapter registered for sharplsp-coreclr');
 }
 
 /** Resolve the named or active context and run or debug it. */
-export async function launch(argument: LaunchArgument, noDebug: boolean): Promise<void> {
+export async function launch(app: App, argument: LaunchArgument, noDebug: boolean): Promise<void> {
   const projectFile = namedProject(argument);
   // An explicitly named resource wins over the focused editor; they differ
   // whenever the click landed on an editor group that is not the active one.
@@ -469,7 +473,7 @@ export async function launch(argument: LaunchArgument, noDebug: boolean): Promis
     void vscode.window.showWarningMessage(NO_TARGET_MESSAGE);
     return;
   }
-  const resolved = await resolveLaunchTarget(document, folder, {
+  const resolved = await resolveLaunchTarget(app, document, folder, {
     ...(projectFile === undefined ? {} : { projectFile }),
   });
   if (!resolved.ok) {
@@ -477,43 +481,58 @@ export async function launch(argument: LaunchArgument, noDebug: boolean): Promis
     if (resolved.error.length > 0) void vscode.window.showWarningMessage(resolved.error);
     return;
   }
-  await dispatch(resolved.value, folder, noDebug, document);
+  await dispatch(app, resolved.value, folder, noDebug, document);
 }
 
 /** Send a resolved target to the runner or the debugger. */
 async function dispatch(
+  app: App,
   target: LaunchTarget,
   folder: vscode.WorkspaceFolder,
   noDebug: boolean,
   document?: string,
 ): Promise<void> {
   if (noDebug && target.kind === 'project' && target.frameworks !== undefined) {
-    await runUnderFramework(target, target.frameworks, folder, document, activeFrameworkReader);
+    await runUnderFramework(
+      app,
+      target,
+      target.frameworks,
+      folder,
+      document,
+      app.activeFrameworkReader.peek(),
+    );
     return;
   }
   if (noDebug && target.kind !== 'project') {
-    await runWithoutDebugger(target, folder);
+    await runWithoutDebugger(app, target, folder);
     return;
   }
-  const launchable = await debuggable(target, noDebug, document);
+  const launchable = await debuggable(app, target, noDebug, document);
   if (launchable === undefined) return;
-  const plan = await planLaunch(launchable, folder, noDebug);
+  const plan = await planLaunch(app, launchable, folder, noDebug);
   if (plan === undefined) return;
   const started = await vscode.debug.startDebugging(plan.folder, plan.configuration, { noDebug });
   if (!started) {
-    warn(`startDebugging refused ${plan.configuration.name}`);
+    warn(app, `startDebugging refused ${plan.configuration.name}`);
     void vscode.window.showWarningMessage(`Could not start ${plan.configuration.name}.`);
   }
 }
 
 /** The target to debug: a multi-targeted project moves onto a .NET framework. [NETFX-DEBUG] */
 async function debuggable(
+  app: App,
   target: LaunchTarget,
   noDebug: boolean,
   document: string | undefined,
 ): Promise<LaunchTarget | undefined> {
   if (noDebug || target.kind !== 'project' || target.frameworks === undefined) return target;
-  const moved = await debuggableTarget(target, target.frameworks, document, activeFrameworkReader);
+  const moved = await debuggableTarget(
+    app,
+    target,
+    target.frameworks,
+    document,
+    app.activeFrameworkReader.peek(),
+  );
   if (moved.ok) return moved.value;
   void vscode.window.showWarningMessage(moved.error);
   return undefined;
@@ -521,13 +540,18 @@ async function debuggable(
 
 /** Run a script or file-based app as a task, with no adapter involved. */
 async function runWithoutDebugger(
+  app: App,
   target: LaunchTarget,
   folder: vscode.WorkspaceFolder,
 ): Promise<void> {
   if (target.kind === 'project') return;
-  if (target.kind === 'script' && target.runner === 'dotnet-script' && !(await hasDotnetScript())) {
+  if (
+    target.kind === 'script' &&
+    target.runner === 'dotnet-script' &&
+    !(await hasDotnetScript(app))
+  ) {
     void vscode.window.showWarningMessage(CSX_TOOL_MESSAGE);
     return;
   }
-  await vscode.tasks.executeTask(runTask(target, folder));
+  await vscode.tasks.executeTask(runTask(app, target, folder));
 }

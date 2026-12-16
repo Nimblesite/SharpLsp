@@ -27,12 +27,14 @@ import {
 } from './test-explorer-kit';
 import { removeDirRecursive, requireAt } from './test-helpers';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 /** The output identity every test starts from. */
 const ORIGINAL: Readonly<Record<string, string>> = { OutputPath: 'bin/Original/' };
 
 for (const language of ['fsharp', 'csharp'] as const) {
   suite(`MTP release regressions — ${language}`, () => {
+    const app = testApp();
     let api: SharpLspExtensionApi;
     let root: string;
     let solution: string;
@@ -83,7 +85,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       obsoleteModule: () => void,
     ): Promise<void> {
       for (const selection of [[id], []]) {
-        const result = await runMtpTests(plan, selection, root);
+        const result = await runMtpTests(app, plan, selection, root);
         assert.equal(result.results.get(id)?.outcome, 'failed', why);
         assert.match(
           result.results.get(id)?.message ?? '',
@@ -105,7 +107,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       writeMtpGlobalJson(root);
       solution = await createSolution(root, 'ReleaseMtp', [write(3, ORIGINAL)]);
       assert.equal(
-        (await listMtpTests(solution, root)).ok,
+        (await listMtpTests(app, solution, root)).ok,
         true,
         'the initial project builds and lists',
       );
@@ -118,11 +120,11 @@ for (const language of ['fsharp', 'csharp'] as const) {
 
     test('an output-path edit never runs the obsolete passing DLL, filtered or unfiltered', async function () {
       this.timeout(DOTNET_CLI_MS);
-      const discovery = await listMtpTests(solution, root);
+      const discovery = await listMtpTests(app, solution, root);
       assert.ok(discovery.mtp, 'discovery returns an actual MTP run plan');
       assert.deepEqual(discovery.names, [id], 'the language-specific test id is discovered');
       const obsolete = requireAt(discovery.mtp.modules, 0, 'the original module').modulePath;
-      const first = await runMtpTests(discovery.mtp, [id], root);
+      const first = await runMtpTests(app, discovery.mtp, [id], root);
       assert.equal(first.results.get(id)?.outcome, 'passed', 'the original DLL really passes');
       const originalBytes = fs.readFileSync(obsolete);
       write(4, { OutputPath: 'bin/Changed/' });
@@ -142,7 +144,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
           );
         },
       );
-      const fresh = await listMtpTests(solution, root);
+      const fresh = await listMtpTests(app, solution, root);
       assert.ok(fresh.mtp);
       assert.notEqual(
         requireAt(fresh.mtp.modules, 0, 'the current module').modulePath,
@@ -155,10 +157,10 @@ for (const language of ['fsharp', 'csharp'] as const) {
     test('an AssemblyName edit runs the renamed module, never the one the old plan names', async function () {
       this.timeout(DOTNET_CLI_MS);
       write(3, ORIGINAL);
-      const discovery = await listMtpTests(solution, root);
+      const discovery = await listMtpTests(app, solution, root);
       assert.ok(discovery.mtp, 'discovery returns an actual MTP run plan');
       const obsolete = requireAt(discovery.mtp.modules, 0, 'the original module').modulePath;
-      const first = await runMtpTests(discovery.mtp, [id], root);
+      const first = await runMtpTests(app, discovery.mtp, [id], root);
       assert.equal(first.results.get(id)?.outcome, 'passed', 'the original DLL really passes');
       write(4, { ...ORIGINAL, AssemblyName: 'RenamedReleaseMtp' });
       await assertEditedAssertionRuns(
@@ -171,7 +173,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
           assert.equal(fs.existsSync(obsolete), false, 'the build removed the obsolete module');
         },
       );
-      const fresh = await listMtpTests(solution, root);
+      const fresh = await listMtpTests(app, solution, root);
       assert.ok(fresh.mtp);
       const current = requireAt(fresh.mtp.modules, 0, 'the current module').modulePath;
       assert.equal(
@@ -206,7 +208,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       );
 
       write(undefined, ORIGINAL);
-      const empty = await listMtpTests(solution, root);
+      const empty = await listMtpTests(app, solution, root);
       assert.equal(
         empty.ok,
         true,
@@ -235,7 +237,7 @@ for (const language of ['fsharp', 'csharp'] as const) {
       const emptySolution = await createSolution(emptyRoot, 'NeverTested', [
         write(undefined, ORIGINAL, path.join(emptyRoot, 'Tests')),
       ]);
-      const listing = await listMtpTests(emptySolution, emptyRoot);
+      const listing = await listMtpTests(app, emptySolution, emptyRoot);
       assert.equal(listing.ok, true, 'the first discovery of an empty project succeeds');
       assert.deepEqual(listing.names, [], 'the project really contains no tests');
       assert.deepEqual(listing.warnings, [], 'zero tests on first open is not a discovery error');

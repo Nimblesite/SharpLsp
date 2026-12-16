@@ -98,7 +98,7 @@ pub fn column(source: &str, line: usize, needle: &str) -> u32 {
 /// diagnostics, as editors do, so no background publication pass competes for
 /// the compiler; a server request such as a diagnostic refresh is not an answer.
 pub fn ask(client: &mut LspClient, method: &str, uri: &str, at: (u32, u32)) -> Value {
-    let id = i64::from(next_id());
+    let id = i64::from(client.next_id());
     let mut params = hover_params(uri, at.0, at.1);
     if method == "textDocument/references" {
         params["context"] = json!({ "includeDeclaration": true });

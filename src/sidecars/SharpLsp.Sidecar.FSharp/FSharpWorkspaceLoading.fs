@@ -20,8 +20,8 @@ let private activateWorkspace
     (path: string)
     (kind: string)
     =
-    state.ProjectOptions <- Some options
-    state.IsLoaded <- true
+    state.ProjectOptions.Value <- Some options
+    state.IsLoaded.Value <- true
     let files = String.Join(", ", options.SourceFiles |> Array.map NativePaths.NameOf)
     Log.Debug("F# {Kind} loaded from {Path} with files: [{Files}]", kind, path, files)
 
@@ -38,7 +38,7 @@ let private clearGraphCaches (state: FSharpWorkspaceState) =
 /// [SIDECAR-PROCESS-MEMORY]
 let internal releaseCaches (state: FSharpWorkspaceState) =
     clearGraphCaches state
-    Hover.FSharpXmlDocFiles.clear ()
+    state.XmlDocs.Clear()
     state.Checker.ClearLanguageServiceRootCachesAndCollectAndFinalizeAllTransients()
     Supervision.QuietCompaction.Compact()
 
@@ -46,17 +46,17 @@ let internal releaseCaches (state: FSharpWorkspaceState) =
 /// It forces no collection: every reload waits here, and the collector and the quiet
 /// compaction reclaim what it drops. [SIDECAR-PROCESS-MEMORY] [PERF-PROGRESSIVE-LOAD]
 let private clearWorkspace (state: FSharpWorkspaceState) =
-    let hadGraph = state.ProjectOptions.IsSome || not state.Projects.IsEmpty
-    state.LastLoadWasEmpty <- true
-    state.ProjectOptions <- None
-    state.IsLoaded <- false
+    let hadGraph = state.ProjectOptions.Value.IsSome || not state.Projects.Value.IsEmpty
+    state.LastLoadWasEmpty.Value <- true
+    state.ProjectOptions.Value <- None
+    state.IsLoaded.Value <- false
     state.Projects.Clear()
     state.References.Clear()
     state.CompileSources.Clear()
     clearGraphCaches state
     state.CSharpBuilds.Clear()
     if hadGraph then
-        Hover.FSharpXmlDocFiles.clear ()
+        state.XmlDocs.Clear()
         state.Checker.InvalidateAll()
 
 /// Bound concurrent SDK processes on large solutions. [PERF-PROGRESSIVE-LOAD]
@@ -71,7 +71,7 @@ let private evaluateProjects (state: FSharpWorkspaceState) (files: string array)
                 do! slots.WaitAsync(ct: CancellationToken)
                 try
                     let! entry = FSharpDesignTime.loadEntryWithRestore state.Checker fallback path autoRestore ct
-                    Messages.LoadProgress.Report("loaded", path, Interlocked.Increment(&loaded.contents), files.Length)
+                    state.Report("loaded", path, Interlocked.Increment(&loaded.contents), files.Length)
                     return entry
                 finally
                     slots.Release() |> ignore
@@ -92,12 +92,12 @@ let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string arra
             try
                 let! entries = evaluateProjects state fsprojFiles autoRestore ct
                 clearWorkspace state
-                state.LastLoadWasEmpty <- false
+                state.LastLoadWasEmpty.Value <- false
 
                 for entry in entries do
                     let key = NativePaths.NormalizeFullPath entry.Path
-                    state.Projects[key] <- entry
-                    state.References[key] <- FSharpProjectGraph.fsharpReferences entry.Path
+                    state.Projects.Set(key, entry)
+                    state.References.Set(key, FSharpProjectGraph.fsharpReferences entry.Path)
 
                 for entry in entries do
                     match FSharpDesignTime.builtFramework entry with
@@ -119,10 +119,10 @@ let private logScriptDiagnostics (scriptPath: string) (diagnostics: FSharp.Compi
 let private loadScript (state: FSharpWorkspaceState) scriptPath ct =
     task {
         let source = readSource state scriptPath
-        let! options, diagnostics = FSharpProjectLoading.scriptOptions state.Checker state.ScriptArguments scriptPath source ct
+        let! options, diagnostics = FSharpProjectLoading.scriptOptions state.Scripts scriptPath source ct
         logScriptDiagnostics scriptPath diagnostics
         clearWorkspace state
-        state.LastLoadWasEmpty <- false
+        state.LastLoadWasEmpty.Value <- false
         activateWorkspace state options scriptPath "script"
         return Ok()
     }
@@ -145,7 +145,7 @@ let private loadDiscoveredProject (state: FSharpWorkspaceState) (discovered: Res
 let private recordCrossLanguageReferences (state: FSharpWorkspaceState) (path: string) ct =
     task {
         let! referenced = CrossLanguageReferences.OfAsync(path, ct)
-        state.CrossLanguage <- referenced
+        state.CrossLanguage.Value <- referenced
     }
 
 /// Load a project, solution, workspace directory, or self-describing script.
@@ -167,11 +167,11 @@ let loadProjectWithCancellation (state: FSharpWorkspaceState) (path: string) (ct
 let loadProject (state: FSharpWorkspaceState) (path: string) =
     loadProjectWithCancellation state path CancellationToken.None
 
-let private restoreWorkspaceInputs projects autoRestore ct =
+let private restoreWorkspaceInputs (state: FSharpWorkspaceState) projects autoRestore ct =
     task {
         if not autoRestore then return Ok()
         else
-            let! result = WorkspaceRestore.EnsureProjectsAsync(projects, ct)
+            let! result = WorkspaceRestore.EnsureProjectsAsync(state, projects, ct)
             return result.Match((fun _ -> Ok()), Error)
     }
 
@@ -187,7 +187,7 @@ let loadWorkspaceWithCancellation (state: FSharpWorkspaceState) path autoRestore
             match discovered with
             | Error message -> return Error message
             | Ok projects ->
-                match! restoreWorkspaceInputs projects autoRestore ct with
+                match! restoreWorkspaceInputs state projects autoRestore ct with
                 | Error message -> return Error message
                 | Ok () -> return! loadDiscoveredProject state (Ok projects) autoRestore ct
     }

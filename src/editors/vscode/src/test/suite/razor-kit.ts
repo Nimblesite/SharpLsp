@@ -10,6 +10,7 @@ import { serverProjection } from '../../razor-html.js';
 import { copyPinnedFixture, dotnet } from './dotnet-project-kit';
 import { type LoadedFixture, useLoadedFixture } from './netfx-language-kit';
 import { lspClient } from './profiler-kit';
+import type { App } from '../../app.js';
 
 /** The fixture in the repository. */
 const SOURCE = path.resolve(__dirname, '../../../../../sharplsp/tests/fixtures/razor');
@@ -54,6 +55,6 @@ export function writeStrayRazor(text: string): string {
 }
 
 /** The server's HTML projection of `uri`, asked for as the extension asks. [RAZOR-FEATURES-HTML] */
-export function htmlProjection(uri: vscode.Uri): Promise<string | undefined> {
-  return serverProjection(lspClient)(uri.toString());
+export function htmlProjection(app: App, uri: vscode.Uri): Promise<string | undefined> {
+  return serverProjection(app, lspClient)(uri.toString());
 }

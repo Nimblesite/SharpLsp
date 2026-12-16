@@ -6,7 +6,6 @@ import { listTests } from '../../test-discovery';
 import { runTests } from '../../test-execution';
 import { runMtpTests } from '../../test-mtp-run';
 import { runAssemblies } from '../../test-framework-runs';
-import * as state from '../../state';
 import {
   buildProjectXml,
   writeProject,
@@ -18,6 +17,8 @@ import {
 import { activateWithScratch, teardownFixtureSolution } from './test-explorer-kit';
 import { removeDirRecursive } from './test-helpers';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 const CASES = [
   {
@@ -40,24 +41,26 @@ const CASES = [
 
 /** Framework profiles must resolve the configured output again after each change. */
 async function assertFrameworkOutcome(
+  app: App,
   project: string,
   root: string,
   id: string,
   expected: 'passed' | 'failed',
 ): Promise<void> {
-  const outcome = await runAssemblies(['net10.0'], [id], root, { target: project }, [project]);
+  const outcome = await runAssemblies(app, ['net10.0'], [id], root, { target: project }, [project]);
   assert.equal(outcome.results.get(id)?.outcome, expected, outcome.output);
 }
 
 suite('Test build configuration', () => {
+  const app = testApp();
   for (const runner of ['VSTest', 'MTP', 'MTP opt-in'] as const) {
     for (const fixture of CASES) {
       test(`${runner} ${fixture.language}: discovery and execution override a Release project default with Debug`, async function () {
         this.timeout(FIXTURE_BUILD_MS);
         const { api, root } = await activateWithScratch('slsp-test-config-');
-        const previous = state.client.value;
-        state.client.value = api.getLspClient();
-        assert.ok(state.client.value, 'configuration is resolved by the real LSP');
+        const previous = app.client.value;
+        app.client.value = api.getLspClient();
+        assert.ok(app.client.value, 'configuration is resolved by the real LSP');
         try {
           if (runner === 'MTP opt-in') writeMtpGlobalJson(root);
           const xml = buildProjectXml({
@@ -69,11 +72,11 @@ suite('Test build configuration', () => {
             },
           });
           const project = writeProject(root, fixture.project, xml, fixture.file, fixture.source);
-          const listing = await listTests(project);
+          const listing = await listTests(app, project);
           const execute = async (debug = false) =>
             listing.mtp === undefined
-              ? await runTests([fixture.id], root, { target: project, debug })
-              : await runMtpTests(listing.mtp, [fixture.id], root, { target: project });
+              ? await runTests(app, [fixture.id], root, { target: project, debug })
+              : await runMtpTests(app, listing.mtp, [fixture.id], root, { target: project });
           assert.equal(listing.ok, true, listing.warnings.join('\n'));
           assert.deepEqual(listing.names, [fixture.id], 'the real test is discovered exactly once');
           assert.ok(
@@ -96,7 +99,7 @@ suite('Test build configuration', () => {
           assert.match(release.output, /User test assembly was compiled in Release/);
           assert.ok(fs.existsSync(joinPath(root, 'bin', 'Release', 'net10.0', 'Configured.dll')));
           if (runner === 'VSTest') {
-            await assertFrameworkOutcome(project, root, fixture.id, 'failed');
+            await assertFrameworkOutcome(app, project, root, fixture.id, 'failed');
           }
           fs.writeFileSync(config, '[testing]\nconfiguration = "Debug"\n');
           const debug = await execute(true);
@@ -108,10 +111,10 @@ suite('Test build configuration', () => {
           );
           assert.equal(debug.results.size, 1, 'changing configuration does not duplicate results');
           if (runner === 'VSTest') {
-            await assertFrameworkOutcome(project, root, fixture.id, 'passed');
+            await assertFrameworkOutcome(app, project, root, fixture.id, 'passed');
           }
         } finally {
-          state.client.value = previous;
+          app.client.value = previous;
           await teardownFixtureSolution(api, root, removeDirRecursive);
         }
       });

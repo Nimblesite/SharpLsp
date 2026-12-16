@@ -2,6 +2,7 @@
 //! `sharplsp/loadProgress` shape. [PERF-PROGRESSIVE-LOAD]
 
 use super::*;
+use crate::host_state::Host;
 
 /// The bytes a compiler sends for a step of the open of `/w/S.sln`: a
 /// positional `MessagePack` array, as declared in the typeDiagram model.
@@ -103,8 +104,12 @@ fn a_decoded_step_round_trips_every_field() {
 
 #[test]
 fn each_step_names_the_solution_its_own_open_loads_through_a_switch() {
+    let host = &Host::default();
     let root = std::env::temp_dir();
-    let (csharp, fsharp) = (SidecarManager::csharp(&root), SidecarManager::fsharp(&root));
+    let (csharp, fsharp) = (
+        SidecarManager::csharp(host, &root),
+        SidecarManager::fsharp(host, &root),
+    );
     assert_eq!(language_name(&csharp), "csharp");
     assert_eq!(language_name(&fsharp), "fsharp");
     let (sender, receiver) = crossbeam_channel::unbounded();

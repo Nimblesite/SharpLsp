@@ -36,9 +36,9 @@ struct Spans {
     regions: Vec<(bool, Marker)>,
     /// `using` / `open` directives.
     imports: Vec<Marker>,
-    /// One-line comments that start their own line: C# `//` and `///`, F# `//`
-    /// and `///`. The grammars emit one node PER LINE, so a doc block is only
-    /// visible as a run of them (GitHub #219).
+    /// One-line comments that start their own line, C# `//` and F# `//` and `///`,
+    /// one node PER LINE, so a block is only visible as a run of them (GitHub #219);
+    /// and C# doc comments, one node per block.
     comments: Vec<Marker>,
 }
 
@@ -56,11 +56,24 @@ fn collect_spans(node: Node<'_>, lines: &[&str], spans: &mut Spans) {
         "comment" | "line_comment" | "xml_doc" => {
             spans.comments.extend(comment_line(node, lines));
         }
+        "documentation_comment" => spans.comments.push(last_row_held(marker, lines)),
         _ => {}
     }
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         collect_spans(child, lines, spans);
+    }
+}
+
+/// `marker` ending on the last row it has text on: a C# doc block runs on to the start
+/// of the row after it.
+fn last_row_held(marker: Marker, lines: &[&str]) -> Marker {
+    match marker {
+        (start, end, 0) if end > start => {
+            let length = lines.get(end - 1).map_or(0, |line| line.trim_end().len());
+            (start, end - 1, length)
+        }
+        _ => marker,
     }
 }
 
@@ -191,9 +204,7 @@ fn fold_kind(node: Node<'_>) -> Option<FoldingRangeKind> {
     // A comment that spans lines itself: C# `/* */`, F# `(* *)`. One-line
     // comments — `//`, `///` — fold as runs instead (`comment_line`).
     match node.kind() {
-        "comment" | "documentation_comment" | "block_comment"
-            if node.start_position().row != node.end_position().row =>
-        {
+        "comment" | "block_comment" if node.start_position().row != node.end_position().row => {
             Some(FoldingRangeKind::Comment)
         }
         _ => None,
@@ -241,7 +252,7 @@ mod tests {
 
     /// Every fold of `source` as `(start line, end line, kind)`.
     fn folds(lang: LangId, source: &str) -> Vec<(u32, u32, Option<FoldingRangeKind>)> {
-        let tree = TsParsers::new().parse(lang, source, None).unwrap();
+        let tree = TsParsers::new().parse(lang, source).unwrap();
         folding_ranges(&tree, source)
             .into_iter()
             .map(|range| (range.start_line, range.end_line, range.kind))
@@ -268,6 +279,16 @@ mod tests {
     fn a_run_of_csharp_doc_lines_folds_as_one_comment() {
         let source = "class C\n{\n    /// <summary>\n    /// Area.\n    /// </summary>\n    int Area() => 1;\n}\n";
         assert_eq!(comment_folds(LangId::CSharp, source), vec![(2, 4)]);
+    }
+
+    /// The C# grammar gives a doc block one node and a `//` line another: touching, they
+    /// are one block to the reader, and a doc block alone folds once.
+    #[test]
+    fn csharp_line_and_doc_comments_that_touch_fold_as_one_block() {
+        let source = "class C\n{\n    // todo\n    // later\n    /// <summary>\n    /// Area.\n    /// </summary>\n    int A;\n\n    // why\n    /// <summary>one</summary>\n    int B;\n\n    /** <summary>\n     * star */\n    int D;\n}\n";
+        let mut found = comment_folds(LangId::CSharp, source);
+        found.sort_unstable();
+        assert_eq!(found, vec![(2, 6), (9, 10), (13, 14)]);
     }
 
     #[test]
@@ -312,7 +333,7 @@ public static class StringExtensions
 }
 ";
         let parsers = TsParsers::new();
-        let tree = parsers.parse(LangId::CSharp, source, None).unwrap();
+        let tree = parsers.parse(LangId::CSharp, source).unwrap();
         assert!(
             !tree.root_node().has_error(),
             "C# 15 unions and C# 14 extensions must parse cleanly: {}",
@@ -347,9 +368,7 @@ type Shape =
 let isCircle (s: Shape) = s.IsCircle
 let describe x = $\"value: {x}\"
 ";
-        let tree = TsParsers::new()
-            .parse(LangId::FSharp, source, None)
-            .unwrap();
+        let tree = TsParsers::new().parse(LangId::FSharp, source).unwrap();
         assert!(
             !tree.root_node().has_error(),
             "F# 9 syntax must parse cleanly: {}",

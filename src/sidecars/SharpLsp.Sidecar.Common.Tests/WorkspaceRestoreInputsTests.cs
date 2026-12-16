@@ -7,6 +7,8 @@ namespace SharpLsp.Sidecar.Common.Tests;
 /// <summary>Actual SDK assets must follow imported restore inputs. [DIAG-RESTORE] (GitHub #482).</summary>
 public sealed class WorkspaceRestoreInputsTests : IDisposable
 {
+    private readonly SidecarState _state = new();
+
     private readonly string _root = NativePaths.Temp($"slsp-restore-inputs-{Guid.NewGuid():N}");
 
     private sealed record ProjectSnapshot(
@@ -43,7 +45,7 @@ public sealed class WorkspaceRestoreInputsTests : IDisposable
         new FileInfo(snapshot.Input).Delete();
         Assert.Equal(snapshot.Time, new FileInfo(snapshot.Project).LastWriteTimeUtc);
         Assert.Equal(assetsTime, new FileInfo(AssetsPath(snapshot.Project)).LastWriteTimeUtc);
-        Assert.False(WorkspaceRestoreInputs.AreCurrent(snapshot.Project, assetsTime));
+        Assert.False(WorkspaceRestoreInputs.AreCurrent(_state, snapshot.Project, assetsTime));
         await AssertDeletionRestoredAsync(snapshot, assetsTime);
         await AssertGateSettledAsync(snapshot.Project);
     }
@@ -53,13 +55,17 @@ public sealed class WorkspaceRestoreInputsTests : IDisposable
     {
         var (project, _) = WriteProject("direct");
         await RestoreSdkAsync(project);
-        Assert.True(WorkspaceRestoreInputs.AreCurrent(project, DateTime.UtcNow));
+        Assert.True(WorkspaceRestoreInputs.AreCurrent(_state, project, DateTime.UtcNow));
         SetReference(project, project);
-        Assert.False(WorkspaceRestoreInputs.AreCurrent(project, DateTime.UtcNow));
-        var result = await WorkspaceRestore.EnsureTargetAsync(project, CancellationToken.None);
+        Assert.False(WorkspaceRestoreInputs.AreCurrent(_state, project, DateTime.UtcNow));
+        var result = await WorkspaceRestore.EnsureTargetAsync(
+            _state,
+            project,
+            CancellationToken.None
+        );
         Assert.True(result.IsError, "the SDK must reject the cyclic project graph");
         SetReference(project, null);
-        Assert.True(WorkspaceRestoreInputs.AreCurrent(project, DateTime.UtcNow));
+        Assert.True(WorkspaceRestoreInputs.AreCurrent(_state, project, DateTime.UtcNow));
         await RestoreSdkAsync(project);
         AssertPackageRoot(project, "before");
     }
@@ -73,14 +79,18 @@ public sealed class WorkspaceRestoreInputsTests : IDisposable
         var original = await ReadBytesAsync(project);
         await RestoreSdkAsync(project);
         BreakImport(input, kind);
-        Assert.False(WorkspaceRestoreInputs.AreCurrent(project, DateTime.UtcNow));
-        var result = await WorkspaceRestore.EnsureTargetAsync(project, CancellationToken.None);
+        Assert.False(WorkspaceRestoreInputs.AreCurrent(_state, project, DateTime.UtcNow));
+        var result = await WorkspaceRestore.EnsureTargetAsync(
+            _state,
+            project,
+            CancellationToken.None
+        );
         Assert.True(result.IsError, "invalid imports must never appear successfully restored");
         Assert.NotEmpty(result.Match(_ => string.Empty, error => error));
         Assert.Equal(original, await ReadBytesAsync(project));
         WriteInput(input, "before");
         await RestoreSdkAsync(project);
-        Assert.True(WorkspaceRestoreInputs.AreCurrent(project, DateTime.UtcNow));
+        Assert.True(WorkspaceRestoreInputs.AreCurrent(_state, project, DateTime.UtcNow));
         AssertPackageRoot(project, "before");
     }
 
@@ -187,7 +197,7 @@ public sealed class WorkspaceRestoreInputsTests : IDisposable
         var (project, input) = WriteProject("inherited", name);
         var original = await ReadBytesAsync(project).ConfigureAwait(false);
         await RestoreSdkAsync(project).ConfigureAwait(false);
-        await EnsureRestoredAsync(project).ConfigureAwait(false);
+        await EnsureRestoredAsync(_state, project).ConfigureAwait(false);
         AssertPackageRoot(project, "before");
         return new ProjectSnapshot(
             project,
@@ -197,25 +207,22 @@ public sealed class WorkspaceRestoreInputsTests : IDisposable
         );
     }
 
-    private static async Task AssertDeletionRestoredAsync(
-        ProjectSnapshot snapshot,
-        DateTime assetsTime
-    )
+    private async Task AssertDeletionRestoredAsync(ProjectSnapshot snapshot, DateTime assetsTime)
     {
-        await EnsureRestoredAsync(snapshot.Project).ConfigureAwait(false);
+        await EnsureRestoredAsync(_state, snapshot.Project).ConfigureAwait(false);
         Assert.Equal(snapshot.Time, new FileInfo(snapshot.Project).LastWriteTimeUtc);
         Assert.Equal(snapshot.Bytes, await ReadBytesAsync(snapshot.Project).ConfigureAwait(false));
         Assert.True(new FileInfo(AssetsPath(snapshot.Project)).LastWriteTimeUtc > assetsTime);
         AssertPackageRootPath(snapshot.Project, DefaultPackagesRoot());
     }
 
-    private static async Task AssertGateSettledAsync(string project)
+    private async Task AssertGateSettledAsync(string project)
     {
         var assets = AssetsPath(project);
         var assetsTime = new FileInfo(assets).LastWriteTimeUtc;
         var original = await ReadBytesAsync(assets).ConfigureAwait(false);
-        Assert.True(WorkspaceRestoreInputs.AreCurrent(project, assetsTime));
-        await EnsureRestoredAsync(project).ConfigureAwait(false);
+        Assert.True(WorkspaceRestoreInputs.AreCurrent(_state, project, assetsTime));
+        await EnsureRestoredAsync(_state, project).ConfigureAwait(false);
         Assert.Equal(assetsTime, new FileInfo(assets).LastWriteTimeUtc);
         Assert.Equal(original, await ReadBytesAsync(assets).ConfigureAwait(false));
         AssertPackageRootPath(project, DefaultPackagesRoot());
@@ -227,7 +234,7 @@ public sealed class WorkspaceRestoreInputsTests : IDisposable
         WriteInput(input, name);
         var assets = AssetsPath(project);
         new FileInfo(input).LastWriteTimeUtc = new FileInfo(assets).LastWriteTimeUtc.AddSeconds(1);
-        await EnsureRestoredAsync(project).ConfigureAwait(false);
+        await EnsureRestoredAsync(_state, project).ConfigureAwait(false);
         AssertPackageRoot(project, name);
         Assert.Equal(projectTime, new FileInfo(project).LastWriteTimeUtc);
         Assert.Equal(original, await ReadBytesAsync(project).ConfigureAwait(false));

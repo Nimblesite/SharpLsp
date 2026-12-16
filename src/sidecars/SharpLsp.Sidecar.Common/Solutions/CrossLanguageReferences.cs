@@ -25,7 +25,10 @@ public sealed class CrossLanguageReferences
     }
 
     /// <summary>No workspace: nothing is referenced across languages.</summary>
-    public static CrossLanguageReferences None { get; } = new([]);
+    public static CrossLanguageReferences None()
+    {
+        return new([]);
+    }
 
     /// <summary>The projects of <paramref name="target"/> — a solution, a project file or a folder.</summary>
     public static async Task<CrossLanguageReferences> OfAsync(string target, CancellationToken ct)

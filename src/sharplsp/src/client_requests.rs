@@ -1,23 +1,24 @@
 //! Server→client requests whose answers the host awaits (`window/showMessageRequest`,
 //! `workspace/applyEdit`, `window/workDoneProgress/create`), correlated by
-//! lspkit's [`Outbound`]: one handle per connection, and an abandoned wait
-//! unregisters itself. [LSP-OUTBOUND] [FIXALL-LSP]
-
-use std::sync::LazyLock;
+//! lspkit's [`Outbound`](lspkit_server::Outbound): one handle per connection, and an abandoned wait
+//! unregisters itself. [LSP-host.outbound] [FIXALL-LSP]
 
 use anyhow::{Context, Result, anyhow};
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Request, Response};
-use lspkit_server::Outbound;
 use serde_json::{Value, json};
 
-/// The connection's only outbound correlator.
-static OUTBOUND: LazyLock<Outbound> = LazyLock::new(Outbound::new);
+use crate::host_state::Host;
 
 /// Send `method` to the editor and wait for its answer; the editor's JSON-RPC
 /// error is this call's error.
-pub async fn ask(sender: &Sender<Message>, method: &str, params: Value) -> Result<Value> {
-    let (frame, answer) = OUTBOUND.request(method, params)?;
+pub async fn ask(
+    host: &Host,
+    sender: &Sender<Message>,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
+    let (frame, answer) = host.outbound.request(method, params)?;
     let request: Request = serde_json::from_value(serde_json::to_value(frame)?)?;
     sender.send(Message::Request(request))?;
     answer
@@ -28,7 +29,7 @@ pub async fn ask(sender: &Sender<Message>, method: &str, params: Value) -> Resul
 
 /// Wake the request `response` answers; `false` when it answers none of ours
 /// (a refresh, whose answer nobody awaits).
-pub fn deliver(response: &Response) -> bool {
+pub fn deliver(host: &Host, response: &Response) -> bool {
     serde_json::to_value(response)
         .ok()
         .and_then(|mut frame| {
@@ -40,7 +41,7 @@ pub fn deliver(response: &Response) -> bool {
             Some(frame)
         })
         .and_then(|frame| serde_json::from_value(frame).ok())
-        .is_some_and(|message| OUTBOUND.resolve(message).is_ok())
+        .is_some_and(|message| host.outbound.resolve(message).is_ok())
 }
 
 #[cfg(test)]
@@ -55,9 +56,10 @@ mod tests {
             .build()
             .unwrap();
         let (sender, receiver) = crossbeam_channel::unbounded();
+        let host = Host::default();
         let asked = |method: &'static str| {
-            let sender = sender.clone();
-            async move { ask(&sender, method, json!({"m": method})).await }
+            let (host, sender) = (host.clone(), sender.clone());
+            async move { ask(&host, &sender, method, json!({"m": method})).await }
         };
         let (first, second) = runtime.block_on(async {
             let first = tokio::spawn(asked("window/showMessageRequest"));
@@ -76,16 +78,19 @@ mod tests {
                 lsp_server::RequestId::from("sharplsp/refresh/1".to_string()),
                 Value::Null,
             );
-            assert!(!deliver(&foreign), "a refresh answer wakes nothing");
+            assert!(!deliver(&host, &foreign), "a refresh answer wakes nothing");
             let applied = Response::new_ok(id_of("workspace/applyEdit"), json!({"applied": true}));
-            assert!(deliver(&applied));
-            assert!(!deliver(&applied), "an answered request is answered once");
+            assert!(deliver(&host, &applied));
+            assert!(
+                !deliver(&host, &applied),
+                "an answered request is answered once"
+            );
             let refused = Response::new_err(
                 id_of("window/showMessageRequest"),
                 -32_603,
                 "no".to_string(),
             );
-            assert!(deliver(&refused));
+            assert!(deliver(&host, &refused));
             (first.await.unwrap(), second.await.unwrap())
         });
         assert!(

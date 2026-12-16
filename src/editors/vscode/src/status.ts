@@ -8,26 +8,26 @@ import {
 import { EXTENSION_NAME, CMD_RESTART_SERVER } from './constants.js';
 import { summarizeLoadProgress } from './load-progress.js';
 import { effect } from './signals.js';
-import * as state from './state.js';
 import { ServerState } from './state.js';
+import type { App } from './app.js';
 
 export { ServerState };
 
-const ICONS: Record<ServerState, string> = {
+const ICONS: Readonly<Record<ServerState, string>> = {
   [ServerState.Starting]: '$(loading~spin)',
   [ServerState.Running]: '$(flame)',
   [ServerState.Stopped]: '$(circle-outline)',
   [ServerState.Error]: '$(error)',
 };
 
-const TOOLTIPS: Record<ServerState, string> = {
+const TOOLTIPS: Readonly<Record<ServerState, string>> = {
   [ServerState.Starting]: `${EXTENSION_NAME}: Starting…`,
   [ServerState.Running]: `${EXTENSION_NAME}: Running — click to restart`,
   [ServerState.Stopped]: `${EXTENSION_NAME}: Stopped`,
   [ServerState.Error]: `${EXTENSION_NAME}: Error — click to restart`,
 };
 
-const COLORS: Record<ServerState, ThemeColor | undefined> = {
+const COLORS: Readonly<Record<ServerState, ThemeColor | undefined>> = {
   [ServerState.Starting]: new ThemeColor('statusBarItem.warningForeground'),
   [ServerState.Running]: undefined,
   [ServerState.Stopped]: new ThemeColor('disabledForeground'),
@@ -43,11 +43,11 @@ export class SharpLspStatusBar implements Disposable {
   private readonly stopEffect: () => void;
   private disposed = false;
 
-  constructor() {
+  constructor(private readonly app: App) {
     this.item = window.createStatusBarItem(StatusBarAlignment.Left, 100);
     this.item.command = CMD_RESTART_SERVER;
     this.stopEffect = effect(() => {
-      this.render(state.serverState.value);
+      this.render(app.serverState.value);
     });
     this.item.show();
   }
@@ -63,7 +63,7 @@ export class SharpLspStatusBar implements Disposable {
   }
 
   public setState(next: ServerState): void {
-    state.serverState.value = next;
+    this.app.serverState.value = next;
   }
 
   public dispose(): void {
@@ -78,10 +78,10 @@ export class SharpLspStatusBar implements Disposable {
     const progress =
       current === ServerState.Running
         ? summarizeLoadProgress(
-            state.loadPhase.value,
-            state.loadProgress.value,
-            state.pendingLoadLanguages.value,
-            state.solutionPath.value,
+            this.app.loadPhase.value,
+            this.app.loadProgress.value,
+            this.app.pendingLoadLanguages.value,
+            this.app.solutionPath.value,
           )
         : undefined;
     if (progress !== undefined) {

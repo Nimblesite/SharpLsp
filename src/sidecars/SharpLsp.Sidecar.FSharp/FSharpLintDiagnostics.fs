@@ -7,9 +7,6 @@ open FSharp.Compiler.CodeAnalysis
 open FSharpLint.Application
 open SharpLsp.Sidecar.Common
 
-/// Upstream rules own mutable process state; concurrent files must not share a run.
-let private gate = new SemaphoreSlim(1, 1)
-
 /// A source inherits the closest configuration, independent of process working directory.
 [<TailCall>]
 let rec private configuration directory =
@@ -69,12 +66,18 @@ let private resetRules () =
     FSharpLint.Rules.NestedStatements.cleanup ()
     FSharpLint.Rules.FailwithBadUsage.cleanup ()
 
+/// One run over `file`. Upstream rules keep state of their own for the whole process, so a
+/// run excludes every other, whichever sidecar it is for, on an object upstream shares too.
+let private runAlone file checkedFile ct =
+    lock FSharpLint.Framework.Configuration.defaultConfiguration (fun () ->
+        try findings file checkedFile ct
+        finally resetRules ())
+
 /// Serialize only the stateful linter; compiler checks keep their existing cancellation path.
-let get file checkedFile (ct: CancellationToken) =
+/// `turn` queues this sidecar's files without holding a thread, and gives up when cancelled.
+let get (turn: SemaphoreSlim) file checkedFile (ct: CancellationToken) =
     task {
-        do! gate.WaitAsync ct
-        try return findings file checkedFile ct
-        finally
-            try resetRules ()
-            finally gate.Release() |> ignore
+        do! turn.WaitAsync ct
+        try return runAlone file checkedFile ct
+        finally turn.Release() |> ignore
     }

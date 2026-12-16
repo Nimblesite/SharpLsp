@@ -7,6 +7,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use super::{lane, package_restore_turn};
+use crate::host_state::Host;
 
 #[test]
 #[expect(
@@ -14,17 +15,18 @@ use super::{lane, package_restore_turn};
     reason = "test assertions intentionally fail while Result carries runtime errors"
 )]
 fn projects_in_one_directory_share_a_lane_and_take_it_in_turn() -> anyhow::Result<()> {
+    let host = Host::default();
     let base = std::env::temp_dir();
     let project = base.join("slsp-lane").join("App.csproj");
     let props = base.join("slsp-lane").join("Directory.Build.props");
     let other = base.join("slsp-lane-other").join("App.csproj");
-    let first = lane(&project.to_string_lossy())?;
+    let first = lane(&host, &project.to_string_lossy())?;
     assert!(
-        Arc::ptr_eq(&first, &lane(&props.to_string_lossy())?),
+        Arc::ptr_eq(&first, &lane(&host, &props.to_string_lossy())?),
         "a props file restores in its project's lane"
     );
     assert!(
-        !Arc::ptr_eq(&first, &lane(&other.to_string_lossy())?),
+        !Arc::ptr_eq(&first, &lane(&host, &other.to_string_lossy())?),
         "another directory restores in its own lane"
     );
 
@@ -58,23 +60,22 @@ fn projects_in_one_directory_share_a_lane_and_take_it_in_turn() -> anyhow::Resul
     reason = "test assertions intentionally fail while Result carries runtime errors"
 )]
 fn idle_lanes_are_dropped_and_held_ones_kept() -> anyhow::Result<()> {
+    let host = Host::default();
     let base = std::env::temp_dir().join("slsp-lane-retention");
     let project = |n: usize| base.join(format!("P{n}")).join("App.csproj");
-    let held = lane(&project(0).to_string_lossy())?;
+    let held = lane(&host, &project(0).to_string_lossy())?;
     for n in 1..=200 {
-        drop(lane(&project(n).to_string_lossy())?);
+        drop(lane(&host, &project(n).to_string_lossy())?);
     }
-    let _next = lane(&base.join("Next").join("App.csproj").to_string_lossy())?;
+    let _next = lane(
+        &host,
+        &base.join("Next").join("App.csproj").to_string_lossy(),
+    )?;
 
-    let lanes = super::LANES.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
-    let kept = lanes
-        .keys()
-        .filter(|key| key.contains("slsp-lane-retention") || key.contains("SLSP-LANE-RETENTION"))
-        .count();
+    let kept = host.nuget.lanes.read(std::collections::HashMap::len);
     assert_eq!(kept, 2, "only the held lane and the newest one stay");
-    drop(lanes);
     assert!(
-        Arc::ptr_eq(&held, &lane(&project(0).to_string_lossy())?),
+        Arc::ptr_eq(&held, &lane(&host, &project(0).to_string_lossy())?),
         "a held lane is still the one its directory's next restore takes"
     );
     Ok(())
@@ -88,10 +89,11 @@ fn idle_lanes_are_dropped_and_held_ones_kept() -> anyhow::Result<()> {
     reason = "test assertions intentionally fail while Result carries runtime errors"
 )]
 fn a_restore_queued_behind_a_busy_lane_never_blocks_workspace_opens() -> anyhow::Result<()> {
+    let host = Host::default();
     let project = std::env::temp_dir()
         .join("slsp-lane-turn")
         .join("App.csproj");
-    let busy = lane(&project.to_string_lossy())?;
+    let busy = lane(&host, &project.to_string_lossy())?;
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async {
         let workspace_restores = tokio::sync::RwLock::new(());

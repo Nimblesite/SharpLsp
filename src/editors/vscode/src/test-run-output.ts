@@ -43,7 +43,7 @@ const ERROR_MESSAGE_TERMINATORS = [
   'Failed ',
   'Passed ',
   'Test run for ',
-];
+] as const;
 
 /** Sum the per-assembly summary lines; `undefined` when a run printed none. */
 export function parseRunSummary(output: string): TestRunSummary | undefined {

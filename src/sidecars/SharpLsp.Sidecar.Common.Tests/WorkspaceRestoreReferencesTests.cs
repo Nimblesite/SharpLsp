@@ -7,6 +7,8 @@ namespace SharpLsp.Sidecar.Common.Tests;
 /// <summary>Real SDK snapshots follow timestamp-preserving reference edits. [DIAG-RESTORE] (#485).</summary>
 public sealed class WorkspaceRestoreReferencesTests : IDisposable
 {
+    private readonly SidecarState _state = new();
+
     private readonly string _root = NativePaths.Temp($"slsp-restore-refs-{Guid.NewGuid():N}");
 
     private sealed record ReferenceProject(string Project, string Version, DateTime Time);
@@ -22,7 +24,7 @@ public sealed class WorkspaceRestoreReferencesTests : IDisposable
         var version = await ImplicitVersionAsync();
         var state = CreateProject(version);
         await RestoreSdkAsync(state.Project);
-        Assert.True(WorkspaceRestoreInputs.AreCurrent(state.Project, DateTime.UtcNow));
+        Assert.True(WorkspaceRestoreInputs.AreCurrent(_state, state.Project, DateTime.UtcNow));
         await AssertTransitionAsync(state, kind, kind == "child-version");
         await AssertTransitionAsync(state, "literal", kind == "child-version");
     }
@@ -81,16 +83,15 @@ public sealed class WorkspaceRestoreReferencesTests : IDisposable
             : new XAttribute("Version", kind == "exact-range" ? $"[{version}]" : version);
     }
 
-    private static async Task AssertTransitionAsync(
-        ReferenceProject state,
-        string kind,
-        bool unchanged
-    )
+    private async Task AssertTransitionAsync(ReferenceProject state, string kind, bool unchanged)
     {
         WriteProject(state.Project, state.Version, kind);
         new FileInfo(state.Project).LastWriteTimeUtc = state.Time;
-        Assert.Equal(unchanged, WorkspaceRestoreInputs.AreCurrent(state.Project, DateTime.UtcNow));
-        await EnsureRestoredAsync(state.Project).ConfigureAwait(false);
+        Assert.Equal(
+            unchanged,
+            WorkspaceRestoreInputs.AreCurrent(_state, state.Project, DateTime.UtcNow)
+        );
+        await EnsureRestoredAsync(_state, state.Project).ConfigureAwait(false);
         Assert.Equal(state.Time, new FileInfo(state.Project).LastWriteTimeUtc);
         AssertSdkState(state, kind);
     }
@@ -165,7 +166,7 @@ public sealed class WorkspaceRestoreReferencesTests : IDisposable
         var before = await ReadBytesAsync(assets);
         WriteFrameworkProject(state, "TargetFrameworks", "netstandard2.1;net10.0");
         AssertFrameworks(state, "netstandard2.1;net10.0");
-        await EnsureRestoredAsync(state.Project);
+        await EnsureRestoredAsync(_state, state.Project);
         Assert.Equal(before, await ReadBytesAsync(assets));
     }
 
@@ -179,19 +180,19 @@ public sealed class WorkspaceRestoreReferencesTests : IDisposable
         new FileInfo(state.Project).LastWriteTimeUtc = state.Time;
     }
 
-    private static async Task AssertFrameworkTransitionAsync(
+    private async Task AssertFrameworkTransitionAsync(
         ReferenceProject state,
         string property,
         string value
     )
     {
         WriteFrameworkProject(state, property, value);
-        Assert.False(WorkspaceRestoreInputs.AreCurrent(state.Project, DateTime.UtcNow));
-        await EnsureRestoredAsync(state.Project).ConfigureAwait(false);
+        Assert.False(WorkspaceRestoreInputs.AreCurrent(_state, state.Project, DateTime.UtcNow));
+        await EnsureRestoredAsync(_state, state.Project).ConfigureAwait(false);
         AssertFrameworks(state, value);
     }
 
-    private static void AssertFrameworks(ReferenceProject state, string expected)
+    private void AssertFrameworks(ReferenceProject state, string expected)
     {
         using var assets = PackageAssets.ReadDocument(state.Project);
         var restored = assets.RootElement.GetProperty("project").GetProperty("restore");
@@ -204,7 +205,7 @@ public sealed class WorkspaceRestoreReferencesTests : IDisposable
             frameworks.Order(StringComparer.Ordinal)
         );
         Assert.Equal(state.Time, new FileInfo(state.Project).LastWriteTimeUtc);
-        Assert.True(WorkspaceRestoreInputs.AreCurrent(state.Project, DateTime.UtcNow));
+        Assert.True(WorkspaceRestoreInputs.AreCurrent(_state, state.Project, DateTime.UtcNow));
     }
 
     public void Dispose()

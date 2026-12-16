@@ -6,7 +6,6 @@ import {
   type TextDocument,
 } from 'vscode';
 import { State, type MessageSignature, type Middleware } from 'vscode-languageclient/node';
-import type { OpenDocumentSync } from './activation-state.js';
 import type { Signal } from './signals.js';
 import { delay, isRecord } from './utils.js';
 
@@ -16,6 +15,12 @@ import { delay, isRecord } from './utils.js';
  * but a document it never syncs, which then fails exactly as it would unheld.
  */
 const OPEN_WAIT_LIMIT_MS = 10_000;
+
+/** Which server is current and which documents it has been sent. */
+export interface OpenDocumentSync {
+  readonly session: number;
+  readonly synced: ReadonlySet<string>;
+}
 
 /** The request hold, and the hook that resets it for each fresh server. */
 export interface OpenSync {

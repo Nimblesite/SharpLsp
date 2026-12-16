@@ -6,9 +6,12 @@ public sealed class NativePathsSymlinkTests : IDisposable
     private readonly string root = NativePaths.Temp($"path-links-{Guid.NewGuid():N}");
     private readonly string physical;
     private readonly string alias;
+    private readonly PathIdentity identity;
+    private int probed;
 
     public NativePathsSymlinkTests()
     {
+        identity = new PathIdentity(CountProbe);
         physical = NativePaths.Join(root, "physical");
         alias = NativePaths.Join(root, "alias");
         _ = Directory.CreateDirectory(physical);
@@ -24,14 +27,14 @@ public sealed class NativePathsSymlinkTests : IDisposable
     {
         var actual = NativePaths.Join(physical, relative);
         var linked = NativePaths.Join(alias, relative);
-        Assert.True(NativePaths.AreEqual(actual, linked));
-        Assert.Equal(NativePaths.IdentityOf(actual), NativePaths.IdentityOf(linked));
+        Assert.True(identity.AreEqual(actual, linked));
+        Assert.Equal(identity.IdentityOf(actual), identity.IdentityOf(linked));
         Assert.Equal(actual, NativePaths.NormalizeFullPath(actual));
         Assert.Equal(linked, NativePaths.NormalizeFullPath(linked));
-        Assert.Equal(NativePaths.WithLinksResolved(actual), NativePaths.WithLinksResolved(linked));
-        var paths = new HashSet<string>(NativePaths.Comparer) { actual, linked };
+        Assert.Equal(identity.WithLinksResolved(actual), identity.WithLinksResolved(linked));
+        var paths = new HashSet<string>(identity) { actual, linked };
         _ = Assert.Single(paths);
-        Assert.False(NativePaths.AreEqual(actual, NativePaths.Join(alias, "Other.cs")));
+        Assert.False(identity.AreEqual(actual, NativePaths.Join(alias, "Other.cs")));
     }
 
     [Fact]
@@ -42,13 +45,13 @@ public sealed class NativePathsSymlinkTests : IDisposable
         var linked = NativePaths.Join(root, "linked.cs");
         File.WriteAllText(second, "");
         _ = File.CreateSymbolicLink(linked, first);
-        Assert.True(NativePaths.AreEqual(first, linked));
-        Assert.Equal(first, NativePaths.WithLinksResolved(linked));
+        Assert.True(identity.AreEqual(first, linked));
+        Assert.Equal(first, identity.WithLinksResolved(linked));
         File.Delete(linked);
         _ = File.CreateSymbolicLink(linked, second);
-        Assert.False(NativePaths.AreEqual(first, linked));
-        Assert.True(NativePaths.AreEqual(second, linked));
-        Assert.Equal(second, NativePaths.WithLinksResolved(linked));
+        Assert.False(identity.AreEqual(first, linked));
+        Assert.True(identity.AreEqual(second, linked));
+        Assert.Equal(second, identity.WithLinksResolved(linked));
     }
 
     [Fact]
@@ -57,10 +60,10 @@ public sealed class NativePathsSymlinkTests : IDisposable
         var actual = NativePaths.Join(physical, "App.cs");
         var same = new string(actual.ToCharArray());
         var probes = CountProbes(() =>
-            Assert.True(Enumerable.Range(0, 100_000).All(_ => NativePaths.AreEqual(actual, same)))
+            Assert.True(Enumerable.Range(0, 100_000).All(_ => identity.AreEqual(actual, same)))
         );
         Assert.Equal(0, probes);
-        Assert.True(NativePaths.AreEqual(actual, NativePaths.Join(alias, "App.cs")));
+        Assert.True(identity.AreEqual(actual, NativePaths.Join(alias, "App.cs")));
     }
 
     [Fact]
@@ -71,7 +74,7 @@ public sealed class NativePathsSymlinkTests : IDisposable
         var linkedFile = NativePaths.Join(root, "linked.cs");
         File.WriteAllText(other, "");
         _ = File.CreateSymbolicLink(linkedFile, actual);
-        var paths = new HashSet<string>(NativePaths.Comparer) { actual };
+        var paths = new HashSet<string>(identity) { actual };
         var timer = System.Diagnostics.Stopwatch.StartNew();
         var probes = CountProbes(() =>
         {
@@ -80,14 +83,12 @@ public sealed class NativePathsSymlinkTests : IDisposable
                     .Range(0, 100_000)
                     .All(_ => paths.Contains(NativePaths.Join(alias, "App.cs")))
             );
-            Assert.True(
-                Enumerable.Range(0, 100_000).All(_ => !NativePaths.AreEqual(actual, other))
-            );
+            Assert.True(Enumerable.Range(0, 100_000).All(_ => !identity.AreEqual(actual, other)));
         });
         // The five paths these lookups touch under the root (alias/App.cs, alias, App.cs,
         // physical, Other.cs) are each probed at most once per memo lifetime, however slow the
         // machine; resolving links per lookup (#358) probed 200,000 times.
-        var lifetimes = 1 + (int)(timer.Elapsed / NativePaths.ResolvedLifetime);
+        var lifetimes = 1 + (int)(timer.Elapsed / PathIdentity.ResolvedLifetime);
         Assert.True(probes <= 5 * lifetimes, $"{probes} disk probes in {timer.Elapsed}");
         Assert.Contains(linkedFile, paths);
         Assert.DoesNotContain(NativePaths.Join(alias, "Other.cs"), paths);
@@ -95,9 +96,9 @@ public sealed class NativePathsSymlinkTests : IDisposable
         File.Delete(linkedFile);
         _ = File.CreateSymbolicLink(linkedFile, other);
         Assert.DoesNotContain(linkedFile, paths);
-        Assert.True(NativePaths.AreEqual(other, linkedFile));
-        Assert.Equal(other, NativePaths.WithLinksResolved(linkedFile));
-        Assert.False(NativePaths.ResolvedSegments.ContainsKey(linkedFile));
+        Assert.True(identity.AreEqual(other, linkedFile));
+        Assert.Equal(other, identity.WithLinksResolved(linkedFile));
+        Assert.False(identity.Remembers(linkedFile));
     }
 
     /// <summary>
@@ -111,52 +112,43 @@ public sealed class NativePathsSymlinkTests : IDisposable
     {
         var unbuilt = NativePaths.Join(root, "unbuilt");
         var output = NativePaths.Join(unbuilt, "obj", "Debug", "net10.0", "App.dll");
-        Assert.Equal(output, NativePaths.WithLinksResolved(output));
+        Assert.Equal(output, identity.WithLinksResolved(output));
         const int lookups = 1_000;
         var timer = System.Diagnostics.Stopwatch.StartNew();
         var probes = CountProbes(() =>
             Assert.True(
-                Enumerable
-                    .Range(0, lookups)
-                    .All(_ => NativePaths.WithLinksResolved(output) == output)
+                Enumerable.Range(0, lookups).All(_ => identity.WithLinksResolved(output) == output)
             )
         );
-        var lifetimes = 1 + (int)(timer.Elapsed / NativePaths.ResolvedLifetime);
+        var lifetimes = 1 + (int)(timer.Elapsed / PathIdentity.ResolvedLifetime);
         Assert.True(probes >= lookups, $"a missing path must never be memoized: {probes}");
         Assert.True(probes <= lookups + lifetimes, $"{probes} disk probes for {lookups} lookups");
-        Assert.False(NativePaths.ResolvedSegments.ContainsKey(output));
-        Assert.False(NativePaths.ResolvedSegments.ContainsKey(unbuilt));
+        Assert.False(identity.Remembers(output));
+        Assert.False(identity.Remembers(unbuilt));
 
         _ = Directory.CreateSymbolicLink(unbuilt, "physical");
         var built = NativePaths.Join(physical, "obj", "Debug", "net10.0", "App.dll");
-        Assert.Equal(built, NativePaths.WithLinksResolved(output));
+        Assert.Equal(built, identity.WithLinksResolved(output));
         Assert.True(
-            NativePaths.AreEqual(output, NativePaths.Join(alias, "obj/Debug/net10.0/App.dll"))
+            identity.AreEqual(output, NativePaths.Join(alias, "obj/Debug/net10.0/App.dll"))
         );
-        Assert.Equal(physical, NativePaths.WithLinksResolved(unbuilt));
+        Assert.Equal(physical, identity.WithLinksResolved(unbuilt));
     }
 
     /// <summary>How many disk probes <paramref name="lookups"/> makes for paths under this test's root.</summary>
     private int CountProbes(Action lookups)
     {
-        var rootName = NativePaths.NameOf(root);
-        var probes = 0;
-        NativePaths.Probed = path =>
+        var before = Volatile.Read(ref probed);
+        lookups();
+        return Volatile.Read(ref probed) - before;
+    }
+
+    private void CountProbe(string path)
+    {
+        if (NativePaths.HasDirectory(path, NativePaths.NameOf(root)))
         {
-            if (NativePaths.HasDirectory(path, rootName))
-            {
-                _ = Interlocked.Increment(ref probes);
-            }
-        };
-        try
-        {
-            lookups();
+            _ = Interlocked.Increment(ref probed);
         }
-        finally
-        {
-            NativePaths.Probed = null;
-        }
-        return probes;
     }
 
     [Fact]
@@ -166,28 +158,28 @@ public sealed class NativePathsSymlinkTests : IDisposable
         var inside = NativePaths.Join(moved, "App.cs");
         var actual = NativePaths.Join(physical, "App.cs");
         _ = Directory.CreateDirectory(moved);
-        Assert.False(NativePaths.AreEqual(inside, actual));
-        Assert.Equal(inside, NativePaths.WithLinksResolved(inside));
-        Assert.Equal(moved, NativePaths.WithLinksResolved(moved));
+        Assert.False(identity.AreEqual(inside, actual));
+        Assert.Equal(inside, identity.WithLinksResolved(inside));
+        Assert.Equal(moved, identity.WithLinksResolved(moved));
 
         Directory.Delete(moved);
         _ = Directory.CreateSymbolicLink(moved, "physical");
-        await Task.Delay(NativePaths.ResolvedLifetime * 2).ConfigureAwait(true);
-        Assert.True(NativePaths.AreEqual(inside, actual));
-        Assert.Equal(actual, NativePaths.WithLinksResolved(inside));
-        Assert.Equal(physical, NativePaths.WithLinksResolved(moved));
-        _ = Assert.Single(new HashSet<string>(NativePaths.Comparer) { inside, actual });
-        Assert.True(NativePaths.ResolvedSegments.ContainsKey(moved));
+        await Task.Delay(PathIdentity.ResolvedLifetime * 2).ConfigureAwait(true);
+        Assert.True(identity.AreEqual(inside, actual));
+        Assert.Equal(actual, identity.WithLinksResolved(inside));
+        Assert.Equal(physical, identity.WithLinksResolved(moved));
+        _ = Assert.Single(new HashSet<string>(identity) { inside, actual });
+        Assert.True(identity.Remembers(moved));
 
         var second = NativePaths.Join(root, "second");
         _ = Directory.CreateDirectory(second);
         await File.WriteAllTextAsync(NativePaths.Join(second, "App.cs"), "").ConfigureAwait(true);
         Directory.Delete(moved);
         _ = Directory.CreateSymbolicLink(moved, "second");
-        await Task.Delay(NativePaths.ResolvedLifetime * 2).ConfigureAwait(true);
-        Assert.False(NativePaths.AreEqual(inside, actual));
-        Assert.True(NativePaths.AreEqual(inside, NativePaths.Join(second, "App.cs")));
-        Assert.Equal(second, NativePaths.WithLinksResolved(moved));
+        await Task.Delay(PathIdentity.ResolvedLifetime * 2).ConfigureAwait(true);
+        Assert.False(identity.AreEqual(inside, actual));
+        Assert.True(identity.AreEqual(inside, NativePaths.Join(second, "App.cs")));
+        Assert.Equal(second, identity.WithLinksResolved(moved));
     }
 
     public void Dispose()

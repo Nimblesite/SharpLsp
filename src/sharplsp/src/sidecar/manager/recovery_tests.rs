@@ -6,10 +6,10 @@ use std::sync::atomic::Ordering;
 
 use anyhow::{Context, Result};
 
+use crate::host_state::Host;
 use crate::paths;
 use crate::sidecar::fake_compiler::{Fake, Fault, Faults, answering, empty};
 use crate::tree_sitter_parse::LangId;
-use crate::vfs::Vfs;
 
 /// The open C# buffers every replay test holds.
 const BUFFERS: [&str; 3] = ["First.cs", "Middle.cs", "Last.cs"];
@@ -28,13 +28,14 @@ fn not_found(path: &str) -> Fault {
 }
 
 /// A compiler holding [`BUFFERS`] open, faulting the replay of those at `faulted`;
-/// the manager, its buffers' paths, and the store that keeps them open.
+/// the manager and its buffers' paths.
 fn holding_buffers(
+    host: &Host,
     runtime: &tokio::runtime::Runtime,
     dir: &std::path::Path,
     faulted: &[usize],
     fault: fn(&str) -> Fault,
-) -> Result<(Fake, Vec<String>, Arc<Vfs>)> {
+) -> Result<(Fake, Vec<String>)> {
     let buffers: Vec<String> = BUFFERS
         .iter()
         .map(|name| dir.join(name).to_string_lossy().into_owned())
@@ -43,13 +44,12 @@ fn holding_buffers(
         .iter()
         .filter_map(|&index| buffers.get(index).cloned());
     let faults = faulting(picked.collect(), fault);
-    let fake = Fake::connect_faulting(runtime, LangId::CSharp, answering(empty()), faults);
-    let vfs = Arc::new(Vfs::new());
+    let fake = Fake::connect_faulting(host, runtime, LangId::CSharp, answering(empty()), faults);
     for buffer in &buffers {
-        vfs.open(paths::path_to_lsp_uri(buffer)?, 1, "class C {}".to_owned());
+        host.vfs
+            .open(paths::path_to_lsp_uri(buffer)?, 1, "class C {}".to_owned());
     }
-    fake.manager.set_document_source(&vfs);
-    Ok((fake, buffers, vfs))
+    Ok((fake, buffers))
 }
 
 /// After a respawn the compiler refuses the buffers at `refused`: the restore
@@ -58,10 +58,10 @@ fn holding_buffers(
     clippy::panic_in_result_fn,
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
 )]
-fn restores_past(refused: &[usize]) -> Result<()> {
+fn restores_past(host: &Host, refused: &[usize]) -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = tempfile::tempdir()?;
-    let (fake, mut buffers, _open) = holding_buffers(&runtime, dir.path(), refused, not_found)?;
+    let (fake, mut buffers) = holding_buffers(host, &runtime, dir.path(), refused, not_found)?;
     let mark = fake.mark()?;
     let _restored = respawn(&runtime, &fake)
         .with_context(|| format!("a refusal of {refused:?} still restores"))?;
@@ -85,7 +85,8 @@ fn restores_past(refused: &[usize]) -> Result<()> {
 /// The baseline: a compiler that loads every buffer.
 #[test]
 fn a_respawn_replays_every_open_buffer() -> Result<()> {
-    restores_past(&[])
+    let host = &Host::default();
+    restores_past(host, &[])
 }
 
 /// A buffer in a folder deleted since it was opened, such as a scratch file a
@@ -95,22 +96,26 @@ fn a_respawn_replays_every_open_buffer() -> Result<()> {
 /// every later request timed out.
 #[test]
 fn a_respawn_skips_the_first_buffer_the_compiler_refuses() -> Result<()> {
-    restores_past(&[0])
+    let host = &Host::default();
+    restores_past(host, &[0])
 }
 
 #[test]
 fn a_respawn_skips_a_middle_buffer_the_compiler_refuses() -> Result<()> {
-    restores_past(&[1])
+    let host = &Host::default();
+    restores_past(host, &[1])
 }
 
 #[test]
 fn a_respawn_skips_the_last_buffer_the_compiler_refuses() -> Result<()> {
-    restores_past(&[2])
+    let host = &Host::default();
+    restores_past(host, &[2])
 }
 
 #[test]
 fn a_respawn_skips_every_buffer_the_compiler_refuses() -> Result<()> {
-    restores_past(&[0, 1, 2])
+    let host = &Host::default();
+    restores_past(host, &[0, 1, 2])
 }
 
 /// Only a refusal is skipped: a compiler that dies mid-replay leaves no
@@ -121,9 +126,10 @@ fn a_respawn_skips_every_buffer_the_compiler_refuses() -> Result<()> {
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
 )]
 fn a_compiler_that_dies_mid_replay_still_fails_the_restore() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = tempfile::tempdir()?;
-    let (fake, _buffers, _open) = holding_buffers(&runtime, dir.path(), &[1], |_| Fault::HangUp)?;
+    let (fake, _buffers) = holding_buffers(host, &runtime, dir.path(), &[1], |_| Fault::HangUp)?;
     let Err(failed) = respawn(&runtime, &fake) else {
         anyhow::bail!("a dead compiler is never a restored session");
     };
@@ -153,8 +159,9 @@ fn respawn(runtime: &tokio::runtime::Runtime, fake: &Fake) -> Result<Vec<String>
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
 )]
 fn a_respawn_replays_the_remembered_workspace_only_while_it_exists() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
-    let fake = Fake::connect(&runtime, answering(empty()));
+    let fake = Fake::connect(host, &runtime, answering(empty()));
     let root = tempfile::tempdir()?;
     let scratch = root.path().join("Scratch.slnx");
     std::fs::write(&scratch, "<Solution />")?;
@@ -200,6 +207,7 @@ fn pull(runtime: &tokio::runtime::Runtime, fake: &Fake) -> (Result<Vec<u8>>, Res
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
 )]
 fn a_refused_workspace_fails_the_restore_and_keeps_the_compiler() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let root = tempfile::tempdir()?;
     let target = root.path().to_string_lossy().into_owned();
@@ -209,7 +217,7 @@ fn a_refused_workspace_fails_the_restore_and_keeps_the_compiler() -> Result<()> 
         (method == "workspace/open" && flag.load(Ordering::Acquire))
             .then(|| Fault::Refuse("Found 2 solutions under the root".to_owned()))
     });
-    let fake = Fake::connect_faulting(&runtime, LangId::CSharp, answering(empty()), faults);
+    let fake = Fake::connect_faulting(host, &runtime, LangId::CSharp, answering(empty()), faults);
     let open = rmp_serde::to_vec(&target)?;
     let _opened = runtime.block_on(fake.manager.request("workspace/open", open))?;
     refusing.store(true, Ordering::Release);
@@ -284,6 +292,7 @@ fn drain_progress(
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
 )]
 fn a_respawn_closes_load_progress_on_workspace_replay_success_and_failure() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let root = tempfile::tempdir()?;
     let solution = root.path().join("Recovered.slnx");
@@ -291,7 +300,7 @@ fn a_respawn_closes_load_progress_on_workspace_replay_success_and_failure() -> R
     let target = solution.to_string_lossy().into_owned();
 
     // 1. Successful crash-recovery replay emits terminal `ready`.
-    let fake = Fake::connect(&runtime, answering(empty()));
+    let fake = Fake::connect(host, &runtime, answering(empty()));
     let mut notifications = fake
         .manager
         .take_notification_receiver()
@@ -330,7 +339,8 @@ fn a_respawn_closes_load_progress_on_workspace_replay_success_and_failure() -> R
         (method == "workspace/open" && flag.load(Ordering::Acquire))
             .then(|| Fault::Refuse("restore failed".to_owned()))
     });
-    let failing = Fake::connect_faulting(&runtime, LangId::FSharp, answering(empty()), faults);
+    let failing =
+        Fake::connect_faulting(host, &runtime, LangId::FSharp, answering(empty()), faults);
     let mut failing_rx = failing
         .manager
         .take_notification_receiver()

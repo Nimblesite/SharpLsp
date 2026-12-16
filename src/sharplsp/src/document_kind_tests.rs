@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::{DocumentKind, Engine};
 use crate::paths::{cone_owner, directory_of};
+use crate::templates::Templates;
 
 /// Create `relative` under `root`, with its directories, and return its path.
 fn touch(root: &Path, relative: &str) -> PathBuf {
@@ -126,6 +127,7 @@ fn the_cone_walk_stops_at_each_of_its_four_boundaries() {
 
 #[test]
 fn engine_routing_classifies_fsharp_csharp_shared_and_non_dotnet_inputs() {
+    let templates = &Templates::default();
     for path in [
         "Lib/Library.fs",
         "Lib/Library.fsi",
@@ -135,12 +137,12 @@ fn engine_routing_classifies_fsharp_csharp_shared_and_non_dotnet_inputs() {
         "Lib/Lib.fsproj",
     ] {
         assert_eq!(
-            Engine::of_file(Path::new(path)),
+            Engine::of_file(Path::new(path), templates),
             Some(Engine::FSharp),
             "of_file({path})"
         );
         assert_eq!(
-            Engine::of_diagnostic_input(Path::new(path)),
+            Engine::of_diagnostic_input(Path::new(path), templates),
             Some(Engine::FSharp),
             "of_diagnostic_input({path})"
         );
@@ -150,12 +152,12 @@ fn engine_routing_classifies_fsharp_csharp_shared_and_non_dotnet_inputs() {
         );
     }
     assert_eq!(
-        Engine::of_file(Path::new("fsharplint.json")),
+        Engine::of_file(Path::new("fsharplint.json"), templates),
         None,
         "fsharplint.json alone does not gate startup"
     );
     assert_eq!(
-        Engine::of_diagnostic_input(Path::new("fsharplint.json")),
+        Engine::of_diagnostic_input(Path::new("fsharplint.json"), templates),
         Some(Engine::FSharp),
         "fsharplint.json routes to FCS"
     );
@@ -167,12 +169,12 @@ fn engine_routing_classifies_fsharp_csharp_shared_and_non_dotnet_inputs() {
         "App/Index.cshtml",
     ] {
         assert_eq!(
-            Engine::of_file(Path::new(path)),
+            Engine::of_file(Path::new(path), templates),
             Some(Engine::CSharp),
             "of_file({path})"
         );
         assert_eq!(
-            Engine::of_diagnostic_input(Path::new(path)),
+            Engine::of_diagnostic_input(Path::new(path), templates),
             Some(Engine::CSharp),
             "of_diagnostic_input({path})"
         );
@@ -192,26 +194,32 @@ fn engine_routing_classifies_fsharp_csharp_shared_and_non_dotnet_inputs() {
         "sharplsp.toml",
     ] {
         assert_eq!(
-            Engine::of_file(Path::new(shared)),
+            Engine::of_file(Path::new(shared), templates),
             None,
             "of_file({shared})"
         );
         assert_eq!(
-            Engine::of_diagnostic_input(Path::new(shared)),
+            Engine::of_diagnostic_input(Path::new(shared), templates),
             Some(Engine::CSharp),
             "shared input {shared} routes to Roslyn"
         );
     }
     for ignored in ["README.md", "src/main.rs", "package.json", "notes.txt"] {
-        assert_eq!(Engine::of_file(Path::new(ignored)), None);
-        assert_eq!(Engine::of_diagnostic_input(Path::new(ignored)), None);
+        assert_eq!(Engine::of_file(Path::new(ignored), templates), None);
+        assert_eq!(
+            Engine::of_diagnostic_input(Path::new(ignored), templates),
+            None
+        );
     }
 
     let fsscript_uri: lsp_types::Uri = "file:///repo/Build.fsscript?v=2".parse().unwrap();
     let fsproj_uri: lsp_types::Uri = "file:///repo/Lib/Lib.fsproj".parse().unwrap();
     let md_uri: lsp_types::Uri = "file:///repo/README.md".parse().unwrap();
-    assert_eq!(Engine::of_uri(&fsscript_uri), Some(Engine::FSharp));
-    assert_eq!(Engine::of_uri(&fsproj_uri), Some(Engine::FSharp));
-    assert_eq!(Engine::of_uri(&md_uri), None);
+    assert_eq!(
+        Engine::of_uri(&fsscript_uri, templates),
+        Some(Engine::FSharp)
+    );
+    assert_eq!(Engine::of_uri(&fsproj_uri, templates), Some(Engine::FSharp));
+    assert_eq!(Engine::of_uri(&md_uri, templates), None);
     assert!(crate::paths::is_diagnostic_source("scripts/Build.fsscript"));
 }

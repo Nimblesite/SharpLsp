@@ -13,6 +13,7 @@ import * as solution from './solution.js';
 import * as sharedState from './state.js';
 import { type SolutionExplorerProvider } from './tree.js';
 import { getErrorMessage, isRecord } from './utils.js';
+import type { App } from './app.js';
 
 /** The live client and explorer the loader drives; either may not exist yet. */
 export interface SolutionLoaderDeps {
@@ -37,7 +38,7 @@ export interface SolutionLoader {
 }
 
 const REFRESH_DEBOUNCE_MS = 1_000;
-const RELEVANT_LANGUAGES = new Set(['csharp', 'fsharp']);
+const RELEVANT_LANGUAGES: ReadonlySet<string> = new Set(['csharp', 'fsharp']);
 const STRUCTURE_FILE_GLOB = '**/*.{sln,slnx,csproj,fsproj}';
 /** The workspace-storage key holding the solution last loaded in this workspace. */
 const REMEMBERED_SOLUTION = 'sharplsp.solution';
@@ -103,43 +104,43 @@ function remembered(memory: Memento | undefined): solution.SolutionSelection | u
 
 /** The configured solution; a server that cannot answer leaves the choice open. */
 async function configured(
+  app: App,
   client: LanguageClient | undefined,
 ): Promise<solution.SolutionSelection | undefined> {
   try {
-    return await solution.configuredSolution(client);
+    return await solution.configuredSolution(app, client);
   } catch (err: unknown) {
-    log.warn(`Configured solution not read: ${getErrorMessage(err)}`);
+    log.warn(app, `Configured solution not read: ${getErrorMessage(err)}`);
     return undefined;
   }
 }
 
 /** Build the loader; centralized selection generations make a superseded pick a no-op. */
-export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
+export function solutionLoader(app: App, deps: SolutionLoaderDeps): SolutionLoader {
   const isCurrent = (started: number, initialSolution: string | undefined): boolean =>
-    started === sharedState.selectionGeneration.peek() &&
-    sharedState.solutionPath.value === initialSolution;
+    started === app.selectionGeneration.peek() && app.solutionPath.value === initialSolution;
 
   const scheduleRefresh = (reason: string): void => {
-    log.traceInfo(reason);
-    sharedState.scheduleWorkspaceRefresh(REFRESH_DEBOUNCE_MS);
+    log.traceInfo(app, reason);
+    sharedState.scheduleWorkspaceRefresh(app, REFRESH_DEBOUNCE_MS);
   };
 
   const load = async (selected: solution.SolutionSelection): Promise<void> => {
-    const token = sharedState.nextSelectionGeneration();
-    const stillSelected = (): boolean => token === sharedState.selectionGeneration.peek();
-    log.info(`Loading solution: ${selected.path}`);
-    sharedState.prepareSolutionSwitch(selected.path);
-    const phase = sharedState.beginLoading(selected.path);
+    const token = sharedState.nextSelectionGeneration(app);
+    const stillSelected = (): boolean => token === app.selectionGeneration.peek();
+    log.info(app, `Loading solution: ${selected.path}`);
+    sharedState.prepareSolutionSwitch(app, selected.path);
+    const phase = sharedState.beginLoading(app, selected.path);
     // `finally`, never a trailing statement: a throw out of the explorer load
     // would otherwise leave the phase set forever ([SE-LOADING-FEEDBACK]).
     try {
-      await reloadSidecars(deps.client(), selected.path, token);
+      await reloadSidecars(app, deps.client(), selected.path, token);
       if (!stillSelected()) return;
       await deps.explorer()?.loadSolution(selected.path);
       if (!stillSelected()) return;
       await deps.memory?.update(REMEMBERED_SOLUTION, selected.path);
     } finally {
-      sharedState.endLoadPhase(phase);
+      sharedState.endLoadPhase(app, phase);
     }
   };
 
@@ -147,28 +148,28 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
   // loaded; only a workspace with neither is asked.
   // [SHARPLSP-ARCHITECTURE-PROJECTS-SOLUTION-PATH]
   const selectAndLoad = async (): Promise<void> => {
-    const started = sharedState.selectionGeneration.peek();
-    const initialSolution = sharedState.solutionPath.peek();
-    const setting = await configured(deps.client());
+    const started = app.selectionGeneration.peek();
+    const initialSolution = app.solutionPath.peek();
+    const setting = await configured(app, deps.client());
     if (!isCurrent(started, initialSolution)) return;
     const known = setting ?? remembered(deps.memory);
     if (known === undefined) {
       await pickAndLoad();
       return;
     }
-    log.info(`Opening the configured or remembered solution: ${known.path}`);
+    log.info(app, `Opening the configured or remembered solution: ${known.path}`);
     await load(known);
   };
 
   const pickAndLoad = async (): Promise<void> => {
-    const started = sharedState.nextSelectionGeneration();
-    const initialSolution = sharedState.solutionPath.value;
+    const started = sharedState.nextSelectionGeneration(app);
+    const initialSolution = app.solutionPath.value;
     // [SE-LOADING-FEEDBACK]: `wireLoadProgressBar` drives VS Code's native
     // view-title progress bar reactively from `loadPhase` and `loadProgress`.
-    const solutions = await discoverSolutions();
+    const solutions = await discoverSolutions(app);
     if (!isCurrent(started, initialSolution) || solutions.length === 0) return;
     const picked =
-      solutions.length === 1 ? solutions[0] : await solution.promptUserSelection(solutions);
+      solutions.length === 1 ? solutions[0] : await solution.promptUserSelection(app, solutions);
     if (!isCurrent(started, initialSolution)) return;
     if (picked !== undefined) {
       await load(picked);
@@ -183,13 +184,13 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
       workspace.onDidChangeTextDocument((event) => {
         if (!RELEVANT_LANGUAGES.has(event.document.languageId)) return;
         if (event.contentChanges.length === 0) return;
-        log.traceInfo(`Scheduling document symbol refresh: ${event.document.uri.fsPath}`);
-        sharedState.scheduleDocumentRefresh(event.document.uri.fsPath, REFRESH_DEBOUNCE_MS);
+        log.traceInfo(app, `Scheduling document symbol refresh: ${event.document.uri.fsPath}`);
+        sharedState.scheduleDocumentRefresh(app, event.document.uri.fsPath, REFRESH_DEBOUNCE_MS);
       }),
     );
-    const stopRefresh = sharedState.refreshRevision.subscribe(() => {
-      log.traceInfo('Debounced tree refresh triggered');
-      void sharedState.refreshPendingChanges();
+    const stopRefresh = app.refreshRevision.subscribe(() => {
+      log.traceInfo(app, 'Debounced tree refresh triggered');
+      void sharedState.refreshPendingChanges(app);
     });
     const structureWatcher = workspace.createFileSystemWatcher(STRUCTURE_FILE_GLOB);
     const onStructureFile = (uri: { readonly fsPath: string }): void => {
@@ -202,7 +203,7 @@ export function solutionLoader(deps: SolutionLoaderDeps): SolutionLoader {
       structureWatcher.onDidCreate(onStructureFile),
       structureWatcher.onDidDelete(onStructureFile),
     );
-    log.traceInfo(`Solution/project file watcher active: ${STRUCTURE_FILE_GLOB}`);
+    log.traceInfo(app, `Solution/project file watcher active: ${STRUCTURE_FILE_GLOB}`);
   };
 
   const open = async (target?: unknown): Promise<void> => {
@@ -241,12 +242,12 @@ function extractSolutionPath(target: unknown): string | undefined {
 }
 
 /** Scan the workspace; a failed scan must still clear the discovery phase. */
-async function discoverSolutions(): Promise<readonly solution.SolutionSelection[]> {
-  const phase = sharedState.beginDiscovery();
+async function discoverSolutions(app: App): Promise<readonly solution.SolutionSelection[]> {
+  const phase = sharedState.beginDiscovery(app);
   try {
     return await solution.findSolutions();
   } finally {
-    sharedState.endLoadPhase(phase);
+    sharedState.endLoadPhase(app, phase);
   }
 }
 
@@ -263,13 +264,14 @@ function parseExpectedLanguages(reply: unknown): readonly LoadProgressLanguage[]
 }
 
 async function reloadSidecars(
+  app: App,
   client: LanguageClient | undefined,
   path: string,
   loadId: number,
 ): Promise<void> {
   if (client === undefined) return;
-  const stillActive = (): boolean => loadId === sharedState.activeLoadId.peek();
-  sharedState.markSidecarLoadPending(undefined, loadId);
+  const stillActive = (): boolean => loadId === app.activeLoadId.peek();
+  sharedState.markSidecarLoadPending(app, undefined, loadId);
   try {
     const reply: unknown = await client.sendRequest('sharplsp/loadSolution', {
       solutionPath: path,
@@ -277,10 +279,10 @@ async function reloadSidecars(
     });
     const expected = parseExpectedLanguages(reply);
     if (stillActive() && expected !== undefined) {
-      sharedState.reconcilePendingLoadLanguages(expected);
+      sharedState.reconcilePendingLoadLanguages(app, expected);
     }
   } catch (err: unknown) {
-    if (stillActive()) sharedState.clearLoadProgress();
-    log.error(`sharplsp/loadSolution failed: ${getErrorMessage(err)}`);
+    if (stillActive()) sharedState.clearLoadProgress(app);
+    log.error(app, `sharplsp/loadSolution failed: ${getErrorMessage(err)}`);
   }
 }

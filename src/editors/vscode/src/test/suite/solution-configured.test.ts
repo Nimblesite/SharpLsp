@@ -12,7 +12,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import { configuredSolution, findSolutions } from '../../solution.js';
-import { clear, solutionPath } from '../../state.js';
+import { clear } from '../../state.js';
 import {
   activation,
   assertSameFiles,
@@ -23,8 +23,10 @@ import {
 import { removeDirRecursive } from './test-helpers';
 import { DEBUG_TEST_MS } from './test-timeouts';
 import { installUiStubs, type UiStubs } from './ui-stubs';
+import { testApp } from './app-kit.js';
 
 suite('A configured solution is loaded without asking [SE-SOLUTION]', () => {
+  const app = testApp();
   let stubs: UiStubs;
   setup(() => {
     stubs = installUiStubs();
@@ -38,7 +40,7 @@ suite('A configured solution is loaded without asking [SE-SOLUTION]', () => {
     const configured = path.join(root, 'Configured.slnx');
     const manual = path.join(root, 'Manual.slnx');
     for (const file of [configured, manual]) fs.writeFileSync(file, '<Solution />');
-    clear();
+    clear(app);
     let releaseConfiguration = (): void => undefined;
     const pending = new Promise<void>((release) => {
       releaseConfiguration = release;
@@ -57,7 +59,7 @@ suite('A configured solution is loaded without asking [SE-SOLUTION]', () => {
     } as unknown as LanguageClient;
     const rendered: string[] = [];
     const memory = new WorkspaceMemory();
-    const loader = activation(memory, rendered, client);
+    const loader = activation(app, memory, rendered, client);
     try {
       const startup = loader.selectAndLoad();
       assert.deepEqual(calls, ['sharplsp/configuration']);
@@ -72,14 +74,14 @@ suite('A configured solution is loaded without asking [SE-SOLUTION]', () => {
         'the delayed default leaves the manual selection visible',
       );
       assertSameFiles(
-        [solutionPath.peek(), memory.get<string>('sharplsp.solution')],
+        [app.solutionPath.peek(), memory.get<string>('sharplsp.solution')],
         [manual, manual],
         'the active and remembered paths both stay manual',
       );
       assert.deepEqual(calls, ['sharplsp/configuration', 'sharplsp/loadSolution']);
     } finally {
       releaseConfiguration();
-      clear();
+      clear(app);
       removeDirRecursive(root);
     }
   });
@@ -88,9 +90,9 @@ suite('A configured solution is loaded without asking [SE-SOLUTION]', () => {
     this.timeout(DEBUG_TEST_MS);
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-solution-'));
     const toml = path.join(root, 'sharplsp.toml');
-    const app = path.join(root, 'app', 'App.sln');
+    const appProject = path.join(root, 'app', 'App.sln');
     const other = path.join(root, 'other', 'Other.slnx');
-    for (const file of [app, other]) {
+    for (const file of [appProject, other]) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, '');
     }
@@ -104,8 +106,8 @@ suite('A configured solution is loaded without asking [SE-SOLUTION]', () => {
 
       // 1 — nothing configured: the user is asked, and dismissing loads nothing.
       const unconfigured: string[] = [];
-      assert.strictEqual(await configuredSolution(client), undefined, 'no setting, no choice');
-      await activation(new WorkspaceMemory(), unconfigured, client, asked).selectAndLoad();
+      assert.strictEqual(await configuredSolution(app, client), undefined, 'no setting, no choice');
+      await activation(app, new WorkspaceMemory(), unconfigured, client, asked).selectAndLoad();
       assert.strictEqual(asked.length, 1, 'an unconfigured workspace asks once');
       assert.deepStrictEqual(unconfigured, [], 'a dismissed pick loads nothing');
 
@@ -113,33 +115,37 @@ suite('A configured solution is loaded without asking [SE-SOLUTION]', () => {
       fs.writeFileSync(toml, `${BASE}solution_path = "app/App.sln"\n`);
       const memory = new WorkspaceMemory();
       const configured: string[] = [];
-      const selection = await configuredSolution(client);
-      assertSameFiles([selection?.path], [app], 'the relative entry is the file under the root');
+      const selection = await configuredSolution(app, client);
+      assertSameFiles(
+        [selection?.path],
+        [appProject],
+        'the relative entry is the file under the root',
+      );
       assert.strictEqual(selection?.name, 'App.sln', 'named by its own file');
-      await activation(memory, configured, client, asked).selectAndLoad();
+      await activation(app, memory, configured, client, asked).selectAndLoad();
       assert.strictEqual(asked.length, 1, 'a configured workspace never asks');
-      assertSameFiles(configured, [app], 'the configured solution is the one loaded');
+      assertSameFiles(configured, [appProject], 'the configured solution is the one loaded');
 
       // 3 — an absolute entry that moves the setting beats what step 2 remembered.
       fs.writeFileSync(toml, `${BASE}solution_path = ${JSON.stringify(other)}\n`);
       const moved: string[] = [];
-      await activation(memory, moved, client, asked).selectAndLoad();
+      await activation(app, memory, moved, client, asked).selectAndLoad();
       assert.strictEqual(asked.length, 1, 'a moved setting never asks either');
       assert.deepStrictEqual(moved, [other], 'the setting wins over the remembered solution');
-      assert.strictEqual((await configuredSolution(client))?.name, 'Other.slnx');
+      assert.strictEqual((await configuredSolution(app, client))?.name, 'Other.slnx');
 
       // 4 — a stale entry is no choice: the remembered solution, else the picker.
       fs.writeFileSync(toml, `${BASE}solution_path = "gone/Gone.sln"\n`);
       const stale: string[] = [];
       assert.strictEqual(
-        await configuredSolution(client),
+        await configuredSolution(app, client),
         undefined,
         'a missing file is no choice',
       );
-      await activation(memory, stale, client, asked).selectAndLoad();
+      await activation(app, memory, stale, client, asked).selectAndLoad();
       assert.deepStrictEqual(stale, [other], 'the remembered solution stands in');
       assert.strictEqual(asked.length, 1, 'and still nobody is asked');
-      await activation(new WorkspaceMemory(), stale, client, asked).selectAndLoad();
+      await activation(app, new WorkspaceMemory(), stale, client, asked).selectAndLoad();
       assert.strictEqual(asked.length, 2, 'with nothing remembered the user is asked again');
       assert.deepStrictEqual(stale, [other], 'and a dismissed pick loads nothing more');
     } finally {

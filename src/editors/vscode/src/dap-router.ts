@@ -26,6 +26,7 @@ import {
   UnansweredRequests,
   asksToStop,
 } from './dap-shutdown';
+import { StopFocusGate, type WorkbenchFocus } from './dap-stop-focus';
 import { belongsToUserCode, carriesUserCode } from './dap-statement';
 import { VariableExpander } from './dap-variables';
 import { DapHotReload } from './dap-hot-reload';
@@ -33,6 +34,7 @@ import { rescuedThreads } from './dap-threads';
 import { error, info, traceInfo } from './log';
 import { getErrorMessage } from './utils';
 import { err, ok, type Result } from './result';
+import type { App } from './app.js';
 
 /** The DAP dialect netcoredbg speaks; without it there is no DAP at all. */
 export const INTERPRETER_ARGS: readonly string[] = ['--interpreter=vscode'];
@@ -153,13 +155,15 @@ export class DapRouter
   /** Same-line step coalescing ([DEBUG-FEATURES-STEPPING], P1). */
   private readonly stepper: StepCoalescer;
   /** Session-scoped handle namespacing ([DEBUG-FEATURES-MULTIPROCESS]). */
-  private readonly handles = new HandleNamespace();
+  private readonly handles: HandleNamespace;
   /** The debuggee the adapter launched, ended here only if the adapter dies first. */
-  private readonly debuggee = new LaunchedDebuggee();
+  private readonly debuggee: LaunchedDebuggee;
   /** The end a stop request is owed; fires when the adapter wedges instead. */
   private readonly shutdown: ShutdownDeadline;
   /** Stop requests the adapter has not answered; settled if it dies first. */
   private readonly unanswered = new UnansweredRequests();
+  /** Keeps a stop request back while VS Code is still focusing the last stop. */
+  private readonly stopFocus: StopFocusGate;
   /** True once the session is being torn down; nothing may fire or write. */
   private disposed = false;
   /** The child's latest advertised capabilities, from `capabilities` events. */
@@ -172,22 +176,29 @@ export class DapRouter
   private readonly stacks: StackDelivery;
   public readonly onDidSendMessage: vscode.Event<vscode.DebugProtocolMessage> = this.emitter.event;
   /** Spawn the router, returning synchronous process failures to its caller. */
-  public static start(adapterPath: string): Result<DapRouter> {
+  public static start(app: App, adapterPath: string, focus?: WorkbenchFocus): Result<DapRouter> {
     try {
-      return ok(new DapRouter(adapterPath));
+      return ok(new DapRouter(app, adapterPath, SHUTDOWN_DEADLINE_MS, focus));
     } catch (cause) {
       return err(getErrorMessage(cause));
     }
   }
   constructor(
+    private readonly app: App,
     public readonly adapterPath: string,
     shutdownDeadlineMs: number = SHUTDOWN_DEADLINE_MS,
+    focus?: WorkbenchFocus,
   ) {
     // A real vscode.Disposable, as DebugAdapterInlineImplementation expects;
     // `dispose()` below overrides the base and owns the teardown.
     super(() => undefined);
+    this.handles = new HandleNamespace(app);
+    this.debuggee = new LaunchedDebuggee(app);
     this.shutdown = new ShutdownDeadline(shutdownDeadlineMs, () => {
       this.onShutdownWedged();
+    });
+    this.stopFocus = new StopFocusGate(focus, (message) => {
+      this.handleMessage(message);
     });
     this.correlator = new RequestCorrelator((message) => {
       this.write(message);
@@ -201,14 +212,14 @@ export class DapRouter
     };
     this.attaches = new AttachRetrier(retryHost);
     this.evaluations = new EvaluateEmulator(retryHost);
-    this.exceptionMessages = new ExceptionMessageRescuer(retryHost);
+    this.exceptionMessages = new ExceptionMessageRescuer(app, retryHost);
     this.variables = new VariableExpander(retryHost);
-    this.hotReload = new DapHotReload(this);
+    this.hotReload = new DapHotReload(app, this);
     this.wire = this.startWire(adapterPath);
-    this.replayer = new SessionReplayer(this);
+    this.replayer = new SessionReplayer(app, this);
     this.goto = new GotoEmulator(this, (path) => this.replayer.breakpointArgumentsFor(path));
-    this.stacks = new StackDelivery(this, this.handles);
-    this.stops = new StopJudge(this, this.breakpoints, this.goto, this.handles, this.stacks);
+    this.stacks = new StackDelivery(app, this, this.handles);
+    this.stops = new StopJudge(app, this, this.breakpoints, this.goto, this.handles, this.stacks);
     this.stepper = new StepCoalescer({
       request: async (command, args) => await this.request(command, args),
       forward: (outbound) => {
@@ -218,13 +229,13 @@ export class DapRouter
         this.stops.deliverStop(stop, origin);
       },
       carriesCode: async (location) =>
-        await carriesUserCode(location, this.justMyCode, this.launchRoot),
+        await carriesUserCode(app, location, this.justMyCode, this.launchRoot),
       belongsToUser: (location) => belongsToUserCode(location, this.launchRoot),
     });
   }
   /** Spawn netcoredbg, routing its frames and its death back into the router. */
   private startWire(adapterPath: string): AdapterWire {
-    return new AdapterWire(adapterPath, this.spawnArgs, this.spawnOptions, {
+    return new AdapterWire(this.app, adapterPath, this.spawnArgs, this.spawnOptions, {
       onFrame: (frame) => {
         this.routeChildMessage(frame);
       },
@@ -266,7 +277,7 @@ export class DapRouter
     });
     if (why === undefined || this.disposed) return;
     this.debuggee.endOrphan();
-    error(`netcoredbg ${why}; ending the debug session.`);
+    error(this.app, `netcoredbg ${why}; ending the debug session.`);
     this.fire({
       type: 'event',
       event: 'output',
@@ -315,9 +326,11 @@ export class DapRouter
     if (!isRecord(message)) return;
     if (process.env.SHARPLSP_DAP_TRACE === '1') {
       traceInfo(
+        this.app,
         `[dap->] ${String(message.command ?? message.type)} ${JSON.stringify(message.arguments ?? message.body ?? {}).slice(0, TRACE_PAYLOAD_CHARS)}`,
       );
     }
+    if (this.stopFocus.holds(message)) return;
     if (message.type === 'response') {
       this.onClientResponse(message);
       return;
@@ -330,9 +343,6 @@ export class DapRouter
     this.shutdown.armFor(message);
     if (this.cancelPendingTerminal(message, command)) return;
     this.unanswered.expect(message);
-    if (process.env.SHARPLSP_DAP_TRACE === '1' && command !== '') {
-      traceInfo(`[dap->] ${command} ${JSON.stringify(args ?? {}).slice(0, TRACE_PAYLOAD_CHARS)}`);
-    }
     const breakpointPath = command === 'setBreakpoints' ? sourcePathOf(args ?? {}) : undefined;
     // An F# condition is spelled in F#; netcoredbg only evaluates C#. Translate
     // BEFORE anything records the message, so the replayer re-arms the same
@@ -475,6 +485,7 @@ export class DapRouter
     this.disposed = true;
     this.replayer.cancelTerminalLaunch();
     this.shutdown.cancel();
+    this.stopFocus.dispose();
     this.hotReload.dispose();
     // An adapter signalled away while it still held a debuggee never ends it:
     // the debuggee stays suspended under a debugger that is gone, so the job
@@ -482,7 +493,10 @@ export class DapRouter
     const alive = this.wire.dispose();
     // VS Code's stopSession reached the adapter: a session the workbench keeps
     // after this line was ended here, and lost there (#675).
-    info(`DapRouter disposed by VS Code; netcoredbg ${alive ? 'still running' : 'already gone'}`);
+    info(
+      this.app,
+      `DapRouter disposed by VS Code; netcoredbg ${alive ? 'still running' : 'already gone'}`,
+    );
     if (alive) this.debuggee.endOrphan();
     this.emitter.dispose();
   }
@@ -546,10 +560,12 @@ export class DapRouter
     this.unanswered.observe(outbound);
     if (process.env.SHARPLSP_DAP_TRACE === '1') {
       traceInfo(
+        this.app,
         `[dap=>] ${String(outbound.command ?? outbound.event ?? outbound.type)} seq=${String(outbound.seq)} rs=${String(outbound.request_seq)} ok=${String(outbound.success)} msg=${JSON.stringify(outbound.message ?? '')} ${JSON.stringify(outbound.body ?? {}).slice(0, TRACE_PAYLOAD_CHARS)}`,
       );
     }
     this.emitter.fire(outbound);
+    this.stopFocus.observe(outbound);
   }
 
   /** Respond to a client request on the router's behalf. */
@@ -571,6 +587,7 @@ export class DapRouter
     this.replayer.observeChild(message);
     if (process.env.SHARPLSP_DAP_TRACE === '1') {
       traceInfo(
+        this.app,
         `[dap<-] ${String(message.command ?? message.event ?? message.type)} seq=${String(message.seq)} rs=${String(message.request_seq)} ok=${String(message.success)} msg=${JSON.stringify(message.message ?? '')} ${JSON.stringify(message.body ?? {}).slice(0, TRACE_PAYLOAD_CHARS)}`,
       );
     }
@@ -597,7 +614,10 @@ export class DapRouter
       this.noteBreakpointBinds(message.body);
     }
     if (this.replayer.retriesColdStart(message)) {
-      info('netcoredbg missed the runtime startup wait; launching again with a fresh adapter');
+      info(
+        this.app,
+        'netcoredbg missed the runtime startup wait; launching again with a fresh adapter',
+      );
       this.onRestart();
       return;
     }
@@ -706,8 +726,9 @@ export class DapRouter
   /** Stop/continue transitions always trace; every event traces under SHARPLSP_DAP_TRACE=1. */
   private traceEvent(name: string, message: DapMessage): void {
     const payload = JSON.stringify(message.body ?? {}).slice(0, TRACE_PAYLOAD_CHARS);
-    if (['stopped', 'continued'].includes(name)) traceInfo(`[stop] ${name} ${payload}`);
-    if (process.env.SHARPLSP_DAP_TRACE === '1') traceInfo(`[dap<-event] ${name} ${payload}`);
+    if (['stopped', 'continued'].includes(name)) traceInfo(this.app, `[stop] ${name} ${payload}`);
+    if (process.env.SHARPLSP_DAP_TRACE === '1')
+      traceInfo(this.app, `[dap<-event] ${name} ${payload}`);
   }
 
   /** A stop: remember the thread, then let the stack, attach and exception layers judge it. */
@@ -728,7 +749,9 @@ export class DapRouter
     const replacing = this.transitioning;
     this.transitioning = false;
     if (!replacing && !this.clientConfigured) return false;
-    void this.breakpoints.replayFunctions(this, error);
+    void this.breakpoints.replayFunctions(this, (message) => {
+      error(this.app, message);
+    });
     this.replayer.replayConfiguration();
     return true;
   }

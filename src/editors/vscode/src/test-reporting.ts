@@ -16,6 +16,7 @@ import { perFrameworkFailures, type FrameworkIndex } from './test-frameworks';
 import type { TestOutcome } from './test-run-output';
 import type { TrxTestResult } from './test-trx';
 import { removeDirRecursive, singleLine } from './utils';
+import type { App } from './app.js';
 
 /** Writes one result into the controller's status-lens cache. */
 export type CacheWriter = (testId: string, result: CachedTestResult) => void;
@@ -71,6 +72,7 @@ export function cachedFrom(result: TrxTestResult, frameworks?: FrameworkIndex): 
  * nothing), so the last real run's cached result must stand.
  */
 export function reportOutcome(
+  app: App,
   run: vscode.TestRun,
   tests: readonly vscode.TestItem[],
   outcome: ReportableOutcome,
@@ -78,7 +80,7 @@ export function reportOutcome(
   frameworks?: FrameworkIndex,
 ): void {
   if (outcome.failure !== undefined) {
-    info('Test run failed');
+    info(app, 'Test run failed');
   }
   appendRunOutput(run, outcome.output);
   reportResults(run, tests, outcome, cache, frameworks);
@@ -225,11 +227,14 @@ export function freshCoverageDir(cwd: string): string {
  * left the last report parsed answering for both, and a function the other
  * project executed came back uncovered ([TEST-COVERAGE]).
  */
-export function addCoverage(run: vscode.TestRun, resultsDirectory: string): void {
+export function addCoverage(app: App, run: vscode.TestRun, resultsDirectory: string): void {
   const reports = findCoberturaFiles(resultsDirectory);
-  const files = mergeCoberturaReports(reports);
+  const files = mergeCoberturaReports(app, reports);
   for (const fileCoverage of files) {
     run.addCoverage(fileCoverage);
   }
-  info(`Coverage loaded: ${String(files.length)} files from ${String(reports.length)} report(s)`);
+  info(
+    app,
+    `Coverage loaded: ${String(files.length)} files from ${String(reports.length)} report(s)`,
+  );
 }

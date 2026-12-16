@@ -25,8 +25,10 @@ import {
 } from './nuget-update-test-kit';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { installUiStubs, type UiStubs } from './ui-stubs';
+import { testApp } from './app-kit.js';
 
 suite('NuGet palette Update — bounded real C# and F# projects', () => {
+  const app = testApp();
   let root: string;
   let checkedInProjects: ReadonlyMap<string, Buffer>;
   let stubs: UiStubs;
@@ -73,7 +75,7 @@ suite('NuGet palette Update — bounded real C# and F# projects', () => {
   ): Promise<void> {
     try {
       await vscode.commands.executeCommand('sharplsp.nuget.update');
-      assert.deepEqual(parseProjectDependencies(project).nugetPackages, [
+      assert.deepEqual(parseProjectDependencies(app, project).nugetPackages, [
         { name: CONTROLLED_PACKAGE, version: expectedVersion },
       ]);
     } finally {
@@ -85,7 +87,7 @@ suite('NuGet palette Update — bounded real C# and F# projects', () => {
     test(`${shape.extension} stays within its version line and preserves checked-in fixtures`, async function () {
       this.timeout(DOTNET_CLI_MS);
       const project = writeUpdateProject(root, shape);
-      const before = parseProjectDependencies(project).nugetPackages;
+      const before = parseProjectDependencies(app, project).nugetPackages;
       assert.deepEqual(before, [{ name: CONTROLLED_PACKAGE, version: CURRENT_VERSION }]);
       // [NUGET-REQUESTS-UPDATE-BOUNDS] Pick an installed direct package; never type an arbitrary id.
       stubs.queuePick(selectExpectedProject(project), CONTROLLED_PACKAGE).queueInfo('Update');
@@ -93,7 +95,7 @@ suite('NuGet palette Update — bounded real C# and F# projects', () => {
       try {
         await vscode.commands.executeCommand('sharplsp.nuget.update');
         assert.ok(fs.existsSync(project), 'the disposable project remains on disk');
-        const after = parseProjectDependencies(project).nugetPackages;
+        const after = parseProjectDependencies(app, project).nugetPackages;
         assert.deepEqual(after, [{ name: CONTROLLED_PACKAGE, version: BOUNDED_VERSION }]);
         assert.notEqual(after[0]?.version, '2.0.0', 'never cross the major boundary');
         assert.notEqual(after[0]?.version, '1.3.0-beta.1', 'never auto-select a prerelease');
@@ -189,7 +191,7 @@ suite('NuGet palette Update — bounded real C# and F# projects', () => {
     stubs.queuePick(selectExpectedProject(project), CONTROLLED_PACKAGE).queueInfo('Update');
     try {
       panel = await vscode.commands.executeCommand('sharplsp.nuget.update');
-      assert.deepEqual(parseProjectDependencies(project).nugetPackages, [
+      assert.deepEqual(parseProjectDependencies(app, project).nugetPackages, [
         { name: CONTROLLED_PACKAGE, version: '' },
       ]);
       const propsText = fs.readFileSync(props, 'utf8');

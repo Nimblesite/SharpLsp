@@ -18,6 +18,7 @@ import { listFqnBatch } from './test-discovery.js';
 import { frameworkMoniker } from './test-frameworks.js';
 import type { FrameworkBuild, TestAssemblyListing, TestListing } from './test-listing-model.js';
 import { sharedOutputPath } from './test-listing-model.js';
+import type { App } from './app.js';
 
 /** What the check consults: MSBuild, VSTest and the disk. Injected by tests. */
 export interface FrameworkSources {
@@ -47,17 +48,18 @@ interface Recovered {
  * The real sources: MSBuild under the test configuration, VSTest, the disk. The
  * configuration is asked for once, and only when a project is evaluated.
  */
-export function frameworkSources(target: string): FrameworkSources {
+export function frameworkSources(app: App, target: string): FrameworkSources {
   let configuration: Promise<string> | undefined;
   return {
     evaluate: async (project, framework) =>
       await evaluateProject(
+        app,
         project,
         framework,
-        await (configuration ??= testConfiguration(target)),
+        await (configuration ??= testConfiguration(app, target)),
       ),
     list: async (assembly) =>
-      await listFqnBatch([assembly], directoryOf(assembly), DOTNET_TIMEOUT_MS),
+      await listFqnBatch(app, [assembly], directoryOf(assembly), DOTNET_TIMEOUT_MS),
     exists: (file) => fs.existsSync(file),
   };
 }

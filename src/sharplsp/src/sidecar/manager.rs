@@ -5,26 +5,32 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
-use tokio::io::AsyncBufReadExt;
-use tokio::process::{Child, Command};
+use anyhow::Result;
+use tokio::process::Child;
 use tokio::sync::Mutex;
-use tracing::{Instrument as _, debug, error, info, warn};
+use tracing::{error, info, warn};
+
+use crate::host_state::Host;
+use crate::signal::Signal;
 
 use super::protocol::Envelope;
 use super::transport::{FramedTransport, ProgressOutput};
 
+mod connect;
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
 mod health;
 mod launch;
-use launch::{LOG_LEVEL_VAR, connect_transport, ipc_path, sidecar_launch, sidecar_log_level};
 #[cfg(test)]
 use launch::{fxhash, installed_sidecar_exe, sidecar_launch_on};
+use launch::{ipc_path, sidecar_launch};
 mod open_gate;
 pub(crate) use open_gate::WorkspaceOpenTicket;
 mod preemption;
+pub(crate) use preemption::{Asking, ReadAhead};
 mod recovery;
+mod request;
+use request::request_budget;
 mod shutdown;
 mod slow;
 mod warm_up;
@@ -61,6 +67,10 @@ const REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
 const WORKSPACE_OPEN_TIMEOUT: Duration = Duration::from_mins(10);
 /// Legacy facade pending `[SIDECAR-ARCHITECTURE-OWNERSHIP]`.
 pub struct SidecarManager {
+    /// The root of the host state this compiler serves. [SHARPLSP-ARCHITECTURE-STATE]
+    host: Host,
+    /// The editor request the workspace is being opened for; zero is none.
+    load_id: Signal<u64>,
     /// Display name for logging.
     name: String,
     /// Command to spawn the sidecar.
@@ -146,6 +156,7 @@ fn take_receiver<T>(receiver: &std::sync::Mutex<Option<T>>) -> Option<T> {
 impl SidecarManager {
     /// Create a new sidecar manager.
     pub fn new(
+        host: &Host,
         name: &str,
         spawn_command: &str,
         spawn_args: Vec<String>,
@@ -154,6 +165,8 @@ impl SidecarManager {
         let (events_tx, events_rx) = tokio::sync::mpsc::unbounded_channel();
         let (notifications_tx, notifications_rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
+            host: host.clone(),
+            load_id: Signal::default(),
             name: name.to_string(),
             spawn_command: spawn_command.to_string(),
             spawn_args,
@@ -182,6 +195,22 @@ impl SidecarManager {
             notifications_tx,
             notifications_rx: std::sync::Mutex::new(Some(notifications_rx)),
         }
+    }
+
+    /// The root of the host state this compiler serves.
+    pub(crate) const fn host(&self) -> &Host {
+        &self.host
+    }
+
+    /// Correlate the progress of the open about to run with the editor request
+    /// `load_id`; zero for an automatic reload. The caller holds the workspace.
+    pub(crate) fn load_for(&self, load_id: u64) {
+        let _previous = self.load_id.set(load_id);
+    }
+
+    /// The editor request the workspace is being opened for.
+    pub(crate) fn load_id(&self) -> u64 {
+        self.load_id.get()
     }
 
     /// Returns the display name of this sidecar.
@@ -289,8 +318,9 @@ impl SidecarManager {
     }
 
     /// Create a manager for the C# sidecar.
-    pub fn csharp(workspace_root: &Path) -> Self {
+    pub fn csharp(host: &Host, workspace_root: &Path) -> Self {
         Self::for_language(
+            host,
             crate::tree_sitter_parse::LangId::CSharp,
             "C# (Roslyn)",
             "csharp",
@@ -300,8 +330,9 @@ impl SidecarManager {
     }
 
     /// Create a manager for the F# sidecar.
-    pub fn fsharp(workspace_root: &Path) -> Self {
+    pub fn fsharp(host: &Host, workspace_root: &Path) -> Self {
         Self::for_language(
+            host,
             crate::tree_sitter_parse::LangId::FSharp,
             "F# (FCS)",
             "fsharp",
@@ -313,13 +344,14 @@ impl SidecarManager {
     /// A manager for one language's sidecar: `sharplsp-sidecar-<kind>` on `PATH`,
     /// the `sidecar-<kind>` installed layout, or the `project` run from source.
     fn for_language(
+        host: &Host,
         language: crate::tree_sitter_parse::LangId,
         name: &str,
         kind: &str,
         project: &str,
         workspace_root: &Path,
     ) -> Self {
-        let socket_path = ipc_path(&format!("sharplsp-{kind}"), workspace_root);
+        let socket_path = ipc_path(host, &format!("sharplsp-{kind}"), workspace_root);
         let (command, args) = sidecar_launch(
             &format!("sharplsp-sidecar-{kind}"),
             &format!("sidecar-{kind}"),
@@ -328,300 +360,8 @@ impl SidecarManager {
         );
         Self {
             language: Some(language),
-            ..Self::new(name, &command, args, &socket_path)
+            ..Self::new(host, name, &command, args, &socket_path)
         }
-    }
-
-    /// Spawn and connect unless `connection` already holds a transport. The
-    /// caller holds the transport lock during the entire spawn, so no
-    /// concurrent caller can spawn a duplicate process.
-    async fn connect_if_needed(&self, connection: &mut Option<FramedTransport>) -> Result<()> {
-        if connection.is_some() {
-            return Ok(());
-        }
-
-        self.enforce_spawn_backoff().await?;
-
-        match self.spawn_process().await {
-            Ok((child, mut transport)) => {
-                if let Some(mut notifications) = transport.take_notifications() {
-                    let sender = self.notifications_tx.clone();
-                    drop(tokio::spawn(async move {
-                        while let Some(notification) = notifications.recv().await {
-                            if notification.method.as_deref()
-                                == Some(crate::load_progress::SIDECAR_METHOD)
-                            {
-                                continue; // The IPC decoder already queued this step.
-                            }
-                            if sender.send(CompilerEvent::Sidecar(notification)).is_err() {
-                                return;
-                            }
-                        }
-                    }));
-                }
-                *self.child.lock().await = Some(child);
-                *connection = Some(transport);
-                let _previous = self.connections.fetch_add(1, Ordering::AcqRel);
-                *self.backoff.lock().await = INITIAL_BACKOFF;
-                *self.spawn_retry_after.lock().await = None;
-                self.activity.note();
-                info!(sidecar = %self.name, "Sidecar connected");
-                // A new compiler generation: an answer its predecessor gave, or
-                // one given while it was down, is not this one's. [REFERENCES-SALSA]
-                crate::semantic_memo::memo().invalidate();
-                Ok(())
-            }
-            Err(err) => {
-                self.record_spawn_failure().await;
-                Err(err)
-            }
-        }
-    }
-
-    /// Refuse a respawn while a prior spawn failure's backoff window is open.
-    /// Without this, `request` would relaunch a doomed sidecar with zero delay
-    /// on every semantic LSP request (#152).
-    async fn enforce_spawn_backoff(&self) -> Result<()> {
-        let retry_after = *self.spawn_retry_after.lock().await;
-        if let Some(until) = retry_after {
-            let now = Instant::now();
-            if now < until {
-                let remaining = (until - now).as_millis();
-                bail!("sidecar spawn in backoff; {remaining}ms until retry");
-            }
-        }
-        Ok(())
-    }
-
-    /// Double the shared backoff, capped at `MAX_BACKOFF`, and return the delay
-    /// it held before: the one this failure must wait out.
-    async fn grow_backoff(&self) -> Duration {
-        let mut backoff = self.backoff.lock().await;
-        let delay = *backoff;
-        *backoff = (*backoff * 2).min(MAX_BACKOFF);
-        delay
-    }
-
-    /// Record a spawn-time failure: grow the shared backoff (as crashes do) and
-    /// arm the retry gate so the next respawn waits out the delay (#152).
-    async fn record_spawn_failure(&self) {
-        let delay = self.grow_backoff().await;
-        *self.spawn_retry_after.lock().await = Some(Instant::now() + delay);
-        warn!(
-            sidecar = %self.name,
-            delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
-            "Sidecar spawn failed; backing off before respawn"
-        );
-    }
-
-    /// Send a request to the sidecar and wait for the response.
-    ///
-    /// Bounded by a per-method budget: without one, a wedged sidecar handler
-    /// blocks the LSP main loop forever — the health monitor deliberately
-    /// skips pinging while a request holds the transport, so recovery would
-    /// never fire. See `[SIDECAR-IPC-TIMEOUT]`.
-    pub async fn request(&self, method: &str, payload: Vec<u8>) -> Result<Vec<u8>> {
-        self.request_with_budget(method, payload, request_budget(method))
-            .await
-    }
-
-    /// Send a request to the sidecar without waiting on `pending_workspace_opens`
-    /// (for requests made while already holding `lock_workspace()`).
-    pub(crate) async fn request_holding_workspace(
-        &self,
-        method: &str,
-        payload: Vec<u8>,
-    ) -> Result<Vec<u8>> {
-        self.request_budgeted(method, payload, request_budget(method), None, false)
-            .await
-    }
-
-    /// [`SidecarManager::request`] with an explicit response budget — health
-    /// pings use a much shorter one than semantic requests.
-    async fn request_with_budget(
-        &self,
-        method: &str,
-        payload: Vec<u8>,
-        budget: Duration,
-    ) -> Result<Vec<u8>> {
-        self.request_budgeted(method, payload, budget, None, true)
-            .await
-    }
-
-    /// Propagate the real diagnostic request lifetime through serialized compiler IPC.
-    pub async fn request_cancellable(
-        &self,
-        method: &str,
-        payload: Vec<u8>,
-        cancel: Option<&lspkit_server::CancellationToken>,
-    ) -> Result<Vec<u8>> {
-        self.request_budgeted(method, payload, request_budget(method), cancel, true)
-            .await
-    }
-
-    /// Acquire the serialized compiler session with a cancellable wait and bounded exchange.
-    /// One FIFO acquisition covers connecting, numbering and exchange, preventing overtaking.
-    /// Implements [SIDECAR-IPC-DRIVER].
-    async fn request_budgeted(
-        &self,
-        method: &str,
-        payload: Vec<u8>,
-        budget: Duration,
-        cancel: Option<&lspkit_server::CancellationToken>,
-        wait_open: bool,
-    ) -> Result<Vec<u8>> {
-        if self.is_shutting_down() {
-            bail!("{} sidecar is shutting down", self.name);
-        }
-        // An interactive request cancels the background work ahead of it before
-        // it waits its turn — read-ahead included, so it never waits behind a
-        // held read-ahead for the load. [SHARPLSP-FEATURES-CODE-LENS] [PERF-PROGRESSIVE-LOAD]
-        self.preemption.preempt_for(method);
-        if wait_open {
-            self.wait_for_pending_open(method, cancel).await?;
-        }
-        let background = self.preemption.begin(method, cancel);
-        let read_ahead = preemption::read_ahead_token();
-        let cancel = background
-            .as_ref()
-            .map(|work| &work.token)
-            .or(cancel)
-            .or(read_ahead.as_ref());
-        let mut transport_guard =
-            lspkit::sidecar::cancellation::until_cancelled(self.transport.lock(), cancel).await?;
-        self.session.remember(method, &payload)?;
-        let fresh = transport_guard.is_none();
-        self.connect_if_needed(&mut transport_guard).await?;
-        let exported = crate::telemetry::sidecar_span(&self.name, method);
-        let exchange = self
-            .request_connected(&mut transport_guard, method, payload, budget, fresh, cancel)
-            .instrument(exported);
-        let response = slow::observed(&self.name, method, slow::SLOW_REQUEST, exchange).await;
-        drop(transport_guard);
-        response
-    }
-
-    /// Tear down the connection after a request timeout. The late response
-    /// would otherwise be handed to the next caller and desync the framed
-    /// protocol, so the transport is dropped and the process killed — the
-    /// next request respawns a clean sidecar. `[SIDECAR-IPC-TIMEOUT]`
-    async fn fail_timed_out_request<T>(
-        &self,
-        transport: &mut Option<FramedTransport>,
-        method: &str,
-        id: u32,
-        budget: Duration,
-    ) -> Result<T> {
-        self.disconnect(transport).await;
-        let seconds = budget.as_secs();
-        error!(
-            sidecar = %self.name,
-            method = %method,
-            id = id,
-            timeout_secs = seconds,
-            "Sidecar request timed out; dropping connection for respawn"
-        );
-        let name = &self.name;
-        bail!("{name} sidecar request {method} timed out after {seconds}s")
-    }
-
-    /// Spawn the sidecar process and connect via Unix socket.
-    /// Returns the child process and transport for the caller to store.
-    /// TODO `[SIDECAR-STARTUP-SPAWN]`: pass `--endpoint`, generation, and protocol (the parent PID is passed).
-    async fn spawn_process(&self) -> Result<(Child, FramedTransport)> {
-        info!(sidecar = %self.name, "Spawning sidecar");
-
-        // TODO [SIDECAR-STARTUP-ENDPOINT]: never unlink a pre-existing unowned socket.
-        #[cfg(unix)]
-        drop(tokio::fs::remove_file(&self.socket_path).await);
-
-        info!(
-            sidecar = %self.name,
-            command = %self.spawn_command,
-            args = ?self.spawn_args,
-            socket = %self.socket_path,
-            "Spawning sidecar process"
-        );
-        let mut command = Command::new(&self.spawn_command);
-        let _ = command
-            .args(&self.spawn_args)
-            .env(LOG_LEVEL_VAR, sidecar_log_level())
-            .kill_on_drop(true)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::inherit());
-        #[cfg(unix)]
-        let _ = command.process_group(0);
-        crate::utils::hide_console_window_tokio(&mut command);
-        let mut child = command.spawn().with_context(|| {
-            format!(
-                "failed to spawn {} sidecar: command={:?} args={:?}",
-                self.name, self.spawn_command, self.spawn_args
-            )
-        })?;
-        info!(sidecar = %self.name, pid = child.id().unwrap_or(0), "Sidecar process spawned");
-
-        match self.connect_launched_child(&mut child).await {
-            Ok(transport) => Ok((child, transport)),
-            Err(error) => {
-                if let Err(cleanup) = shutdown::terminate_child(&mut child).await {
-                    warn!(sidecar = %self.name, %cleanup, "Could not reap a failed sidecar launch");
-                }
-                Err(error)
-            }
-        }
-    }
-
-    /// Connect after the child published its endpoint, or let the caller terminate it.
-    async fn connect_launched_child(&self, child: &mut Child) -> Result<FramedTransport> {
-        let socket_path = self.wait_for_ready(child).await?;
-        connect_transport(&socket_path, self.progress_output()).await
-    }
-
-    /// TODO `[SIDECAR-STARTUP-HANDSHAKE]`: parse and validate versioned READY JSON.
-    async fn wait_for_ready(&self, child: &mut Child) -> Result<String> {
-        let stdout = child.stdout.take().context("no stdout")?;
-        let mut reader = tokio::io::BufReader::new(stdout);
-        let mut line = String::new();
-
-        tokio::time::timeout(READY_TIMEOUT, async {
-            loop {
-                line.clear();
-                let bytes = reader.read_line(&mut line).await.context("read stdout")?;
-                if bytes == 0 {
-                    // #150: a bare "exited before READY" is undiagnosable (it is
-                    // exactly what made #110 take multiple log uploads). Reap the
-                    // child for its exit status and point at the sidecar log dir,
-                    // whose FATAL line the host inherits via the child's stderr.
-                    let status = match child.wait().await {
-                        Ok(status) => status.to_string(),
-                        Err(err) => format!("unknown exit status: {err}"),
-                    };
-                    let log_dir = std::env::temp_dir().join("sharplsp-logs");
-                    bail!(
-                        "sidecar exited before READY ({status}); sidecar logs: {}",
-                        log_dir.display()
-                    );
-                }
-                if let Some(path) = line.trim().strip_prefix("READY:") {
-                    info!(
-                        sidecar = %self.name,
-                        socket = %path,
-                        "Sidecar ready"
-                    );
-                    // Keep consuming stdout for the life of this child: it now
-                    // carries out-of-band `SHARPLSP-EVENT` lines, and an unread
-                    // pipe would eventually fill and block the sidecar.
-                    drop(tokio::spawn(forward_stdout_events(
-                        reader,
-                        self.events_tx.clone(),
-                        self.name.clone(),
-                    )));
-                    return Ok(path.to_string());
-                }
-            }
-        })
-        .await
-        .context("timeout waiting for sidecar READY")?
     }
 
     /// Send a single ping over the live transport (test seam exercising
@@ -680,8 +420,11 @@ impl SidecarManager {
     /// Test-only: a manager pre-wired to an in-memory stream, so pipeline
     /// tests (e.g. the diagnostics push pipeline) can script sidecar
     /// responses without spawning a real process.
-    pub(crate) async fn connected_to_stream_for_tests(stream: tokio::io::DuplexStream) -> Self {
-        let manager = Self::new("test", "unused-command", vec![], "unused-endpoint");
+    pub(crate) async fn connected_to_stream_for_tests(
+        host: &Host,
+        stream: tokio::io::DuplexStream,
+    ) -> Self {
+        let manager = Self::new(host, "test", "unused-command", vec![], "unused-endpoint");
         *manager.transport.lock().await = Some(FramedTransport::from_stream(stream));
         manager
     }
@@ -689,50 +432,13 @@ impl SidecarManager {
     /// Test-only: [`Self::connected_to_stream_for_tests`] as one language's
     /// compiler, so open buffers route to it the way they route to a real one.
     pub(crate) async fn compiler_on_stream_for_tests(
+        host: &Host,
         stream: tokio::io::DuplexStream,
         language: crate::tree_sitter_parse::LangId,
     ) -> Self {
-        let mut manager = Self::connected_to_stream_for_tests(stream).await;
+        let mut manager = Self::connected_to_stream_for_tests(host, stream).await;
         manager.language = Some(language);
         manager
-    }
-}
-
-/// Forward post-READY `SHARPLSP-EVENT` stdout lines from a sidecar child into
-/// the manager's event channel, so out-of-band notifications (e.g. a settled
-/// file-based restore) reach the host without a socket round-trip — and so
-/// the pipe can never fill and block the sidecar. Ends at child exit (EOF);
-/// each respawned child gets its own forwarder wired to the same channel.
-/// [SCRIPT-FILEBASED-REFERENCES-FALLBACK]
-async fn forward_stdout_events(
-    mut reader: tokio::io::BufReader<tokio::process::ChildStdout>,
-    events: tokio::sync::mpsc::UnboundedSender<String>,
-    sidecar: String,
-) {
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match reader.read_line(&mut line).await {
-            Ok(0) | Err(_) => return,
-            Ok(_) => {}
-        }
-        if let Some(event) = line.trim().strip_prefix("SHARPLSP-EVENT ") {
-            debug!(sidecar = %sidecar, event = %event, "Sidecar event");
-            if events.send(event.to_string()).is_err() {
-                return;
-            }
-        }
-    }
-}
-
-/// Response budget for a sidecar method. `workspace/open` legitimately runs a
-/// full `MSBuild` design-time build, and warming one large project a full check;
-/// anything else past two minutes is wedged. `[SIDECAR-IPC-TIMEOUT]`
-fn request_budget(method: &str) -> Duration {
-    if method == "workspace/open" || method == warm_up::WARM_UP {
-        WORKSPACE_OPEN_TIMEOUT
-    } else {
-        REQUEST_TIMEOUT
     }
 }
 

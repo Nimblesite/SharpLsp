@@ -34,6 +34,7 @@ import { collectReport, trxFiles, worse } from './test-trx-collect.js';
 import type { TrxRunInfo, TrxTestResult } from './test-trx.js';
 import type { TestRunOptions, TestRunOutcome } from './test-execution.js';
 import { removeDirRecursive } from './utils.js';
+import type { App } from './app.js';
 
 export { runArgs } from './test-mtp-report.js';
 
@@ -152,6 +153,7 @@ interface RunContext {
 
 /** One `dotnet exec <module>` invocation into `resultsDirectory`. */
 async function invoke(
+  app: App,
   module: MtpModuleRun,
   uids: readonly string[],
   context: RunContext,
@@ -161,7 +163,7 @@ async function invoke(
   const before = new Set(trxFiles(resultsDirectory));
   const trxName = nextTrxName(module, context);
   const started = Date.now();
-  const run = await runReported({
+  const run = await runReported(app, {
     ...context,
     modulePath: module.modulePath,
     uids,
@@ -265,6 +267,7 @@ function batchesFor(
 
 /** Every batch of one module, merged, plus its one unfiltered recovery. */
 async function runModule(
+  app: App,
   module: MtpModuleRun,
   testIds: readonly string[],
   context: RunContext,
@@ -273,7 +276,7 @@ async function runModule(
   let merged: TestRunOutcome | undefined;
   for (const batch of batches) {
     if (context.options.signal?.aborted === true) break;
-    const one = await invoke(module, batch, context);
+    const one = await invoke(app, module, batch, context);
     // A batch that reported nothing keeps its failure beside a batch that
     // reported something, or the refusal it hides is never retried.
     merged = merged === undefined ? one : mergeKeepingFailures(merged, one);
@@ -281,16 +284,17 @@ async function runModule(
   if (merged === undefined || !needsUnfilteredRetry(module, merged, testIds, context)) {
     return merged;
   }
-  return await retryUnfiltered(module, merged, context);
+  return await retryUnfiltered(app, module, merged, context);
 }
 
 /** The ONE unfiltered recovery of a module that refused its selection. */
 async function retryUnfiltered(
+  app: App,
   module: MtpModuleRun,
   refused: TestRunOutcome,
   context: RunContext,
 ): Promise<TestRunOutcome> {
-  const unfiltered = await invoke(module, [], context);
+  const unfiltered = await invoke(app, module, [], context);
   return {
     ...mergeOutcomes(refused, unfiltered),
     // The retry re-ran the SAME module, so its counts and its result for each
@@ -353,16 +357,17 @@ export function mergeKeepingFailures(left: TestRunOutcome, right: TestRunOutcome
  * target's modules rather than running whatever an earlier build left behind.
  */
 async function rebuild(
+  app: App,
   target: string,
   previous: readonly MtpModuleRun[],
   options: TestRunOptions,
 ): Promise<Result<MtpModuleRun[]>> {
   const timeoutMs = options.timeoutMs ?? DOTNET_TIMEOUT_MS;
-  const warnings = await buildTarget(target, dirOf(target), timeoutMs, options.signal);
+  const warnings = await buildTarget(app, target, dirOf(target), timeoutMs, options.signal);
   if (warnings.length > 0) return err(warnings.join('\n'));
   // OutputPath, AssemblyName and target frameworks may have changed since
   // discovery. Never execute the obsolete DLL merely because it still exists.
-  const found = await builtMtpProjects(target, timeoutMs);
+  const found = await builtMtpProjects(app, target, timeoutMs);
   return currentModules(target, found, previous);
 }
 
@@ -404,20 +409,21 @@ function byBuildTarget(plan: MtpRunPlan, testIds: readonly string[]): Map<string
 
 /** Every module of one target, merged; `undefined` when none started. */
 async function runModules(
+  app: App,
   modules: readonly MtpModuleRun[],
   testIds: readonly string[],
   context: RunContext,
 ): Promise<TestRunOutcome | undefined> {
   const { start, refused } = startedModules(modules, testIds, context.options);
   let merged = refused
-    .map(refusedOutcome)
+    .map((module) => refusedOutcome(app, module))
     .reduce<TestRunOutcome | undefined>(
       (left, right) => (left === undefined ? right : mergeKeepingFailures(left, right)),
       undefined,
     );
   for (const module of start) {
     if (context.options.signal?.aborted === true) break;
-    const one = await runModule(module, testIds, context);
+    const one = await runModule(app, module, testIds, context);
     if (one === undefined) continue;
     merged = merged === undefined ? one : mergeKeepingFailures(merged, one);
   }
@@ -435,6 +441,7 @@ async function runModules(
  * module is the price; an unfiltered run pays nothing.
  */
 async function relisted(
+  app: App,
   modules: readonly MtpModuleRun[],
   testIds: readonly string[],
   context: RunContext,
@@ -442,12 +449,13 @@ async function relisted(
   if (testIds.length === 0) return [...modules];
   const timeoutMs = context.options.timeoutMs ?? DOTNET_TIMEOUT_MS;
   const fresh: MtpModuleRun[] = [];
-  for (const module of modules) fresh.push(await relistModule(module, context.cwd, timeoutMs));
+  for (const module of modules) fresh.push(await relistModule(app, module, context.cwd, timeoutMs));
   return fresh;
 }
 
 /** Each target is built, then its modules run; one target's failure is its own. */
 async function runTargets(
+  app: App,
   plan: MtpRunPlan,
   testIds: readonly string[],
   context: RunContext,
@@ -455,9 +463,14 @@ async function runTargets(
   let merged: TestRunOutcome | undefined;
   for (const [target, modules] of byBuildTarget(plan, testIds)) {
     if (context.options.signal?.aborted === true) break;
-    const rebuilt = await rebuild(target, modules, context.options);
+    const rebuilt = await rebuild(app, target, modules, context.options);
     const one = rebuilt.ok
-      ? await runModules(await relisted(rebuilt.value, testIds, context), testIds, context)
+      ? await runModules(
+          app,
+          await relisted(app, rebuilt.value, testIds, context),
+          testIds,
+          context,
+        )
       : { ...emptyOutcome(rebuilt.error), output: rebuilt.error };
     if (one === undefined) continue;
     merged = merged === undefined ? one : mergeKeepingFailures(merged, one);
@@ -467,6 +480,7 @@ async function runTargets(
 
 /** Run `testIds` (all tests when empty) across the plan's modules. */
 export async function runMtpTests(
+  app: App,
   plan: MtpRunPlan,
   testIds: readonly string[],
   cwd: string,
@@ -476,7 +490,9 @@ export async function runMtpTests(
   const resultsDirectory = options.resultsDirectory ?? freshTempDir();
   const context: RunContext = { resultsDirectory, cwd, options, started: { count: 0 } };
   try {
-    return (await runTargets(plan, testIds, context)) ?? emptyOutcome(noModuleRan(plan, options));
+    return (
+      (await runTargets(app, plan, testIds, context)) ?? emptyOutcome(noModuleRan(plan, options))
+    );
   } finally {
     if (owned) removeDirRecursive(resultsDirectory);
   }

@@ -10,9 +10,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import { findSolutions, type SolutionSelection } from '../../solution.js';
-import { clearLoadProgress, pendingLoadLanguages, solutionPath } from '../../state.js';
+import { clearLoadProgress } from '../../state.js';
 import { activation, WorkspaceMemory } from './solution-loader-kit';
 import { installUiStubs, type UiStubs } from './ui-stubs';
+import { testApp } from './app-kit.js';
 
 /** The pick a user would make that is NOT the first offered. */
 function notFirst(offered: readonly SolutionSelection[]): SolutionSelection {
@@ -22,6 +23,7 @@ function notFirst(offered: readonly SolutionSelection[]): SolutionSelection {
 }
 
 suite('Solution memory across window reloads [SE-SOLUTION]', () => {
+  const app = testApp();
   let stubs: UiStubs;
   setup(() => {
     stubs = installUiStubs();
@@ -38,14 +40,14 @@ suite('Solution memory across window reloads [SE-SOLUTION]', () => {
     // 1 — first open: several solutions, so the user is asked and picks one.
     const firstLoads: string[] = [];
     stubs.queuePick((items) => items.find((item) => labelOf(item) === picked.name));
-    await activation(memory, firstLoads).selectAndLoad();
+    await activation(app, memory, firstLoads).selectAndLoad();
     assert.strictEqual(stubs.log.quickPickItems.length, 1, 'the first open asks once');
     assert.deepStrictEqual(firstLoads, [picked.path], 'the picked solution is the one loaded');
     assert.ok(fs.existsSync(picked.path), 'the picked solution is a real file');
 
     // 2 — the window reloads: a NEW activation over the SAME workspace storage.
     const reloadLoads: string[] = [];
-    await activation(memory, reloadLoads).selectAndLoad();
+    await activation(app, memory, reloadLoads).selectAndLoad();
     assert.strictEqual(stubs.log.quickPickItems.length, 1, 'a reload never asks again');
     assert.deepStrictEqual(reloadLoads, [picked.path], 'the reload reopens the same solution');
     assert.strictEqual(path.basename(reloadLoads[0] ?? ''), picked.name, 'by its own file');
@@ -78,9 +80,9 @@ suite('Solution memory across window reloads [SE-SOLUTION]', () => {
         },
       } as unknown as LanguageClient;
 
-      const previous = solutionPath.peek();
+      const previous = app.solutionPath.peek();
       try {
-        const loader = activation(memory, loaded, client);
+        const loader = activation(app, memory, loaded, client);
         const first = loader.load(earlier);
         await loader.load(latest);
         assert.deepStrictEqual(requested, [earlier.path, latest.path]);
@@ -89,7 +91,7 @@ suite('Solution memory across window reloads [SE-SOLUTION]', () => {
           [latest.path],
           'the latest pick is visible while the first waits',
         );
-        const latestPending = pendingLoadLanguages.peek();
+        const latestPending = app.pendingLoadLanguages.peek();
         assert.ok(latestPending.size > 0, 'the latest solution is still loading');
 
         assert.ok(releaseEarlier !== undefined, 'the earlier request is still in flight');
@@ -100,20 +102,24 @@ suite('Solution memory across window reloads [SE-SOLUTION]', () => {
           [latest.path],
           'a late acknowledgement cannot reload the tree',
         );
-        assert.strictEqual(solutionPath.peek(), latest.path, 'the active solution stays selected');
+        assert.strictEqual(
+          app.solutionPath.peek(),
+          latest.path,
+          'the active solution stays selected',
+        );
         assert.deepStrictEqual(
-          pendingLoadLanguages.peek(),
+          app.pendingLoadLanguages.peek(),
           latestPending,
           'the latest load stays pending',
         );
 
         const reopened: string[] = [];
-        await activation(memory, reopened).selectAndLoad();
+        await activation(app, memory, reopened).selectAndLoad();
         assert.deepStrictEqual(reopened, [latest.path], 'the next window reopens the latest pick');
       } finally {
         releaseEarlier?.();
-        clearLoadProgress();
-        solutionPath.value = previous;
+        clearLoadProgress(app);
+        app.solutionPath.value = previous;
       }
     });
 });

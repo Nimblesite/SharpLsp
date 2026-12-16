@@ -69,6 +69,7 @@
     <Compile Include="FSharpAssets.fs" />
     <Compile Include="FSharpMetadataNavigator.fs" />
     <Compile Include="FSharpWorkspaceRuntime.fs" />
+    <Compile Include="FSharpCompilerCall.fs" />
     <Compile Include="FSharpScriptSource.fs" />
     <Compile Include="FSharpScriptPackages.fs" />
     <Compile Include="FSharpProjectLoading.fs" />
@@ -76,6 +77,7 @@
     <Compile Include="FSharpCSharpReferences.fs" />
     <Compile Include="FSharpProjectGraph.fs" />
     <Compile Include="FSharpSemanticNavigation.fs" />
+    <Compile Include="FSharpPendingEdits.fs" />
     <Compile Include="FSharpWorkspace.fs" />
     <Compile Include="FSharpOwningEpoch.fs" />
     <Compile Include="FSharpWorkspaceLoading.fs" />

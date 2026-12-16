@@ -10,8 +10,10 @@ import { ok } from '../../result';
 import { fakeFolder } from './run-debug-kit';
 import { pollUntilResult, requireWorkspaceRoot } from './test-helpers';
 import { DEBUG_SESSION_MS, POLL_INTERVAL_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 suite('Blazor browser session lifetime', () => {
+  const app = testApp();
   test('a relaunch waits for the previous DevServer to exit before starting another', async function () {
     this.timeout(DEBUG_SESSION_MS);
     const project = resolvePath(
@@ -23,7 +25,7 @@ suite('Blazor browser session lifetime', () => {
     let starts = 0;
     let stops = 0;
     let finishFirst: () => void = () => undefined;
-    const restore = useBlazorWasmHost({
+    const restore = useBlazorWasmHost(app, {
       startProcess: (_args, _cwd, onOutput) => {
         const first = ++starts === 1;
         onOutput('Now listening on: http://127.0.0.1:54321\n');
@@ -43,10 +45,10 @@ suite('Blazor browser session lifetime', () => {
       startBrowserSession: () => Promise.resolve({ ended: new Promise<void>(() => undefined) }),
     });
     try {
-      const first = await launchBlazorWasm(folder, config);
+      const first = await launchBlazorWasm(app, folder, config);
       assert.ok(first.ok, 'the first DevServer is serving');
       assert.equal(starts, 1);
-      const replacement = launchBlazorWasm(folder, config);
+      const replacement = launchBlazorWasm(app, folder, config);
       await pollUntilResult(
         () => Promise.resolve(stops),
         (value) => value > 0,
@@ -74,7 +76,7 @@ suite('Blazor browser session lifetime', () => {
         if (session.name === name) running = session;
       });
       try {
-        const browser = await startBrowserSession(undefined, {
+        const browser = await startBrowserSession(app, undefined, {
           type: 'pwa-node',
           request: 'launch',
           name,

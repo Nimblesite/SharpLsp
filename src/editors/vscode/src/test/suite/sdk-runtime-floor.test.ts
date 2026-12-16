@@ -25,6 +25,7 @@ import {
 } from './sdk-host-kit.js';
 import { removeDirRecursive, assertContainsAll } from './test-helpers.js';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts.js';
+import { testApp } from './app-kit.js';
 
 /**
  * Whether a .NET root can host the sidecars is decided by ONE authority: the
@@ -99,6 +100,7 @@ function hasSidecarSdk(host: string): boolean {
 }
 
 suite('SDK runtime floor — shared composed roots', () => {
+  const app = testApp();
   let scratch: string;
   let source: string;
   const hosts = new Map<string, string>();
@@ -166,7 +168,7 @@ suite('SDK runtime floor — shared composed roots', () => {
         // still declined, and that is correct. Deriving the expectation from the
         // launch AND the SDK rule keeps both halves honest: neither can be
         // widened without this failing.
-        const accepted = await supportsSidecars(host);
+        const accepted = await supportsSidecars(app, host);
         assert.equal(
           accepted,
           starts && hasSidecarSdk(host),
@@ -245,7 +247,10 @@ suite('SDK runtime floor — shared composed roots', () => {
       assertFrameworkMissing(scratch, nineOnly, 'FSharp');
 
       // Rule 6 / rule 7: no root answers both, so the answer is nothing.
-      const chosen = await findSidecarSdk(ninePin, [path.dirname(ten), path.dirname(nineOnly)]);
+      const chosen = await findSidecarSdk(app, ninePin, [
+        path.dirname(ten),
+        path.dirname(nineOnly),
+      ]);
       assert.notEqual(
         chosen,
         nineOnly,
@@ -264,26 +269,26 @@ suite('SDK runtime floor — shared composed roots', () => {
       this.timeout(DOTNET_CLI_MS);
       const roots = [path.dirname(nineOnly), path.dirname(ten)];
       assert.equal(
-        await findSidecarSdk(tenPin, roots),
+        await findSidecarSdk(app, tenPin, roots),
         ten,
         'the root satisfying the pin AND hosting the sidecars must be chosen over one that cannot',
       );
       assert.equal(
-        await findSidecarSdk(tenPin, [...roots].reverse()),
+        await findSidecarSdk(app, tenPin, [...roots].reverse()),
         ten,
         'the choice is a property of the roots, not of the order they were probed in',
       );
 
       // Every selected host must pass BOTH gates — asserted on the result, not
       // assumed because a result came back at all.
-      const chosen = await findSidecarSdk(tenPin, roots);
+      const chosen = await findSidecarSdk(app, tenPin, roots);
       assert.ok(chosen, 'a satisfying, hosting root exists, so one must be returned');
       assert.ok(
         pinSatisfiedBy(realSdks(path.dirname(chosen)), tenPin),
         'rule 6: the selected host must carry an SDK satisfying the workspace pin',
       );
       assert.ok(
-        await supportsSidecars(chosen),
+        await supportsSidecars(app, chosen),
         'rule 6: the selected host must also be able to start the sidecars',
       );
       assert.equal(
@@ -306,14 +311,14 @@ suite('SDK runtime floor — shared composed roots', () => {
         source: path.join(scratch, 'global.json'),
       };
       assert.equal(
-        await findSidecarSdk(absent, [path.dirname(ten), path.dirname(nineOnly)]),
+        await findSidecarSdk(app, absent, [path.dirname(ten), path.dirname(nineOnly)]),
         undefined,
         'rule 5: an unsatisfiable pin is "not found", never the nearest installed SDK',
       );
       // Rule 6 from the other side: being able to host is not a licence to ignore
       // the pin. The 10 root starts both sidecars and still must not win here.
       assert.equal(
-        await supportsSidecars(ten),
+        await supportsSidecars(app, ten),
         true,
         'the 10 root really can host — so its rejection above is about the pin, nothing else',
       );
@@ -366,7 +371,7 @@ suite('SDK runtime floor — shared composed roots', () => {
     test('a root that really hosts both sidecars is discarded when its probe errors', async function () {
       this.timeout(DOTNET_CLI_MS);
       assertHealthy();
-      assert.equal(await supportsSidecars(ten), true, 'the intact root must be accepted');
+      assert.equal(await supportsSidecars(app, ten), true, 'the intact root must be accepted');
 
       // A real executable that is not the muxer: it exits non-zero on
       // `--list-runtimes` exactly as a broken install does, with no stub
@@ -382,7 +387,7 @@ suite('SDK runtime floor — shared composed roots', () => {
         ),
       );
       assert.equal(
-        await supportsSidecars(ten),
+        await supportsSidecars(app, ten),
         false,
         'an unanswered question is not a yes: fail closed rather than ship a host that may not start',
       );
@@ -405,7 +410,7 @@ suite('SDK runtime floor — shared composed roots', () => {
       fs.writeFileSync(ten, '#!/bin/sh\nsleep 600\n', { mode: 0o755 });
 
       const started = Date.now();
-      const answer = await supportsSidecars(ten);
+      const answer = await supportsSidecars(app, ten);
       const elapsed = Date.now() - started;
 
       assert.equal(answer, false, 'a probe that never answers cannot be read as a yes');

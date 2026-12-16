@@ -24,16 +24,23 @@ import {
 import { frameworkSources, withDeclaredFrameworks } from './test-declared-frameworks.js';
 import { listTests } from './test-discovery.js';
 import { BUILDABLE_FILE_GLOB } from './test-mtp-modules.js';
-import * as state from './state.js';
 import type { LspPosition, ProjectNode, SymbolNode, WorkspaceSymbolsResponse } from './state.js';
 import type { TestAssemblyListing, TestListing, TestLocation } from './test-listing-model.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 /**
  * Kinds the runtime names as types, so what nests inside joins with `+`
  * (`Outer+Inner`). An F# module compiles to a static class, so it is one.
  */
-const TYPE_KINDS = new Set(['Class', 'Struct', 'Interface', 'Record', 'Enum', 'Module']);
+const TYPE_KINDS: ReadonlySet<string> = new Set([
+  'Class',
+  'Struct',
+  'Interface',
+  'Record',
+  'Enum',
+  'Module',
+]);
 
 /** One enclosing declaration on the way down the symbol tree. */
 interface Scope {
@@ -46,15 +53,15 @@ interface Scope {
  * the top-level files that make a folder a target, or the server whose symbols
  * locate the tests coming (back) up. Returns the unsubscribe.
  */
-export function onDiscoveryInputs(rediscover: () => void): () => void {
-  const buildableFiles = watchBuildableFiles();
+export function onDiscoveryInputs(app: App, rediscover: () => void): () => void {
+  const buildableFiles = watchBuildableFiles(app);
   const stops = [
     () => {
       buildableFiles.dispose();
     },
-    state.solutionPath.subscribe(rediscover),
-    state.buildableFilesChanged.subscribe(rediscover),
-    state.serverRunning.subscribe((running) => {
+    app.solutionPath.subscribe(rediscover),
+    app.buildableFilesChanged.subscribe(rediscover),
+    app.serverRunning.subscribe((running) => {
       if (running) rediscover();
     }),
   ];
@@ -64,13 +71,13 @@ export function onDiscoveryInputs(rediscover: () => void): () => void {
 }
 
 /** Bump {@link state.buildableFilesChanged} as top-level project files come and go. */
-function watchBuildableFiles(): vscode.Disposable {
+function watchBuildableFiles(app: App): vscode.Disposable {
   const watcher = vscode.workspace.createFileSystemWatcher(BUILDABLE_FILE_GLOB, false, true, false);
   const bump = (file: vscode.Uri): void => {
     const parent = directoryOf(file.fsPath);
     const folders = vscode.workspace.workspaceFolders ?? [];
     if (folders.some((folder) => samePath(folder.uri.fsPath, parent))) {
-      state.buildableFilesChanged.value += 1;
+      app.buildableFilesChanged.value += 1;
     }
   };
   return vscode.Disposable.from(watcher, watcher.onDidCreate(bump), watcher.onDidDelete(bump));
@@ -88,12 +95,16 @@ interface LoadedDeclarations {
  * Enumerate `target`, locating every test it declares and accounting for every
  * framework each test project builds. [NETFX-TEST-DISCOVERY] [TEST-GOTO-SOURCE]
  */
-export async function listLocatedTests(target: string, noBuild = false): Promise<TestListing> {
-  const listing = await listTests(target, undefined, noBuild);
+export async function listLocatedTests(
+  app: App,
+  target: string,
+  noBuild = false,
+): Promise<TestListing> {
+  const listing = await listTests(app, target, undefined, noBuild);
   if (listing.names.length === 0) return listing;
-  const { response, projectPaths } = await declarations(target, listing);
+  const { response, projectPaths } = await declarations(app, target, listing);
   const located = locate(listing, response);
-  return await withDeclaredFrameworks(located, projectPaths, frameworkSources(target));
+  return await withDeclaredFrameworks(located, projectPaths, frameworkSources(app, target));
 }
 
 /**
@@ -102,11 +113,12 @@ export async function listLocatedTests(target: string, noBuild = false): Promise
  * a folder, which the host resolves the same way discovery does.
  */
 export async function withSourceLocations(
+  app: App,
   target: string,
   listing: TestListing,
 ): Promise<TestListing> {
   if (listing.names.length === 0) return listing;
-  const { response } = await declarations(target, listing);
+  const { response } = await declarations(app, target, listing);
   return locate(listing, response);
 }
 
@@ -149,8 +161,12 @@ export function indexDeclarations(
  * Fetch the lightweight lazy project list and load `sharplsp/projectSymbols`
  * ONLY for projects that own discovered tests ([TEST-GOTO-SOURCE], #563).
  */
-async function declarations(target: string, listing: TestListing): Promise<LoadedDeclarations> {
-  const lsp = state.client.value;
+async function declarations(
+  app: App,
+  target: string,
+  listing: TestListing,
+): Promise<LoadedDeclarations> {
+  const lsp = app.client.value;
   if (lsp?.state !== State.Running) return { response: { projects: [] }, projectPaths: [] };
   try {
     const lazy = await lsp.sendRequest<WorkspaceSymbolsResponse>('sharplsp/workspaceSymbols', {
@@ -160,17 +176,18 @@ async function declarations(target: string, listing: TestListing): Promise<Loade
     const projectPaths = lazy.projects.map((project) => project.path);
     const selected = selectTestProjects(lazy.projects, listing);
     const projects = await Promise.all(
-      selected.map(async (project) => await loadProjectNode(lsp, target, project)),
+      selected.map(async (project) => await loadProjectNode(app, lsp, target, project)),
     );
     return { response: { projects }, projectPaths };
   } catch (error: unknown) {
-    info(`Test discovery: no source locations for ${target}: ${getErrorMessage(error)}`);
+    info(app, `Test discovery: no source locations for ${target}: ${getErrorMessage(error)}`);
     return { response: { projects: [] }, projectPaths: [] };
   }
 }
 
 /** Load one project's symbols unless the server already returned them inline. */
 async function loadProjectNode(
+  app: App,
   lsp: LanguageClient,
   solution: string,
   project: ProjectNode,
@@ -182,7 +199,7 @@ async function loadProjectNode(
       project: project.path,
     });
   } catch (error: unknown) {
-    info(`Test discovery: no project symbols for ${project.path}: ${getErrorMessage(error)}`);
+    info(app, `Test discovery: no project symbols for ${project.path}: ${getErrorMessage(error)}`);
     return project;
   }
 }

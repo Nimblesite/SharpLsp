@@ -19,8 +19,8 @@ use tracing::{info, warn};
 
 use crate::config::{CONFIG_FILE_NAME, SharpLspConfig, find_config_file};
 use crate::configuration::user_config_file;
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 use crate::{HostServices, paths, pull_diagnostics, workspace_open};
 
 /// The loop-internal notice that a watched configuration file changed.
@@ -136,25 +136,25 @@ async fn observe(
 
 /// Apply a client settings change: a rejected one keeps the previous settings.
 pub(crate) fn settings_changed(
+    host: &Host,
     services: &mut HostServices,
     params: &Value,
     compilers: Compilers<'_>,
-    vfs: &Arc<Vfs>,
     runtime: &tokio::runtime::Runtime,
     client: &Sender<Message>,
 ) {
     let settings = params.get("settings").unwrap_or(&Value::Null);
     match services.configuration.update(settings) {
-        Ok(()) => reconfigure(services, compilers, vfs, runtime, client),
+        Ok(()) => reconfigure(host, services, compilers, runtime, client),
         Err(error) => warn!("Configuration change rejected: {error:#}"),
     }
 }
 
 /// Re-resolve the configuration and apply it to the running server.
 pub(crate) fn reconfigure(
+    host: &Host,
     services: &mut HostServices,
     compilers: Compilers<'_>,
-    vfs: &Arc<Vfs>,
     runtime: &tokio::runtime::Runtime,
     client: &Sender<Message>,
 ) {
@@ -164,22 +164,20 @@ pub(crate) fn reconfigure(
     };
     services
         .solution
-        .settings_changed(&services.configuration, compilers, vfs, runtime);
+        .settings_changed(host, &services.configuration, compilers, runtime);
     if changed(&services.applied.analyzers, &config.analyzers) {
-        crate::solution_load::configure_live_analyzers(&config.analyzers);
+        let _previous = host.analyzers.set(config.analyzers.clone());
         configure_analyzers(&config, compilers, runtime);
     }
     // Both travel to the compilers with the diagnostic configuration below.
-    crate::semantic::requests::configure(config.server.debounce_ms);
-    workspace_open::configure_scripts(&config.fsharp.script_arguments);
-    crate::templates::configure(&config.templates.extensions);
-    if let Err(error) = pull_diagnostics::state::configure(&config.diagnostics) {
+    host.configure(&config);
+    if let Err(error) = pull_diagnostics::state::configure(host, &config.diagnostics) {
         warn!(%error, "Diagnostic configuration could not be applied");
     }
     if changed(&services.applied.nuget, &config.nuget) {
-        crate::nuget::vulnerability::configure(&config.nuget.vulnerabilities);
-        crate::nuget::vulnerability::invalidate_all();
-        if let Err(error) = pull_diagnostics::state::invalidate() {
+        crate::nuget::vulnerability::configure(host, &config.nuget.vulnerabilities);
+        crate::nuget::vulnerability::invalidate_all(host);
+        if let Err(error) = pull_diagnostics::state::invalidate(host) {
             warn!(%error, "Vulnerable-package diagnostics could not be refreshed");
         }
         info!("Vulnerability severity mapping applied live");

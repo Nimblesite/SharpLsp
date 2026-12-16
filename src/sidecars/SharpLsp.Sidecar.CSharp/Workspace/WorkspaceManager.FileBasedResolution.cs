@@ -1,9 +1,12 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Serilog;
 using SharpLsp.Sidecar.Common;
+using FileBasedProjectResult = Outcome.Result<
+    SharpLsp.Sidecar.CSharp.Workspace.ResolvedFileBasedProject,
+    string
+>;
 
 namespace SharpLsp.Sidecar.CSharp.Workspace;
 
@@ -16,6 +19,9 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 /// </summary>
 internal sealed record ProjectlessDegradation(string Reason, bool IsPending);
 
+/// <summary>The root a running package restore updates, and the edit it was started for.</summary>
+internal sealed record PackageResolution(string Root, long Generation);
+
 /// <summary>
 /// Manages immediate file-based fallback and generation-safe background MSBuild upgrades.
 /// Implements [SCRIPT-FILEBASED-REFERENCES-FALLBACK].
@@ -25,22 +31,16 @@ internal sealed partial class WorkspaceManager
     /// <summary>How long Dispose waits for cancelled restores to exit.</summary>
     private static readonly TimeSpan ResolutionDrainTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>Active restore tasks and the root generation each one updates.</summary>
-    private readonly ConcurrentDictionary<
-        Task,
-        (string Root, long Generation)
-    > _packageResolutions = new();
-
     private async Task PrepareProjectlessRootAsync(string rootPath, CancellationToken ct)
     {
         rootPath = NormalizeRootPath(rootPath);
         await _solutionMutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _ = _packageResolutionGenerations.TryRemove(rootPath, out _);
-            _ = _projectlessDegradations.TryRemove(rootPath, out _);
-            _ = _documentPackages.Remove(rootPath);
-            _ = _documentDirectives.Remove(rootPath);
+            _state.PackageGenerations.Remove(rootPath);
+            _state.Degradations.Remove(rootPath);
+            _state.Packages.Remove(rootPath);
+            _state.Directives.Remove(rootPath);
             RemoveExistingProjectlessRoot(rootPath);
         }
         finally
@@ -53,23 +53,23 @@ internal sealed partial class WorkspaceManager
     /// Drop the project a root already owns, so reopening it replaces rather than duplicates.
     /// </summary>
     /// <remarks>
-    /// Scoped to THIS root by file path, and applied to <c>_solution</c> — the one
-    /// authority. Removing from <c>_adhocWorkspace</c> instead left the removal
+    /// Scoped to THIS root by file path, and applied to <c>_state.Solution.Value</c> — the one
+    /// authority. Removing from <c>_state.AdhocWorkspace.Value</c> instead left the removal
     /// invisible to everything that reads the solution, and made the workspace a
     /// second, silently diverging copy of the loaded set. Issue #294.
     /// </remarks>
     private void RemoveExistingProjectlessRoot(string rootPath)
     {
-        var project = _solution?.Projects.FirstOrDefault(candidate =>
+        var project = _state.Solution.Value?.Projects.FirstOrDefault(candidate =>
             candidate.FilePath is not null
-            && NativePaths.Comparer.Equals(NormalizeRootPath(candidate.FilePath), rootPath)
+            && _state.Paths.Equals(NormalizeRootPath(candidate.FilePath), rootPath)
         );
         if (project is null)
         {
             return;
         }
 
-        _solution = _solution!.RemoveProject(project.Id);
+        _state.Solution.Value = _state.Solution.Value!.RemoveProject(project.Id);
     }
 
     /// <summary>
@@ -106,7 +106,7 @@ internal sealed partial class WorkspaceManager
     {
         return
             document is not null
-            && _projectlessDegradations.TryGetValue(
+            && _state.Degradations.Value.TryGetValue(
                 ProjectRootPath(document.Project, filePath),
                 out var degradation
             )
@@ -138,11 +138,11 @@ internal sealed partial class WorkspaceManager
     private Task? ResolutionFor(Document document, string filePath)
     {
         var root = ProjectRootPath(document.Project, filePath);
-        return _packageResolutionGenerations.TryGetValue(root, out var generation)
-            ? _packageResolutions
-                .FirstOrDefault(entry =>
+        return _state.PackageGenerations.Value.TryGetValue(root, out var generation)
+            ? _state
+                .PackageResolutions.Value.FirstOrDefault(entry =>
                     entry.Value.Generation == generation
-                    && NativePaths.Comparer.Equals(entry.Value.Root, root)
+                    && _state.Paths.Equals(entry.Value.Root, root)
                 )
                 .Key
             : null;
@@ -150,9 +150,9 @@ internal sealed partial class WorkspaceManager
 
     private bool ProjectModelChanged(string rootPath, Closure closure)
     {
-        return !_documentPackages.TryGetValue(rootPath, out var packages)
+        return !_state.Packages.Value.TryGetValue(rootPath, out var packages)
             || !closure.Packages.SequenceEqual(packages)
-            || !_documentDirectives.TryGetValue(rootPath, out var directives)
+            || !_state.Directives.Value.TryGetValue(rootPath, out var directives)
             || !closure.Directives.SequenceEqual(directives);
     }
 
@@ -165,19 +165,19 @@ internal sealed partial class WorkspaceManager
     )
     {
         rootPath = NormalizeRootPath(rootPath);
-        var generation = Interlocked.Increment(ref _nextPackageResolutionGeneration);
-        _packageResolutionGenerations[rootPath] = generation;
-        _documentPackages[rootPath] = closure.Packages;
-        _documentDirectives[rootPath] = closure.Directives;
+        var generation = _state.LastPackageGeneration.Advance();
+        _state.PackageGenerations.Set(rootPath, generation);
+        _state.Packages.Set(rootPath, closure.Packages);
+        _state.Directives.Set(rootPath, closure.Directives);
         if (kind != ProjectlessKind.FileBasedApp)
         {
-            _ = _projectlessDegradations.TryRemove(rootPath, out _);
+            _state.Degradations.Remove(rootPath);
             return;
         }
 
-        _projectlessDegradations[rootPath] = new ProjectlessDegradation(
-            PendingEvaluationReason(closure.Packages),
-            IsPending: true
+        _state.Degradations.Set(
+            rootPath,
+            new ProjectlessDegradation(PendingEvaluationReason(closure.Packages), IsPending: true)
         );
         Log.Debug(
             "File-based package resolution started for {Root} "
@@ -195,9 +195,9 @@ internal sealed partial class WorkspaceManager
 
     private void TrackPackageResolution(string rootPath, long generation, Task resolution)
     {
-        _packageResolutions[resolution] = (rootPath, generation);
+        _state.PackageResolutions.Set(resolution, new PackageResolution(rootPath, generation));
         _ = resolution.ContinueWith(
-            finished => _packageResolutions.TryRemove(finished, out _),
+            finished => _state.PackageResolutions.Remove(finished),
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default
@@ -211,7 +211,7 @@ internal sealed partial class WorkspaceManager
     /// </summary>
     private void DrainPackageResolutions()
     {
-        var pending = _packageResolutions.Keys.ToArray();
+        var pending = _state.PackageResolutions.Value.Keys.ToArray();
         var drained = Task.WhenAll(pending)
             .ContinueWith(static _ => { }, TaskScheduler.Default)
             .Wait(ResolutionDrainTimeout);
@@ -225,19 +225,34 @@ internal sealed partial class WorkspaceManager
     }
 
     /// <summary>
-    /// Wait out the debounce window of a directive edit. False when a later edit of the
-    /// directives superseded this one meanwhile: its packages are never restored.
-    /// Implements [SCRIPT-RELOAD].
+    /// Restore once a turn is free. Null when a later edit of the directives superseded this
+    /// one while its debounce window was open or it waited for a turn: its packages are never
+    /// restored. Implements [SCRIPT-RELOAD], [SCRIPT-FILEBASED-REFERENCES-TURNS].
     /// </summary>
-    private async Task<bool> SettledAsync(
+    private async Task<FileBasedProjectResult?> RestoreInTurnAsync(
         string rootPath,
-        (long Generation, TimeSpan Debounce) edit,
+        Closure closure,
+        long generation,
         CancellationToken ct
     )
     {
-        await Task.Delay(edit.Debounce, ct).ConfigureAwait(false);
-        return _packageResolutionGenerations.TryGetValue(rootPath, out var current)
-            && current == edit.Generation;
+        await _restoreTurns.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!IsCurrentPackageResolution(rootPath, generation))
+            {
+                return null;
+            }
+
+            _ = _state.PackageRestores.Advance();
+            return await FileBasedPackageResolver
+                .ResolveAsync(_state, closure, rootPath, generation, ct)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = _restoreTurns.Release();
+        }
     }
 
     private async Task ResolveAndUpgradeAsync(
@@ -247,33 +262,24 @@ internal sealed partial class WorkspaceManager
         (long Generation, TimeSpan Debounce) edit
     )
     {
-        var ct = _packageResolutionCancellation.Token;
+        var ct = _state.PackageCancellation.Value.Token;
         var generation = edit.Generation;
         try
         {
-            if (!await SettledAsync(rootPath, edit, ct).ConfigureAwait(false))
-            {
-                return;
-            }
-
-            _ = Interlocked.Increment(ref _packageRestores);
-            var resolution = await FileBasedPackageResolver
-                .ResolveAsync(closure, rootPath, generation, ct)
+            await Task.Delay(edit.Debounce, ct).ConfigureAwait(false);
+            var resolution = await RestoreInTurnAsync(rootPath, closure, generation, ct)
                 .ConfigureAwait(false);
-            if (resolution.IsError)
+            if (resolution is null)
             {
-                await TrackPackageFailureAsync(
-                        rootPath,
-                        generation,
-                        !resolution ?? "Package restore failed.",
-                        ct
-                    )
-                    .ConfigureAwait(false);
                 return;
             }
 
-            var project = resolution.Match(value => value, _ => null!);
-            await ApplyPackageReferencesAsync(rootPath, projectId, project, generation, ct)
+            await resolution
+                .Match(
+                    project =>
+                        ApplyPackageReferencesAsync(rootPath, projectId, project, generation, ct),
+                    reason => TrackPackageFailureAsync(rootPath, generation, reason, ct)
+                )
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -298,12 +304,12 @@ internal sealed partial class WorkspaceManager
         await _solutionMutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!IsCurrentPackageResolution(rootPath, generation) || _solution is null)
+            if (!IsCurrentPackageResolution(rootPath, generation) || _state.Solution.Value is null)
             {
                 return;
             }
 
-            var project = _solution.GetProject(projectId);
+            var project = _state.Solution.Value.GetProject(projectId);
             if (project is null)
             {
                 return;
@@ -321,8 +327,8 @@ internal sealed partial class WorkspaceManager
                 generation,
                 resolved.References.Count
             );
-            _solution = nextSolution;
-            _ = _projectlessDegradations.TryRemove(rootPath, out _);
+            _state.Solution.Value = nextSolution;
+            _state.Degradations.Remove(rootPath);
         }
         finally
         {
@@ -391,13 +397,13 @@ internal sealed partial class WorkspaceManager
             return;
         }
 
-        _projectlessDegradations[rootPath] = new ProjectlessDegradation(reason, IsPending: false);
+        _state.Degradations.Set(rootPath, new ProjectlessDegradation(reason, IsPending: false));
         Log.Warning("File-based package restore degraded to BCL references: {Reason}", reason);
     }
 
     private bool IsCurrentPackageResolution(string rootPath, long generation)
     {
-        return _packageResolutionGenerations.TryGetValue(rootPath, out var current)
+        return _state.PackageGenerations.Value.TryGetValue(rootPath, out var current)
             && current == generation;
     }
 
@@ -447,17 +453,17 @@ internal sealed partial class WorkspaceManager
         await _solutionMutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _packageResolutionGenerations.Clear();
-            _documentPackages.Clear();
-            _documentDirectives.Clear();
-            _projectlessDegradations.Clear();
-            await _packageResolutionCancellation.CancelAsync().ConfigureAwait(false);
-            _packageResolutionCancellation.Dispose();
-            _packageResolutionCancellation = new CancellationTokenSource();
-            _adhocWorkspace?.Dispose();
-            _adhocWorkspace = null;
-            _isProjectless = false;
-            _isProjectlessDirectory = false;
+            _state.PackageGenerations.Clear();
+            _state.Packages.Clear();
+            _state.Directives.Clear();
+            _state.Degradations.Clear();
+            await _state.PackageCancellation.Value.CancelAsync().ConfigureAwait(false);
+            _state.PackageCancellation.Value.Dispose();
+            _state.PackageCancellation.Value = new CancellationTokenSource();
+            _state.AdhocWorkspace.Value?.Dispose();
+            _state.AdhocWorkspace.Value = null;
+            _state.IsProjectless.Value = false;
+            _state.IsProjectlessDirectory.Value = false;
         }
         finally
         {

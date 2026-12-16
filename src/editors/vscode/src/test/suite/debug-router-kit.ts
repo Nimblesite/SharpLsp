@@ -9,6 +9,7 @@ import { isRecord, recordList, type DapMessage } from '../../dap-emulate';
 import type { DebugFixture } from './debug-fixture-programs';
 import { pollUntilResult } from './test-helpers';
 import { DEBUG_SESSION_MS } from './test-timeouts';
+import type { App } from '../../app.js';
 
 /** Drive the production router and real netcoredbg without a VS Code debug session. */
 export class LiveRouter implements vscode.Disposable {
@@ -17,7 +18,7 @@ export class LiveRouter implements vscode.Disposable {
   private readonly subscription: vscode.Disposable;
   private seq = 0;
 
-  constructor() {
+  constructor(app: App) {
     const configured = process.env['SHARPLSP_TEST_ADAPTER'];
     const adapter =
       configured ??
@@ -29,7 +30,7 @@ export class LiveRouter implements vscode.Disposable {
         process.platform === 'win32' ? 'netcoredbg.exe' : 'netcoredbg',
       );
     assert.ok(fs.existsSync(adapter), `a real netcoredbg is required: ${adapter}`);
-    this.router = new DapRouter(adapter);
+    this.router = new DapRouter(app, adapter);
     this.subscription = this.router.onDidSendMessage((message) => {
       this.messages.push({ ...message });
     });
@@ -162,8 +163,11 @@ export class LiveRouter implements vscode.Disposable {
 }
 
 /** Runs `body` against a fresh router, disposed however the body ends. */
-export async function withRouter(body: (driver: LiveRouter) => Promise<void>): Promise<void> {
-  const driver = new LiveRouter();
+export async function withRouter(
+  app: App,
+  body: (driver: LiveRouter) => Promise<void>,
+): Promise<void> {
+  const driver = new LiveRouter(app);
   try {
     await body(driver);
   } finally {

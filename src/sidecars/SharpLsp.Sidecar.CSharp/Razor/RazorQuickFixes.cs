@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.AspNetCore.Razor.Language;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -23,7 +24,7 @@ internal sealed record RazorCodeAction(
 internal static class RazorQuickFixes
 {
     /// <summary>The C# diagnostics that name something the projection cannot find.</summary>
-    private static readonly string[] Unbound = ["CS0103", "CS0246"];
+    private static readonly ImmutableArray<string> Unbound = ["CS0103", "CS0246"];
 
     /// <summary>The fixes for the projection's unbound names that lie in <paramref name="range"/>.</summary>
     public static async Task<IEnumerable<RazorCodeAction>> ForAsync(

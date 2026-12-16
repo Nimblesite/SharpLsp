@@ -6,13 +6,14 @@ use anyhow::Result;
 use lsp_types::Diagnostic;
 use tracing::warn;
 
+use crate::host_state::Host;
 use crate::nuget::vulnerability::{appends_to_sidecar, document_diagnostics, owns_document};
 use crate::sidecar::manager::CompilerRefusal;
 
 /// The whole answer for a host-owned document; `None` when the sidecar is asked.
-pub(super) async fn host_owned(file_path: &str) -> Option<Vec<Diagnostic>> {
+pub(super) async fn host_owned(host: &Host, file_path: &str) -> Option<Vec<Diagnostic>> {
     if owns_document(file_path) {
-        Some(document_diagnostics(file_path).await)
+        Some(document_diagnostics(host, file_path).await)
     } else {
         None
     }
@@ -31,6 +32,7 @@ pub(super) fn sidecar_method(file_path: &str) -> &'static str {
 /// project the compiler refuses (it never loaded it) has no compiler truth, but
 /// the host's audit does: its findings stand alone.
 pub(super) async fn with_host_findings(
+    host: &Host,
     file_path: &str,
     compiler: Result<Vec<Diagnostic>>,
 ) -> Result<Vec<Diagnostic>> {
@@ -45,6 +47,6 @@ pub(super) async fn with_host_findings(
         }
         Err(error) => return Err(error),
     };
-    diagnostics.extend(document_diagnostics(file_path).await);
+    diagnostics.extend(document_diagnostics(host, file_path).await);
     Ok(diagnostics)
 }

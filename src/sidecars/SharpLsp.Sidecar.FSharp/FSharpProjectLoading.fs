@@ -140,17 +140,14 @@ let private fsharpCoreReferenceArgs () =
     else
         [| $"-r:{assemblyPath}" |]
 
-/// The sidecar runtime's references never change within a process, and reading every
-/// runtime assembly's header is paid once, however many projects load.
-let private runtimeReferences =
-    lazy
-        [| yield "--noframework"
-           yield "--targetprofile:netcore"
-           yield! runtimeReferenceArgs ()
-           yield! fsharpCoreReferenceArgs () |]
-
-/// Compiler references shared by project loading and package analysis.
-let frameworkReferenceArgs () : string array = Array.copy runtimeReferences.Value
+/// Compiler references shared by project loading and package analysis. The sidecar's own
+/// runtime never changes, and this reads the header of every assembly in it, so the root
+/// asks once. [SHARPLSP-ARCHITECTURE-STATE]
+let frameworkReferenceArgs () : string array =
+    [| yield "--noframework"
+       yield "--targetprofile:netcore"
+       yield! runtimeReferenceArgs ()
+       yield! fsharpCoreReferenceArgs () |]
 
 let private packageReferenceArgs fsprojPath =
     FSharpAssets.parseAssets fsprojPath
@@ -179,31 +176,32 @@ let private projectReferenceArgs fsprojPath =
     |> Seq.choose projectReferenceArg
     |> Seq.toArray
 
-let private compilerArgs fsprojPath projectFlags =
+let private compilerArgs references fsprojPath projectFlags =
     Array.concat
-        [ frameworkReferenceArgs ()
+        [ references
           packageReferenceArgs fsprojPath
           projectReferenceArgs fsprojPath
           projectIdentityArgs fsprojPath projectFlags
           projectFlags ]
 
-/// Build persistent FCS options with explicit source files and all references. The
+/// Build persistent FCS options with explicit source files and all references, the
+/// framework's `references` among them. The
 /// sources go in SourceFiles alone: FCS also compiles every bare argument of the command
 /// line, so a source on both would be compiled twice (FS3551). Sources arrive already
 /// evaluated by MSBuild ([NETFX-PROJECTS-FSHARP]); this function only assembles the line.
-let buildProjectOptions (checker: FSharpChecker) (fsprojPath: string) (sources: string array) : FSharpProjectOptions =
+let buildProjectOptions (checker: FSharpChecker) (references: string array) (fsprojPath: string) (sources: string array) : FSharpProjectOptions =
     let options =
-        checker.GetProjectOptionsFromCommandLineArgs(fsprojPath, compilerArgs fsprojPath (parseFsprojOtherFlags fsprojPath))
+        checker.GetProjectOptionsFromCommandLineArgs(fsprojPath, compilerArgs references fsprojPath (parseFsprojOtherFlags fsprojPath))
 
     { options with SourceFiles = sources }
 
-/// Resolve a script's options under `arguments`, the user's own compiler arguments for
+/// Resolve a script's options under the user's own compiler arguments for
 /// scripts, after the ones every script is checked with. [SCRIPT-FSX-ARGUMENTS]
-let private resolveScript (checker: FSharpChecker) (arguments: string array) (scriptPath: string) (source: string) (ct: CancellationToken) =
+let private resolveScript (scripts: FSharpScriptPackages.Scripts) (scriptPath: string) (source: string) (ct: CancellationToken) =
     task {
         use sourceScope = FSharpScriptSource.enter scriptPath source
-        let flags = Array.append [| "--define:INTERACTIVE"; "--define:EDITING"; "--simpleresolution" |] arguments
-        let computation = checker.GetProjectOptionsFromScript(
+        let flags = Array.append [| "--define:INTERACTIVE"; "--define:EDITING"; "--simpleresolution" |] (Array.ofList scripts.Arguments.Value)
+        let computation = scripts.Checker.GetProjectOptionsFromScript(
             scriptPath, SourceText.ofString source, otherFlags = flags,
             useFsiAuxLib = true, useSdkRefs = true, assumeDotNetFramework = false)
         return! Async.StartAsTask(computation, cancellationToken = ct)
@@ -212,31 +210,31 @@ let private resolveScript (checker: FSharpChecker) (arguments: string array) (sc
 /// The options of a script, its resolution diagnostics, and whether its packages are
 /// still being restored: until they are, the options are those of the text without its
 /// package directives, so no request waits for a restore. [SCRIPT-FSX-NUGET]
-let scriptResolution (checker: FSharpChecker) (arguments: string array) (scriptPath: string) (source: string) (ct: CancellationToken) =
+let internal scriptResolution (scripts: FSharpScriptPackages.Scripts) (scriptPath: string) (source: string) (ct: CancellationToken) =
     task {
-        let whole token = resolveScript checker arguments scriptPath source token :> Tasks.Task
-        match! FSharpScriptPackages.plan checker scriptPath source whole with
+        let whole token = resolveScript scripts scriptPath source token :> Tasks.Task
+        match! FSharpScriptPackages.plan scripts scriptPath source whole with
         | FSharpScriptPackages.Whole ->
-            let! options, diagnostics = resolveScript checker arguments scriptPath source ct
+            let! options, diagnostics = resolveScript scripts scriptPath source ct
             return options, diagnostics, false
         | FSharpScriptPackages.WithoutPackages stripped ->
-            let! options, diagnostics = resolveScript checker arguments scriptPath stripped ct
+            let! options, diagnostics = resolveScript scripts scriptPath stripped ct
             return options, diagnostics, true
     }
 
-let scriptOptions (checker: FSharpChecker) (arguments: string array) (scriptPath: string) (source: string) (ct: CancellationToken) =
+let internal scriptOptions (scripts: FSharpScriptPackages.Scripts) (scriptPath: string) (source: string) (ct: CancellationToken) =
     task {
-        let! options, diagnostics, _ = scriptResolution checker arguments scriptPath source ct
+        let! options, diagnostics, _ = scriptResolution scripts scriptPath source ct
         return options, diagnostics
     }
 
 /// The options of a script from the text the editor holds, else the text on disk,
 /// with the resolution diagnostics, the length of the text resolved, and whether its
 /// packages are still being restored. [SCRIPT-FSX-OPTIONS] [HOVER-FSHARP-OVERLAY]
-let scriptOptionsFromEditor (checker: FSharpChecker) (arguments: string array) overlays (scriptPath: string) (ct: CancellationToken) =
+let internal scriptOptionsFromEditor (scripts: FSharpScriptPackages.Scripts) overlays (scriptPath: string) (ct: CancellationToken) =
     task {
         let! input = FSharpWorkspaceRuntime.tryReadSourceAsync overlays scriptPath ct
         let source = input |> Option.defaultValue String.Empty
-        let! options, diagnostics, pending = scriptResolution checker arguments scriptPath source ct
+        let! options, diagnostics, pending = scriptResolution scripts scriptPath source ct
         return options, diagnostics, source.Length, pending
     }

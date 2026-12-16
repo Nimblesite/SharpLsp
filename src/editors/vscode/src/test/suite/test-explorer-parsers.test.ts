@@ -44,6 +44,7 @@ import { FAST_MS } from './test-timeouts';
 import { assertContainsAll, assertContainsNone } from './test-helpers';
 import { assertMapsEach } from './test-explorer-outcome-assertions';
 import { CS, FS_FACT_SPACED } from './test-explorer-xunit-pair';
+import { testApp } from './app-kit.js';
 
 /** The real NUnit `[TestCase]` FQN — parentheses and commas, verbatim. */
 const NUNIT_CASE = 'Cs.Nunit.Fixtures.CalculatorTests.Adds_Case(2,2,4)';
@@ -177,6 +178,7 @@ const NO_MATCH_TRX = [
 ].join('\r\n');
 
 suite('Test Explorer e2e — TRX and console readers on Windows shapes', () => {
+  const app = testApp();
   test('the TRX reader survives a BOM, CRLF, and every FQN shape Windows produces', function () {
     this.timeout(FAST_MS);
     const results = parseTrx(WINDOWS_TRX);
@@ -519,7 +521,7 @@ suite('Test Explorer e2e — TRX and console readers on Windows shapes', () => {
 
     // The executable itself is resolved, not assumed: [DIST-RUNTIME-ACQUIRE] can
     // install an SDK that is not on PATH, and the controller tracks that signal.
-    const executable = currentDotnetExecutable();
+    const executable = currentDotnetExecutable(app);
     assert.strictEqual(typeof executable, 'string', 'the resolved executable is a string');
     assert.ok(executable.length > 0, 'and never empty — an empty argv[0] cannot spawn');
     assert.ok(

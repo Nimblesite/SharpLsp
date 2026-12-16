@@ -17,10 +17,6 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 /// </summary>
 internal sealed partial class WorkspaceManager
 {
-    private ImmutableDictionary<int, WorkspaceEditResult> _razorActions = [];
-
-    private int _lastRazorAction;
-
     /// <summary>The Razor file's code actions at <paramref name="range"/>; none for a file no project lists.</summary>
     private Task<CodeActionsResult> GetRazorCodeActionsAsync(
         string filePath,
@@ -28,7 +24,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        _razorActions = [];
+        _state.RazorActions.Clear();
         return RunQueryAsync(
             async () =>
             {
@@ -75,9 +71,9 @@ internal sealed partial class WorkspaceManager
     private List<CodeActionItem> Offer(IEnumerable<RazorCodeAction> actions)
     {
         var offered = actions
-            .Select(action => (Id: Interlocked.Decrement(ref _lastRazorAction), Action: action))
+            .Select(action => (Id: _state.LastRazorAction.Update(last => last - 1), Action: action))
             .ToList();
-        _razorActions = offered.ToImmutableDictionary(
+        _state.RazorActions.Value = offered.ToImmutableDictionary(
             entry => entry.Id,
             entry => entry.Action.Edit
         );
@@ -98,7 +94,7 @@ internal sealed partial class WorkspaceManager
     /// <summary>The edit of a Razor action offered last; null for any other id.</summary>
     private WorkspaceEditResult? ResolveRazorAction(int actionId)
     {
-        return _razorActions.GetValueOrDefault(actionId);
+        return _state.RazorActions.Value.GetValueOrDefault(actionId);
     }
 
     /// <summary>Whether <paramref name="actionId"/> names a Razor action: Roslyn's ids count up from one.</summary>

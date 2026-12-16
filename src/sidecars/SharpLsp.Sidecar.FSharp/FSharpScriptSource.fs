@@ -9,11 +9,15 @@ open System.Threading
 open FSharp.Compiler.IO
 open SharpLsp.Sidecar.Common
 
-// Request-local input references, never retained compiler results or an overlay store.
-let private snapshot = AsyncLocal<(string * string) option>()
-
+/// FCS reads every file through one object it holds for the process, so the file system
+/// put there carries the request's own root text: never compiler results or an overlay store.
 type private SnapshotFileSystem() =
     inherit DefaultFileSystem()
+    let snapshot = AsyncLocal<(string * string) option>()
+
+    /// The root path and text of the request running here.
+    member _.Snapshot = snapshot
+
     override _.OpenFileForReadShim(filePath, ?useMemoryMappedFile, ?shouldShadowCopy) =
         match snapshot.Value with
         | Some(root, source) when NativePaths.AreEqual(root, filePath) ->
@@ -22,11 +26,22 @@ type private SnapshotFileSystem() =
             base.OpenFileForReadShim(filePath, ?useMemoryMappedFile = useMemoryMappedFile,
                                     ?shouldShadowCopy = shouldShadowCopy)
 
-let private installed = lazy (FileSystem <- SnapshotFileSystem())
+/// FCS's file system, put there once however many requests arrive first: whoever replaces
+/// the original holds the original's own lock.
+[<TailCall>]
+let rec private installed () =
+    match FileSystem with
+    | :? SnapshotFileSystem as ours -> ours
+    | original ->
+        lock original (fun () ->
+            if Object.ReferenceEquals(FileSystem, original) then
+                FileSystem <- SnapshotFileSystem())
+
+        installed ()
 
 /// Async execution inherits only this request's root text and restores its caller's scope.
 let enter filePath source =
-    installed.Force()
+    let snapshot = (installed ()).Snapshot
     let previous = snapshot.Value
     snapshot.Value <- Some(filePath, source)
     { new IDisposable with member _.Dispose() = snapshot.Value <- previous }

@@ -26,18 +26,16 @@ let current (state: FSharpWorkspaceState) (filePath: string) : Result<TargetFram
     |> Ok
 
 let private isPrimary (state: FSharpWorkspaceState) (entry: FSharpProjectEntry) =
-    state.ProjectOptions
-    |> Option.exists (fun primary -> NativePaths.AreEqual(primary.ProjectFileName, entry.Path))
+    state.ProjectOptions.Value
+    |> Option.exists (fun primary -> state.Paths.AreEqual(primary.ProjectFileName, entry.Path))
 
 /// Answer from `framework`'s options from now on; the primary project also
 /// becomes the workspace's options for project-wide queries.
 let private activate (state: FSharpWorkspaceState) (entry: FSharpProjectEntry) framework options =
     if isPrimary state entry then
-        state.ProjectOptions <- Some options
+        state.ProjectOptions.Value <- Some options
 
-    entry.Active <- Some framework
-    entry.Options <- options
-    entry.SdkError <- None
+    entry.Answer.Value <- { Active = Some framework; Options = options; SdkError = None }
     resultOf entry
 
 /// Switch the project that compiles `filePath` to `framework`.

@@ -15,7 +15,6 @@ use super::*;
 use crate::paths;
 use crate::sidecar::fake_compiler::Fake;
 use crate::tree_sitter_parse::LangId;
-use crate::vfs::Vfs;
 
 /// Wire shape matching `SidecarDocumentSymbol` (positional `MessagePack` fields).
 #[derive(Serialize)]
@@ -39,7 +38,11 @@ struct WireFileSymbols<'a>(&'a str, Vec<WireSymbol<'a>>);
 
 /// Build a fake F# compiler whose `textDocument/documentSymbols` returns `["onDisk"]`
 /// while `overlay_synced` is false and `["onDisk", "unsaved"]` once true.
-fn fake_fsharp_symbols(runtime: &tokio::runtime::Runtime, overlay_synced: Arc<AtomicBool>) -> Fake {
+fn fake_fsharp_symbols(
+    host: &Host,
+    runtime: &tokio::runtime::Runtime,
+    overlay_synced: Arc<AtomicBool>,
+) -> Fake {
     let answers: crate::sidecar::fake_compiler::Answers = Arc::new(move |method, log| {
         if method != DOCUMENT_SYMBOLS {
             return rmp_serde::to_vec(&Vec::<()>::new()).unwrap_or_default();
@@ -83,7 +86,7 @@ fn fake_fsharp_symbols(runtime: &tokio::runtime::Runtime, overlay_synced: Arc<At
             .collect();
         rmp_serde::to_vec(&reply).unwrap_or_default()
     });
-    Fake::connect_as(runtime, LangId::FSharp, answers)
+    Fake::connect_as(host, runtime, LangId::FSharp, answers)
 }
 
 /// Reading F# symbols while `loading_workspace()` is true (so the open buffer's
@@ -91,6 +94,7 @@ fn fake_fsharp_symbols(runtime: &tokio::runtime::Runtime, overlay_synced: Arc<At
 /// under the unsaved VFS digest once the workspace finishes loading.
 #[test]
 fn fsharp_symbols_does_not_poison_cache_with_stale_disk_parse_while_loading() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = tempfile::tempdir()?;
     let sln = dir.path().join("CachePoison.slnx");
@@ -100,7 +104,7 @@ fn fsharp_symbols_does_not_poison_cache_with_stale_disk_parse_while_loading() ->
     let sln_str = sln.to_string_lossy().into_owned();
     let file_str = main_fs.to_string_lossy().into_owned();
 
-    let vfs = Arc::new(Vfs::new());
+    let vfs = &host.vfs;
     vfs.open(
         paths::path_to_lsp_uri(&file_str)?,
         2,
@@ -108,9 +112,8 @@ fn fsharp_symbols_does_not_poison_cache_with_stale_disk_parse_while_loading() ->
     );
 
     let overlay_synced = Arc::new(AtomicBool::new(false));
-    let compiler = fake_fsharp_symbols(&runtime, Arc::clone(&overlay_synced));
-    compiler.manager.set_document_source(&vfs);
-    select(&sln_str);
+    let compiler = fake_fsharp_symbols(host, &runtime, Arc::clone(&overlay_synced));
+    select(host, &sln_str);
 
     // 1. While loading, `didChange` is deferred; FCS only sees on-disk symbols.
     let ticket = compiler.manager.begin_workspace_open(None);
@@ -119,8 +122,7 @@ fn fsharp_symbols_does_not_poison_cache_with_stale_disk_parse_while_loading() ->
         &sln_str,
         std::slice::from_ref(&file_str),
         Coverage::Solution,
-        &compiler.manager,
-        Some(&vfs),
+        compiler.manager.asking(),
     ))?;
     let during_names: Vec<&str> = during_load
         .get(&file_str)
@@ -145,8 +147,7 @@ fn fsharp_symbols_does_not_poison_cache_with_stale_disk_parse_while_loading() ->
         &sln_str,
         std::slice::from_ref(&file_str),
         Coverage::Solution,
-        &compiler.manager,
-        Some(&vfs),
+        compiler.manager.asking(),
     ))?;
     let after_names: Vec<&str> = after_load
         .get(&file_str)
@@ -166,6 +167,7 @@ fn fsharp_symbols_does_not_poison_cache_with_stale_disk_parse_while_loading() ->
 /// `Stamp::Digest` (and invalidate on edits) when queried via an indirect or symlinked path.
 #[test]
 fn stamp_matches_unsaved_vfs_buffer_under_indirect_and_aliased_paths() -> Result<()> {
+    let host = &Host::default();
     let dir = tempfile::tempdir()?;
     let real_dir = dir.path().join("real");
     std::fs::create_dir_all(&real_dir)?;
@@ -174,7 +176,7 @@ fn stamp_matches_unsaved_vfs_buffer_under_indirect_and_aliased_paths() -> Result
     let canonical = std::fs::canonicalize(&file)?;
     let uri = paths::path_to_lsp_uri(&canonical.to_string_lossy())?;
 
-    let vfs = Vfs::new();
+    let vfs = &host.vfs;
     vfs.open(uri.clone(), 1, "module Main\nlet v1 = 1\n".to_owned());
 
     // Indirect `..` spelling works on every OS.
@@ -184,13 +186,13 @@ fn stamp_matches_unsaved_vfs_buffer_under_indirect_and_aliased_paths() -> Result
         .join("Main.fs")
         .to_string_lossy()
         .into_owned();
-    let first = stamp(&indirect, Some(&vfs)).context("first indirect stamp")?;
+    let first = stamp(&indirect, Some(vfs)).context("first indirect stamp")?;
     assert!(
         matches!(first, Stamp::Digest(_)),
         "indirect path must match open VFS buffer, got {first:?}"
     );
     vfs.change(&uri, 2, "module Main\nlet v2 = 2\n".to_owned());
-    let second = stamp(&indirect, Some(&vfs)).context("second indirect stamp")?;
+    let second = stamp(&indirect, Some(vfs)).context("second indirect stamp")?;
     assert_ne!(first, second, "unsaved VFS edit must change indirect stamp");
 
     #[cfg(unix)]
@@ -198,13 +200,13 @@ fn stamp_matches_unsaved_vfs_buffer_under_indirect_and_aliased_paths() -> Result
         let alias_dir = dir.path().join("alias");
         std::os::unix::fs::symlink(&real_dir, &alias_dir)?;
         let aliased = alias_dir.join("Main.fs").to_string_lossy().into_owned();
-        let alias_first = stamp(&aliased, Some(&vfs)).context("first aliased stamp")?;
+        let alias_first = stamp(&aliased, Some(vfs)).context("first aliased stamp")?;
         assert_eq!(
             alias_first, second,
             "symlinked path must produce the same live VFS digest"
         );
         vfs.change(&uri, 3, "module Main\nlet v3 = 3\n".to_owned());
-        let alias_second = stamp(&aliased, Some(&vfs)).context("second aliased stamp")?;
+        let alias_second = stamp(&aliased, Some(vfs)).context("second aliased stamp")?;
         assert_ne!(
             alias_first, alias_second,
             "unsaved edit must invalidate symlinked path stamp"

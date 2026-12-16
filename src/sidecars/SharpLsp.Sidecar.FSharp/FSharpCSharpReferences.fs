@@ -4,13 +4,13 @@
 /// `-r:` MSBuild wrote: a C# project nobody built still resolves, a saved C# edit reaches
 /// F# on the next check without a build, and definition lands in the C# source. The C#
 /// projects it references in turn are compiled the same way. When MSBuild cannot report
-/// the command line, or Roslyn cannot emit, the reference stands on its DLL and the log
-/// says why. Implements [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES] and
+/// the command line, the reference stands on its DLL and the log says why. While Roslyn
+/// cannot emit, FCS reads the DLL too, and definition still lands in the source.
+/// Implements [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES] and
 /// [DEFINITION-CROSSLANG] (GitHub #313).
 module SharpLsp.Sidecar.FSharp.FSharpCSharpReferences
 
 open System
-open System.Collections.Concurrent
 open System.Collections.Immutable
 open System.IO
 open System.Threading
@@ -37,16 +37,16 @@ type CSharpBuild =
         Arguments: CSharpCommandLineArguments
         /// The C# projects it references in turn, compiled the same way.
         References: CSharpBuild list
-        Gate: obj
-        /// The compilation and image of the sources as they stood at a stamp.
-        mutable Emitted: (DateTime * CSharpCompilation * byte array) option
+        /// The compilation of the sources as they stood at a stamp, and the last image
+        /// Roslyn could emit of them, if any.
+        Emitted: Signal<(DateTime * CSharpCompilation * byte array option) option>
     }
 
 /// Every build prepared, keyed by project and framework.
-type CSharpBuilds = ConcurrentDictionary<string, CSharpBuild>
+type CSharpBuilds = Signal<ImmutableDictionary<string, CSharpBuild>>
 
 /// The live text of each C# source the editor holds open and has edited, by path.
-type CSharpBuffers = ConcurrentDictionary<string, string>
+type CSharpBuffers = Signal<ImmutableDictionary<string, string>>
 
 /// Whether `path` is a C# project file.
 let isCSharpProject (path: string) = NativePaths.HasExtension(path, ".csproj")
@@ -56,15 +56,15 @@ let private keyOf (project: string) (framework: string) =
 
 /// The build of `reference`'s project for the framework MSBuild picked, when prepared.
 let tryFind (builds: CSharpBuilds) (reference: ResolvedReference) =
-    match builds.TryGetValue(keyOf reference.Project reference.Framework) with
+    match builds.Value.TryGetValue(keyOf reference.Project reference.Framework) with
     | true, build -> Some build
     | _ -> None
 
 /// Release cached Roslyn compilations and emitted metadata images on memory trim;
 /// the next check lazily re-emits any build it needs (#713).
 let internal clearEmitted (builds: CSharpBuilds) =
-    for build in builds.Values do
-        lock build.Gate (fun () -> build.Emitted <- None)
+    for build in builds.Value.Values do
+        build.Emitted.Value <- None
 
 let private lastWrite (path: string) =
     if File.Exists path then File.GetLastWriteTimeUtc path else DateTime.MinValue
@@ -78,7 +78,7 @@ let rec stampOf (build: CSharpBuild) : DateTime =
     |> List.max
 
 /// A metadata-only image: the declarations FCS needs, however many method bodies fail.
-let private emitOptions =
+let private emitOptions () =
     EmitOptions(metadataOnly = true, tolerateErrors = true, includePrivateMembers = false)
 
 /// The syntax tree of each source the command line names and the disk has.
@@ -102,7 +102,7 @@ let private errorsOf (diagnostics: Diagnostic seq) =
 /// The metadata-only image of `compilation`, or why Roslyn could not emit one.
 let private emit (compilation: CSharpCompilation) =
     use stream = new MemoryStream()
-    let result = compilation.Emit(stream, options = emitOptions)
+    let result = compilation.Emit(stream, options = emitOptions ())
 
     if result.Success then
         Ok(stream.ToArray())
@@ -148,9 +148,11 @@ let private generated (arguments: CSharpCommandLineArguments) (compilation: CSha
 /// compilation, a file the disk has from that file, and a file it lacks — an unbuilt
 /// project no build here covers — is left for the compiler to report.
 let rec private metadataReferences (build: CSharpBuild) : MetadataReference list =
+    let paths = NativePaths.Comparer
+
     build.Arguments.MetadataReferences
     |> Seq.choose (fun (reference: CommandLineReference) ->
-        match build.References |> List.tryFind (fun inner -> NativePaths.AreEqual(inner.Reference, reference.Reference)) with
+        match build.References |> List.tryFind (fun inner -> paths.AreEqual(inner.Reference, reference.Reference)) with
         | Some inner ->
             let properties = reference.Properties
             Some((compilationOf inner).ToMetadataReference(properties.Aliases, properties.EmbedInteropTypes) :> MetadataReference)
@@ -170,50 +172,56 @@ and private compile (build: CSharpBuild) =
     CSharpCompilation.Create(name, syntaxTrees build.Arguments, metadataReferences build, options)
     |> generated build.Arguments
 
-/// The compilation and image of `build` as its inputs stand now: emitted again when they
-/// changed, and the last ones kept when Roslyn cannot emit the changed sources.
+/// `build` compiled at `stamp`, with the image Roslyn emits of it, else the `last` image it had.
+and private emittedAt (build: CSharpBuild) stamp last =
+    let compilation = compile build
+
+    match emit compilation with
+    | Ok image -> stamp, compilation, Some image
+    | Error reason ->
+        let kept = if Option.isSome last then "its last image" else "its DLL"
+        Log.Warning("C# project {Path} does not emit, so F# reads {Kept}: {Reason}", build.Project, kept, reason)
+        stamp, compilation, last
+
+/// The compilation of `build` as its inputs stand now, and its image: compiled again when
+/// they changed. The change is one step, so concurrent readers of a build compile it once.
 and private emitted (build: CSharpBuild) =
-    lock build.Gate (fun () ->
+    let refresh held =
         let stamp = stampOf build
 
-        match build.Emitted with
-        | Some(at, compilation, image) when at = stamp -> Ok(compilation, image)
-        | previous ->
-            let compilation = compile build
+        match held with
+        | Some(at, _, _) when at = stamp -> held
+        | _ -> Some(emittedAt build stamp (held |> Option.bind (fun (_, _, image) -> image)))
 
-            match emit compilation, previous with
-            | Ok image, _ ->
-                build.Emitted <- Some(stamp, compilation, image)
-                Ok(compilation, image)
-            | Error reason, Some(_, compilation, image) ->
-                Log.Warning("C# project {Path} keeps its last image: {Reason}", build.Project, reason)
-                Ok(compilation, image)
-            | Error reason, None -> Error reason)
+    build.Emitted.Update refresh |> Option.get |> fun (_, compilation, image) -> compilation, image
 
 /// The compilation of `build` as its inputs stand now, whether or not it emits.
-and private compilationOf (build: CSharpBuild) : CSharpCompilation =
-    match emitted build with
-    | Ok(compilation, _) -> compilation
-    | Error _ -> compile build
+and private compilationOf (build: CSharpBuild) : CSharpCompilation = fst (emitted build)
 
-/// The build's image now, as the stream FCS reads a PE from. A build is wired only once
-/// it has emitted, and keeps its last image after, so there is always one to read.
+/// The build's image now, as the stream FCS reads a PE from.
 let private imageStream (build: CSharpBuild) : Stream option =
-    match emitted build with
-    | Ok(_, image) -> Some(new MemoryStream(image, false))
-    | Error reason ->
-        Log.Warning("C# project {Path} has no image to read: {Reason}", build.Project, reason)
-        None
+    snd (emitted build) |> Option.map (fun image -> new MemoryStream(image, false))
 
-/// FCS's reference to the build: read under the `-r:` MSBuild wrote, through the reader
-/// FCS gives in-memory assemblies. The reader keeps the first image it opens, so this is
+/// Whether `build` has an image for FCS. One it already holds answers without touching the
+/// disk; one that did not emit is asked again, so a repaired source is read in memory at once.
+let private hasImage (build: CSharpBuild) =
+    match build.Emitted.Value with
+    | Some(_, _, Some _) -> true
+    | _ -> (snd (emitted build)).IsSome
+
+/// FCS's reference to the build, once it has an image: read under the `-r:` MSBuild wrote,
+/// through the reader FCS gives in-memory assemblies. The reader keeps the first image it opens, so this is
 /// made again on every wiring; FCS keeps the builder while the stamp stands and reads the
 /// new reference — the image as it stands then — once the stamp moves.
 let referencedProject (build: CSharpBuild) =
-    FSharpReferencedProject.PEReference((fun () -> stampOf build), DelayedILModuleReader(build.Reference, (fun _ -> imageStream build)))
+    if hasImage build then
+        Some(FSharpReferencedProject.PEReference((fun () -> stampOf build), DelayedILModuleReader(build.Reference, (fun _ -> imageStream build))))
+    else
+        None
 
-/// The build of `reference` from `args`, kept in `builds` once Roslyn has emitted it.
-let private validated (builds: CSharpBuilds) (reference: ResolvedReference) (args: string array) references =
+/// The build of `reference` from `args`, compiled once and kept in `builds`. One that does
+/// not emit is kept too: its source is where definition lands. [DEFINITION-CROSSLANG]
+let private kept (builds: CSharpBuilds) (reference: ResolvedReference) (args: string array) references =
     let arguments = CSharpCommandLineParser.Default.Parse(args, NativePaths.DirectoryOf reference.Project, null)
 
     let build =
@@ -222,13 +230,11 @@ let private validated (builds: CSharpBuilds) (reference: ResolvedReference) (arg
           Reference = reference.Assembly
           Arguments = arguments
           References = references
-          Gate = obj ()
-          Emitted = None }
+          Emitted = Signal None }
 
-    emitted build
-    |> Result.map (fun _ ->
-        builds[keyOf reference.Project reference.Framework] <- build
-        build)
+    emitted build |> ignore
+    builds.Set(keyOf reference.Project reference.Framework, build)
+    build
 
 /// The build of `reference`'s project for the framework MSBuild picked, compiled once and
 /// kept in `builds`, the C# projects it references first; or why it could not be. A
@@ -244,7 +250,7 @@ let rec prepare (builds: CSharpBuilds) (trail: string list) (reference: Resolved
             | Error reason -> return Error reason
             | Ok(args, resolved) ->
                 let! references = prepareReferenced builds (reference.Project :: trail) resolved ct
-                return validated builds reference args references
+                return Ok(kept builds reference args references)
     }
 
 /// The builds of the C# projects among `resolved` that could be prepared; one that could
@@ -272,8 +278,10 @@ let private docId (symbol: FSharpSymbol) =
 
 /// The build FCS read `symbol` from, when a C# project compiled here declares it.
 let private buildOf (builds: CSharpBuilds) (symbol: FSharpSymbol) =
+    let paths = NativePaths.Comparer
+
     symbol.Assembly.FileName
-    |> Option.bind (fun file -> builds.Values |> Seq.tryFind (fun build -> NativePaths.AreEqual(build.Reference, file)))
+    |> Option.bind (fun file -> builds.Value.Values |> Seq.tryFind (fun build -> paths.AreEqual(build.Reference, file)))
 
 /// Whether a C# project of the workspace, compiled here, declares `symbol`.
 let declares (builds: CSharpBuilds) (symbol: FSharpSymbol) = (buildOf builds symbol).IsSome
@@ -286,7 +294,7 @@ let private positionsOf (location: Location) =
 let private withBuffers (buffers: CSharpBuffers) (compilation: CSharpCompilation) =
     compilation.SyntaxTrees
     |> Seq.fold (fun (current: CSharpCompilation) tree ->
-        match buffers.TryGetValue tree.FilePath with
+        match buffers.Value.TryGetValue tree.FilePath with
         | true, text -> current.ReplaceSyntaxTree(tree, CSharpSyntaxTree.ParseText(text, downcast tree.Options, tree.FilePath))
         | _ -> current) compilation
 

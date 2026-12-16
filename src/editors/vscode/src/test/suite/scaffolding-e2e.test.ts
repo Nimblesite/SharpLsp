@@ -59,6 +59,7 @@ import {
 } from '../../scaffolding.js';
 import { ACTIVATION_MS, COMMAND_MS, DOTNET_CLI_MS, SIDECAR_COLD_MS } from './test-timeouts';
 import { ExplorerNode, NodeType } from '../../tree-nodes';
+import { testApp } from './app-kit.js';
 
 const CMD_NEW_FILE = 'sharplsp.newFile';
 const CMD_NEW_PROJECT = 'sharplsp.newProject';
@@ -97,6 +98,7 @@ function getProvider(): ExplorerApi['explorerProvider'] {
 }
 
 suite('Scaffolding E2E (drive real commands)', () => {
+  const app = testApp();
   let tmpDir: string;
   let stubs: UiStubs;
   // Absolute paths created INSIDE the committed workspace folder — must be removed.
@@ -541,6 +543,7 @@ suite('Scaffolding E2E (drive real commands)', () => {
 
         // Create a real solution + project inside the workspace via the pure helpers.
         const { slnPath, projDir, projFile } = await createSolutionProjectPair(
+          app,
           folder,
           slnName,
           projName,
@@ -600,7 +603,7 @@ suite('Scaffolding E2E (drive real commands)', () => {
     const projName = scaffoldName('AddProj2');
     const slnName = scaffoldName('AddSln2');
 
-    const { slnPath, projDir } = await createSolutionProjectPair(folder, slnName, projName);
+    const { slnPath, projDir } = await createSolutionProjectPair(app, folder, slnName, projName);
     track(slnPath);
     track(projDir);
 
@@ -639,15 +642,15 @@ suite('Scaffolding E2E (drive real commands)', () => {
     try {
       assert.strictEqual(findProjectFile(isolated, 'Nope'), undefined, 'absent → undefined');
 
-      const projDir = await createProject(isolated, 'Found', 'classlib');
+      const projDir = await createProject(app, isolated, 'Found', 'classlib');
       const located = findProjectFile(projDir, 'Found');
       assert.ok(located, 'present → a project path is returned');
       assert.ok(located.endsWith('Found.csproj'), 'present → the .csproj path');
       assert.ok(fs.existsSync(located), 'the located path must exist on disk');
 
       // A throwaway solution wires the project — exercises addProjectToSolutionFile too.
-      const slnPath = await createSolution(isolated, 'FindSln');
-      await addProjectToSolutionFile(slnPath, located);
+      const slnPath = await createSolution(app, isolated, 'FindSln');
+      await addProjectToSolutionFile(app, slnPath, located);
       assertSolutionReferences(
         slnPath,
         'Found.csproj',

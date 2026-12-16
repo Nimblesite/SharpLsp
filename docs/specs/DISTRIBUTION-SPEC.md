@@ -65,7 +65,7 @@ The framework-dependent `net10.0` sidecars require a .NET 10 SDK, not merely a r
 
 **Failure path:** Surface per [DIST-FAILURE-UX]. The notification MUST name the .NET 10 **SDK** in plain language. Activation enters a degraded state and registers a `SharpLsp: Retry .NET acquisition` command. Activation MUST NOT crash the extension host or block other extensions.
 
-Shipwright continues to verify sidecar startup via `verifyStartup: true`. With `DOTNET_ROOT` pointed at the SDK, the apphost finds the runtime, MSBuild loads, and the version probe succeeds.
+Shipwright continues to verify sidecar startup via `verifyStartup: true`. With `DOTNET_ROOT` pointed at the SDK, the apphost finds the runtime, MSBuild loads, and the version probe succeeds. Each binary gets `STARTUP_PROBE_MS` (60 s, `deployment.ts`) to answer: an antivirus scan holds up a first run far beyond Shipwright's own 10 s, and a healthy binary that is slow to start MUST NOT be reported as missing.
 
 ## [DIST-SDK-DISCOVERY] Workspace-Independent SDK Discovery
 
@@ -151,7 +151,7 @@ Editors capture the language server's `stderr` into a user-facing Output panel (
 - `src/sharplsp/src/main.rs` — `IsTerminal`-gated `.with_ansi(…)` on the stderr `tracing` layer.
 - `src/editors/vscode/src/output-filter.ts` — `stripAnsi` + `createAnsiStrippingChannel`, wired into the client's `outputChannel` in `src/editors/vscode/src/client.ts`.
 - `src/editors/vscode/src/server-stderr.ts` — `classifyServerLine` + `serverStdioOptions`, wired into the client's `stdioOptions` in `src/editors/vscode/src/client.ts`; observed end to end by `src/editors/vscode/src/test/suite/server-stderr.test.ts` through the channel's log file at the extension API's `logUri`.
-- `src/sidecars/SharpLsp.Sidecar.Common/Logging/SidecarLog.cs` — Serilog rolling-file configuration + `CollapseRepeatedLines`; initialized by `SidecarHost`.
+- `src/sidecars/SharpLsp.Sidecar.Common/Logging/SidecarLog.cs` — Serilog rolling-file configuration + `CollapseRepeatedLines`; initialized by each sidecar's process entry point.
 - `src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/WorkspaceManager.cs` — `LogWorkspaceFailure` collapses and de-duplicates MSBuild workspace-load diagnostics.
 
 ## [DIST-VSIX-MODEL] VSIX Distribution Model
@@ -1281,6 +1281,15 @@ The invariant: a poll's budget plus the work that precedes it MUST sit strictly 
 | `FIXTURE_BUILD_MS` | 240 s | `dotnet build` of a test fixture |
 | `REAL_REPO_MS`, `REAL_REPO_WARMUP_MS` | 600 s, 480 s | A real repository loaded end to end; its warm-up poll, under the hook that contains it |
 | `WHOLE_RUN_MS` | 20 min | The runner's ceiling for one shard; MUST stay below the job's `timeout-minutes` so a hang still gets a mocha report |
+
+### [DIST-CI-VSIX-LEAKS] Leak Guard
+
+Every suite of the extension ends with the same assertions, added by the runner (`src/editors/vscode/src/test/suite/leak-guard.ts`), so no suite can forget them:
+
+- **Processes.** The extension host runs at most one language server and one sidecar per language, and no debug adapter. Work a suite ended gets `PROCESS_START_MS` to wind down, counted from the first reading of the process table. That reading is asynchronous, so a cold runner's first PowerShell never freezes the extension host.
+- **Resident memory.** Each of those processes is under its cap.
+- **The root.** `App` holds no debug session router, Blazor launch, host process or project symbol request for work that ended.
+- **The heap.** After a forced collection the extension host holds no more than a fixed amount above what it held before the suite, and above what it held after the chunk's first suite.
 
 ## [DIST-CI-COVERAGE-THRESHOLDS] Coverage Thresholds
 

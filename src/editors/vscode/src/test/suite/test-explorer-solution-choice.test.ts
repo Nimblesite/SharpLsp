@@ -36,6 +36,7 @@ import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { CS, FS_FIXTURE, XUNIT_PAIR_IDS } from './test-explorer-xunit-pair';
 import { installUiStubs, type UiStubs } from './ui-stubs';
 import type { FixtureProject } from './test-explorer-fixtures';
+import { testApp } from './app-kit.js';
 
 /** The F# solution's tests (listed first: F# leads) and the C# solution's. */
 const FS_TESTS = XUNIT_PAIR_IDS.filter((id) => id.startsWith('Fs.'));
@@ -83,6 +84,7 @@ function pickOf(sln: string): () => unknown {
 }
 
 suite('Test Explorer follows the solution the loader chooses [SE-SOLUTION]', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let fsharp: Fixture, csharp: Fixture;
@@ -120,7 +122,7 @@ suite('Test Explorer follows the solution the loader chooses [SE-SOLUTION]', () 
 
   /** A fresh activation over `memory`, driving the live explorer and Test Explorer. */
   const activation = (memory: WorkspaceMemory, withClient = false): SolutionLoader =>
-    solutionLoader({
+    solutionLoader(app, {
       client: () => (withClient ? client : undefined),
       explorer: () => api.explorerProvider,
       memory,

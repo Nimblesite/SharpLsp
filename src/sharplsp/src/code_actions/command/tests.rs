@@ -1,35 +1,38 @@
 //! Unit tests for the fix-all command's progress ([FIXALL-LSP]).
 
 use super::*;
+use crate::code_actions::progress::cancel;
 
 /// The editor's token carries the progress; cancelling it reaches the flow
 /// only while it runs; the scope labels are the buttons. [FIXALL-LSP]
 #[test]
 fn progress_on_the_editors_token_is_cancellable_while_it_runs() {
+    let host = &Host::default();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
     let (sender, receiver) = crossbeam_channel::unbounded();
     let params = json!({"workDoneToken": "editor-1"});
     let progress = runtime.block_on(Progress::begin(
+        host,
         &sender,
         &params,
         "Fix all: Remove unused open",
         "Computing the fix",
     ));
     assert!(
-        !cancel(&json!({"token": "someone-else"})),
+        !cancel(host, &json!({"token": "someone-else"})),
         "a foreign token cancels nothing"
     );
-    assert!(!progress.cancel.is_cancelled());
-    assert!(cancel(&json!({"token": "editor-1"})));
+    assert!(!progress.cancel().is_cancelled());
+    assert!(cancel(host, &json!({"token": "editor-1"})));
     assert!(
-        progress.cancel.is_cancelled(),
+        progress.cancel().is_cancelled(),
         "the flow sees the cancellation"
     );
-    progress.end(&sender);
+    progress.end(host, &sender);
     assert!(
-        !cancel(&json!({"token": "editor-1"})),
+        !cancel(host, &json!({"token": "editor-1"})),
         "an ended progress is gone"
     );
     let sent: Vec<Value> = receiver

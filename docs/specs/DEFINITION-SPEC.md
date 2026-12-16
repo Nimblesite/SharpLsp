@@ -226,7 +226,8 @@ Both the C# and F# sidecars land on the symbol's own declaration in the decompil
 through that source's syntax tree (`SharpLsp.Sidecar.Common.DecompiledDeclaration`): the name token
 of the declaration of the symbol's kind and name, in the type that holds it. An overload is the one
 whose parameter types are the symbol's; failing that, the one whose parameter names are, then the
-one with as many parameters. The range is the declared name — a constructor's is its type's name,
+one with as many parameters. An F# abbreviation is compared as the type it names: `float` is C#'s
+`double`. The range is the declared name — a constructor's is its type's name,
 an indexer's is `this`. A member with no name of its own (an operator) lands on its type. A call
 to the member in another member's body is never a landing.
 

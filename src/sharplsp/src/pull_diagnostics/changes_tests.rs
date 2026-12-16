@@ -46,6 +46,14 @@ mod contract {
         rmp_serde::to_vec(&documents).unwrap_or_default()
     }
 
+    /// An open of selection `generation` that no editor request tags.
+    fn pick(generation: u64) -> crate::solution_load::Pick {
+        crate::solution_load::Pick {
+            generation,
+            load_id: 0,
+        }
+    }
+
     /// How many workspaces the compiler has been asked to open.
     fn opens(received: &[(String, Vec<u8>)]) -> usize {
         received
@@ -55,27 +63,29 @@ mod contract {
     }
 
     /// A pull-mode connection's diagnostics session over `compiler`.
-    fn pull_session(runtime: &tokio::runtime::Runtime, compiler: &Fake) -> Result<()> {
-        pull_session_over(runtime, [Some(&compiler.manager), None])
+    fn pull_session(host: &Host, runtime: &tokio::runtime::Runtime, compiler: &Fake) -> Result<()> {
+        pull_session_over(host, runtime, [Some(&compiler.manager), None])
     }
 
     /// A pull connection whose compiler initially holds no project documents.
-    fn empty_compiler(runtime: &tokio::runtime::Runtime) -> Result<Fake> {
-        let compiler = Fake::connect(runtime, answering(empty()));
-        pull_session(runtime, &compiler)?;
+    fn empty_compiler(host: &Host, runtime: &tokio::runtime::Runtime) -> Result<Fake> {
+        let compiler = Fake::connect(host, runtime, answering(empty()));
+        pull_session(host, runtime, &compiler)?;
         Ok(compiler)
     }
 
     /// A pull-mode connection's diagnostics session over both compilers.
     pub(super) fn pull_session_over(
+        host: &Host,
         runtime: &tokio::runtime::Runtime,
         compilers: [Option<&Arc<SidecarManager>>; 2],
     ) -> Result<()> {
-        state::shutdown()?;
+        state::shutdown(host);
         let capabilities: lsp_types::ClientCapabilities =
             serde_json::from_value(json!({"textDocument":{"diagnostic":{}}}))?;
         let (sender, _receiver) = crossbeam_channel::unbounded();
         state::initialize(
+            host,
             &capabilities,
             &DiagnosticsConfig::default(),
             runtime,
@@ -87,11 +97,12 @@ mod contract {
     /// Initialization's transition: record `workspace` as the selection, then
     /// open it in `compiler`.
     pub(super) fn select_and_open(
+        host: &Host,
         runtime: &tokio::runtime::Runtime,
         compiler: &Fake,
         workspace: &str,
     ) -> Result<()> {
-        state::select_workspace(workspace)?;
+        state::select_workspace(host, workspace)?;
         runtime.block_on(open_workspace(&compiler.manager, workspace))
     }
 
@@ -105,23 +116,23 @@ mod contract {
 
     /// Run one reload pass of the background worker.
     fn apply(
+        host: &Host,
         runtime: &tokio::runtime::Runtime,
         compiler: &Fake,
-        vfs: &Arc<Vfs>,
         batch: &ReloadBatch,
     ) -> Result<()> {
-        apply_over(runtime, [Some(&compiler.manager), None], vfs, batch)
+        apply_over(host, runtime, [Some(&compiler.manager), None], batch)
     }
 
     /// Run one reload pass of the background worker over both compilers.
     pub(super) fn apply_over(
+        host: &Host,
         runtime: &tokio::runtime::Runtime,
         compilers: [Option<&Arc<SidecarManager>>; 2],
-        vfs: &Arc<Vfs>,
         batch: &ReloadBatch,
     ) -> Result<()> {
         let (sender, _receiver) = crossbeam_channel::unbounded();
-        runtime.block_on(apply_batch(batch, compilers, vfs, &sender))
+        runtime.block_on(apply_batch(host, batch, compilers, &sender))
     }
 
     pub(super) fn rescan() -> ReloadBatch {
@@ -137,23 +148,24 @@ mod contract {
     /// saw; the completed synchronization retires that identity.
     #[test]
     fn a_completed_disk_sync_retires_identities_minted_before_it() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
         let dir = tempfile::tempdir()?;
         let source = dir.path().join("Closed.cs");
         std::fs::write(&source, "class Closed { int Value => 42; }")?;
         let path = source.to_string_lossy().into_owned();
         let known = documents(&[&path]);
-        let compiler = Fake::connect(&runtime, answering(known));
-        pull_session(&runtime, &compiler)?;
+        let compiler = Fake::connect(host, &runtime, answering(known));
+        pull_session(host, &runtime, &compiler)?;
         // The watched event supersedes pending work before its batch runs.
-        state::invalidate()?;
-        let racing = state::store()?.result_id(0);
+        state::invalidate(host)?;
+        let racing = state::store(host)?.result_id(0);
         let batch = ReloadBatch {
             rescan: false,
             changes: vec![event(&path, FileChangeType::CHANGED)?],
             restore: false,
         };
-        apply(&runtime, &compiler, &Arc::new(Vfs::new()), &batch)?;
+        apply(host, &runtime, &compiler, &batch)?;
 
         let synced = compiler.since(0, "textDocument/didClose")?;
         assert_eq!(
@@ -166,7 +178,7 @@ mod contract {
             "a known source edited in place needs no reload"
         );
         assert_ne!(
-            state::store()?.result_id(0),
+            state::store(host)?.result_id(0),
             racing,
             "a pull that ran before the synchronization can no longer be answered unchanged"
         );
@@ -179,6 +191,7 @@ mod contract {
     /// owner adoption.
     #[test]
     fn a_reload_replays_only_the_buffers_its_previous_graph_owned() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
         let dir = tempfile::tempdir()?;
         let [owned, adopted, excluded] = ["Owned.cs", "Adopted.cs", "Excluded.cs"]
@@ -186,6 +199,7 @@ mod contract {
         // The graph holds the adopted owner's source until a reload replaces it.
         let (before, after) = (documents(&[&owned, &adopted]), documents(&[&owned]));
         let compiler = Fake::connect(
+            host,
             &runtime,
             Arc::new(move |method, received| match method {
                 "workspace/diagnostics/documents" if opens(received) < 2 => before.clone(),
@@ -193,25 +207,19 @@ mod contract {
                 _ => empty(),
             }),
         );
-        pull_session(&runtime, &compiler)?;
-        let vfs = Arc::new(Vfs::new());
+        pull_session(host, &runtime, &compiler)?;
+        let vfs = &host.vfs;
         for path in [&owned, &adopted, &excluded] {
             vfs.open(paths::path_to_lsp_uri(path)?, 1, "class C {}".to_owned());
         }
-        compiler.manager.set_document_source(&vfs);
         let workspace = dir.path().join("W.sln").to_string_lossy().into_owned();
         let (sender, notifications) = crossbeam_channel::unbounded();
-        crate::pull_diagnostics::events::start(
-            [None, Some(&compiler.manager)],
-            &runtime,
-            &sender,
-            &vfs,
-        );
-        select_and_open(&runtime, &compiler, &workspace)?;
+        crate::pull_diagnostics::events::start([None, Some(&compiler.manager)], &runtime, &sender);
+        select_and_open(host, &runtime, &compiler, &workspace)?;
         let _initial_ready = notifications.recv_timeout(Duration::from_secs(5))?;
         let mark = compiler.mark()?;
         let sidecars = [Some(&compiler.manager), None];
-        runtime.block_on(apply_batch(&rescan(), sidecars, &vfs, &sender))?;
+        runtime.block_on(apply_batch(host, &rescan(), sidecars, &sender))?;
         let Message::Notification(progress) = notifications.recv_timeout(Duration::from_secs(5))?
         else {
             anyhow::bail!("a watcher reopen must emit a progress notification")
@@ -248,14 +256,15 @@ mod contract {
     /// the diagnostics selection follows it.
     #[test]
     fn a_settings_switch_survives_the_next_reload() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
         let dir = tempfile::tempdir()?;
         std::fs::create_dir_all(dir.path().join("app"))?;
         for name in ["A.sln", "B.sln"] {
             std::fs::write(dir.path().join("app").join(name), "")?;
         }
-        let compiler = Fake::connect(&runtime, Arc::new(|_, _| empty()));
-        pull_session(&runtime, &compiler)?;
+        let compiler = Fake::connect(host, &runtime, Arc::new(|_, _| empty()));
+        pull_session(host, &runtime, &compiler)?;
         let mut configuration = Configuration::new(dir.path().to_path_buf());
         configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"app/A.sln"}}}))?;
         let (client, _receiver) = crossbeam_channel::unbounded();
@@ -271,14 +280,13 @@ mod contract {
             .context("solution A")?
             .to_string_lossy()
             .into_owned();
-        select_and_open(&runtime, &compiler, &first)?;
+        select_and_open(host, &runtime, &compiler, &first)?;
 
         configuration.update(&json!({"sharplsp":{"csharp":{"solution_path":"app/B.sln"}}}))?;
-        let vfs = Arc::new(Vfs::new());
         choice.settings_changed(
+            host,
             &configuration,
             [Some(&compiler.manager), None],
-            &vfs,
             &runtime,
         );
         let second = choice
@@ -298,7 +306,7 @@ mod contract {
         drop(runtime.block_on(compiler.manager.lock_workspace()));
         std::thread::sleep(Duration::from_millis(50));
         std::fs::write(&second, "edited")?;
-        apply(&runtime, &compiler, &vfs, &rescan())?;
+        apply(host, &runtime, &compiler, &rescan())?;
 
         assert_eq!(
             compiler.opened(mark)?,
@@ -306,7 +314,7 @@ mod contract {
             "the reload reopens B"
         );
         assert_eq!(
-            state::workspace()?,
+            state::workspace(host)?,
             Some(second),
             "the diagnostics selection follows the solution settings chose"
         );
@@ -318,6 +326,7 @@ mod contract {
     /// restores again.
     #[test]
     fn restore_outputs_reload_only_when_written_after_the_last_open() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
         let dir = tempfile::tempdir()?;
         std::fs::create_dir_all(dir.path().join("App").join("obj"))?;
@@ -333,14 +342,13 @@ mod contract {
             &app.join("Program.cs").to_string_lossy(),
             &app.join("App.csproj").to_string_lossy(),
         )]);
-        let compiler = Fake::connect(&runtime, answering(loaded));
-        pull_session(&runtime, &compiler)?;
+        let compiler = Fake::connect(host, &runtime, answering(loaded));
+        pull_session(host, &runtime, &compiler)?;
         let workspace = dir.path().join("W.sln").to_string_lossy().into_owned();
-        select_and_open(&runtime, &compiler, &workspace)?;
+        select_and_open(host, &runtime, &compiler, &workspace)?;
         let mark = compiler.mark()?;
         let touched = [event(&assets, FileChangeType::CHANGED)?];
-        let vfs = Arc::new(Vfs::new());
-        apply(&runtime, &compiler, &vfs, &batch_of(&touched)?)?;
+        apply(host, &runtime, &compiler, &batch_of(&touched)?)?;
         assert!(
             compiler.opened(mark)?.is_empty(),
             "the open's own restore outputs need no second load"
@@ -351,7 +359,7 @@ mod contract {
             .write(true)
             .open(&assets)?
             .set_modified(SystemTime::now() + Duration::from_secs(2))?;
-        apply(&runtime, &compiler, &vfs, &batch_of(&touched)?)?;
+        apply(host, &runtime, &compiler, &batch_of(&touched)?)?;
         assert_eq!(
             compiler.opened(mark)?,
             [workspace],
@@ -370,14 +378,14 @@ mod contract {
         );
         assert_eq!(
             debounce_ms,
-            crate::semantic::requests::debounce_ms(),
+            host.requests.debounce_ms.get(),
             "the directive reload window is `server.debounce_ms` [SCRIPT-RELOAD]"
         );
         // Removing the outputs (`dotnet clean`) reloads, still without restoring:
         // a restore here would rewrite them and feed the next batch.
         std::fs::remove_file(&assets)?;
         let removed = [event(&assets, FileChangeType::DELETED)?];
-        apply(&runtime, &compiler, &vfs, &batch_of(&removed)?)?;
+        apply(host, &runtime, &compiler, &batch_of(&removed)?)?;
         assert_eq!(compiler.opened(mark)?.len(), 2, "removed outputs reload");
         assert!(
             !restore_required(false, &removed)?,
@@ -394,6 +402,7 @@ mod contract {
     /// [DIAG-LSP-REFRESH] [DIAG-ARCHITECTURE-SCOPE]
     #[test]
     fn changes_reload_only_the_compilers_whose_graph_they_concern() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
         let dir = tempfile::tempdir()?;
         let path = |relative: &str| dir.path().join(relative).to_string_lossy().into_owned();
@@ -402,17 +411,16 @@ mod contract {
         }
         let project = path("App/App.csproj");
         let loaded = graph(&[(&path("App/Program.cs"), &project)]);
-        let csharp = Fake::connect_as(&runtime, LangId::CSharp, answering(loaded));
-        let fsharp = Fake::connect_as(&runtime, LangId::FSharp, Arc::new(|_, _| empty()));
+        let csharp = Fake::connect_as(host, &runtime, LangId::CSharp, answering(loaded));
+        let fsharp = Fake::connect_as(host, &runtime, LangId::FSharp, Arc::new(|_, _| empty()));
         let compilers = [Some(&csharp.manager), Some(&fsharp.manager)];
-        pull_session_over(&runtime, compilers)?;
-        select_and_open(&runtime, &csharp, &path("W.sln"))?;
+        pull_session_over(host, &runtime, compilers)?;
+        select_and_open(host, &runtime, &csharp, &path("W.sln"))?;
         runtime.block_on(open_workspace(
             &fsharp.manager,
             &dir.path().to_string_lossy(),
         ))?;
         let marks = [csharp.mark()?, fsharp.mark()?];
-        let vfs = Arc::new(Vfs::new());
         let mut changes = Vec::new();
         for (relative, typ) in [
             ("Scratch/Directory.Build.props", FileChangeType::CREATED),
@@ -428,7 +436,7 @@ mod contract {
             restore: restore_required(false, &changes)?,
             changes,
         };
-        apply_over(&runtime, compilers, &vfs, &scratch)?;
+        apply_over(host, &runtime, compilers, &scratch)?;
         assert!(
             csharp.opened(marks[0])?.is_empty(),
             "a project outside the loaded solution reloads no C# compiler"
@@ -443,7 +451,7 @@ mod contract {
             &path("Scratch/Scratch.fsproj"),
             FileChangeType::CREATED,
         )?];
-        apply_over(&runtime, compilers, &vfs, &batch_of(&fsproj)?)?;
+        apply_over(host, &runtime, compilers, &batch_of(&fsproj)?)?;
         assert!(
             csharp.opened(marks[0])?.is_empty(),
             "an F# project is not C#'s"
@@ -455,7 +463,7 @@ mod contract {
         );
 
         let edited = [event(&project, FileChangeType::CHANGED)?];
-        apply_over(&runtime, compilers, &vfs, &batch_of(&edited)?)?;
+        apply_over(host, &runtime, compilers, &batch_of(&edited)?)?;
         assert_eq!(
             csharp.opened(marks[0])?.len(),
             1,
@@ -470,24 +478,28 @@ mod contract {
     /// a stale opt-in restored the next pick despite an opt-out. [DIAG-RESTORE] [DIAG-CONFIG]
     #[test]
     fn a_pick_finishing_after_a_policy_change_keeps_the_live_policy() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
-        let compiler = empty_compiler(&runtime)?;
+        let compiler = empty_compiler(host, &runtime)?;
         for (index, live) in [false, true, false].into_iter().enumerate() {
             let target = format!("/w/Picked{index}.sln");
-            let generation = state::select_workspace_with_generation(&target)?;
-            let captured = state::configuration()?;
+            let generation = state::select_workspace_with_generation(host, &target)?;
+            let captured = state::configuration(host);
             let changed = DiagnosticsConfig {
                 auto_restore_on_open: live,
                 analyzers_enabled: live,
                 ..captured.clone()
             };
-            state::configure(&changed)?;
+            state::configure(host, &changed)?;
             let mark = compiler.mark()?;
             let (sender, _receiver) = crossbeam_channel::unbounded();
             let picked = Arc::clone(&compiler.manager);
-            let vfs = Arc::new(Vfs::new());
             runtime.block_on(crate::solution_load::open_solution(
-                picked, &target, generation, None, sender, vfs,
+                picked,
+                &target,
+                pick(generation),
+                None,
+                sender,
             ));
             assert_eq!(compiler.opened(mark)?, [target], "the pick opens");
             let configured = compiler.since(mark, "diagnostics/configure")?;
@@ -505,27 +517,26 @@ mod contract {
     /// Releasing it cannot install the old workspace. [PERF-PROGRESSIVE-LOAD]
     #[test]
     fn a_superseded_pick_cannot_reopen_its_compiler() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
-        let compiler = empty_compiler(&runtime)?;
+        let compiler = empty_compiler(host, &runtime)?;
         let (sender, _receiver) = crossbeam_channel::unbounded();
-        let vfs = Arc::new(Vfs::new());
         let mark = compiler.mark()?;
-        let older = state::select_workspace_with_generation("/w/Older.sln")?;
-        let latest = state::select_workspace_with_generation("/w/Latest.sln")?;
+        let older = state::select_workspace_with_generation(host, "/w/Older.sln")?;
+        let latest = state::select_workspace_with_generation(host, "/w/Latest.sln")?;
         let open = |target, generation| {
             runtime.block_on(crate::solution_load::open_solution(
                 Arc::clone(&compiler.manager),
                 target,
-                generation,
+                pick(generation),
                 None,
                 sender.clone(),
-                Arc::clone(&vfs),
             ));
         };
         open("/w/Latest.sln", latest);
         open("/w/Older.sln", older);
         assert_eq!(compiler.opened(mark)?, ["/w/Latest.sln"]);
-        assert_eq!(state::workspace()?.as_deref(), Some("/w/Latest.sln"));
+        assert_eq!(state::workspace(host)?.as_deref(), Some("/w/Latest.sln"));
         Ok(())
     }
 
@@ -533,20 +544,19 @@ mod contract {
     /// while a restore-policy toggle or an `A -> B -> A` return visit reopens.
     #[test]
     fn held_solution_skips_same_generation_but_reopens_on_policy_or_round_trip() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
-        let compiler = empty_compiler(&runtime)?;
+        let compiler = empty_compiler(host, &runtime)?;
         let (sender, _receiver) = crossbeam_channel::unbounded();
-        let vfs = Arc::new(Vfs::new());
         let target = "/w/Held.sln";
-        let g1 = state::select_workspace_with_generation(target)?;
+        let g1 = state::select_workspace_with_generation(host, target)?;
         let open = |generation| {
             runtime.block_on(crate::solution_load::open_solution(
                 Arc::clone(&compiler.manager),
                 target,
-                generation,
+                pick(generation),
                 None,
                 sender.clone(),
-                Arc::clone(&vfs),
             ));
         };
         let mark = compiler.mark()?;
@@ -558,11 +568,14 @@ mod contract {
             compiler.opened(after_first)?.is_empty(),
             "same generation and restore policy skips redundant reload"
         );
-        let current = state::configuration()?;
-        state::configure(&DiagnosticsConfig {
-            auto_restore_on_open: !current.auto_restore_on_open,
-            ..current
-        })?;
+        let current = state::configuration(host);
+        state::configure(
+            host,
+            &DiagnosticsConfig {
+                auto_restore_on_open: !current.auto_restore_on_open,
+                ..current
+            },
+        )?;
         open(g1);
         assert_eq!(
             compiler.opened(after_first)?.len(),
@@ -570,8 +583,8 @@ mod contract {
             "restore policy toggle must reopen even in the same generation"
         );
         let after_policy = compiler.mark()?;
-        let _other = state::select_workspace_with_generation("/w/Other.sln")?;
-        let g3 = state::select_workspace_with_generation(target)?;
+        let _other = state::select_workspace_with_generation(host, "/w/Other.sln")?;
+        let g3 = state::select_workspace_with_generation(host, target)?;
         open(g3);
         assert_eq!(
             compiler.opened(after_policy)?.len(),
@@ -587,31 +600,32 @@ mod contract {
     /// [PERF-PROGRESSIVE-LOAD]
     #[test]
     fn picking_the_selected_solution_again_keeps_its_generation() -> Result<()> {
+        let host = &Host::default();
         let runtime = tokio::runtime::Runtime::new()?;
-        let _compiler = empty_compiler(&runtime)?;
-        let first = state::select_workspace_with_generation("/w/Same.sln")?;
-        let again = state::select_workspace_with_generation("/w/Same.sln")?;
+        let _compiler = empty_compiler(host, &runtime)?;
+        let first = state::select_workspace_with_generation(host, "/w/Same.sln")?;
+        let again = state::select_workspace_with_generation(host, "/w/Same.sln")?;
         assert_eq!(
             again, first,
             "re-picking the selected solution keeps its generation"
         );
         assert!(
-            state::is_current_workspace(first),
+            state::is_current_workspace(host, first),
             "its startup opens stay current"
         );
-        let other = state::select_workspace_with_generation("/w/Other.sln")?;
+        let other = state::select_workspace_with_generation(host, "/w/Other.sln")?;
         assert_ne!(other, first, "another solution moves the generation on");
         assert!(
-            !state::is_current_workspace(first),
+            !state::is_current_workspace(host, first),
             "and supersedes the old opens"
         );
-        let back = state::select_workspace_with_generation("/w/Same.sln")?;
+        let back = state::select_workspace_with_generation(host, "/w/Same.sln")?;
         assert_ne!(
             back, first,
             "returning is a new selection, never the old one"
         );
         assert_ne!(back, other);
-        assert_eq!(state::workspace()?.as_deref(), Some("/w/Same.sln"));
+        assert_eq!(state::workspace(host)?.as_deref(), Some("/w/Same.sln"));
         Ok(())
     }
 

@@ -4,70 +4,73 @@ import { joinPath } from './paths';
 import { window, type LogOutputChannel } from 'vscode';
 import { OUTPUT_CHANNEL_NAME, TRACE_CHANNEL_NAME } from './constants.js';
 import { guardChannel } from './channel-guard.js';
-
-let outputChannel: LogOutputChannel | undefined;
-let traceChannel: LogOutputChannel | undefined;
+import { type Signal } from './signals.js';
+import type { App } from './app.js';
 
 const LOG_FILE = joinPath(os.tmpdir(), 'sharplsp-vscode.log');
-let logStream: fs.WriteStream | undefined;
 
 /** Get or create the file log stream. */
-function fileStream(): fs.WriteStream {
-  logStream ??= fs.createWriteStream(LOG_FILE, { flags: 'a' });
-  return logStream;
+function fileStream(app: App): fs.WriteStream {
+  const stream = app.logStream.peek() ?? fs.createWriteStream(LOG_FILE, { flags: 'a' });
+  app.logStream.value = stream;
+  return stream;
 }
 
 /** Write a timestamped line to the log file. */
-function fileLog(level: string, message: string): void {
+function fileLog(app: App, level: string, message: string): void {
   const ts = new Date().toISOString();
   const line = `[${ts}] [${level}] ${message}\n`;
   try {
-    fileStream().write(line);
+    fileStream(app).write(line);
   } catch {
     /* best-effort */
   }
 }
 
 /** Lazily create and return the main output channel. */
-export function output(): LogOutputChannel {
+export function output(app: App): LogOutputChannel {
   // Guarded so a write racing extension-host teardown is a no-op, not an uncaught
   // throw — vscode-languageclient pipes the server's stderr through this channel.
-  outputChannel ??= guardChannel(window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true }));
-  return outputChannel;
+  return openChannel(app.outputChannel, OUTPUT_CHANNEL_NAME);
 }
 
 /** Lazily create and return the LSP trace channel. */
-export function trace(): LogOutputChannel {
-  traceChannel ??= guardChannel(window.createOutputChannel(TRACE_CHANNEL_NAME, { log: true }));
-  return traceChannel;
+export function trace(app: App): LogOutputChannel {
+  return openChannel(app.traceChannel, TRACE_CHANNEL_NAME);
+}
+
+function openChannel(slot: Signal<LogOutputChannel | undefined>, name: string): LogOutputChannel {
+  const channel = slot.peek() ?? guardChannel(window.createOutputChannel(name, { log: true }));
+  slot.value = channel;
+  return channel;
 }
 
 /** Log a timestamped message to the main output channel + file. */
-export function info(message: string): void {
+export function info(app: App, message: string): void {
   const ts = new Date().toISOString();
-  output().appendLine(`[${ts}] ${message}`);
-  fileLog('INFO', message);
+  output(app).appendLine(`[${ts}] ${message}`);
+  fileLog(app, 'INFO', message);
 }
 
 /** Log a timestamped message to the trace output channel + file. */
-export function traceInfo(message: string): void {
+export function traceInfo(app: App, message: string): void {
   const ts = new Date().toISOString();
-  trace().appendLine(`[${ts}] ${message}`);
-  fileLog('TRACE', message);
+  trace(app).appendLine(`[${ts}] ${message}`);
+  fileLog(app, 'TRACE', message);
 }
 
 /** Log a warning message to the main output channel + file. */
-export function warn(message: string): void {
+export function warn(app: App, message: string): void {
   const ts = new Date().toISOString();
-  output().appendLine(`[${ts}] WARN: ${message}`);
-  fileLog('WARN', message);
+  output(app).appendLine(`[${ts}] WARN: ${message}`);
+  fileLog(app, 'WARN', message);
 }
 
 /** Log an error message to the main output channel + file. */
-export function error(message: string): void {
+export function error(app: App, message: string): void {
   const ts = new Date().toISOString();
-  output().appendLine(`[${ts}] ERROR: ${message}`);
-  fileLog('ERROR', message);
+  output(app).appendLine(`[${ts}] ERROR: ${message}`);
+  fileLog(app, 'ERROR', message);
 }
 
 /** Return the path to the log file for diagnostics. */
@@ -75,10 +78,12 @@ export function logFilePath(): string {
   return LOG_FILE;
 }
 
-/** Dispose both channels. */
-export function dispose(): void {
-  outputChannel?.dispose();
-  traceChannel?.dispose();
-  outputChannel = undefined;
-  traceChannel = undefined;
+/** Dispose both channels and close the file log. */
+export function dispose(app: App): void {
+  app.outputChannel.peek()?.dispose();
+  app.traceChannel.peek()?.dispose();
+  app.logStream.peek()?.end();
+  app.outputChannel.value = undefined;
+  app.traceChannel.value = undefined;
+  app.logStream.value = undefined;
 }

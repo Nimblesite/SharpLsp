@@ -13,11 +13,11 @@ use lspkit_server::{
 use serde_json::{Value, json};
 use tracing::warn;
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 
 mod interest;
-mod queued;
+pub(super) mod queued;
 mod refusal;
 
 pub(super) use refusal::settled_refusal;
@@ -34,7 +34,7 @@ struct Context {
     /// F# first, then C# compiler engine.
     engines: [Option<Arc<SidecarManager>>; 2],
     /// Authoritative editor versions and overlays.
-    vfs: Arc<Vfs>,
+    host: Host,
     /// Connection-owned protocol sink.
     sender: crossbeam_channel::Sender<Message>,
 }
@@ -110,7 +110,11 @@ pub struct Requests {
 impl Requests {
     /// Retain interest before FIFO forwarding, including pulls queued behind source updates.
     /// [DIAG-ANALYSIS-CANCELLATION] uses the dispatcher's sole cancellation registry.
-    pub fn observe(cancellation: &CancellationHandle, request: &Request) -> Result<()> {
+    pub fn observe(
+        host: &Host,
+        cancellation: &CancellationHandle,
+        request: &Request,
+    ) -> Result<()> {
         if request.method == "sharplsp/loadSolution"
             && request
                 .params
@@ -123,24 +127,24 @@ impl Requests {
             let id = request_id(request)?;
             let interest = interest::request(request);
             if let Some(document) = interest.as_ref() {
-                crate::semantic::requests::arrived(request, &document.resource);
+                crate::semantic::requests::arrived(host, request, &document.resource);
             }
-            queued::hold(cancellation.queue(id, interest)?);
+            queued::hold(host, cancellation.queue(id, interest)?);
         }
         Ok(())
     }
 
     /// Release obsolete compiler work before a real input notification can wait on its IPC.
     /// [DIAG-ANALYSIS-CANCELLATION] changes interest, never the authoritative VFS here.
-    pub fn changed(cancellation: &CancellationHandle, notification: &Notification) {
-        interest::changed(cancellation, notification);
+    pub fn changed(host: &Host, cancellation: &CancellationHandle, notification: &Notification) {
+        interest::changed(host, cancellation, notification);
     }
 
     /// Connect compiler engines without performing any analysis.
     pub fn new(
+        host: &Host,
         runtime: &tokio::runtime::Runtime,
         engines: [Option<&Arc<SidecarManager>>; 2],
-        vfs: &Arc<Vfs>,
         sender: crossbeam_channel::Sender<Message>,
     ) -> Self {
         Self {
@@ -148,7 +152,7 @@ impl Requests {
             context: Context {
                 runtime: runtime.handle().clone(),
                 engines: engines.map(Option::<&Arc<SidecarManager>>::cloned),
-                vfs: Arc::clone(vfs),
+                host: host.clone(),
                 sender,
             },
         }
@@ -160,6 +164,7 @@ impl Requests {
     /// the request was registered.
     pub fn dispatch(
         &self,
+        host: &Host,
         request: &Request,
         runtime: &tokio::runtime::Runtime,
         settled: Option<Value>,
@@ -168,17 +173,18 @@ impl Requests {
             return Ok(false);
         }
         let reply = ReplyGate::default();
-        let store = super::state::store()?;
+        let store = super::state::store(host)?;
         let revision = diagnostic(request).then(|| store.revision());
         let snapshot = (reply.clone(), store.clone(), revision);
         let (dispatcher, context) = (self.dispatcher.clone(), self.context.clone());
         let start = settled.map_or(Start::Now, Start::Settled);
         let future = prepare(&dispatcher, &context, request.clone(), snapshot, start);
-        queued::release(&request_id(request)?);
+        queued::release(host, &request_id(request)?);
         let future = future?;
         let (request, sender) = (request.clone(), self.context.sender.clone());
-        let started = std::time::Instant::now();
+        let (host, started) = (host.clone(), std::time::Instant::now());
         drop(runtime.spawn(async move {
+            let host = &host;
             let mut result = future.await;
             // Only its own document's change ends a position request: one a
             // lost watcher event or a reload superseded is asked again.
@@ -187,20 +193,20 @@ impl Requests {
             while std::time::Instant::now() < deadline {
                 let snapshot = (reply.clone(), store.clone(), revision);
                 let start = Start::After(crate::semantic::requests::RETRY_PAUSE);
-                let again = crate::semantic::requests::asks_again(&request, &result)
+                let again = crate::semantic::requests::asks_again(host, &request, &result)
                     .then(|| prepare(&dispatcher, &context, request.clone(), snapshot, start).ok())
                     .flatten();
                 let Some(next) = again else { break };
                 tracing::debug!(method = request.method, "Superseded request asked again");
                 result = next.await;
             }
-            crate::semantic::requests::finished(&request);
+            crate::semantic::requests::finished(host, &request);
             let (id, method) = (request.id, request.method);
             let succeeded = matches!(result, HandlerResult::Ok(_));
-            crate::telemetry::record_request(&method, started.elapsed(), succeeded);
+            crate::telemetry::record_request(host, &method, started.elapsed(), succeeded);
             if reply
                 .finish(|| {
-                    let result = current(result, &store, revision);
+                    let result = current(host, result, &store, revision);
                     let result = crate::semantic::requests::superseded(&method, result);
                     sender.send(Message::Response(response(id, result)))
                 })
@@ -307,6 +313,7 @@ async fn compute(
     // An editor request's own failure reaches the user as it is.
     let user = crate::semantic::requests::user_request(&request.method);
     let cancel = snapshot.cancel.clone();
+    let host = context.host.clone();
     let worker = async move {
         tokio::time::sleep(pause).await;
         tokio::task::spawn_blocking(move || analyze(request, &context, &snapshot)).await
@@ -321,21 +328,22 @@ async fn compute(
         Err(error) if user && !error.is::<Interrupted>() => {
             HandlerResult::Err(JsonRpcError::new(-32603, format!("{error:#}")))
         }
-        Err(error) => HandlerResult::Err(rpc_error(&error)),
+        Err(error) => HandlerResult::Err(rpc_error(&host, &error)),
     }
 }
 
 /// Execute compiler pulls outside the foreground protocol loop.
 fn analyze(request: Request, context: &Context, snapshot: &Snapshot) -> Result<Value> {
-    let _exported = crate::telemetry::request_span(&request.method).entered();
+    let host = &context.host;
+    let _exported = crate::telemetry::request_span(host, &request.method).entered();
     tracing::debug!(method = request.method, "Request started");
     snapshot.check()?;
     let result = if request.method == "workspace/diagnostic" {
         super::handle_workspace_diagnostic(
+            host,
             request,
             &context.runtime,
             context.engines.each_ref().map(Option::as_ref),
-            &context.vfs,
             snapshot,
         )
     } else {
@@ -347,6 +355,7 @@ fn analyze(request: Request, context: &Context, snapshot: &Snapshot) -> Result<V
 
 /// Compiler-backed editor work shares the same lifetime and stays off the input loop.
 fn document_request(request: Request, context: &Context, snapshot: &Snapshot) -> Result<Value> {
+    let host = &context.host;
     if request.method == "textDocument/rename" {
         let uri = serde_json::from_value::<lsp_types::RenameParams>(request.params.clone())?
             .text_document_position
@@ -354,7 +363,7 @@ fn document_request(request: Request, context: &Context, snapshot: &Snapshot) ->
             .uri;
         let [fsharp, csharp] = context.engines.each_ref().map(Option::as_ref);
         let (primary, fallback) =
-            crate::dispatch::pick_sidecar_with_fallback(&request, csharp, fsharp);
+            crate::dispatch::pick_sidecar_with_fallback(host, &request, csharp, fsharp);
         let value = crate::semantic::rename::handle_rename(
             request,
             &context.runtime,
@@ -363,6 +372,7 @@ fn document_request(request: Request, context: &Context, snapshot: &Snapshot) ->
             snapshot.cancellation(),
         )?;
         crate::diagnostic_publish::converge_provisional_publication(
+            host,
             Some(&uri),
             &context.runtime,
             csharp,
@@ -372,8 +382,9 @@ fn document_request(request: Request, context: &Context, snapshot: &Snapshot) ->
         Ok(value)
     } else if request.method == "textDocument/codeLens" {
         let [fsharp, csharp] = context.engines.each_ref().map(Option::as_ref);
-        let sidecar = crate::dispatch::pick_sidecar(&request, csharp, fsharp);
+        let sidecar = crate::dispatch::pick_sidecar(host, &request, csharp, fsharp);
         crate::code_lens::handle_code_lens(
+            host,
             request,
             &context.runtime,
             sidecar,
@@ -382,16 +393,16 @@ fn document_request(request: Request, context: &Context, snapshot: &Snapshot) ->
         )
     } else if crate::semantic::requests::handles_background(&request.method) {
         crate::semantic::requests::answer(
+            host,
             request,
             context.engines.each_ref().map(Option::as_ref),
-            &context.vfs,
             &context.runtime,
             snapshot.cancellation(),
             &context.sender,
             &|token, value| snapshot.progress(token, value),
         )
     } else {
-        super::handle_document_diagnostic(request, &context.vfs, snapshot)
+        super::handle_document_diagnostic(host, request, snapshot)
     }
 }
 
@@ -418,10 +429,15 @@ fn response(id: lsp_server::RequestId, result: HandlerResult) -> Response {
 /// Validate the input epoch at the serialized output boundary as well. A report
 /// or refusal computed for replaced inputs is superseded, never settled; only a
 /// client cancellation keeps its own answer. [DIAG-TRUTH-GUARANTEES]
-fn current(result: HandlerResult, store: &PullStore, revision: Option<u64>) -> HandlerResult {
+fn current(
+    host: &Host,
+    result: HandlerResult,
+    store: &PullStore,
+    revision: Option<u64>,
+) -> HandlerResult {
     let cancelled = matches!(&result, HandlerResult::Err(error) if error.code == -32800);
     if !cancelled && revision.is_some_and(|revision| store.revision() != revision) {
-        HandlerResult::Err(rpc_error(&Interrupted::Superseded.into()))
+        HandlerResult::Err(rpc_error(host, &Interrupted::Superseded.into()))
     } else {
         result
     }

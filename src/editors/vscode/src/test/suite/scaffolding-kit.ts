@@ -13,6 +13,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { createSolution, createProject, findProjectFile } from '../../scaffolding.js';
 import { type UiStubs } from './ui-stubs';
+import type { App } from '../../app.js';
 
 /** Resolves the committed workspace folder the scaffolding commands write into. */
 export function workspaceFolder(): string {
@@ -120,13 +121,14 @@ export async function runCancelledCommand(
 
 /** Creates a real solution + classlib project pair via the pure helpers. */
 export async function createSolutionProjectPair(
+  app: App,
   folder: string,
   slnName: string,
   projName: string,
   language?: string,
 ): Promise<{ slnPath: string; projDir: string; projFile: string | undefined }> {
-  const slnPath = await createSolution(folder, slnName);
-  const projDir = await createProject(folder, projName, 'classlib', language);
+  const slnPath = await createSolution(app, folder, slnName);
+  const projDir = await createProject(app, folder, projName, 'classlib', language);
   const projFile = findProjectFile(projDir, projName);
   return { slnPath, projDir, projFile };
 }

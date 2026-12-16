@@ -4,6 +4,7 @@ open System
 open System.Reflection
 open Serilog
 open SharpLsp.Sidecar.Common
+open SharpLsp.Sidecar.Common.Logging
 open SharpLsp.Sidecar.FSharp
 
 /// The semantic-version string of this assembly (3 components).
@@ -23,6 +24,8 @@ let private usageError (error: string) : int =
 /// failure is visible to the host, not an opaque clean exit before READY.
 /// [DIST-FAILURE-UX] (GitHub #150), [SIDECAR-PROCESS-PARENT] (GitHub #163)
 let private runSidecar (options: SidecarStartupOptions) : int =
+    SidecarLog.Initialize "fsharp"
+
     try
         let sidecar = FSharpSidecar()
         use _budget = sidecar.StartMemoryBudget()

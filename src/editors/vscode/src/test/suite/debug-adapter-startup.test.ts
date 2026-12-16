@@ -10,6 +10,7 @@ import { debugSessionFor } from './run-debug-kit';
 import { writeSpawnableAdapter } from './run-debug-fixtures';
 import { installUiStubs, type UiStubs } from './ui-stubs';
 import { removeDirRecursive } from './test-helpers';
+import { testApp } from './app-kit.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Spec: [DEBUG-ADAPTER-NETCOREDBG], [DEBUG-ARCHITECTURE-ROUTER].
@@ -83,6 +84,7 @@ function catchHostSigterm(): { readonly count: () => number; readonly stop: () =
 }
 
 suite('Debug adapter startup is total', () => {
+  const app = testApp();
   let tmpDir: string;
   let stubs: UiStubs;
   let savedNetcoredbgPath: string | undefined;
@@ -117,7 +119,7 @@ suite('Debug adapter startup is total', () => {
     let threw: unknown;
     let outcome: ReturnType<typeof DapRouter.start> | undefined;
     try {
-      outcome = DapRouter.start(UNSPAWNABLE);
+      outcome = DapRouter.start(app, UNSPAWNABLE);
     } catch (cause) {
       threw = cause;
     }
@@ -135,7 +137,7 @@ suite('Debug adapter startup is total', () => {
     // Repeated failures stay failures and never leak a throw — VS Code retries
     // the factory on every F5, so a one-shot guard is not a guard.
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const again = DapRouter.start(UNSPAWNABLE);
+      const again = DapRouter.start(app, UNSPAWNABLE);
       assert.ok(!again.ok, `attempt ${String(attempt)} must also fail cleanly`);
     }
   });
@@ -144,7 +146,7 @@ suite('Debug adapter startup is total', () => {
     await vscode.workspace
       .getConfiguration('sharplsp')
       .update('debug.netcoredbgPath', UNSPAWNABLE, vscode.ConfigurationTarget.Global);
-    const factory = new SharpLspDebugAdapterFactory();
+    const factory = new SharpLspDebugAdapterFactory(app);
     const session = debugSessionFor('Unspawnable', tmpDir);
 
     let descriptor: unknown;
@@ -189,7 +191,7 @@ suite('Debug adapter startup is total', () => {
     );
     const host = catchHostSigterm();
     try {
-      const outcome = DapRouter.start(missing);
+      const outcome = DapRouter.start(app, missing);
       assert.ok(outcome.ok, 'ENOENT fails asynchronously, not at construction');
       if (!outcome.ok) return;
       await act(outcome.value);
@@ -241,7 +243,7 @@ suite('Debug adapter startup is total', () => {
   test('a resolvable adapter still starts, so the guard did not disable debugging', () => {
     const good = writeSpawnableAdapter(path.join(tmpDir, 'good', EXE));
 
-    const outcome = DapRouter.start(good);
+    const outcome = DapRouter.start(app, good);
     assert.ok(outcome.ok, 'a spawnable adapter must still produce a router');
     if (!outcome.ok) return;
     assert.ok(outcome.value instanceof DapRouter, 'the value IS the router');
@@ -264,7 +266,7 @@ suite('Debug adapter startup is total', () => {
   test('writing to an adapter that has died never escapes into the host', async () => {
     const dying = writeSpawnableAdapter(path.join(tmpDir, 'dying', EXE));
 
-    const outcome = DapRouter.start(dying);
+    const outcome = DapRouter.start(app, dying);
     assert.ok(outcome.ok, 'the premise: this adapter does start');
     if (!outcome.ok) return;
     const router = outcome.value;
@@ -310,7 +312,7 @@ suite('Debug adapter startup is total', () => {
 
     // ENOENT is inside Node's allowlist, so this failure arrives as an `error`
     // EVENT rather than a throw — the other half of [DEBUG-ADAPTER-GAPS].
-    const outcome = DapRouter.start(missing);
+    const outcome = DapRouter.start(app, missing);
     assert.ok(outcome.ok, 'an absent path fails asynchronously, not at construction');
     if (!outcome.ok) return;
     const router = outcome.value;

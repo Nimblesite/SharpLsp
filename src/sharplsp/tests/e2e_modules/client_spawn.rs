@@ -33,6 +33,7 @@ impl LspClient {
             reader,
             stderr,
             config_dir: None,
+            last_id: 0,
         }
     }
 }

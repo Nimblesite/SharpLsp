@@ -98,13 +98,14 @@ internal sealed partial class WorkspaceManager
     }
 
     /// <summary>What a markup query at a position works on: the facts, the compilation, the offset.</summary>
-    private static async Task<(
-        RazorMarkup Markup,
-        Compilation Compilation,
-        int Offset
-    )?> MarkupAtAsync(TextDocument razor, int line, int character, CancellationToken ct)
+    private async Task<(RazorMarkup Markup, Compilation Compilation, int Offset)?> MarkupAtAsync(
+        TextDocument razor,
+        int line,
+        int character,
+        CancellationToken ct
+    )
     {
-        var markup = await RazorMarkupEngine.ProcessAsync(razor, ct).ConfigureAwait(false);
+        var markup = await RazorMarkupEngine.ProcessAsync(_state, razor, ct).ConfigureAwait(false);
         var compilation = await razor.Project.GetCompilationAsync(ct).ConfigureAwait(false);
         var offset = markup is null
             ? null

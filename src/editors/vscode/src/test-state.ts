@@ -14,14 +14,12 @@ import type * as vscode from 'vscode';
 import { State } from 'vscode-languageclient/node';
 import { info } from './log.js';
 import { hasExtension, joinPath, normalizePath, sameFileName } from './paths.js';
-import { Signal } from './signals.js';
-import * as state from './state.js';
 import { testConfiguration } from './test-configuration.js';
 import { FrameworkIndex } from './test-frameworks.js';
 import type { TestListing } from './test-listing-model.js';
 import { dirOf } from './test-mtp-modules.js';
-import type { CachedTestResult } from './test-reporting.js';
 import { VSTEST_ONLY, type RunnerMap } from './test-run-routes.js';
+import type { App } from './app.js';
 
 /** What one discovery sweep collected across every target. */
 export interface Sweep {
@@ -56,8 +54,7 @@ const BACKOFF_FACTOR = 3;
 const BACKOFF_MAX_MS = 60_000;
 const MAX_ROOT_DEPTH = 4;
 const MAX_BIN_DEPTH = 3;
-const EMPTY_FRAMEWORKS = new FrameworkIndex();
-const SKIP_SCAN_DIRS = new Set([
+const SKIP_SCAN_DIRS: ReadonlySet<string> = new Set([
   '.git',
   '.sharplsp-coverage',
   '.vs',
@@ -71,42 +68,30 @@ const SKIP_SCAN_DIRS = new Set([
   'target',
 ]);
 
-/** Centralized Test Explorer Signals ([VSCODE-REACTIVITY-STATE]). */
-export const testTree = new Signal<TestTreeSnapshot | undefined>(undefined);
-export const testDiscoveryActive = new Signal<boolean>(false);
-export const testDiscoveryGeneration = new Signal<number>(0);
-export const testResults = new Signal<ReadonlyMap<string, CachedTestResult>>(new Map());
-export const testLensEnabled = new Signal<boolean>(true);
-export const testCoverageDetails = new Signal<
-  ReadonlyMap<string, readonly vscode.StatementCoverage[]>
->(new Map());
-export const failedBuildDiscovery = new Signal<ReadonlyMap<string, FailedDiscoveryState>>(
-  new Map(),
-);
-
 /** Current runner plan derived from the centralized tree Signal. */
-export function currentRunners(): RunnerMap {
-  return testTree.peek()?.runners ?? VSTEST_ONLY;
+export function currentRunners(app: App): RunnerMap {
+  return app.testTree.peek()?.runners ?? VSTEST_ONLY;
 }
 
 /** Current multi-target framework index derived from the centralized tree Signal. */
-export function currentFrameworks(): FrameworkIndex {
-  return testTree.peek()?.frameworks ?? EMPTY_FRAMEWORKS;
+export function currentFrameworks(app: App): FrameworkIndex {
+  return app.testTree.peek()?.frameworks ?? new FrameworkIndex();
 }
 
 /** Store per-line coverage details for one source URI in the centralized Signal. */
 export function setCoverageDetails(
+  app: App,
   uriKey: string,
   details: readonly vscode.StatementCoverage[],
 ): void {
-  const next = new Map(testCoverageDetails.peek());
+  const next = new Map(app.testCoverageDetails.peek());
   next.set(uriKey, [...details]);
-  testCoverageDetails.value = next;
+  app.testCoverageDetails.value = next;
 }
 
 /** Read per-line coverage details for one source URI from the centralized Signal. */
-export function coverageDetailsFor(uriKey: string): vscode.StatementCoverage[] {
-  return [...(testCoverageDetails.peek().get(uriKey) ?? [])];
+export function coverageDetailsFor(app: App, uriKey: string): vscode.StatementCoverage[] {
+  return [...(app.testCoverageDetails.peek().get(uriKey) ?? [])];
 }
 
 /**
@@ -120,26 +105,32 @@ export function outputStampForTarget(target: string, configuration: string): str
 }
 
 /** True when a previously failing `noBuild` target should be skipped now (#697). */
-export function shouldSkipFailedNoBuild(target: string, stamp: string, nowMs: number): boolean {
-  const entry = failedBuildDiscovery.peek().get(normalizePath(target));
+export function shouldSkipFailedNoBuild(
+  app: App,
+  target: string,
+  stamp: string,
+  nowMs: number,
+): boolean {
+  const entry = app.failedBuildDiscovery.peek().get(normalizePath(target));
   if (entry === undefined) return false;
   return entry.outputStamp === stamp || nowMs < entry.nextRetryAtMs;
 }
 
 /** Update failure backoff state after a `noBuild` discovery attempt (#697). */
 export function recordNoBuildOutcome(
+  app: App,
   target: string,
   succeeded: boolean,
   stamp: string,
   nowMs: number,
 ): void {
   const key = normalizePath(target);
-  const current = failedBuildDiscovery.peek();
+  const current = app.failedBuildDiscovery.peek();
   if (succeeded) {
     if (!current.has(key)) return;
     const next = new Map(current);
     next.delete(key);
-    failedBuildDiscovery.value = next;
+    app.failedBuildDiscovery.value = next;
     return;
   }
   const consecutiveFailures = (current.get(key)?.consecutiveFailures ?? 0) + 1;
@@ -150,15 +141,15 @@ export function recordNoBuildOutcome(
     consecutiveFailures,
     nextRetryAtMs: delayMs === 0 ? 0 : nowMs + delayMs,
   });
-  failedBuildDiscovery.value = next;
+  app.failedBuildDiscovery.value = next;
 }
 
 /** Clear stored `noBuild` failure backoff for `targets` (or all targets when omitted). */
-export function clearFailedBuildDiscovery(targets?: readonly string[]): void {
-  const current = failedBuildDiscovery.peek();
+export function clearFailedBuildDiscovery(app: App, targets?: readonly string[]): void {
+  const current = app.failedBuildDiscovery.peek();
   if (current.size === 0) return;
   if (targets === undefined) {
-    failedBuildDiscovery.value = new Map();
+    app.failedBuildDiscovery.value = new Map();
     return;
   }
   const next = new Map(current);
@@ -166,7 +157,7 @@ export function clearFailedBuildDiscovery(targets?: readonly string[]): void {
   for (const target of targets) {
     if (next.delete(normalizePath(target))) removed = true;
   }
-  if (removed) failedBuildDiscovery.value = next;
+  if (removed) app.failedBuildDiscovery.value = next;
 }
 
 /**
@@ -174,26 +165,27 @@ export function clearFailedBuildDiscovery(targets?: readonly string[]): void {
  * or still inside its exponential backoff window (#697).
  */
 export async function listNoBuildWithBackoff(
+  app: App,
   target: string,
   list: () => Promise<TestListing>,
 ): Promise<TestListing | undefined> {
-  const config = await safeTestConfiguration(target);
+  const config = await safeTestConfiguration(app, target);
   const stamp = outputStampForTarget(target, config);
-  if (shouldSkipFailedNoBuild(target, stamp, Date.now())) {
-    info(`Test discovery (${target}): skipping repeated failing noBuild sweep`);
+  if (shouldSkipFailedNoBuild(app, target, stamp, Date.now())) {
+    info(app, `Test discovery (${target}): skipping repeated failing noBuild sweep`);
     return undefined;
   }
   const listing = await list();
   const succeeded = listing.ok || listing.names.length > 0;
   const afterStamp = succeeded ? stamp : outputStampForTarget(target, config);
-  recordNoBuildOutcome(target, succeeded, afterStamp, Date.now());
+  recordNoBuildOutcome(app, target, succeeded, afterStamp, Date.now());
   return listing;
 }
 
-async function safeTestConfiguration(target: string): Promise<string> {
-  if (state.client.value?.state !== State.Running) return 'Debug';
+async function safeTestConfiguration(app: App, target: string): Promise<string> {
+  if (app.client.value?.state !== State.Running) return 'Debug';
   try {
-    return await testConfiguration(target);
+    return await testConfiguration(app, target);
   } catch {
     return 'Debug';
   }

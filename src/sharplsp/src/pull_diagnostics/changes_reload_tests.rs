@@ -15,15 +15,20 @@ use lsp_types::{FileChangeType, FileEvent};
 use super::ReloadBatch;
 use super::contract::{apply_over, graph, pull_session_over, rescan, select_and_open};
 use super::rescan::{workspace, write_later};
+use crate::host_state::Host;
 use crate::paths;
 use crate::sidecar::fake_compiler::{Fake, Fault, answering, empty};
 use crate::tree_sitter_parse::LangId;
-use crate::vfs::Vfs;
 use crate::workspace_open::open_workspace;
 
 /// Connect a fake C# compiler that refuses `workspace/open` while `extra_sln` exists.
-fn ambiguous_csharp(runtime: &tokio::runtime::Runtime, extra_sln: std::path::PathBuf) -> Fake {
+fn ambiguous_csharp(
+    host: &Host,
+    runtime: &tokio::runtime::Runtime,
+    extra_sln: std::path::PathBuf,
+) -> Fake {
     Fake::connect_faulting(
+        host,
         runtime,
         LangId::CSharp,
         answering(empty()),
@@ -44,6 +49,7 @@ fn ambiguous_csharp(runtime: &tokio::runtime::Runtime, extra_sln: std::path::Pat
 /// F# reloads, and removing the duplicate solution lets C# retry and succeed. (#713)
 #[test]
 fn ambiguous_failed_open_does_not_retry_on_rescan_or_block_fsharp_reload() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = workspace(&[
         ("One.sln", "sln 1"),
@@ -56,26 +62,26 @@ fn ambiguous_failed_open_does_not_retry_on_rescan_or_block_fsharp_reload() -> Re
     let path = |rel: &str| dir.path().join(rel).to_string_lossy().into_owned();
 
     let two_sln = dir.path().join("Two.sln");
-    let csharp = ambiguous_csharp(&runtime, two_sln.clone());
+    let csharp = ambiguous_csharp(host, &runtime, two_sln.clone());
     let fsharp = Fake::connect_as(
+        host,
         &runtime,
         LangId::FSharp,
         answering(graph(&[(&path("Fs/Program.fs"), &path("Fs/Fs.fsproj"))])),
     );
     let compilers = [Some(&csharp.manager), Some(&fsharp.manager)];
-    pull_session_over(&runtime, compilers)?;
+    pull_session_over(host, &runtime, compilers)?;
 
     let root = path("");
     let csharp_open = runtime.block_on(open_workspace(&csharp.manager, &root));
     assert!(csharp_open.is_err(), "initial ambiguous C# open fails");
-    select_and_open(&runtime, &fsharp, &root)?;
+    select_and_open(host, &runtime, &fsharp, &root)?;
 
     let (cs_mark, fs_mark) = (csharp.mark()?, fsharp.mark()?);
-    let vfs = Arc::new(Vfs::new());
 
     // Interaction 1 — repeated idle rescans retry neither C# nor F#.
     for round in 0..3 {
-        apply_over(&runtime, compilers, &vfs, &rescan())?;
+        apply_over(host, &runtime, compilers, &rescan())?;
         assert_eq!(
             csharp.opened(cs_mark)?.len(),
             0,
@@ -101,8 +107,8 @@ fn ambiguous_failed_open_does_not_retry_on_rescan_or_block_fsharp_reload() -> Re
         }],
         restore: false,
     };
-    apply_over(&runtime, compilers, &vfs, &csproj_batch)?;
-    apply_over(&runtime, compilers, &vfs, &rescan())?;
+    apply_over(host, &runtime, compilers, &csproj_batch)?;
+    apply_over(host, &runtime, compilers, &rescan())?;
     assert_eq!(
         csharp.opened(cs_mark)?.len(),
         0,
@@ -114,7 +120,7 @@ fn ambiguous_failed_open_does_not_retry_on_rescan_or_block_fsharp_reload() -> Re
         &dir.path().join("Fs/Fs.fsproj"),
         "<Project Sdk=\"Microsoft.NET.Sdk\"/>",
     )?;
-    apply_over(&runtime, compilers, &vfs, &rescan())?;
+    apply_over(host, &runtime, compilers, &rescan())?;
     assert_eq!(
         fsharp.opened(fs_mark)?.len(),
         1,
@@ -128,13 +134,13 @@ fn ambiguous_failed_open_does_not_retry_on_rescan_or_block_fsharp_reload() -> Re
 
     // Interaction 4 — removing the extra solution lets C# retry and settle.
     std::fs::remove_file(&two_sln)?;
-    apply_over(&runtime, compilers, &vfs, &rescan())?;
+    apply_over(host, &runtime, compilers, &rescan())?;
     assert_eq!(
         csharp.opened(cs_mark)?.len(),
         1,
         "removing the second solution resolves ambiguity and retries C# open once"
     );
-    apply_over(&runtime, compilers, &vfs, &rescan())?;
+    apply_over(host, &runtime, compilers, &rescan())?;
     assert_eq!(
         csharp.opened(cs_mark)?.len(),
         1,
@@ -149,6 +155,7 @@ fn ambiguous_failed_open_does_not_retry_on_rescan_or_block_fsharp_reload() -> Re
 /// still reloads. (#713)
 #[test]
 fn rescan_after_saving_an_open_source_file_does_not_reload_workspace() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = workspace(&[
         ("App/App.fsproj", "<Project/>"),
@@ -159,18 +166,18 @@ fn rescan_after_saving_an_open_source_file_does_not_reload_workspace() -> Result
 
     let program = path("App/Program.fs");
     let fsharp = Fake::connect_as(
+        host,
         &runtime,
         LangId::FSharp,
         answering(graph(&[(&program, &path("App/App.fsproj"))])),
     );
     let compilers = [None, Some(&fsharp.manager)];
-    pull_session_over(&runtime, compilers)?;
-    select_and_open(&runtime, &fsharp, &path("App/App.fsproj"))?;
+    pull_session_over(host, &runtime, compilers)?;
+    select_and_open(host, &runtime, &fsharp, &path("App/App.fsproj"))?;
     let mark = fsharp.mark()?;
 
-    let vfs = Arc::new(Vfs::new());
     let program_uri = paths::path_to_lsp_uri(&program)?;
-    vfs.open(
+    host.vfs.open(
         program_uri.clone(),
         1,
         "module Program\nlet v = 2".to_owned(),
@@ -183,7 +190,7 @@ fn rescan_after_saving_an_open_source_file_does_not_reload_workspace() -> Result
         &dir.path().join("App/Program.fs"),
         "module Program\nlet v = 2",
     )?;
-    apply_over(&runtime, compilers, &vfs, &rescan())?;
+    apply_over(host, &runtime, compilers, &rescan())?;
     assert_eq!(
         fsharp.opened(mark)?.len(),
         0,
@@ -192,7 +199,7 @@ fn rescan_after_saving_an_open_source_file_does_not_reload_workspace() -> Result
 
     // Interaction 2 — adding a genuinely new source file in the same directory reloads.
     write_later(&dir.path().join("App/Added.fs"), "module Added")?;
-    apply_over(&runtime, compilers, &vfs, &rescan())?;
+    apply_over(host, &runtime, compilers, &rescan())?;
     assert_eq!(
         fsharp.opened(mark)?.len(),
         1,
@@ -200,12 +207,12 @@ fn rescan_after_saving_an_open_source_file_does_not_reload_workspace() -> Result
     );
 
     // Interaction 3 — closing the file and editing it externally on disk reloads.
-    vfs.close(&program_uri);
+    host.vfs.close(&program_uri);
     write_later(
         &dir.path().join("App/Program.fs"),
         "module Program\nlet v = 3",
     )?;
-    apply_over(&runtime, compilers, &vfs, &rescan())?;
+    apply_over(host, &runtime, compilers, &rescan())?;
     assert_eq!(
         fsharp.opened(mark)?.len(),
         2,
@@ -220,6 +227,7 @@ fn rescan_after_saving_an_open_source_file_does_not_reload_workspace() -> Result
 /// output in a new directory is no source and reloads nothing. [DIAG-LSP-REFRESH]
 #[test]
 fn a_rescan_reloads_for_sources_in_a_directory_new_to_a_loaded_project() -> Result<()> {
+    let host = &Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let dir = workspace(&[
         ("App/App.csproj", "<Project/>"),
@@ -227,14 +235,13 @@ fn a_rescan_reloads_for_sources_in_a_directory_new_to_a_loaded_project() -> Resu
     ])?;
     let path = |rel: &str| dir.path().join(rel).to_string_lossy().into_owned();
     let loaded = graph(&[(&path("App/Program.cs"), &path("App/App.csproj"))]);
-    let csharp = Fake::connect_as(&runtime, LangId::CSharp, answering(loaded));
+    let csharp = Fake::connect_as(host, &runtime, LangId::CSharp, answering(loaded));
     let compilers = [Some(&csharp.manager), None];
-    pull_session_over(&runtime, compilers)?;
-    select_and_open(&runtime, &csharp, &path("App/App.csproj"))?;
+    pull_session_over(host, &runtime, compilers)?;
+    select_and_open(host, &runtime, &csharp, &path("App/App.csproj"))?;
     let mark = csharp.mark()?;
-    let vfs = Arc::new(Vfs::new());
     let reopens = || -> Result<usize> {
-        apply_over(&runtime, compilers, &vfs, &rescan())?;
+        apply_over(host, &runtime, compilers, &rescan())?;
         Ok(csharp.opened(mark)?.len())
     };
 

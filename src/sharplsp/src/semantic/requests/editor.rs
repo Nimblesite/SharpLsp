@@ -11,9 +11,9 @@ use lsp_types::request::{
 };
 use serde_json::Value;
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::Caller;
-use crate::vfs::Vfs;
 use crate::{code_actions, inlay_hints, nuget, razor, semantic, semantic_tokens, signature_help};
 
 /// Compiler-dependent editor queries that can wait while input keeps flowing.
@@ -34,15 +34,15 @@ pub(crate) fn handles(method: &str) -> bool {
 
 /// Run a query on the same cancellable compiler lane as hover and navigation.
 pub(super) fn answer(
+    host: &Host,
     req: Request,
     caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
-    vfs: &Vfs,
 ) -> Result<Value> {
     match req.method.as_str() {
-        CodeActionRequest::METHOD => code_action(req, caller, sidecar),
-        Completion::METHOD => completion(req, caller, sidecar, vfs),
-        InlayHintRequest::METHOD => inlay_hints::handle_inlay_hint(req, caller, sidecar, vfs),
+        CodeActionRequest::METHOD => code_action(host, req, caller, sidecar),
+        Completion::METHOD => completion(host, req, caller, sidecar),
+        InlayHintRequest::METHOD => inlay_hints::handle_inlay_hint(req, caller, sidecar, &host.vfs),
         SemanticTokensFullRequest::METHOD => semantic_tokens::handle_full(req, caller, sidecar),
         SemanticTokensRangeRequest::METHOD => semantic_tokens::handle_range(req, caller, sidecar),
         SemanticTokensFullDeltaRequest::METHOD => {
@@ -56,27 +56,28 @@ pub(super) fn answer(
 /// `MSBuild` documents take host vulnerability actions; code files ask the compiler.
 /// [PKG-VULN-FIX] [DIAG-ANALYSIS-CANCELLATION] [PERF-PROGRESSIVE-LOAD]
 fn code_action(
+    host: &Host,
     req: Request,
     caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<Value> {
-    if let Some(result) = nuget::vulnerability::msbuild_actions(&req, caller) {
+    if let Some(result) = nuget::vulnerability::msbuild_actions(host, &req, caller) {
         return result;
     }
-    code_actions::handle_code_action(req, caller, sidecar)
+    code_actions::handle_code_action(host, req, caller, sidecar)
 }
 
 /// Razor markup triggers belong to its HTML provider outside Razor code.
 fn completion(
+    host: &Host,
     req: Request,
     caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
-    vfs: &Vfs,
 ) -> Result<Value> {
     if serde_json::from_value(req.params.clone())
-        .is_ok_and(|params| razor::is_markup_trigger_outside_razor(&params))
+        .is_ok_and(|params| razor::is_markup_trigger_outside_razor(host, &params))
     {
         return Ok(Value::Null);
     }
-    semantic::completion::handle_completion(req, caller, sidecar, vfs)
+    semantic::completion::handle_completion(host, req, caller, sidecar)
 }

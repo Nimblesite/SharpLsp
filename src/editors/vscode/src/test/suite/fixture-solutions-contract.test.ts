@@ -32,6 +32,7 @@ import { isRecord } from '../../utils.js';
 import { dotnet } from './dotnet-project-kit';
 import { comparablePath, removeDirRecursive } from './test-helpers';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 /** The checked-in fixture workspace every e2e suite starts from. */
 const WORKSPACE = path.resolve(__dirname, '../../../test-fixtures/workspace');
@@ -130,6 +131,7 @@ async function listedProjects(solution: string): Promise<string[]> {
 }
 
 suite('Fixture solutions — the configuration mapping and project contract', () => {
+  const app = testApp();
   let scratch: string;
   /** What the SDK's solution parser makes of the checked-in `.sln`. */
   let migrated: Slnx;
@@ -201,7 +203,7 @@ suite('Fixture solutions — the configuration mapping and project contract', ()
       const packages = packagesOf(project);
       const frameworks = packages.filter((id) => TEST_FRAMEWORKS.includes(id));
       assert.deepStrictEqual(frameworks, [], `${relative} references no test framework`);
-      const evaluated = await evaluateProject(project);
+      const evaluated = await evaluateProject(app, project);
       assert.ok(evaluated.ok, `MSBuild evaluates ${relative}`);
       assert.ok(!isRunnableOutputType(evaluated.value.outputType), `${relative} builds a library`);
       assert.ok(
@@ -221,7 +223,7 @@ suite('Fixture solutions — the configuration mapping and project contract', ()
 
   test('discovery over the fixture solution reports an EMPTY listing as success, not as a failure', async function () {
     this.timeout(FIXTURE_BUILD_MS);
-    const listing = await listTests(path.join(WORKSPACE, 'TestFixtures.sln'));
+    const listing = await listTests(app, path.join(WORKSPACE, 'TestFixtures.sln'));
     assert.ok(
       listing.ok,
       `an empty listing is CORRECT for these libraries: ${listing.warnings.join(' | ')}`,

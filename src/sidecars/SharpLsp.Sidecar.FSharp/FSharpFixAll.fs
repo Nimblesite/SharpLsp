@@ -16,6 +16,7 @@ open Serilog
 open SharpLsp.Sidecar.Common
 open SharpLsp.Sidecar.FSharp.FSharpCodeActions
 open SharpLsp.Sidecar.FSharp.FSharpCodeFixes
+open SharpLsp.Sidecar.FSharp.FSharpPendingEdits
 
 // ── Types ────────────────────────────────────────────────────────
 

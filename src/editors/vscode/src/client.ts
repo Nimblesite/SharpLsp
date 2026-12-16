@@ -28,7 +28,7 @@ import {
   type StaticFeature,
 } from 'vscode-languageclient/node';
 import { EXTENSION_ID, EXTENSION_NAME, SERVER_BINARY, SERVER_BINARY_WIN } from './constants.js';
-import { openDocumentSync } from './activation-state.js';
+
 import { getErrorMessage } from './utils.js';
 import * as config from './config.js';
 import * as log from './log.js';
@@ -49,6 +49,7 @@ import { wireBuildDiscovery } from './test-builds.js';
 import { type SharpLspStatusBar, ServerState } from './status.js';
 import { dotnetHostEnvironment } from './dotnetRuntime.js';
 import { observeResponses } from './tutorial/detect.js';
+import type { App } from './app.js';
 
 /**
  * The language client, without the stock `workspace/executeCommand` feature.
@@ -73,11 +74,18 @@ export class SharpLspClient extends LanguageClient {
   }
 }
 
+/** One kind of document the client syncs: by language, or by path whatever the language. */
+interface DocumentFilter {
+  readonly scheme: string;
+  readonly language?: string;
+  readonly pattern?: string;
+}
+
 /**
  * The documents the client syncs to the server, and holds requests about. A Razor
  * file is only ever a file: one no project lists has no semantics ([RAZOR-EDITORS]).
  */
-export const DOCUMENT_SELECTOR = [
+export const DOCUMENT_SELECTOR: readonly DocumentFilter[] = [
   { scheme: 'file', language: 'csharp' },
   { scheme: 'file', language: 'fsharp' },
   { scheme: 'untitled', language: 'csharp' },
@@ -91,10 +99,7 @@ export const DOCUMENT_SELECTOR = [
 /** Build the LSP document selector including any configured `#line`-mapped template extensions (#619). */
 export function documentSelectorFor(
   templateExtensions: readonly string[],
-): readonly (
-  | { readonly scheme: string; readonly language: string }
-  | { readonly scheme: string; readonly pattern: string }
-)[] {
+): readonly DocumentFilter[] {
   const seen = new Set<string>();
   const extra = templateExtensions
     .map((raw) => raw.trim().replace(/^\.+/, '').toLowerCase())
@@ -111,6 +116,7 @@ export interface DeploymentPaths {
 
 /** Create, start, and return a new `LanguageClient`. */
 export async function start(
+  app: App,
   context: ExtensionContext,
   statusBar: SharpLspStatusBar,
   deploymentPaths: DeploymentPaths = {},
@@ -120,13 +126,13 @@ export async function start(
   if (serverPath === undefined) {
     const msg =
       'SharpLsp binary not found. Install via `cargo install sharplsp` or set `sharplsp.lspPath`.';
-    log.info(msg);
+    log.info(app, msg);
     window.showErrorMessage(msg);
     statusBar.setState(ServerState.Error);
     return undefined;
   }
 
-  log.info(`Server binary: ${serverPath}`);
+  log.info(app, `Server binary: ${serverPath}`);
 
   const run: Executable = {
     command: serverPath,
@@ -144,16 +150,16 @@ export async function start(
   const serverOptions: ServerOptions = { run, debug: run };
   const templateExts = config.templateExtensions();
   const documentSelector = [...documentSelectorFor(templateExts)];
-  const openSync = createOpenSync(documentSelector, openDocumentSync);
+  const openSync = createOpenSync(documentSelector, app.openDocumentSync);
   // The middleware is built before the client it forwards for, and asks it for
   // projections only once requests flow through it. [RAZOR-FEATURES-HTML]
-  const razorHtml = createRazorHtml(serverProjection(() => client));
+  const razorHtml = createRazorHtml(serverProjection(app, () => client));
 
   const memory: Memento | undefined = context.workspaceState;
   const initializationOptions = (): Record<string, unknown> =>
     buildInitializationOptions(
       templateExts,
-      state.solutionPath.peek() ?? resolveInitialSolutionPath(memory),
+      app.solutionPath.peek() ?? resolveInitialSolutionPath(memory),
     );
 
   const clientOptions: LanguageClientOptions = {
@@ -173,14 +179,14 @@ export async function start(
     // Strip ANSI escape codes from the server's raw stderr before it reaches
     // the user-facing Output panel (issue #78). The host gates ANSI on whether
     // stderr is a TTY, but this is defence-in-depth against any leaked codes.
-    outputChannel: createAnsiStrippingChannel(log.output()),
+    outputChannel: createAnsiStrippingChannel(log.output(app)),
     // The host writes every tracing level to stderr (stdout is the protocol),
     // and the client's default handler tags each stderr line `error`. Read the
     // level off the line instead, so the channel's level column means
     // something ([DIST-CLEAN-OUTPUT]).
     stdioOptions: serverStdioOptions(),
-    traceOutputChannel: log.trace(),
-    errorHandler: makeErrorHandler(statusBar),
+    traceOutputChannel: log.trace(app),
+    errorHandler: makeErrorHandler(app, statusBar),
     // After every (re)start a request waits for its document's didOpen, so it
     // never reaches a fresh server ahead of the document it is about. Razor
     // markup adds the HTML service's completion and hover answers. The tutorial
@@ -188,19 +194,19 @@ export async function start(
     middleware: {
       ...openSync.middleware,
       ...razorHtml.middleware,
-      provideHover: withLoadingHover(razorHtml.middleware.provideHover),
+      provideHover: withLoadingHover(app, razorHtml.middleware.provideHover),
       // A failed code action must tell the user it failed, exactly once.
       // [REFACTOR-NEVER-SILENT]
-      ...createCodeActionFailureMiddleware(),
-      sendRequest: observeResponses(openSync.middleware.sendRequest),
+      ...createCodeActionFailureMiddleware(app),
+      sendRequest: observeResponses(app, openSync.middleware.sendRequest),
     },
   };
 
   const client = new SharpLspClient(EXTENSION_ID, EXTENSION_NAME, serverOptions, clientOptions);
 
-  wireClientState(client, statusBar, openSync, context);
-  const buildDiscovery = wireBuildDiscovery(client);
-  const loadProgressSub = wireLoadProgressNotifications(client);
+  wireClientState(app, client, statusBar, openSync, context);
+  const buildDiscovery = wireBuildDiscovery(app, client);
+  const loadProgressSub = wireLoadProgressNotifications(app, client);
 
   statusBar.setState(ServerState.Starting);
   try {
@@ -218,15 +224,16 @@ export async function start(
 
 /** Prompt non-blocking hover notice while the document's language sidecar is loading ([PERF-PROGRESSIVE-LOAD]). */
 function withLoadingHover(
+  app: App,
   inner: Middleware['provideHover'],
 ): NonNullable<Middleware['provideHover']> {
   return async (document, position, token, next) => {
     if (document.lineAt(position.line).text.trim().length > 0) {
       const notice = loadingHoverMessage(
-        state.loadPhase.peek(),
-        state.loadProgress.peek(),
+        app.loadPhase.peek(),
+        app.loadProgress.peek(),
         document.languageId,
-        state.pendingLoadLanguages.peek(),
+        app.pendingLoadLanguages.peek(),
       );
       if (notice !== undefined) {
         return new Hover(new MarkdownString(notice));
@@ -239,20 +246,20 @@ function withLoadingHover(
 }
 
 /** Subscribe to host `sharplsp/loadProgress` notifications ([PERF-PROGRESSIVE-LOAD]). */
-function wireLoadProgressNotifications(client: LanguageClient): Disposable {
+function wireLoadProgressNotifications(app: App, client: LanguageClient): Disposable {
   return client.onNotification('sharplsp/loadProgress', (raw: unknown) => {
     const event = parseLoadProgressNotification(raw);
     if (event === undefined) return;
-    state.recordLoadProgress(event);
-    if (shouldRefreshAfterLoad(event)) {
-      void state.refresh();
+    state.recordLoadProgress(app, event);
+    if (shouldRefreshAfterLoad(app, event)) {
+      void state.refresh(app);
     }
   });
 }
 
-function shouldRefreshAfterLoad(event: LoadProgressNotification): boolean {
+function shouldRefreshAfterLoad(app: App, event: LoadProgressNotification): boolean {
   if (event.language !== 'fsharp' || event.phase !== 'ready') return false;
-  const active = state.solutionPath.value;
+  const active = app.solutionPath.value;
   return (
     active !== undefined &&
     (event.solutionPath.length === 0 || samePath(active, event.solutionPath))
@@ -275,6 +282,7 @@ function sidecarEnv(deploymentPaths: DeploymentPaths, dotnetPath?: string): Reco
 
 /** Wire client state changes to the status bar indicator and the request hold. */
 function wireClientState(
+  app: App,
   client: LanguageClient,
   statusBar: SharpLspStatusBar,
   openSync: OpenSync,
@@ -282,19 +290,19 @@ function wireClientState(
 ): void {
   const listener = client.onDidChangeState((event) => {
     openSync.observe(event.newState);
-    state.serverRunning.value = event.newState === State.Running;
+    app.serverRunning.value = event.newState === State.Running;
     switch (event.newState) {
       case State.Starting:
         statusBar.setState(ServerState.Starting);
         break;
       case State.Running:
         statusBar.setState(ServerState.Running);
-        log.info('Server is running.');
+        log.info(app, 'Server is running.');
         break;
       case State.Stopped:
-        state.clearLoadProgress();
+        state.clearLoadProgress(app);
         statusBar.setState(ServerState.Stopped);
-        log.info('Server stopped.');
+        log.info(app, 'Server stopped.');
         break;
       // vscode-languageclient 10 added this state: the server never reached
       // Running because `start()` itself failed. Reporting it as Stopped would
@@ -302,9 +310,9 @@ function wireClientState(
       // the one indicator they have showing a dimmed circle. Error is the state
       // whose tooltip offers the click-to-restart that recovers it.
       case State.StartFailed:
-        state.clearLoadProgress();
+        state.clearLoadProgress(app);
         statusBar.setState(ServerState.Error);
-        log.error('Server failed to start.');
+        log.error(app, 'Server failed to start.');
         break;
     }
   });
@@ -326,7 +334,10 @@ function wireClientState(
  *     because `ErrorAction.Shutdown` is the one decision `closed()` can never
  *     recover from
  */
-function makeErrorHandler(statusBar: SharpLspStatusBar): {
+function makeErrorHandler(
+  app: App,
+  statusBar: SharpLspStatusBar,
+): {
   error(error: Error, message: Message | undefined, count: number | undefined): ErrorHandlerResult;
   closed(): CloseHandlerResult;
 } {
@@ -365,11 +376,12 @@ function makeErrorHandler(statusBar: SharpLspStatusBar): {
       restartCount += 1;
       if (restartCount <= MAX_RESTARTS) {
         log.info(
+          app,
           `sharplsp closed unexpectedly (restart ${String(restartCount)}/${String(MAX_RESTARTS)})`,
         );
         return { action: CloseAction.Restart, handled: true };
       }
-      log.error(`sharplsp closed ${String(MAX_RESTARTS)} times — giving up`);
+      log.error(app, `sharplsp closed ${String(MAX_RESTARTS)} times — giving up`);
       statusBar.setState(ServerState.Error);
       void window
         .showErrorMessage(
@@ -378,7 +390,7 @@ function makeErrorHandler(statusBar: SharpLspStatusBar): {
         )
         .then((choice) => {
           if (choice === 'Show Output') {
-            log.output().show();
+            log.output(app).show();
           }
         });
       restartCount = 0;
@@ -452,11 +464,11 @@ const RESTART_STOP_TIMEOUT_MS = 10_000;
  * gets a real budget and the start happens whether or not the old process
  * bowed out in time.
  */
-export async function restart(lspClient: LanguageClient): Promise<void> {
+export async function restart(app: App, lspClient: LanguageClient): Promise<void> {
   try {
     await lspClient.stop(RESTART_STOP_TIMEOUT_MS);
   } catch (err: unknown) {
-    log.warn(`Graceful stop failed; starting a fresh server anyway: ${getErrorMessage(err)}`);
+    log.warn(app, `Graceful stop failed; starting a fresh server anyway: ${getErrorMessage(err)}`);
   }
   await lspClient.start();
 }

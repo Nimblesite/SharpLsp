@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::sidecar::protocol::Envelope;
 use crate::sidecar::transport::FramedTransport;
@@ -31,31 +32,38 @@ pub(crate) struct Fake {
 }
 
 impl Fake {
-    pub(crate) fn connect(runtime: &tokio::runtime::Runtime, answers: Answers) -> Self {
-        Self::connect_as(runtime, LangId::CSharp, answers)
+    pub(crate) fn connect(
+        host: &Host,
+        runtime: &tokio::runtime::Runtime,
+        answers: Answers,
+    ) -> Self {
+        Self::connect_as(host, runtime, LangId::CSharp, answers)
     }
 
     pub(crate) fn connect_as(
+        host: &Host,
         runtime: &tokio::runtime::Runtime,
         language: LangId,
         answers: Answers,
     ) -> Self {
-        Self::connect_faulting(runtime, language, answers, Arc::new(|_, _| None))
+        Self::connect_faulting(host, runtime, language, answers, Arc::new(|_, _| None))
     }
 
     /// A fake compiler that fails each request `faults` names, answering the rest from `answers`.
     pub(crate) fn connect_faulting(
+        host: &Host,
         runtime: &tokio::runtime::Runtime,
         language: LangId,
         answers: Answers,
         faults: Faults,
     ) -> Self {
-        let (host, compiler) = tokio::io::duplex(1 << 20);
+        let (stream, compiler) = tokio::io::duplex(1 << 20);
         let received = Received::default();
         let script = (answers, faults);
         drop(runtime.spawn(answer(compiler, script, Arc::clone(&received))));
-        let manager =
-            runtime.block_on(SidecarManager::compiler_on_stream_for_tests(host, language));
+        let manager = runtime.block_on(SidecarManager::compiler_on_stream_for_tests(
+            host, stream, language,
+        ));
         Self {
             manager: Arc::new(manager),
             received,

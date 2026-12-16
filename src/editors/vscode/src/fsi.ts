@@ -1,10 +1,10 @@
 import * as fs from 'node:fs';
 import { directoryOf, fileNameOf, hasExtension, joinPath } from './paths';
 import * as vscode from 'vscode';
-import { fsiTerminal } from './activation-state.js';
+
 import { info } from './log';
 import * as config from './config.js';
-import * as state from './state.js';
+import type { App } from './app.js';
 
 const FSI_TERMINAL_NAME = 'F# Interactive';
 
@@ -46,22 +46,22 @@ export function fsiTerminalOptions(
 }
 
 /** Create a fresh FSI terminal using the acquired SDK + configured args. */
-function createFsiTerminal(): vscode.Terminal {
-  const options = fsiTerminalOptions(state.dotnetPath.value, config.fsiExtraArgs());
+function createFsiTerminal(app: App): vscode.Terminal {
+  const options = fsiTerminalOptions(app.dotnetPath.value, config.fsiExtraArgs());
   const terminal = vscode.window.createTerminal({
     name: options.name,
     shellPath: options.shellPath,
     shellArgs: [...options.shellArgs],
   });
-  fsiTerminal.value = terminal;
+  app.fsiTerminal.value = terminal;
   return terminal;
 }
 
 /** Return the live FSI terminal, creating one if none is running. */
-function ensureFsiTerminal(): vscode.Terminal {
-  const active = fsiTerminal.peek();
+function ensureFsiTerminal(app: App): vscode.Terminal {
+  const active = app.fsiTerminal.peek();
   if (active !== undefined && active.exitStatus === undefined) return active;
-  return createFsiTerminal();
+  return createFsiTerminal(app);
 }
 
 /** The active editor when it holds F#; otherwise warn and answer undefined. */
@@ -73,7 +73,7 @@ function activeFSharpEditor(): vscode.TextEditor | undefined {
 }
 
 /** Start F# Interactive and optionally send selected text. */
-function sendToFsi(): void {
+function sendToFsi(app: App): void {
   const editor = activeFSharpEditor();
   if (editor === undefined) return;
 
@@ -82,14 +82,14 @@ function sendToFsi(): void {
     ? editor.document.lineAt(selection.active.line).text
     : editor.document.getText(selection);
 
-  const terminal = ensureFsiTerminal();
+  const terminal = ensureFsiTerminal(app);
   terminal.show(true);
   terminal.sendText(text + ';;');
-  info(`Sent to FSI: ${text.substring(0, 50)}...`);
+  info(app, `Sent to FSI: ${text.substring(0, 50)}...`);
 }
 
 /** Generate a .fsi signature file for the active F# file. */
-async function generateSignatureFile(): Promise<void> {
+async function generateSignatureFile(app: App): Promise<void> {
   const document = vscode.window.activeTextEditor?.document;
   if (!isFSharpSourceDocument(document)) {
     void vscode.window.showWarningMessage('No F# file is active.');
@@ -104,7 +104,7 @@ async function generateSignatureFile(): Promise<void> {
   fs.writeFileSync(fsiPath, signature, 'utf8');
   const uri = vscode.Uri.file(fsiPath);
   await vscode.window.showTextDocument(uri);
-  info(`Generated signature file: ${fsiPath}`);
+  info(app, `Generated signature file: ${fsiPath}`);
 }
 
 /** Extract a basic signature from F# source code. */
@@ -135,39 +135,47 @@ export function extractSignature(source: string): string {
 }
 
 /** Send entire file to FSI via #load. */
-function sendFileToFsi(): void {
+function sendFileToFsi(app: App): void {
   const editor = activeFSharpEditor();
   if (editor === undefined) return;
 
-  const terminal = ensureFsiTerminal();
+  const terminal = ensureFsiTerminal(app);
   terminal.show(true);
   terminal.sendText(`#load @"${editor.document.uri.fsPath}";;`);
-  info(`Loaded ${editor.document.fileName} in FSI`);
+  info(app, `Loaded ${editor.document.fileName} in FSI`);
 }
 
 /** Start a fresh FSI session. */
-function startFsi(): void {
-  fsiTerminal.peek()?.dispose();
-  createFsiTerminal().show();
-  info('Started fresh FSI session');
+function startFsi(app: App): void {
+  app.fsiTerminal.peek()?.dispose();
+  createFsiTerminal(app).show();
+  info(app, 'Started fresh FSI session');
 }
 
 /** Register FSI commands. */
-export function registerFsiCommands(context: vscode.ExtensionContext): void {
+export function registerFsiCommands(app: App, context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand('sharplsp.fsi.send', sendToFsi),
-    vscode.commands.registerCommand('sharplsp.fsi.sendFile', sendFileToFsi),
-    vscode.commands.registerCommand('sharplsp.fsi.start', startFsi),
-    vscode.commands.registerCommand('sharplsp.fsi.generateSignature', generateSignatureFile),
+    vscode.commands.registerCommand('sharplsp.fsi.send', () => {
+      sendToFsi(app);
+    }),
+    vscode.commands.registerCommand('sharplsp.fsi.sendFile', () => {
+      sendFileToFsi(app);
+    }),
+    vscode.commands.registerCommand('sharplsp.fsi.start', () => {
+      startFsi(app);
+    }),
+    vscode.commands.registerCommand('sharplsp.fsi.generateSignature', async () => {
+      await generateSignatureFile(app);
+    }),
   );
 
   context.subscriptions.push(
     vscode.window.onDidCloseTerminal((terminal) => {
-      if (terminal === fsiTerminal.peek()) {
-        fsiTerminal.value = undefined;
+      if (terminal === app.fsiTerminal.peek()) {
+        app.fsiTerminal.value = undefined;
       }
     }),
   );
 
-  info('FSI commands registered');
+  info(app, 'FSI commands registered');
 }

@@ -13,6 +13,8 @@ namespace SharpLsp.Sidecar.Common.Tests;
 /// </summary>
 public sealed class WorkspaceRestoreDigestTests : IDisposable
 {
+    private readonly SidecarState _state = new();
+
     private readonly string _root = NativePaths.Temp($"slsp-restore-digest-{Guid.NewGuid():N}");
 
     private string Project => NativePaths.Resolve(_root, "App", "App.csproj");
@@ -102,8 +104,8 @@ public sealed class WorkspaceRestoreDigestTests : IDisposable
 
     private async Task<int> RestoresAfterOpenAsync()
     {
-        await EnsureRestoredAsync(Project).ConfigureAwait(true);
-        return WorkspaceRestore.RestoresOf(Project);
+        await EnsureRestoredAsync(_state, Project).ConfigureAwait(true);
+        return _state.Restores.Value.GetValueOrDefault(Project);
     }
 
     [Fact]
@@ -170,10 +172,10 @@ public sealed class WorkspaceRestoreDigestTests : IDisposable
         // 8. A referenced project that is gone leaves the graph unknown: the SDK is asked on
         //    every open, and whatever it reports is the answer.
         File.Delete(Library);
-        _ = await WorkspaceRestore.EnsureTargetAsync(Project, CancellationToken.None);
-        Assert.Equal(11, WorkspaceRestore.RestoresOf(Project));
-        _ = await WorkspaceRestore.EnsureTargetAsync(Project, CancellationToken.None);
-        Assert.Equal(12, WorkspaceRestore.RestoresOf(Project));
+        _ = await WorkspaceRestore.EnsureTargetAsync(_state, Project, CancellationToken.None);
+        Assert.Equal(11, _state.Restores.Value.GetValueOrDefault(Project));
+        _ = await WorkspaceRestore.EnsureTargetAsync(_state, Project, CancellationToken.None);
+        Assert.Equal(12, _state.Restores.Value.GetValueOrDefault(Project));
     }
 
     public void Dispose()

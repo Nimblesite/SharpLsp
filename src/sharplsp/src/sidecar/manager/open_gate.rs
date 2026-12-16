@@ -10,6 +10,7 @@ use anyhow::Result;
 
 use super::SidecarManager;
 use super::recovery::workspace_independent;
+use crate::host_state::Host;
 use crate::pull_diagnostics::state;
 
 /// Selection generations of the scheduled opens still in flight; `None` is
@@ -45,8 +46,8 @@ fn allowed_before_workspace_open(method: &str) -> bool {
 }
 
 /// Whether an open of `generation` still gates requests: it is unsuperseded.
-fn gates(generation: Option<u64>) -> bool {
-    generation.is_none_or(state::is_current_workspace)
+fn gates(host: &Host, generation: Option<u64>) -> bool {
+    generation.is_none_or(|generation| state::is_current_workspace(host, generation))
 }
 
 impl SidecarManager {
@@ -85,7 +86,7 @@ impl SidecarManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .any(|generation| gates(*generation))
+            .any(|generation| gates(&self.host, *generation))
     }
 
     /// Whether a request must keep waiting for a scheduled open.

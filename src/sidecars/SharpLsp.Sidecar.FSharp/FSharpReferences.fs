@@ -147,7 +147,7 @@ let internal getProjectUsagesForSymbol
     ct
     =
     task {
-        match state.ProjectOptions with
+        match state.ProjectOptions.Value with
         | None -> return [||]
         | Some _ -> return! getScopeUsages state (FSharpWorkspace.anchorOf state symbol usedIn) symbol ct
     }
@@ -170,7 +170,7 @@ let getProjectUsages state filePath line character ct =
         try
             match! resolveSymbolAt state filePath line character ct with
             | None -> return [||]
-            | Some(checkResults, symbolUse) when state.ProjectOptions.IsNone ->
+            | Some(checkResults, symbolUse) when state.ProjectOptions.Value.IsNone ->
                 return usesInFile checkResults symbolUse.Symbol |> deduplicateSemanticRanges
             | Some(_, symbolUse) -> return! getProjectUsagesForSymbol state filePath symbolUse.Symbol ct
         with ex ->
@@ -197,9 +197,11 @@ let private findReaderRanges
                 for target in symbols do
                     ct.ThrowIfCancellationRequested()
                     let! ranges =
-                        Async.StartAsTask(
-                            state.Checker.FindBackgroundReferencesInFile(sourceFile, reader, target, canInvalidateProject = false),
-                            cancellationToken = ct)
+                        FSharpCompilerCall.run
+                            state.Checker
+                            reader
+                            (state.Checker.FindBackgroundReferencesInFile(sourceFile, reader, target, canInvalidateProject = false))
+                            ct
 
                     for range in ranges do
                         if range.FileName <> "" then
@@ -238,7 +240,7 @@ let internal getReferenceRanges state filePath line character includeDeclaration
         try
             match! resolveSymbolAt state filePath line character ct with
             | None -> return None
-            | Some(checkResults, symbolUse) when state.ProjectOptions.IsNone ->
+            | Some(checkResults, symbolUse) when state.ProjectOptions.Value.IsNone ->
                 let ranges = combineScopeRanges includeDeclaration (usesInFile checkResults symbolUse.Symbol |> deduplicateSemanticRanges) [||]
                 return Some(FSharpRenameToken.sourceNameForSymbol symbolUse.Symbol, ranges)
             | Some(_, symbolUse) ->

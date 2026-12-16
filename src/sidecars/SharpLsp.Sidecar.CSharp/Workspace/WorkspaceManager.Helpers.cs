@@ -13,11 +13,7 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 internal sealed partial class WorkspaceManager
 {
     /// <summary>How many offered code actions are still resolvable. [SIDECAR-PROCESS-MEMORY]</summary>
-    internal int PendingCodeActionCount => _codeActionResolver.PendingActionCount;
-
-    private CompletionList? _lastCompletionList;
-    private Document? _lastCompletionDocument;
-    private RazorProjection? _lastCompletionOrigin;
+    internal int PendingCodeActionCount => _state.Actions.Value.Pending.Count;
 
     private static List<DiagnosticResult> MapDiagnostics(
         string filePath,
@@ -35,6 +31,7 @@ internal sealed partial class WorkspaceManager
     )
     {
         var results = new List<DiagnosticResult>();
+        var paths = NativePaths.Comparer;
         foreach (var diag in diagnostics)
         {
             // A diagnostic belongs to the file its location maps to: a projection's hidden
@@ -42,7 +39,7 @@ internal sealed partial class WorkspaceManager
             var span = diag.Location.GetMappedLineSpan();
             if (
                 !span.IsValid
-                || !NativePaths.AreEqual(span.Path, filePath)
+                || !paths.AreEqual(span.Path, filePath)
                 || MayServeMarkup(diag, filePath)
             )
             {
@@ -116,9 +113,7 @@ internal sealed partial class WorkspaceManager
             return [];
         }
 
-        _lastCompletionList = completions;
-        _lastCompletionDocument = document;
-        _lastCompletionOrigin = target.Origin;
+        _state.Completions.Value = new OfferedCompletions(completions, document, target.Origin);
         var editSpan = ComputeCompletionEditSpan(service, text, position);
         return RazorResults.MapCompletions(
             MapCompletionItems(completions, editSpan),
@@ -199,37 +194,38 @@ internal sealed partial class WorkspaceManager
     {
         var result = new CompletionResolveResult(AdditionalEdits: []);
         if (
-            _lastCompletionList is null
-            || _lastCompletionDocument is null
+            _state.Completions.Value is not { } offered
             || index < 0
-            || index >= _lastCompletionList.ItemsList.Count
+            || index >= offered.List.ItemsList.Count
         )
         {
             return result;
         }
 
-        var roslynItem = _lastCompletionList.ItemsList[index];
-        var service = CompletionService.GetService(_lastCompletionDocument);
+        var roslynItem = offered.List.ItemsList[index];
+        var service = CompletionService.GetService(offered.Document);
         if (service is null)
         {
             return result;
         }
 
         var change = await service
-            .GetChangeAsync(_lastCompletionDocument, roslynItem, cancellationToken: ct)
+            .GetChangeAsync(offered.Document, roslynItem, cancellationToken: ct)
             .ConfigureAwait(false);
-        var text = await _lastCompletionDocument.GetTextAsync(ct).ConfigureAwait(false);
+        var text = await offered.Document.GetTextAsync(ct).ConfigureAwait(false);
         var completionSpan = roslynItem.Span;
 
         var additional = change.TextChanges.Where(textChange =>
             !textChange.Span.IntersectsWith(completionSpan)
         );
         result.AdditionalEdits.AddRange(
-            _lastCompletionOrigin is { } origin
+            offered.Origin is { } origin
                 ? RazorCompletionEdits.Map(
                     origin,
                     additional,
-                    await RazorMarkupEngine.ProcessAsync(origin.Razor, ct).ConfigureAwait(false)
+                    await RazorMarkupEngine
+                        .ProcessAsync(_state, origin.Razor, ct)
+                        .ConfigureAwait(false)
                 )
                 : additional.Select(textChange => DocumentText.ToTextEdit(text, textChange))
         );
@@ -240,8 +236,8 @@ internal sealed partial class WorkspaceManager
     {
         // Only each project's ACTIVE framework reports: every framework would
         // publish the same file's diagnostics again ([NETFX-CONTEXT]).
-        var active = _solution!.Projects.Where(project =>
-            TargetFrameworks.IsActive(_solution, project, _activeFrameworks)
+        var active = _state.Solution.Value!.Projects.Where(project =>
+            TargetFrameworks.IsActive(_state.Solution.Value, project, _state)
         );
         return filter.Length == 0
             ? active
@@ -258,14 +254,14 @@ internal sealed partial class WorkspaceManager
     /// </summary>
     internal async Task<Document?> FindDocumentAsync(string filePath, CancellationToken ct)
     {
-        if (_solution is null)
+        if (_state.Solution.Value is null)
         {
             return null;
         }
 
         try
         {
-            return TargetFrameworks.FindActiveDocument(_solution, filePath, _activeFrameworks)
+            return TargetFrameworks.FindActiveDocument(_state.Solution.Value, filePath, _state)
                 ?? await FindSourceGeneratedDocumentByPathAsync(filePath, ct).ConfigureAwait(false);
         }
         catch (Exception)
@@ -279,7 +275,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        foreach (var project in _solution!.Projects)
+        foreach (var project in _state.Solution.Value!.Projects)
         {
             var generatedDocs = await project
                 .GetSourceGeneratedDocumentsAsync(ct)
@@ -287,7 +283,7 @@ internal sealed partial class WorkspaceManager
 
             foreach (var document in generatedDocs)
             {
-                if (NativePaths.AreEqual(document.FilePath, filePath))
+                if (_state.Paths.AreEqual(document.FilePath, filePath))
                 {
                     return document;
                 }
@@ -356,7 +352,7 @@ internal sealed partial class WorkspaceManager
             async target =>
             {
                 var scope = await SearchScope
-                    .OfAsync(target.Document, _activeFrameworks, ct)
+                    .OfAsync(target.Document, _state, ct)
                     .ConfigureAwait(false);
                 var found = await resolve(target, scope).ConfigureAwait(false);
                 return await MapLocationsAsync(found, ct).ConfigureAwait(false);
@@ -383,9 +379,7 @@ internal sealed partial class WorkspaceManager
             async document =>
                 await resolve(
                         document,
-                        await SearchScope
-                            .OfAsync(document, _activeFrameworks, ct)
-                            .ConfigureAwait(false)
+                        await SearchScope.OfAsync(document, _state, ct).ConfigureAwait(false)
                     )
                     .ConfigureAwait(false),
             ct

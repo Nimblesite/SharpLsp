@@ -32,6 +32,8 @@ import {
   POLL_INTERVAL_MS,
   PROCESS_START_MS,
 } from './test-timeouts';
+import type { App } from '../../app.js';
+import { liveApp } from './app-kit.js';
 
 /** The Blazor WebAssembly fixture in the repository. */
 const SOURCE = path.resolve(__dirname, '../../../../../sharplsp/tests/fixtures/blazor-wasm');
@@ -108,9 +110,10 @@ let endBrowser: () => void = () => undefined;
 /** The fixture, built, with the browser session replaced by a recorder. */
 suiteSetup(async function () {
   this.timeout(FIXTURE_BUILD_MS);
+  const app = await liveApp();
   root = fs.mkdtempSync(path.join(requireWorkspaceRoot(), 'blazor-wasm-'));
   await writeFixture(root);
-  useBlazorWasmHost({
+  useBlazorWasmHost(app, {
     startBrowserSession: (_folder, configuration) => {
       handed.push(configuration);
       sessions += 1;
@@ -145,7 +148,7 @@ function launchConfiguration(): vscode.DebugConfiguration {
 }
 
 /** Start the launch through the provider the extension registered, and wait for it. */
-async function startLaunch(): Promise<RunningLaunch> {
+async function startLaunch(app: App): Promise<RunningLaunch> {
   const folder: vscode.WorkspaceFolder = {
     uri: vscode.Uri.file(requireWorkspaceRoot()),
     name: path.basename(requireWorkspaceRoot()),
@@ -157,7 +160,7 @@ async function startLaunch(): Promise<RunningLaunch> {
   // seam is what says the launch reached the browser.
   await vscode.debug.startDebugging(folder, launchConfiguration());
   const launch = await pollUntilResult(
-    () => Promise.resolve(runningBlazorWasmLaunch(projectFile())),
+    () => Promise.resolve(runningBlazorWasmLaunch(app, projectFile())),
     (found) => found !== undefined && sessions === wanted,
     FIXTURE_BUILD_MS,
     POLL_INTERVAL_MS,
@@ -170,10 +173,11 @@ async function startLaunch(): Promise<RunningLaunch> {
 suite('Blazor WebAssembly debugging', () => {
   test('serves the app, hands js-debug the proxy and dies with the session', async function () {
     this.timeout(FIXTURE_BUILD_MS + DEBUG_SESSION_MS);
+    const app = await liveApp();
 
     // 1. The user presses F5 on a `sharplsp-blazorwasm` launch. `dotnet run`
     //    builds and serves the app, and js-debug receives the expanded proxy.
-    const launch = await startLaunch();
+    const launch = await startLaunch(app);
     const configuration = handed[0];
     assert.ok(configuration !== undefined, 'js-debug was handed a configuration');
     assert.strictEqual(configuration.type, 'pwa-chrome', 'chrome maps onto pwa-chrome');
@@ -212,7 +216,7 @@ suite('Blazor WebAssembly debugging', () => {
     endBrowser();
     await launch.ended;
     assert.strictEqual(
-      runningBlazorWasmLaunch(projectFile()),
+      runningBlazorWasmLaunch(app, projectFile()),
       undefined,
       'a finished launch is not registered',
     );
@@ -228,17 +232,18 @@ suite('Blazor WebAssembly debugging', () => {
 
   test('stops the app it replaced when the same project launches twice', async function () {
     this.timeout(FIXTURE_BUILD_MS + DEBUG_SESSION_MS);
+    const app = await liveApp();
 
     // 1. A launch of the project, serving.
-    const first = await startLaunch();
+    const first = await startLaunch(app);
     assert.strictEqual(sessions, 2, 'the recorder saw the session');
     assert.strictEqual(await statusOf(`${first.url}${DEBUG_PROXY_PATH}`), 200);
 
     // 2. A second launch of the SAME project: one DevServer may hold the port,
     //    so the first is stopped and the second takes over the registry.
-    const second = await startLaunch();
+    const second = await startLaunch(app);
     assert.notStrictEqual(second.url, first.url, 'the second app bound its own address');
-    assert.strictEqual(runningBlazorWasmLaunch(projectFile()), second);
+    assert.strictEqual(runningBlazorWasmLaunch(app, projectFile()), second);
     await pollUntilResult(
       () => statusOf(`${first.url}${DEBUG_PROXY_PATH}`),
       (status) => status !== 200,
@@ -251,7 +256,7 @@ suite('Blazor WebAssembly debugging', () => {
     endBrowser();
     await second.ended;
     assert.notStrictEqual(await statusOf(`${second.url}${DEBUG_PROXY_PATH}`), 200);
-    assert.strictEqual(runningBlazorWasmLaunch(projectFile()), undefined);
+    assert.strictEqual(runningBlazorWasmLaunch(app, projectFile()), undefined);
   });
 
   test('contributes the debugger, its snippet and its activation events', async function () {

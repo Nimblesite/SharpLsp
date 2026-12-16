@@ -1,21 +1,21 @@
 //! Sync closed-source disk edits before refreshing compiler truth. [DIAG-LSP-REFRESH]
 
 use std::collections::HashSet;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use anyhow::Result;
 use lsp_server::Message;
 use lsp_types::{DidChangeWatchedFilesParams, FileChangeType, FileEvent, Uri};
 use tokio::sync::mpsc;
 
+use crate::host_state::Host;
 use crate::paths;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 
 /// One native watched-file batch owed a serialized reload pass. A storm of
 /// editor/test fixture writes becomes a burst of these; the worker collapses
 /// them so the foreground loop never waits behind a full project-graph reload.
-struct ReloadBatch {
+pub(super) struct ReloadBatch {
     /// Native observation loss (`sharplspRescan`) reloads compilers whose inputs changed.
     rescan: bool,
     /// Touched paths owed a reload check and closed-file disk sync.
@@ -28,20 +28,17 @@ struct ReloadBatch {
 /// the worker applies each coalesced batch one at a time on the runtime, so a
 /// reload can never stall `sharplsp/configuration`, `sharplsp/hotReload`, test
 /// discovery or navigation ([DIAG-LSP-REFRESH], [DIAG-ANALYSIS-CANCELLATION]).
-struct ReloadWorker {
+pub(super) struct ReloadWorker {
     /// Non-blocking queue from the foreground loop to the serialized worker.
     enqueue: mpsc::UnboundedSender<ReloadBatch>,
 }
 
-/// One worker per connection; sidecars, VFS and sender are process-stable.
-static RELOAD_WORKER: OnceLock<ReloadWorker> = OnceLock::new();
-
 /// Apply watched source changes without clobbering unsaved editor overlays.
 pub fn watched(
+    host: &Host,
     params: serde_json::Value,
     runtime: &tokio::runtime::Runtime,
     sidecars: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Arc<Vfs>,
     sender: &crossbeam_channel::Sender<Message>,
 ) -> Result<()> {
     let rescan = needs_rescan(&params);
@@ -56,45 +53,47 @@ pub fn watched(
     // file) or a pure rescan supersedes nothing until the worker finds it
     // concerns a compiler (#694).
     if !params.changes.iter().all(removed_non_input) {
-        super::state::invalidate()?;
+        super::state::invalidate(host)?;
     }
     if !rescan && params.changes.is_empty() {
         return Ok(());
     }
-    reload_worker(runtime, sidecars, vfs, sender)
-        .enqueue
-        .send(ReloadBatch {
-            restore: restore_required(rescan, &params.changes)?,
-            rescan,
-            changes: params.changes,
+    let batch = ReloadBatch {
+        restore: restore_required(rescan, &params.changes)?,
+        rescan,
+        changes: params.changes,
+    };
+    host.pull
+        .reloads
+        .update(|worker| {
+            worker
+                .get_or_insert_with(|| reload_worker(host, runtime, sidecars, sender))
+                .enqueue
+                .send(batch)
         })
         .map_err(|_stopped| anyhow::anyhow!("watched-file reload worker stopped"))?;
     Ok(())
 }
 
-/// Lazily start the serialized reload worker, capturing the connection's
-/// sidecars, VFS and sender once — they are stable for the process lifetime.
+/// Start the connection's serialized reload worker on its sidecars and sender.
 fn reload_worker(
+    host: &Host,
     runtime: &tokio::runtime::Runtime,
     sidecars: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Arc<Vfs>,
     sender: &crossbeam_channel::Sender<Message>,
-) -> &'static ReloadWorker {
-    RELOAD_WORKER.get_or_init(|| {
-        let (enqueue, batches) = mpsc::unbounded_channel();
-        let sidecars = sidecars.map(|sidecar| sidecar.map(Arc::clone));
-        let vfs = Arc::clone(vfs);
-        let sender = sender.clone();
-        drop(runtime.spawn(reload_loop(batches, sidecars, vfs, sender)));
-        ReloadWorker { enqueue }
-    })
+) -> ReloadWorker {
+    let (enqueue, batches) = mpsc::unbounded_channel();
+    let sidecars = sidecars.map(|sidecar| sidecar.map(Arc::clone));
+    let (host, sender) = (host.clone(), sender.clone());
+    drop(runtime.spawn(reload_loop(host, batches, sidecars, sender)));
+    ReloadWorker { enqueue }
 }
 
 /// Serialize reload passes and coalesce batches that arrive while one runs.
 async fn reload_loop(
+    host: Host,
     mut batches: mpsc::UnboundedReceiver<ReloadBatch>,
     sidecars: [Option<Arc<SidecarManager>>; 2],
-    vfs: Arc<Vfs>,
     sender: crossbeam_channel::Sender<Message>,
 ) {
     while let Some(first) = batches.recv().await {
@@ -107,7 +106,7 @@ async fn reload_loop(
                 current.changes.extend(next.changes);
             }
             let sidecar_refs = sidecars.each_ref().map(|sidecar| sidecar.as_ref());
-            if let Err(error) = apply_batch(&current, sidecar_refs, &vfs, &sender).await {
+            if let Err(error) = apply_batch(&host, &current, sidecar_refs, &sender).await {
                 tracing::warn!(%error, "Watched-file reload failed");
             }
             // A batch that landed while the reload ran owes one further pass.
@@ -126,9 +125,9 @@ async fn reload_loop(
 /// inputs. A pull can reach the compiler between the watched event and this
 /// mutation and memoize pre-change text. [DIAG-LSP-REFRESH] [DIAG-TRUTH-GUARANTEES]
 async fn apply_batch(
+    host: &Host,
     batch: &ReloadBatch,
     sidecars: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Arc<Vfs>,
     sender: &crossbeam_channel::Sender<Message>,
 ) -> Result<()> {
     tracing::debug!(
@@ -137,24 +136,24 @@ async fn apply_batch(
         "Diagnostic inputs changed"
     );
     let concerned =
-        super::relevance::concerned(batch.rescan, &batch.changes, sidecars, vfs).await?;
+        super::relevance::concerned(batch.rescan, &batch.changes, sidecars, &host.vfs).await?;
     let reloaded = concerned.contains(&true);
     if reloaded {
         if batch.rescan {
-            super::state::supersede_all();
-            super::state::invalidate()?;
+            super::state::supersede_all(host);
+            super::state::invalidate(host)?;
         }
-        reload(sidecars, concerned, vfs, batch.restore).await?;
+        reload(sidecars, concerned, batch.restore).await?;
     }
-    let synced = sync_closed_sources(&batch.changes, sidecars, vfs).await?;
+    let synced = sync_closed_sources(host, &batch.changes, sidecars).await?;
     // Removed paths that are no inputs and concern no compiler (an editor's
     // temp file, a lock file) change nothing a client was shown.
     if !reloaded && !synced && batch.changes.iter().all(removed_non_input) {
         return Ok(());
     }
-    republish_solution(sidecars, vfs, sender)?;
+    republish_solution(host, sidecars, sender);
     if reloaded || synced {
-        super::state::invalidate()?;
+        super::state::invalidate(host)?;
     }
     Ok(())
 }
@@ -162,9 +161,9 @@ async fn apply_batch(
 /// Hand the compiler the disk text of every touched source no editor holds
 /// open; whether any was handed over.
 async fn sync_closed_sources(
+    host: &Host,
     changes: &[FileEvent],
     sidecars: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Vfs,
 ) -> Result<bool> {
     let mut synced = false;
     for change in changes
@@ -172,9 +171,10 @@ async fn sync_closed_sources(
         .filter(|change| change.typ != FileChangeType::DELETED)
     {
         let path = paths::uri_to_path(change.uri.as_str())?;
-        if vfs.get_content_for_path_canonical(&path).is_none() && paths::is_diagnostic_source(&path)
+        if host.vfs.get_content_for_path_canonical(&path).is_none()
+            && paths::is_diagnostic_source(&path)
         {
-            update_source(&change.uri, &path, sidecars).await?;
+            update_source(host, &change.uri, &path, sidecars).await?;
             synced = true;
         }
     }
@@ -183,23 +183,21 @@ async fn sync_closed_sources(
 
 /// Push clients receive the solution-wide republish a pull refresh stands in for.
 fn republish_solution(
+    host: &Host,
     sidecars: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Arc<Vfs>,
     sender: &crossbeam_channel::Sender<Message>,
-) -> Result<()> {
-    let config = super::state::configuration()?;
-    if super::state::is_pull() || !config.solution_wide_analysis {
-        return Ok(());
+) {
+    let config = super::state::configuration(host);
+    if super::state::is_pull(host) || !config.solution_wide_analysis {
+        return;
     }
     for sidecar in sidecars.into_iter().flatten() {
         crate::diagnostics::request_solution_in_background(
             Arc::clone(sidecar),
             sender.clone(),
             config.project_filter.clone(),
-            Arc::clone(vfs),
         );
     }
-    Ok(())
 }
 
 /// A removal of a path that is no compiler input itself. (#637)
@@ -232,13 +230,12 @@ pub fn needs_rescan(params: &serde_json::Value) -> bool {
 async fn reload(
     sidecars: [Option<&Arc<SidecarManager>>; 2],
     concerned: [bool; 2],
-    vfs: &Vfs,
     restore: bool,
 ) -> Result<()> {
     let mut first_error = None;
     for (sidecar, concerned) in sidecars.into_iter().zip(concerned) {
         if let Some(sidecar) = sidecar.filter(|_| concerned)
-            && let Err(error) = reopen(sidecar, vfs, restore).await
+            && let Err(error) = reopen(sidecar, restore).await
         {
             tracing::warn!(sidecar = %sidecar.name(), %error, "Compiler reload failed");
             let _ = first_error.get_or_insert(error);
@@ -253,13 +250,14 @@ async fn reload(
 /// replay after it, so an owner adopted for an open file survives the reload
 /// and a document an explicit selection excluded is never handed back to owner
 /// adoption. [DIAG-TRUTH-RECOVERY] [DIAG-LSP-REFRESH]
-async fn reopen(sidecar: &SidecarManager, vfs: &Vfs, restore: bool) -> Result<()> {
+async fn reopen(sidecar: &SidecarManager, restore: bool) -> Result<()> {
     let mut opened = sidecar.lock_workspace().await;
     let Some(target) = opened.target.clone() else {
         return Ok(());
     };
+    sidecar.load_for(0);
     let owned = graph(sidecar).await?;
-    let reopened = reopen_with_overlays(sidecar, &mut opened, &target, &owned, vfs, restore).await;
+    let reopened = reopen_with_overlays(sidecar, &mut opened, &target, &owned, restore).await;
     // A watcher open also streams restoring/loaded project steps. Close them
     // after replay, while the workspace cannot be superseded. [PERF-PROGRESSIVE-LOAD]
     crate::load_progress::finished(sidecar, &target, reopened.is_ok());
@@ -273,11 +271,10 @@ async fn reopen_with_overlays(
     opened: &mut crate::workspace_open::OpenedWorkspace,
     target: &str,
     owned: &HashSet<String>,
-    vfs: &Vfs,
     restore: bool,
 ) -> Result<()> {
     crate::workspace_open::open_workspace_locked(sidecar, opened, target, restore).await?;
-    for overlay in sidecar.overlay_snapshot(vfs, Some(owned)) {
+    for overlay in sidecar.overlay_snapshot(Some(owned)) {
         let payload = rmp_serde::to_vec(&overlay)?;
         let _response = sidecar
             .request_holding_workspace("textDocument/didChange", payload)
@@ -297,28 +294,30 @@ async fn graph(sidecar: &SidecarManager) -> Result<HashSet<String>> {
 
 /// Complete the actual compiler mutation before dependent pulls are invalidated.
 pub fn closed(
+    host: &Host,
     uri: &Uri,
     runtime: &tokio::runtime::Runtime,
     sidecars: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<()> {
     let path = paths::uri_to_path(uri.as_str())?;
     let [csharp, fsharp] = sidecars;
-    if crate::diagnostic_publish::sidecar_for_uri(uri, csharp, fsharp)
+    if crate::diagnostic_publish::sidecar_for_uri(host, uri, csharp, fsharp)
         .is_some_and(|compiler| compiler.defer_editor_update(&path))
     {
         return Ok(());
     }
-    runtime.block_on(update_source(uri, &path, sidecars))
+    runtime.block_on(update_source(host, uri, &path, sidecars))
 }
 
 /// Complete the actual compiler mutation before dependent pulls are invalidated.
 async fn update_source(
+    host: &Host,
     uri: &Uri,
     path: &str,
     sidecars: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<()> {
     let [csharp, fsharp] = sidecars;
-    let sidecar = crate::diagnostic_publish::sidecar_for_uri(uri, csharp, fsharp);
+    let sidecar = crate::diagnostic_publish::sidecar_for_uri(host, uri, csharp, fsharp);
     let Some(sidecar) = sidecar else {
         return Ok(());
     };

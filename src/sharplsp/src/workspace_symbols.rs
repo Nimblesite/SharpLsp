@@ -16,9 +16,9 @@ use tracing::{debug, warn};
 
 use crate::document_symbols::SidecarDocumentSymbol;
 use crate::explorer_cache::Coverage;
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, TsParsers};
-use crate::vfs::Vfs;
 
 /// Each F# file's compiler symbols, by path.
 type FSharpSymbols = HashMap<String, Arc<Vec<SidecarDocumentSymbol>>>;
@@ -158,14 +158,14 @@ pub struct SymbolPosition {
 /// behind one — and the projects are parsed in parallel. Runs on its own thread,
 /// never the request loop. [PERF-PROGRESSIVE-LOAD]
 pub fn handle(
+    host: &Host,
     params: &WorkspaceSymbolsParams,
-    vfs: &Vfs,
     runtime: &Handle,
     solution_sidecar: Option<&SidecarManager>,
     fsharp_sidecar: Option<&SidecarManager>,
 ) -> Result<WorkspaceSymbolsResponse> {
     let started = std::time::Instant::now();
-    let (projects, solution_folders) = listing(&params.solution, runtime, solution_sidecar)?;
+    let (projects, solution_folders) = listing(host, &params.solution, runtime, solution_sidecar)?;
     let projects = if params.lazy {
         projects
             .iter()
@@ -177,10 +177,10 @@ pub fn handle(
             fsharp: fsharp_sidecar,
         };
         symbols_of(
+            host,
             &params.solution,
             &projects,
             Coverage::Solution,
-            vfs,
             engines,
         )
     };
@@ -200,13 +200,13 @@ pub fn handle(
 /// Answer `sharplsp/projectSymbols`: one project's node, exactly as the full
 /// explorer answer lists it. [PERF-PROGRESSIVE-LOAD]
 pub fn project(
+    host: &Host,
     params: &ProjectSymbolsParams,
-    vfs: &Vfs,
     runtime: &Handle,
     solution_sidecar: Option<&SidecarManager>,
     fsharp_sidecar: Option<&SidecarManager>,
 ) -> Result<ProjectNode> {
-    let (projects, _) = listing(&params.solution, runtime, solution_sidecar)?;
+    let (projects, _) = listing(host, &params.solution, runtime, solution_sidecar)?;
     let wanted = projects
         .into_iter()
         .find(|project| crate::paths::native_paths_equal(&project.path, &params.project))
@@ -216,10 +216,10 @@ pub fn project(
         fsharp: fsharp_sidecar,
     };
     symbols_of(
+        host,
         &params.solution,
         std::slice::from_ref(&wanted),
         Coverage::Projects,
-        vfs,
         engines,
     )
     .pop()
@@ -237,6 +237,7 @@ struct Engines<'a> {
 
 /// The target's projects and solution folders, after any read-ahead of it.
 fn listing(
+    host: &Host,
     solution: &str,
     runtime: &Handle,
     solution_sidecar: Option<&SidecarManager>,
@@ -252,15 +253,19 @@ fn listing(
     }
     // The project list needs only the model: a cached one answers at once,
     // before the read-ahead finishes the solution's symbols. [PERF-PROGRESSIVE-LOAD]
-    let model = if let Some(model) = crate::explorer_cache::cached_model(solution) {
+    let model = if let Some(model) = crate::explorer_cache::cached_model(host, solution) {
         model
     } else {
         let sidecar = solution_sidecar.context("sharplsp/workspaceSymbols requires a sidecar")?;
         runtime.block_on(crate::explorer_cache::read_ahead_model_ready(
+            host,
             solution,
             crate::explorer_cache::READ_AHEAD_WAIT,
         ));
-        runtime.block_on(crate::explorer_cache::solution_model(solution, sidecar))?
+        runtime.block_on(crate::explorer_cache::solution_model(
+            solution,
+            sidecar.asking(),
+        ))?
     };
     debug!(
         solution = %model.path,
@@ -273,8 +278,9 @@ fn listing(
 
 /// Wait for any read-ahead of `solution`: it answers from the cache, and racing
 /// it would queue this walk behind the compiler's whole load. [PERF-PROGRESSIVE-LOAD]
-fn settled(solution: &str, runtime: &Handle) {
+fn settled(host: &Host, solution: &str, runtime: &Handle) {
     runtime.block_on(crate::explorer_cache::read_ahead_settled(
+        host,
         solution,
         crate::explorer_cache::READ_AHEAD_WAIT,
     ));
@@ -283,18 +289,18 @@ fn settled(solution: &str, runtime: &Handle) {
 /// `projects`' nodes with their symbols: F# from one batched compiler answer,
 /// C# parsed across the machine's cores.
 fn symbols_of(
+    host: &Host,
     solution: &str,
     projects: &[ProjectInfo],
     coverage: Coverage,
-    vfs: &Vfs,
     engines: Engines<'_>,
 ) -> Vec<ProjectNode> {
-    settled(solution, engines.runtime);
+    settled(host, solution, engines.runtime);
     let sources = engines
         .runtime
         .block_on(project_sources(solution, projects, engines.fsharp));
-    let fsharp = fsharp_symbols(solution, &sources, coverage, vfs, engines);
-    parse_projects(projects, &sources, vfs, &fsharp)
+    let fsharp = fsharp_symbols(solution, &sources, coverage, host, engines);
+    parse_projects(projects, &sources, host, &fsharp)
 }
 
 /// Each project's source files, in project order.
@@ -319,13 +325,13 @@ fn fsharp_symbols(
     solution: &str,
     sources: &[Vec<String>],
     coverage: Coverage,
-    vfs: &Vfs,
+    host: &Host,
     engines: Engines<'_>,
 ) -> FSharpSymbols {
     let files: Vec<String> = sources
         .iter()
         .flatten()
-        .filter(|file| LangId::from_path(Path::new(file)) == Some(LangId::FSharp))
+        .filter(|file| LangId::from_path(Path::new(file), &host.templates) == Some(LangId::FSharp))
         .cloned()
         .collect();
     let Some(sidecar) = engines.fsharp.filter(|_| !files.is_empty()) else {
@@ -337,8 +343,7 @@ fn fsharp_symbols(
             solution,
             &files,
             coverage,
-            sidecar,
-            Some(vfs),
+            sidecar.asking(),
         ))
         .unwrap_or_else(|error| {
             warn!(%error, "F# explorer symbols unavailable");
@@ -350,7 +355,7 @@ fn fsharp_symbols(
 fn parse_projects(
     projects: &[ProjectInfo],
     sources: &[Vec<String>],
-    vfs: &Vfs,
+    host: &Host,
     fsharp: &FSharpSymbols,
 ) -> Vec<ProjectNode> {
     let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -366,7 +371,7 @@ fn parse_projects(
                         .iter()
                         .zip(sources)
                         .map(|(project, files)| {
-                            build_project_node(project, files, &parsers, vfs, fsharp)
+                            build_project_node(project, files, &parsers, host, fsharp)
                         })
                         .collect::<Vec<_>>()
                 })
@@ -385,12 +390,12 @@ fn build_project_node(
     project: &ProjectInfo,
     files: &[String],
     parsers: &TsParsers,
-    vfs: &Vfs,
+    host: &Host,
     fsharp: &FSharpSymbols,
 ) -> ProjectNode {
     let symbols = files
         .iter()
-        .filter_map(|file| file_symbols(file, parsers, vfs, fsharp).ok())
+        .filter_map(|file| file_symbols(file, parsers, host, fsharp).ok())
         .filter(|fs| !fs.symbols.is_empty())
         .collect();
     node(project, symbols)

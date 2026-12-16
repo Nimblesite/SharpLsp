@@ -16,6 +16,7 @@
 import { isRecord, type DapMessage } from './dap-emulate';
 import { signalPid } from './child-signal';
 import { info } from './log';
+import type { App } from './app.js';
 
 /** The pid a `process` event names for a debuggee the adapter itself LAUNCHED. */
 function launchedPid(message: DapMessage): number | undefined {
@@ -32,6 +33,8 @@ export function announcesEnd(message: DapMessage): boolean {
 
 /** The one debuggee this session's adapter launched and has not yet ended. */
 export class LaunchedDebuggee {
+  constructor(private readonly app: App) {}
+
   private pid: number | undefined;
 
   /** Follow the adapter's own account of the debuggee it launched and ended. */
@@ -56,6 +59,7 @@ export class LaunchedDebuggee {
     if (pid === undefined) return;
     const outcome = signalPid(pid, 'SIGKILL');
     info(
+      this.app,
       outcome.ok
         ? `Ended debuggee ${String(pid)}: its adapter exited without ending it.`
         : `Debuggee ${String(pid)} was already gone: ${outcome.error}`,

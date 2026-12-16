@@ -86,7 +86,8 @@ passes:
    glue the same way (`    A.Tests.One    B.Tests.Two` on one line), so a line the listing
    itself opens — with the name indent, the header or a banner — is read as the pieces each
    pass wrote: split at every header and name indent, a framework-closed banner cut off the
-   end. Build chatter is never taken apart.
+   end. An indent inside a test case's open argument list (`Pads("a    b")`) is the argument's
+   own and splits nothing. Build chatter is never taken apart.
 2. `dotnet vstest <assembly…> --ListFullyQualifiedTests --ListTestsTargetPath:<file>` —
    writes `TestCase.FullyQualifiedName` verbatim, one per line, to a file. The FILE is the
    source of truth: a non-zero exit with a populated file still counts.
@@ -201,17 +202,26 @@ unescaped NUnit `[TestCase]` name crashes the NUnit adapter
 (`VsTestFilter.get_IsEmpty()`), so the run dies instead of reporting a result. Multiple
 selected tests are OR'd with an UNESCAPED `|` between escaped clauses.
 
+`dotnet test` hands the expression to MSBuild as a property, where a `"` or `;` ends the value
+and the command dies before any test runs (`Adds("a;b")`, an ordinary NUnit case). `%`, `;`, `"`
+and `\` MUST therefore also be MSBuild-escaped for `dotnet test`, and MUST NOT be for
+`dotnet vstest`, which has no MSBuild in between.
+
 Escaping is necessary but not sufficient. An adapter may REFUSE a syntactically valid
 filter: NUnit's own filter parser rejects any fully-qualified name containing a SPACE
 (`Unexpected Word 'on' at position 43 in selection expression`), which is every idiomatic F#
 backtick test in an NUnit project. TRX records that refusal structurally, as a run-level
 `RunInfo` with `outcome="Error"` — distinct from the `outcome="Warning"` VSTest writes for
 "No test matches the given testcase filter". When a selected test has no result AND an
-adapter recorded such an error, the selection is re-run ONCE **without a filter** and the
-per-test outcomes are picked out of the report by name. Slower, but correct, and only ever
-on the adapter's own say-so — never on a filter that legitimately matched nothing. A DEBUG run
-earns the retry only when that error's text is the adapter's refusal ("… in selection
-expression"): a stopped or crashed host is no refused filter ([DEBUG-FEATURES-TESTS] rule 4). The
+adapter recorded such an error, the selection is re-run ONCE in NUnit's OWN selection language:
+`-- NUnit.Where=test=~'^<name>$'||…`, without `--filter`. It MUST run the selected tests only:
+running the whole project starts tests nobody chose, and on a four-framework repository such a
+run never ended (#705). The names are anchored regexes because NUnit adapter 6 matches no name
+with a space by `test ==`. Another adapter ignores the setting and runs everything, as does a
+selection too wide for one command line; the outcomes are picked out of the report by name
+either way. The retry happens only on the adapter's own say-so — never on a filter that
+legitimately matched nothing. A DEBUG run earns the retry only when that error's text is the
+adapter's refusal ("… in selection expression"): a stopped or crashed host is no refused filter ([DEBUG-FEATURES-TESTS] rule 4). The
 retry's host waits like the first, and the Debug profile attaches to it.
 
 ## Execution and Outcome Attribution `[TEST-RUN-TRX]`

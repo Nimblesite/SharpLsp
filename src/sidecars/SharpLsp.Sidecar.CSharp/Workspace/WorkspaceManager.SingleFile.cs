@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -22,8 +23,6 @@ internal enum ProjectlessKind
 /// </summary>
 internal sealed partial class WorkspaceManager
 {
-    private AdhocWorkspace? _adhocWorkspace;
-
     // Tier-2 notice codes. The two states are separate codes, never one code plus
     // prose, because the editor host polls diagnostics until the restore settles and
     // must not parse message text to decide. Implements
@@ -32,7 +31,7 @@ internal sealed partial class WorkspaceManager
     private const string RestorePendingCode = "SLSPC0002";
 
     // Script default imports, matching Roslyn's scripting host. Implements [SCRIPT-CSX-OPTIONS].
-    private static readonly string[] ScriptImports =
+    private static readonly ImmutableArray<string> ScriptImports =
     [
         "System",
         "System.IO",
@@ -47,7 +46,7 @@ internal sealed partial class WorkspaceManager
     ];
 
     // Implicit usings the .NET SDK applies to a console file-based app.
-    private static readonly string[] ConsoleImplicitUsings =
+    private static readonly ImmutableArray<string> ConsoleImplicitUsings =
     [
         "System",
         "System.Collections.Generic",
@@ -111,7 +110,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        _adhocWorkspace ??= new AdhocWorkspace();
+        _ = _state.AdhocWorkspace.Update(workspace => workspace ?? new AdhocWorkspace());
         await PrepareProjectlessRootAsync(rootPath, ct).ConfigureAwait(false);
 
         var projectInfo = BuildProjectInfo(kind, rootPath, closure);
@@ -119,22 +118,22 @@ internal sealed partial class WorkspaceManager
         await _solutionMutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            // ADDED TO the live solution, never read back out of _adhocWorkspace.
+            // ADDED TO the live solution, never read back out of _state.AdhocWorkspace.Value.
             //
-            // `_solution` is the only authority on what is loaded. It accumulates
+            // `_state.Solution.Value` is the only authority on what is loaded. It accumulates
             // everything that happens after a root opens: live document text, closure
             // reconciliation, and the tier-1 metadata references a settled restore
-            // swaps in. `_adhocWorkspace.CurrentSolution` accumulates none of that —
+            // swaps in. `_state.AdhocWorkspace.Value.CurrentSolution` accumulates none of that —
             // it forks away the first time a document's text changes.
             //
-            // Publishing `_adhocWorkspace.CurrentSolution` here therefore did not open
+            // Publishing `_state.AdhocWorkspace.Value.CurrentSolution` here therefore did not open
             // a root, it RESET every root: each new file-based app discarded the
             // resolved `#:package` references of every app already open, which went
             // red with CS0246 about 20ms after the neighbour loaded and stayed red
             // until something happened to re-resolve them. Two roots were not isolated
             // but serially destructive — only the most recently opened one had a valid
             // package context. Issue #294, [SCRIPT-FILEBASED-REFERENCES-MSBUILD].
-            _solution = AddProjectlessRoot(kind, rootPath, projectInfo, closure);
+            _state.Solution.Value = AddProjectlessRoot(kind, rootPath, projectInfo, closure);
             ReplayPendingTextEdits();
             // Under the same lock as the solution publication: a diagnostics state
             // capture must never see the tier-2 solution without its pending notice.
@@ -155,7 +154,7 @@ internal sealed partial class WorkspaceManager
     /// Add one projectless root's project and closure documents to the live solution.
     /// </summary>
     /// <remarks>
-    /// The baseline is <c>_solution</c> whenever it is one of this adhoc workspace's
+    /// The baseline is <c>_state.Solution.Value</c> whenever it is one of this adhoc workspace's
     /// own forks, so roots accumulate instead of replacing each other. Implements
     /// [SCRIPT-CLOSURE].
     /// </remarks>
@@ -179,18 +178,20 @@ internal sealed partial class WorkspaceManager
 
     /// <summary>The solution a newly opened projectless root is added to.</summary>
     /// <remarks>
-    /// Projectless projects must descend from <c>_adhocWorkspace</c>: a live edit is
+    /// Projectless projects must descend from <c>_state.AdhocWorkspace.Value</c>: a live edit is
     /// routed to closure re-expansion by testing its document's
     /// <c>Solution.Workspace</c> for <c>AdhocWorkspace</c>, so a root forked off an
     /// MSBuild solution would silently stop re-expanding its own closure. When a
-    /// previously loaded <c>.sln</c> still owns <c>_solution</c>, this starts a fresh
+    /// previously loaded <c>.sln</c> still owns <c>_state.Solution.Value</c>, this starts a fresh
     /// adhoc fork rather than grafting a file-based app onto it.
     /// </remarks>
     private Solution ProjectlessBaseline()
     {
-        return _solution is not null && ReferenceEquals(_solution.Workspace, _adhocWorkspace)
-            ? _solution
-            : _adhocWorkspace!.CurrentSolution;
+        return
+            _state.Solution.Value is not null
+            && ReferenceEquals(_state.Solution.Value.Workspace, _state.AdhocWorkspace.Value)
+            ? _state.Solution.Value
+            : _state.AdhocWorkspace.Value!.CurrentSolution;
     }
 
     /// <summary>
@@ -209,12 +210,12 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        if (_solution is null)
+        if (_state.Solution.Value is null)
         {
             return VoidResult.Failure("No active solution.");
         }
 
-        var currentProject = _solution.GetProject(document.Project.Id);
+        var currentProject = _state.Solution.Value.GetProject(document.Project.Id);
         if (currentProject is null)
         {
             return VoidResult.Failure("Project not found.");
@@ -225,7 +226,12 @@ internal sealed partial class WorkspaceManager
         var live = new LiveText(document.FilePath!, newText);
         var closure = await ExpandAsync(kind, rootPath, live, ct).ConfigureAwait(false);
 
-        _solution = ReconcileClosureDocuments(currentProject, document.FilePath!, closure, kind);
+        _state.Solution.Value = ReconcileClosureDocuments(
+            currentProject,
+            document.FilePath!,
+            closure,
+            kind
+        );
         var rebuilt = RebuildProjectModel(kind, rootPath, currentProject.Id, closure);
         if (ClosureMembershipChanged(currentProject))
         {
@@ -241,7 +247,7 @@ internal sealed partial class WorkspaceManager
     /// </summary>
     private bool ClosureMembershipChanged(Project before)
     {
-        return _solution?.GetProject(before.Id) is { } after
+        return _state.Solution.Value?.GetProject(before.Id) is { } after
             && !after.DocumentIds.ToHashSet().SetEquals(before.DocumentIds);
     }
 
@@ -262,7 +268,7 @@ internal sealed partial class WorkspaceManager
             NativePaths.Comparer
         );
         var closurePaths = closure.Files.Select(file => file.Path).ToHashSet(NativePaths.Comparer);
-        var next = _solution!;
+        var next = _state.Solution.Value!;
 
         foreach (var file in closure.Files.Where(file => !currentDocIds.ContainsKey(file.Path)))
         {
@@ -279,7 +285,7 @@ internal sealed partial class WorkspaceManager
         return next;
     }
 
-    private static bool IsOrphanedClosureDocument(
+    private bool IsOrphanedClosureDocument(
         string path,
         string editedPath,
         HashSet<string> closurePaths
@@ -287,7 +293,7 @@ internal sealed partial class WorkspaceManager
     {
         return !NativePaths.SameName(path, GlobalUsingsFileName)
             && !closurePaths.Contains(path)
-            && !NativePaths.Comparer.Equals(path, editedPath);
+            && !_state.Paths.Equals(path, editedPath);
     }
 
     /// <summary>
@@ -302,14 +308,14 @@ internal sealed partial class WorkspaceManager
         Closure closure
     )
     {
-        var project = _solution!.GetProject(projectId);
+        var project = _state.Solution.Value!.GetProject(projectId);
         if (project is null || !ProjectModelChanged(rootPath, closure))
         {
             return new VoidResult.Ok<Unit, string>(Unit.Value);
         }
 
         var isScript = kind == ProjectlessKind.Script;
-        _solution = project
+        _state.Solution.Value = project
             .WithMetadataReferences(BasicReferences())
             .WithCompilationOptions(BuildCompilationOptions(isScript, rootPath))
             .WithParseOptions(BuildParseOptions(isScript, closure))

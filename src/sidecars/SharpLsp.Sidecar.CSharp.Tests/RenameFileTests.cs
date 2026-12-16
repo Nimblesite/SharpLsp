@@ -60,7 +60,7 @@ public sealed class RenameFileTests : IDisposable
     {
         using var workspace = new AdhocWorkspace();
         var solution = workspace.CurrentSolution;
-        var resolver = new CodeActionResolver();
+        var resolver = new CodeActionResolver(new CSharpState());
         var action = CodeAction.Create("Do nothing", _ => Task.FromResult(solution));
         var cached = resolver.CacheAction(action, "refactor.rewrite", action.Title);
 

@@ -247,7 +247,7 @@ export async function assertSurvivesStorm(
       );
     });
   }
-  assertServerResourceBounds(sampleServerProcesses());
+  assertServerResourceBounds(await sampleServerProcesses());
   await assertCpuSettles(5_000, 20);
   const after = await waitForDocumentSymbols(doc.uri, recoveryMs);
   assert.ok(after.length > 0, 'server must stay responsive after the storm');

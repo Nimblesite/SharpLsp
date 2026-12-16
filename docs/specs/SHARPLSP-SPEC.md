@@ -53,6 +53,12 @@ Primary implementations: [main.rs](../../src/sharplsp/src/main.rs) (start-up and
 
 Rust-host salsa MUST be the only memoization mechanism. Sidecars and clients MAY retain authoritative compiler, document, protocol, and rendered UI state, but MUST NOT cache feature results. LRU, dictionary/map-backed, sidecar-local, client-local, and other ad-hoc result caches are forbidden.
 
+### [SHARPLSP-ARCHITECTURE-SYNTAX-BRANCHES] Conditional Branches in Syntax
+
+The host's C# syntax answers (outline, folding, selection, linked editing, statement stops) MUST treat every branch of `#if … #elif … #else … #endif` as code at its own position. Which branch a project builds is the compiler's to know, and one file may build under several frameworks. Where the branches do not form one program together, such as two headers for the same declaration, that conditional reads as its first branch alone and costs the others nothing.
+
+An open document is parsed once per text. Every syntax request answers from that tree.
+
 ### [SHARPLSP-WORKSPACE-FOOTPRINT] Workspace Footprint
 
 SharpLsp MUST NOT write into a workspace unless a feature the user invoked needs it. Startup, requests and shutdown create nothing, `.sharplsp` included. A folder holding no .NET project or solution never gets `.sharplsp`: its profiler exports go to the per-user temp directory.
@@ -84,6 +90,28 @@ Sidecar identity resolves symlinked ancestors on Windows and macOS in the shared
 Unix socket relocation uses UTF-8 byte length and a 103-byte ceiling, fitting macOS as well as Linux. A missing parent still fails to bind; relocation never turns an invalid endpoint into a successful connection elsewhere.
 
 Code implementing this section cites `[SHARPLSP-ARCHITECTURE-PATHS]`.
+
+### [SHARPLSP-ARCHITECTURE-STATE] State
+
+No tier has global state. Every piece of mutable state is a signal in ONE root object per tier. The entry point builds the root and passes it down; code reaches state only through the root it was handed.
+
+| Tier | Root | Signal |
+|---|---|---|
+| Rust host | `HostState`, handled as `Host` (`src/sharplsp/src/host_state.rs`) | `Signal<T>` (`src/sharplsp/src/signal.rs`) |
+| VS Code extension | `App` (`src/editors/vscode/src/app.ts`) | `Signal<T>` (`@preact/signals-core`) |
+| C# sidecar | `CSharpState : SidecarState` (`src/sidecars/SharpLsp.Sidecar.CSharp/CSharpState.cs`) | `Signal<T>` (`src/sidecars/SharpLsp.Sidecar.Common/Signal.cs`) |
+| F# sidecar | `FSharpWorkspaceState : SidecarState` (`src/sidecars/SharpLsp.Sidecar.FSharp/FSharpWorkspace.fs`) | the same `Signal<T>` |
+| Profiler engine | none: one command per process, its output handed down from `Cli.Run` | none |
+
+- **Banned:** a mutable `static`, a lazily filled one (`OnceLock`, `LazyLock`, `OnceCell`), a thread-local or task-local, and any static holding a lock, an atomic, a cell or a concurrent map. Constants are not state.
+- **Ownership:** each feature declares the type of its own part; the root gathers the parts. A cache is state: it lives in the root like everything else.
+- **Access:** a signal is read and changed through a closure, so no guard escapes. A change is visible to the next read and wakes whoever waits for it. Code never updates a signal from inside an update of the same signal.
+- **Isolation:** two roots in one process share nothing. Each test builds its own root, so tests run in parallel without seeing each other.
+- **Lifetime:** state dies with its root. A connection that ends frees everything it held.
+- **Enforced:** every tier's build fails on a new global: clippy's disallowed types and macros with the host's source gate, the ESLint rule `sharplsp/no-module-state`, and `NoStaticStateTests`, which reads the compiled C# and F# assemblies.
+- **Upstream globals:** a library that keeps state for the whole process (FCS's file system, FSharpLint's rules, Serilog's logger) is wrapped in one place, on the library's own object, never mirrored in a static of ours.
+
+Rationale: state no signature mentions hides who changes it, outlives the connection it belongs to, and makes tests pass or fail by the order they run in.
 
 ### [SHARPLSP-ARCHITECTURE-STRUCTURED-EDITS] Structured File Edits
 
@@ -250,7 +278,7 @@ An F# project that references a C# project always loads from MSBuild's design-ti
 
 Roslyn emits a metadata-only image that tolerates errors in method bodies, and FCS reads that image under the exact `-r:` MSBuild wrote, so the F# command line is unchanged. The compilation first runs the C# source generators that the command line's `/analyzer:` assemblies hold, as the build does. A project that polyfills .NET Framework through one, such as PolySharp writing `IsExternalInit` for an `init` accessor, emits nothing without them, and F# would read a DLL nobody built.
 
-A build is stamped with the newest last-write time of its project file, its sources and the builds it reads. When the stamp moves, Roslyn compiles again and FCS reads the new image. When the changed sources no longer emit, the last image stays and the log says why. Unsaved C# edits live in the C# sidecar, so F# sees a C# edit once it is saved.
+A build is stamped with the newest last-write time of its project file, its sources and the builds it reads. When the stamp moves, Roslyn compiles again and FCS reads the new image. When the changed sources no longer emit, the last image stays and the log says why. A build that has never emitted, because a signature names a type that does not resolve, leaves F# on the built DLL until it does, and its compilation still answers navigation: definition lands in the C# source, never in decompiled code. Unsaved C# edits live in the C# sidecar, so F# sees a C# edit once it is saved.
 
 Definition finds the declaration in Roslyn's compilation by the documentation id both compilers give it (FCS's `XmlDocSig`, Roslyn's `DocumentationCommentId`) and lands on its first location in source.
 

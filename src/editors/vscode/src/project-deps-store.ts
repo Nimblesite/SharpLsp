@@ -13,87 +13,82 @@ import { directoryOf, fileNameOf, isProjectFile, resolvePath } from './paths';
 import * as vscode from 'vscode';
 import * as deps from './dependencies.js';
 import * as log from './log.js';
-import { Signal } from './signals.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 const WATCH_GLOB = '**/{*.csproj,*.fsproj,Directory.Packages.props}';
 const DEBOUNCE_MS = 150;
 const MTIME_GUARD_MS = 250;
 
-/** Per-project parsed dependencies, keyed by absolute project path. */
-export const projectDependencies = new Signal<Map<string, deps.ProjectDependencies>>(new Map());
-
-interface WatchScope {
+export interface WatchScope {
   readonly watcher: vscode.Disposable;
   readonly timer: NodeJS.Timeout;
   readonly pending: Map<string, NodeJS.Timeout>;
   readonly projectWatchers: Map<string, vscode.Disposable>;
   checkingMtimes: boolean;
 }
-
-const scope = new Signal<WatchScope | undefined>(undefined);
-/** Input timestamp associated with each parsed project snapshot. */
-const projectMtimes = new Signal(new Map<string, number>());
 const manualOwner = Symbol();
-const projectOwners = new Signal<ReadonlyMap<symbol, ReadonlySet<string>>>(new Map());
 
 /** Start watching project files and populate the signal. Idempotent. */
-export function initProjectDepsStore(context: vscode.ExtensionContext): void {
-  if (scope.peek() !== undefined) return;
+export function initProjectDepsStore(app: App, context: vscode.ExtensionContext): void {
+  if (app.projectWatchScope.peek() !== undefined) return;
   const watcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
   const running: WatchScope = {
-    watcher: vscode.Disposable.from(watcher, ...followProjectFiles(watcher)),
-    timer: setInterval(checkTrackedProjectMtimes, MTIME_GUARD_MS),
+    watcher: vscode.Disposable.from(watcher, ...followProjectFiles(app, watcher)),
+    timer: setInterval(() => {
+      checkTrackedProjectMtimes(app);
+    }, MTIME_GUARD_MS),
     pending: new Map(),
     projectWatchers: new Map(),
     checkingMtimes: false,
   };
-  scope.value = running;
+  app.projectWatchScope.value = running;
   context.subscriptions.push(
     new vscode.Disposable(() => {
-      stopWatching(running);
+      stopWatching(app, running);
     }),
   );
-  log.traceInfo(`project-deps-store: watching ${WATCH_GLOB}`);
-  for (const projectPath of projectDependencies.value.keys()) ensureProjectWatcher(projectPath);
+  log.traceInfo(app, `project-deps-store: watching ${WATCH_GLOB}`);
+  for (const projectPath of app.projectDependencies.value.keys())
+    ensureProjectWatcher(app, projectPath);
 }
 
 /**
  * Batch-track all project paths of a solution in ONE signal publish, preventing
  * O(N^2) cascading tree rebuilds on large solutions ([SE-LOADING-FEEDBACK]).
  */
-export function ensureAllTracked(projectPaths: readonly string[]): void {
-  const previous = projectOwners.peek().get(manualOwner);
-  setTrackedProjects(manualOwner, [...(previous ?? []), ...projectPaths]);
+export function ensureAllTracked(app: App, projectPaths: readonly string[]): void {
+  const previous = app.projectOwners.peek().get(manualOwner);
+  setTrackedProjects(app, manualOwner, [...(previous ?? []), ...projectPaths]);
 }
 
 /** Replace a consumer's projects and release resources for those with no remaining owner. */
-export function setTrackedProjects(owner: symbol, projectPaths: readonly string[]): void {
-  const owners = new Map(projectOwners.peek());
+export function setTrackedProjects(app: App, owner: symbol, projectPaths: readonly string[]): void {
+  const owners = new Map(app.projectOwners.peek());
   if (projectPaths.length === 0) owners.delete(owner);
   else owners.set(owner, new Set(projectPaths.map((file) => resolvePath(file))));
-  projectOwners.value = owners;
-  reconcileProjects(new Set([...owners.values()].flatMap((paths) => [...paths])));
+  app.projectOwners.value = owners;
+  reconcileProjects(app, new Set([...owners.values()].flatMap((paths) => [...paths])));
 }
 
-function reconcileProjects(wanted: ReadonlySet<string>): void {
-  const current = projectDependencies.peek();
+function reconcileProjects(app: App, wanted: ReadonlySet<string>): void {
+  const current = app.projectDependencies.peek();
   let next: Map<string, deps.ProjectDependencies> | undefined;
   for (const tracked of current.keys()) {
     if (wanted.has(tracked)) continue;
-    disposeProjectResources(tracked);
-    projectMtimes.peek().delete(tracked);
+    disposeProjectResources(app, tracked);
+    app.projectMtimes.peek().delete(tracked);
     next ??= new Map(current);
     next.delete(tracked);
   }
   for (const absolute of wanted) {
-    ensureProjectWatcher(absolute);
+    ensureProjectWatcher(app, absolute);
     if (current.has(absolute)) continue;
     next ??= new Map(current);
-    next.set(absolute, deps.parseProjectDependencies(absolute));
-    updateProjectMtime(absolute);
+    next.set(absolute, deps.parseProjectDependencies(app, absolute));
+    updateProjectMtime(app, absolute);
   }
-  if (next !== undefined) projectDependencies.value = next;
+  if (next !== undefined) app.projectDependencies.value = next;
 }
 
 /**
@@ -101,33 +96,38 @@ function reconcileProjects(wanted: ReadonlySet<string>): void {
  * returns the current snapshot (parsing on first call). Callers reading
  * `projectDependencies.value.get(path)` after this will see fresh data.
  */
-export function ensureTracked(projectPath: string): deps.ProjectDependencies {
+export function ensureTracked(app: App, projectPath: string): deps.ProjectDependencies {
   const absolute = resolvePath(projectPath);
-  ensureAllTracked([absolute]);
-  return projectDependencies.peek().get(absolute) ?? deps.parseProjectDependencies(absolute);
+  ensureAllTracked(app, [absolute]);
+  return (
+    app.projectDependencies.peek().get(absolute) ?? deps.parseProjectDependencies(app, absolute)
+  );
 }
 
 /** Synchronously refresh an already-tracked project from disk. */
-export function refreshTracked(projectPath: string): deps.ProjectDependencies | undefined {
+export function refreshTracked(
+  app: App,
+  projectPath: string,
+): deps.ProjectDependencies | undefined {
   const absolute = resolvePath(projectPath);
-  if (!projectDependencies.value.has(absolute)) return undefined;
+  if (!app.projectDependencies.value.has(absolute)) return undefined;
   const mtime = readMtime(absolute);
   if (mtime === undefined) {
-    remove(absolute);
+    remove(app, absolute);
     return undefined;
   }
 
-  const parsed = deps.parseProjectDependencies(absolute);
-  projectMtimes.peek().set(absolute, mtime);
-  const existing = projectDependencies.value.get(absolute);
+  const parsed = deps.parseProjectDependencies(app, absolute);
+  app.projectMtimes.peek().set(absolute, mtime);
+  const existing = app.projectDependencies.value.get(absolute);
   if (existing !== undefined && dependenciesEqual(existing, parsed)) return parsed;
-  publish(absolute, parsed, 'refreshed');
+  publish(app, absolute, parsed, 'refreshed');
   return parsed;
 }
 
-function stopWatching(running: WatchScope): void {
-  if (scope.peek() !== running) return;
-  scope.value = undefined;
+function stopWatching(app: App, running: WatchScope): void {
+  if (app.projectWatchScope.peek() !== running) return;
+  app.projectWatchScope.value = undefined;
   clearInterval(running.timer);
   running.watcher.dispose();
   for (const disposable of running.projectWatchers.values()) disposable.dispose();
@@ -136,8 +136,8 @@ function stopWatching(running: WatchScope): void {
   running.pending.clear();
 }
 
-function ensureProjectWatcher(projectPath: string): void {
-  const running = scope.peek();
+function ensureProjectWatcher(app: App, projectPath: string): void {
+  const running = app.projectWatchScope.peek();
   if (running === undefined || running.projectWatchers.has(projectPath)) return;
   // Projects inside workspace folders are already covered by the single global
   // WATCH_GLOB watcher + async mtimeGuard; skipping per-project FSWatchers avoids
@@ -146,20 +146,20 @@ function ensureProjectWatcher(projectPath: string): void {
   const projectWatcher = vscode.workspace.createFileSystemWatcher(
     new vscode.RelativePattern(directoryOf(projectPath), fileNameOf(projectPath)),
   );
-  const nodeWatcher = watchTrackedProjectWithNode(projectPath);
+  const nodeWatcher = watchTrackedProjectWithNode(app, projectPath);
   const subscription = vscode.Disposable.from(
     projectWatcher,
-    ...followProjectFiles(projectWatcher),
+    ...followProjectFiles(app, projectWatcher),
     ...(nodeWatcher !== undefined ? [nodeWatcher] : []),
   );
   running.projectWatchers.set(projectPath, subscription);
-  log.traceInfo(`project-deps-store: watching tracked project ${projectPath}`);
+  log.traceInfo(app, `project-deps-store: watching tracked project ${projectPath}`);
 }
 
-function watchTrackedProjectWithNode(projectPath: string): vscode.Disposable | undefined {
+function watchTrackedProjectWithNode(app: App, projectPath: string): vscode.Disposable | undefined {
   try {
     const nodeWatcher = fs.watch(projectPath, { persistent: false }, () => {
-      handleTrackedFileEvent(projectPath);
+      handleTrackedFileEvent(app, projectPath);
     });
     // FSWatcher emits async 'error' events (e.g. EPERM on Windows when the
     // watched file's directory tree is deleted). Without a listener Node
@@ -167,47 +167,50 @@ function watchTrackedProjectWithNode(projectPath: string): vscode.Disposable | u
     // ([VSCODE-REACTIVITY-WATCHERS]). Close the watcher and treat it like a
     // delete: re-evaluate the file and untrack it when gone.
     nodeWatcher.on('error', (err: Error) => {
-      log.traceInfo(`project-deps-store: node watcher error for ${projectPath}: ${err.message}`);
+      log.traceInfo(
+        app,
+        `project-deps-store: node watcher error for ${projectPath}: ${err.message}`,
+      );
       nodeWatcher.close();
-      handleTrackedFileEvent(projectPath);
+      handleTrackedFileEvent(app, projectPath);
     });
     return new vscode.Disposable(() => {
       nodeWatcher.close();
     });
   } catch (err: unknown) {
     const msg = getErrorMessage(err);
-    log.traceInfo(`project-deps-store: node watcher unavailable for ${projectPath}: ${msg}`);
+    log.traceInfo(app, `project-deps-store: node watcher unavailable for ${projectPath}: ${msg}`);
     return undefined;
   }
 }
 
-function handleTrackedFileEvent(projectPath: string): void {
+function handleTrackedFileEvent(app: App, projectPath: string): void {
   if (fs.existsSync(projectPath)) {
-    schedule(projectPath);
+    schedule(app, projectPath);
   } else {
-    remove(projectPath);
+    remove(app, projectPath);
   }
 }
 
 /** Force a rescan of every tracked project path. Used after install/uninstall. */
-export function rescanAll(): void {
+export function rescanAll(app: App): void {
   const next = new Map<string, deps.ProjectDependencies>();
-  for (const projectPath of projectDependencies.value.keys()) {
-    next.set(projectPath, deps.parseProjectDependencies(projectPath));
-    updateProjectMtime(projectPath);
+  for (const projectPath of app.projectDependencies.value.keys()) {
+    next.set(projectPath, deps.parseProjectDependencies(app, projectPath));
+    updateProjectMtime(app, projectPath);
   }
-  projectDependencies.value = next;
+  app.projectDependencies.value = next;
 }
 
-function checkTrackedProjectMtimes(): void {
-  const running = scope.peek();
+function checkTrackedProjectMtimes(app: App): void {
+  const running = app.projectWatchScope.peek();
   if (running === undefined || running.checkingMtimes) return;
-  const projects = projectDependencies.peek();
+  const projects = app.projectDependencies.peek();
   if (projects.size === 0) return;
   running.checkingMtimes = true;
   void Promise.all(
     [...projects].map(async ([projectPath, snapshot]) => {
-      await checkProjectMtime(running, projectPath, snapshot);
+      await checkProjectMtime(app, running, projectPath, snapshot);
     }),
   ).finally(() => {
     running.checkingMtimes = false;
@@ -215,18 +218,23 @@ function checkTrackedProjectMtimes(): void {
 }
 
 async function checkProjectMtime(
+  app: App,
   running: WatchScope,
   projectPath: string,
   snapshot: deps.ProjectDependencies,
 ): Promise<void> {
   const current = await readMtimeAsync(projectPath);
-  if (scope.peek() !== running || projectDependencies.peek().get(projectPath) !== snapshot) return;
+  if (
+    app.projectWatchScope.peek() !== running ||
+    app.projectDependencies.peek().get(projectPath) !== snapshot
+  )
+    return;
   if (current === undefined) {
-    remove(projectPath);
+    remove(app, projectPath);
     return;
   }
-  if (projectMtimes.peek().get(projectPath) !== current && !running.pending.has(projectPath)) {
-    schedule(projectPath);
+  if (app.projectMtimes.peek().get(projectPath) !== current && !running.pending.has(projectPath)) {
+    schedule(app, projectPath);
   }
 }
 
@@ -247,9 +255,9 @@ function readMtime(projectPath: string): number | undefined {
   }
 }
 
-function updateProjectMtime(projectPath: string): void {
+function updateProjectMtime(app: App, projectPath: string): void {
   const mtime = readMtime(projectPath);
-  const mtimes = projectMtimes.peek();
+  const mtimes = app.projectMtimes.peek();
   if (mtime === undefined) {
     mtimes.delete(projectPath);
   } else {
@@ -258,15 +266,18 @@ function updateProjectMtime(projectPath: string): void {
 }
 
 /** Rescan on change or create, forget on delete — the one reaction every project watcher has. */
-function followProjectFiles(projectWatcher: vscode.FileSystemWatcher): vscode.Disposable[] {
+function followProjectFiles(
+  app: App,
+  projectWatcher: vscode.FileSystemWatcher,
+): vscode.Disposable[] {
   const rescanPath = (uri: vscode.Uri): void => {
-    schedule(uri.fsPath);
+    schedule(app, uri.fsPath);
   };
   return [
     projectWatcher.onDidChange(rescanPath),
     projectWatcher.onDidCreate(rescanPath),
     projectWatcher.onDidDelete((uri) => {
-      remove(uri.fsPath);
+      remove(app, uri.fsPath);
     }),
   ];
 }
@@ -307,8 +318,8 @@ function projectReferencesEqual(
   return sameList(left, right, (a, b) => a.name === b.name && a.includePath === b.includePath);
 }
 
-function schedule(filePath: string): void {
-  const running = scope.peek();
+function schedule(app: App, filePath: string): void {
+  const running = app.projectWatchScope.peek();
   if (running === undefined) return;
   const { pending } = running;
   const existing = pending.get(filePath);
@@ -317,53 +328,54 @@ function schedule(filePath: string): void {
     filePath,
     setTimeout(() => {
       pending.delete(filePath);
-      if (scope.peek() === running) rescan(filePath);
+      if (app.projectWatchScope.peek() === running) rescan(app, filePath);
     }, DEBOUNCE_MS),
   );
 }
 
-function rescan(filePath: string): void {
+function rescan(app: App, filePath: string): void {
   if (isProjectFile(filePath)) {
-    rescanOne(filePath);
+    rescanOne(app, filePath);
     return;
   }
   // Directory.Packages.props affects every tracked project — rescan all.
-  log.traceInfo(`project-deps-store: Directory.Packages.props changed, rescanning all`);
-  rescanAll();
+  log.traceInfo(app, `project-deps-store: Directory.Packages.props changed, rescanning all`);
+  rescanAll(app);
 }
 
-function rescanOne(projectPath: string): void {
+function rescanOne(app: App, projectPath: string): void {
   const absolute = resolvePath(projectPath);
-  if (!projectDependencies.value.has(absolute)) return;
-  const parsed = deps.parseProjectDependencies(absolute);
-  updateProjectMtime(absolute);
-  publish(absolute, parsed, 'rescanned');
+  if (!app.projectDependencies.value.has(absolute)) return;
+  const parsed = deps.parseProjectDependencies(app, absolute);
+  updateProjectMtime(app, absolute);
+  publish(app, absolute, parsed, 'rescanned');
 }
 
 /** Replace one project's entry in the signal, notifying every consumer. */
-function publish(absolute: string, parsed: deps.ProjectDependencies, verb: string): void {
-  const next = new Map(projectDependencies.value);
+function publish(app: App, absolute: string, parsed: deps.ProjectDependencies, verb: string): void {
+  const next = new Map(app.projectDependencies.value);
   next.set(absolute, parsed);
-  projectDependencies.value = next;
+  app.projectDependencies.value = next;
   log.traceInfo(
+    app,
     `project-deps-store: ${verb} ${absolute} (${parsed.nugetPackages.length.toString()} packages)`,
   );
 }
 
-function remove(filePath: string): void {
+function remove(app: App, filePath: string): void {
   const absolute = resolvePath(filePath);
-  disposeProjectResources(absolute);
-  if (!projectDependencies.value.has(absolute)) return;
-  forgetDeletedProject(absolute);
-  const next = new Map(projectDependencies.value);
+  disposeProjectResources(app, absolute);
+  if (!app.projectDependencies.value.has(absolute)) return;
+  forgetDeletedProject(app, absolute);
+  const next = new Map(app.projectDependencies.value);
   next.delete(absolute);
-  projectMtimes.peek().delete(absolute);
-  projectDependencies.value = next;
-  log.traceInfo(`project-deps-store: removed ${absolute}`);
+  app.projectMtimes.peek().delete(absolute);
+  app.projectDependencies.value = next;
+  log.traceInfo(app, `project-deps-store: removed ${absolute}`);
 }
 
-function forgetDeletedProject(absolute: string): void {
-  const owners = new Map(projectOwners.peek());
+function forgetDeletedProject(app: App, absolute: string): void {
+  const owners = new Map(app.projectOwners.peek());
   for (const [owner, paths] of owners) {
     if (!paths.has(absolute)) continue;
     const remaining = new Set(paths);
@@ -371,11 +383,11 @@ function forgetDeletedProject(absolute: string): void {
     if (remaining.size === 0) owners.delete(owner);
     else owners.set(owner, remaining);
   }
-  projectOwners.value = owners;
+  app.projectOwners.value = owners;
 }
 
-function disposeProjectResources(absolute: string): void {
-  const running = scope.peek();
+function disposeProjectResources(app: App, absolute: string): void {
+  const running = app.projectWatchScope.peek();
   if (running === undefined) return;
   const { projectWatchers, pending } = running;
   const activeWatcher = projectWatchers.get(absolute);
@@ -391,13 +403,13 @@ function disposeProjectResources(absolute: string): void {
 }
 
 /** Test-only: tear down the watcher so test suites can start fresh. */
-export function resetForTests(): void {
-  const running = scope.peek();
-  if (running !== undefined) stopWatching(running);
-  projectMtimes.peek().clear();
-  projectOwners.value = new Map();
+export function resetForTests(app: App): void {
+  const running = app.projectWatchScope.peek();
+  if (running !== undefined) stopWatching(app, running);
+  app.projectMtimes.peek().clear();
+  app.projectOwners.value = new Map();
   // A signal publishes on every assignment of a NEW Map, so an already-empty
   // store is left holding the map it has rather than waking every observer
   // for a change that changes nothing ([VSCODE-REACTIVITY]).
-  if (projectDependencies.value.size > 0) projectDependencies.value = new Map();
+  if (app.projectDependencies.value.size > 0) app.projectDependencies.value = new Map();
 }

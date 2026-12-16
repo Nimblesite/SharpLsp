@@ -24,6 +24,7 @@ import { resolveLaunchTarget } from './launch-resolver';
 import { projectProfiles, readProfiles, type LaunchProfile } from './launch-profiles';
 import { err, ok, type Result } from './result';
 import { isRecord } from './utils';
+import type { App } from './app.js';
 
 /** The name a launch that states none is listed under. */
 export const DEFAULT_LAUNCH_NAME = 'Launch Blazor WebAssembly';
@@ -71,11 +72,13 @@ const PORT_TOKEN = '{url.port}';
 /** Attributes are read with an `@_` prefix, the spelling dependencies.ts uses. */
 const ATTRIBUTE_PREFIX = '@_';
 
-/** One parser for every project file this module reads. */
-const projectParser = new XMLParser({
-  ignoreAttributes: false,
-  attributeNamePrefix: ATTRIBUTE_PREFIX,
-});
+/** Reads every project file this module does. */
+function projectParser(): XMLParser {
+  return new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: ATTRIBUTE_PREFIX,
+  });
+}
 
 /**
  * A browser name from user input, defaulting to Chromium.
@@ -280,7 +283,7 @@ function isWebAssemblySdk(element: unknown): boolean {
 export function isBlazorWasmProject(xml: string): boolean {
   if (xml.trim().length === 0) return false;
   try {
-    const parsed: unknown = projectParser.parse(xml);
+    const parsed: unknown = projectParser().parse(xml);
     const project = isRecord(parsed) ? parsed.Project : undefined;
     const elements = Array.isArray(project) ? project : [project];
     return elements.some(isWebAssemblySdk);
@@ -377,6 +380,7 @@ export function numberField(config: vscode.DebugConfiguration, key: string): num
  * ([DEBUG-FEATURES-LAUNCH-TARGET]).
  */
 export async function resolveProject(
+  app: App,
   folder: vscode.WorkspaceFolder | undefined,
   stated: unknown,
 ): Promise<Result<string>> {
@@ -384,7 +388,7 @@ export async function resolveProject(
   const named = typeof stated === 'string' ? stated.trim() : '';
   if (named.length > 0) return projectAt(root, named);
   if (folder === undefined) return err(NO_PROJECT_MESSAGE);
-  const resolved = await resolveLaunchTarget(undefined, folder);
+  const resolved = await resolveLaunchTarget(app, undefined, folder);
   if (!resolved.ok)
     return err(resolved.error.trim().length === 0 ? NO_PROJECT_MESSAGE : resolved.error);
   if (resolved.value.kind !== 'project') return err(NOT_A_PROJECT_MESSAGE);
@@ -402,10 +406,11 @@ export function projectAt(root: string | undefined, named: string): Result<strin
 
 /** The request a configuration describes, or why it cannot be launched. */
 export async function requestOf(
+  app: App,
   folder: vscode.WorkspaceFolder | undefined,
   config: vscode.DebugConfiguration,
 ): Promise<Result<BlazorWasmRequest>> {
-  const project = await resolveProject(folder, config.project);
+  const project = await resolveProject(app, folder, config.project);
   if (!project.ok) return project;
   const named = stringField(config, 'launchProfile');
   const profile = launchProfileOf(project.value, named);

@@ -30,10 +30,10 @@ use lsp_types::{
 use lspkit_server::CancellationToken;
 use tracing::{debug, warn};
 
+use crate::host_state::Host;
 use crate::paths::path_to_lsp_uri;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{Caller, SidecarPositionReq, request_sidecar, with_sidecar};
-use crate::vfs::Vfs;
 
 /// What one semantic request runs with: owned, so the semantic memo can run
 /// its compiler round trip. [DEFINITION-ROUTING]
@@ -67,20 +67,20 @@ impl Route {
 /// Answer hover, definition, type definition, declaration, implementation,
 /// references or document highlight through the request's sidecars.
 /// [DEFINITION-ROUTING] [REFERENCES-ROUTING] [HOVER-ROUTING]
-pub fn handle(req: Request, vfs: &Vfs, route: Route) -> Result<serde_json::Value> {
+pub fn handle(host: &Host, req: Request, route: Route) -> Result<serde_json::Value> {
     match req.method.as_str() {
-        HoverRequest::METHOD => hover::handle_hover(req, vfs, route),
-        GotoDefinition::METHOD => located(req, vfs, route, GotoDefinition::METHOD, true),
-        GotoTypeDefinition::METHOD => located(req, vfs, route, GotoTypeDefinition::METHOD, false),
-        GotoDeclaration::METHOD => located(req, vfs, route, GotoDeclaration::METHOD, false),
+        HoverRequest::METHOD => hover::handle_hover(host, req, route),
+        GotoDefinition::METHOD => located(host, req, route, GotoDefinition::METHOD, true),
+        GotoTypeDefinition::METHOD => located(host, req, route, GotoTypeDefinition::METHOD, false),
+        GotoDeclaration::METHOD => located(host, req, route, GotoDeclaration::METHOD, false),
         GotoImplementation::METHOD => {
             let method = GotoImplementation::METHOD;
             locations_with_fallback(req, &route, method, true).map(|(value, _)| value)
         }
-        References::METHOD => handle_references(req, vfs, route),
+        References::METHOD => handle_references(host, req, route),
         DocumentHighlightRequest::METHOD => {
             let method = DocumentHighlightRequest::METHOD;
-            memoized(req, vfs, method, move |req| {
+            memoized(host, req, method, move |req| {
                 dispatch_document_highlight(req, route.caller(), route.primary.as_ref())
                     .map(|value| (value, true))
             })
@@ -91,27 +91,27 @@ pub fn handle(req: Request, vfs: &Vfs, route: Route) -> Result<serde_json::Value
 
 /// Memoized locations with cross-language fallback (C# ↔ F#).
 fn located(
+    host: &Host,
     req: Request,
-    vfs: &Vfs,
     route: Route,
     method: &'static str,
     multi: bool,
 ) -> Result<serde_json::Value> {
-    memoized(req, vfs, method, move |req| {
+    memoized(host, req, method, move |req| {
         locations_with_fallback(req, &route, method, multi)
     })
 }
 
 /// Memoized `textDocument/references` with cross-language fallback; with and
 /// without the declaration are separate questions. [REFERENCES-ROUTING]
-fn handle_references(req: Request, vfs: &Vfs, route: Route) -> Result<serde_json::Value> {
+fn handle_references(host: &Host, req: Request, route: Route) -> Result<serde_json::Value> {
     let params: ReferenceParams = serde_json::from_value(req.params.clone())?;
     let question = if params.context.include_declaration {
         "textDocument/references:decl"
     } else {
         "textDocument/references:nodecl"
     };
-    memoized(req, vfs, question, move |req| {
+    memoized(host, req, question, move |req| {
         let (caller, fallback) = (route.caller(), route.fallback.as_ref());
         let own = handle_references_nav(req.clone(), caller, route.nav())?;
         Ok(or_fallback(

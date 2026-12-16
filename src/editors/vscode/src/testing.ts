@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { effect } from './signals';
 import { error, info, warn } from './log';
-import * as state from './state';
 import { getErrorMessage } from './utils';
 import { failedListing } from './test-discovery';
 import type { TestListing } from './test-listing-model';
@@ -41,13 +40,10 @@ import {
   currentFrameworks,
   currentRunners,
   listNoBuildWithBackoff,
-  testDiscoveryActive,
-  testDiscoveryGeneration,
-  testResults,
-  testTree,
   type Sweep,
   type TestTreeSnapshot,
 } from './test-state';
+import type { App } from './app.js';
 
 export { buildFilterArgs } from './test-execution';
 export type { CachedTestResult } from './test-reporting';
@@ -63,7 +59,7 @@ const DISCOVERY_DEBOUNCE_MS = 1_000;
 export class SharpLspTestController {
   private readonly controller: vscode.TestController;
   private readonly runProfiles: vscode.TestRunProfile[] = [];
-  private readonly results = new TestResultCache();
+  private readonly results: TestResultCache;
   private readonly subscriptions: (() => void)[] = [];
   private readonly discoveryDebounce = new DebouncedTrigger();
   private disposed = false;
@@ -75,10 +71,10 @@ export class SharpLspTestController {
   private readonly frameworkRuns: FrameworkProfiles;
 
   /** Centralized reactive results Signal ([VSCODE-REACTIVITY-STATE]). */
-  public readonly resultsSignal = testResults;
+  public readonly resultsSignal: App['testResults'];
 
   /** Fires after any test run completes and results are cached. */
-  public readonly onResultsChanged = this.results.onChanged;
+  public readonly onResultsChanged: TestResultCache['onChanged'];
 
   /** Queue `work` behind any `dotnet` invocation already in flight. */
   private async enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -126,16 +122,19 @@ export class SharpLspTestController {
     return makeTestItem({ controller: this.controller, uri, locations: undefined }, fullName);
   }
 
-  constructor() {
+  constructor(private readonly app: App) {
+    this.results = new TestResultCache(app);
+    this.resultsSignal = app.testResults;
+    this.onResultsChanged = this.results.onChanged;
     this.controller = vscode.tests.createTestController(
       'sharplsp.testController',
       'SharpLsp Tests',
     );
-    this.runProfiles.push(...registerRunProfiles(this.controller, this.profileHandlers()));
+    this.runProfiles.push(...registerRunProfiles(app, this.controller, this.profileHandlers()));
     this.frameworkRuns = new FrameworkProfiles(
       this.controller,
       async (framework, request, token) => {
-        await runFrameworkProfile(this.frameworkHost(), framework, request, token);
+        await runFrameworkProfile(app, this.frameworkHost(), framework, request, token);
       },
     );
     // Revealing or refreshing the view engages discovery.
@@ -148,21 +147,21 @@ export class SharpLspTestController {
       }
     };
     this.subscriptions.push(
-      state.solutionPath.subscribe(() => {
-        clearFailedBuildDiscovery();
+      app.solutionPath.subscribe(() => {
+        clearFailedBuildDiscovery(app);
         this.results.clear();
       }),
-      onDiscoveryInputs(() => {
-        if (testDiscoveryActive.peek()) this.scheduleDiscovery();
+      onDiscoveryInputs(app, () => {
+        if (app.testDiscoveryActive.peek()) this.scheduleDiscovery();
       }),
       effect(() => {
-        const tree = testTree.value;
+        const tree = app.testTree.value;
         if (tree !== undefined) this.renderTree(tree);
       }),
-      state.buildCompleted.subscribe((revision) => {
+      app.buildCompleted.subscribe((revision) => {
         this.discoveryDebounce.cancel();
         void this.refreshAfterBuild(revision).catch((cause: unknown) => {
-          error(`Reactive test discovery after build failed: ${getErrorMessage(cause)}`);
+          error(app, `Reactive test discovery after build failed: ${getErrorMessage(cause)}`);
         });
       }),
     );
@@ -170,7 +169,7 @@ export class SharpLspTestController {
 
   /** Mark the Test Explorer active and run a discovery sweep. */
   public async activateAndDiscover(): Promise<void> {
-    testDiscoveryActive.value = true;
+    this.app.testDiscoveryActive.value = true;
     await this.discover();
   }
 
@@ -187,7 +186,7 @@ export class SharpLspTestController {
   /** Finish every building target before listing outputs. [TEST-REACTIVITY-BUILD] */
   private async refreshAfterBuild(revision: number): Promise<void> {
     await this.whenIdle();
-    if (!this.disposed && revision === state.buildCompleted.value) await this.discover(true);
+    if (!this.disposed && revision === this.app.buildCompleted.value) await this.discover(true);
   }
 
   /** Debounced trigger for reactive re-discovery on solution change. */
@@ -196,7 +195,7 @@ export class SharpLspTestController {
       try {
         await this.discover();
       } catch (cause: unknown) {
-        error(`Reactive test discovery failed: ${getErrorMessage(cause)}`);
+        error(this.app, `Reactive test discovery failed: ${getErrorMessage(cause)}`);
       }
     });
   }
@@ -209,15 +208,15 @@ export class SharpLspTestController {
    */
   public async discover(noBuild = false): Promise<void> {
     this.discoveryDebounce.cancel();
-    const generation = testDiscoveryGeneration.peek() + 1;
-    testDiscoveryGeneration.value = generation;
-    const targets = discoveryTargets();
-    if (!noBuild) clearFailedBuildDiscovery(targets);
+    const generation = this.app.testDiscoveryGeneration.peek() + 1;
+    this.app.testDiscoveryGeneration.value = generation;
+    const targets = discoveryTargets(this.app);
+    if (!noBuild) clearFailedBuildDiscovery(this.app, targets);
     const job = this.enqueue(async () => {
       const sweep = await this.sweep(targets, generation, noBuild);
-      if (sweep === undefined || generation !== testDiscoveryGeneration.peek()) return;
+      if (sweep === undefined || generation !== this.app.testDiscoveryGeneration.peek()) return;
       if (!this.canReplaceTree(sweep, targets.length)) return;
-      testTree.value = {
+      this.app.testTree.value = {
         sweep,
         targetCount: targets.length,
         runners: runnersFor(sweep.listings),
@@ -236,7 +235,7 @@ export class SharpLspTestController {
     const sweep: Sweep = { items: [], errors: [], listings: [] };
     let executed = 0;
     for (const target of targets) {
-      if (generation !== testDiscoveryGeneration.peek()) return undefined;
+      if (generation !== this.app.testDiscoveryGeneration.peek()) return undefined;
       const listing = await this.listTarget(target, noBuild);
       if (listing === undefined) continue;
       executed += 1;
@@ -249,10 +248,14 @@ export class SharpLspTestController {
   /** List one target, skipping unchanged or backed-off failing `noBuild` targets (#697). */
   private async listTarget(target: string, noBuild: boolean): Promise<TestListing | undefined> {
     if (noBuild) {
-      return await listNoBuildWithBackoff(target, async () => await this.safeList(target, true));
+      return await listNoBuildWithBackoff(
+        this.app,
+        target,
+        async () => await this.safeList(target, true),
+      );
     }
     const listing = await this.safeList(target, false);
-    if (listing.ok || listing.names.length > 0) clearFailedBuildDiscovery([target]);
+    if (listing.ok || listing.names.length > 0) clearFailedBuildDiscovery(this.app, [target]);
     return listing;
   }
 
@@ -261,6 +264,7 @@ export class SharpLspTestController {
     const anyOk = targetCount === 0 || sweep.listings.some((listing) => listing.ok);
     if (!anyOk && sweep.items.length === 0 && this.controller.items.size > 0) {
       info(
+        this.app,
         `Test discovery: every target failed; keeping ${String(
           this.controller.items.size,
         )} item(s) standing`,
@@ -277,6 +281,7 @@ export class SharpLspTestController {
     this.results.pruneTo([...items, ...errors]);
     this.frameworkRuns.update(snapshot.frameworks.multiTargetFrameworks());
     info(
+      this.app,
       `Test discovery: ${String(items.length)} item(s) from ${String(snapshot.targetCount)} target(s)` +
         (errors.length > 0 ? `; ${String(errors.length)} error row(s)` : ''),
     );
@@ -314,14 +319,14 @@ export class SharpLspTestController {
    */
   private async safeList(target: string, noBuild: boolean): Promise<TestListing> {
     try {
-      const listing = await listLocatedTests(target, noBuild);
+      const listing = await listLocatedTests(this.app, target, noBuild);
       for (const warning of listing.warnings) {
-        info(`Test discovery (${target}): ${warning}`);
+        info(this.app, `Test discovery (${target}): ${warning}`);
       }
       return listing;
     } catch (cause: unknown) {
       const reason = `Test discovery (${target}) failed: ${getErrorMessage(cause)}`;
-      warn(reason);
+      warn(this.app, reason);
       return failedListing(reason);
     }
   }
@@ -353,7 +358,7 @@ export class SharpLspTestController {
     coverage: boolean,
     filterIds: readonly string[],
   ): Promise<void> {
-    const cwd = runCwd();
+    const cwd = runCwd(this.app);
     if (cwd === undefined) {
       reportAll(run, tests, 'No workspace folder or solution', this.results.writer());
       return;
@@ -362,7 +367,7 @@ export class SharpLspTestController {
     for (const test of tests) run.started(test);
     const resultsDirectory = coverage ? freshCoverageDir(cwd) : undefined;
     const ids = tests.map((test) => test.id);
-    const frameworks = currentFrameworks().frameworksForIds(ids);
+    const frameworks = currentFrameworks(this.app).frameworksForIds(ids);
     const outcome = await this.invoke({
       filterIds,
       cwd,
@@ -373,18 +378,18 @@ export class SharpLspTestController {
     });
     // ⏹ means STOP: killed invocations are truncated, never cached or painted.
     if (cancelled(token)) return;
-    const active = currentFrameworks();
-    reportOutcome(run, tests, outcome, this.results.writer(), active);
+    const active = currentFrameworks(this.app);
+    reportOutcome(this.app, run, tests, outcome, this.results.writer(), active);
     for (const framework of active.unlistedFrameworks(ids)) {
-      info(`Test run: ${framework} reported no result`);
+      info(this.app, `Test run: ${framework} reported no result`);
     }
-    if (coverage && resultsDirectory !== undefined) addCoverage(run, resultsDirectory);
+    if (coverage && resultsDirectory !== undefined) addCoverage(this.app, run, resultsDirectory);
   }
 
   /** One queued, CANCELLABLE `dotnet test` over the whole selection. */
   private async invoke(request: RunInvocation): Promise<TestRunOutcome> {
     const cancellation = cancellationSignal(request.token);
-    const options = runOptions(request, cancellation.signal);
+    const options = runOptions(this.app, request, cancellation.signal);
     try {
       return await this.enqueue(
         async () => await this.dispatch(request.filterIds, request.cwd, options),
@@ -400,7 +405,7 @@ export class SharpLspTestController {
     cwd: string,
     options: TestRunOptions,
   ): Promise<TestRunOutcome> {
-    return await runRouted(currentRunners(), ids, cwd, options);
+    return await runRouted(this.app, currentRunners(this.app), ids, cwd, options);
   }
 
   /** The three handlers the Test Explorer's profiles invoke. */
@@ -410,7 +415,7 @@ export class SharpLspTestController {
         await this.runProfileHandler(request, token, false);
       },
       debug: async (request, token) => {
-        await debugRequest(this.debugRequestHost(), request, token);
+        await debugRequest(this.app, this.debugRequestHost(), request, token);
       },
       coverage: async (request, token) => {
         await this.runProfileHandler(request, token, true);
@@ -424,9 +429,16 @@ export class SharpLspTestController {
       controller: this.controller,
       collect: (request) => this.collectTests(request),
       enqueue: async (work) => await this.enqueue(work),
-      frameworks: () => currentFrameworks(),
+      frameworks: () => currentFrameworks(this.app),
       report: (run, tests, outcome) => {
-        reportOutcome(run, tests, outcome, this.results.writer(), currentFrameworks());
+        reportOutcome(
+          this.app,
+          run,
+          tests,
+          outcome,
+          this.results.writer(),
+          currentFrameworks(this.app),
+        );
         this.results.fire();
       },
       writer: () => this.results.writer(),
@@ -437,8 +449,8 @@ export class SharpLspTestController {
   private debugRequestHost(): DebugRequestHost {
     return {
       controller: this.controller,
-      frameworks: currentFrameworks(),
-      mtp: currentRunners().mtp,
+      frameworks: currentFrameworks(this.app),
+      mtp: currentRunners(this.app).mtp,
       collect: (request) => this.collectTests(request),
       enqueue: async (work) => await this.enqueue(work),
       dispatch: async (ids, cwd, options) => await this.dispatch(ids, cwd, options),
@@ -456,7 +468,7 @@ export class SharpLspTestController {
    * used by callers targeting a project outside the workspace.
    */
   public async runSingle(testId: string, cwd?: string): Promise<CachedTestResult> {
-    const folder = cwd ?? runCwd();
+    const folder = cwd ?? runCwd(this.app);
     const result =
       folder === undefined
         ? { outcome: 'notRun' as const, passed: false, message: 'No workspace folder or solution' }
@@ -469,17 +481,17 @@ export class SharpLspTestController {
   /** One `dotnet test` invocation restricted to a single fully-qualified name. */
   private async runOne(testId: string, cwd: string, useTarget: boolean): Promise<CachedTestResult> {
     // Only the default cwd implies the loaded solution; an overridden cwd targets a project.
-    const target = useTarget ? runTarget() : undefined;
-    const frameworks = currentFrameworks().frameworksForIds([testId]);
+    const target = useTarget ? runTarget(this.app) : undefined;
+    const frameworks = currentFrameworks(this.app).frameworksForIds([testId]);
     const options: TestRunOptions = {
       ...(target === undefined ? {} : { target }),
       ...(frameworks.length === 0 ? {} : { frameworks }),
     };
     const outcome = await this.enqueue(async () => await this.dispatch([testId], cwd, options));
     const result = outcome.results.get(testId);
-    if (result !== undefined) return cachedFrom(result, currentFrameworks());
+    if (result !== undefined) return cachedFrom(result, currentFrameworks(this.app));
     const message = outcome.failure ?? `No result reported for ${testId}`;
-    info(`Test execution produced no result for ${testId}: ${message}`);
+    info(this.app, `Test execution produced no result for ${testId}: ${message}`);
     return { outcome: 'notRun', passed: false, duration: outcome.durationMs, message };
   }
 }
@@ -487,13 +499,16 @@ export class SharpLspTestController {
 /**
  * Register the test controller.
  */
-export function registerTestExplorer(context: vscode.ExtensionContext): SharpLspTestController {
-  const controller = new SharpLspTestController();
+export function registerTestExplorer(
+  app: App,
+  context: vscode.ExtensionContext,
+): SharpLspTestController {
+  const controller = new SharpLspTestController(app);
   context.subscriptions.push({
     dispose: () => {
       controller.dispose();
     },
   });
-  info('Test explorer registered');
+  info(app, 'Test explorer registered');
   return controller;
 }

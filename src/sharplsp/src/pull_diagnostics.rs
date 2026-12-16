@@ -9,9 +9,9 @@ use lsp_types::{DocumentDiagnosticParams, WorkspaceDiagnosticParams};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::host_state::Host;
 use crate::paths;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 
 pub(crate) mod changes;
 pub(crate) mod events;
@@ -35,55 +35,56 @@ pub(crate) struct DiagnosticDocument {
 
 /// Return full truth or an unchanged identity; failures remain request errors.
 fn handle_document_diagnostic(
+    host: &Host,
     req: Request,
-    vfs: &Vfs,
     snapshot: &requests::Snapshot,
 ) -> Result<Value> {
     let params: DocumentDiagnosticParams = serde_json::from_value(req.params)?;
     document_report(
+        host,
         params.text_document.uri.as_str(),
         params.previous_result_id.as_deref(),
-        vfs.get_version_canonical(&params.text_document.uri),
+        host.vfs.get_version_canonical(&params.text_document.uri),
         snapshot,
     )
 }
 
 /// Pull both engines, including unopened sources, and retire removed results.
 fn handle_workspace_diagnostic(
+    host: &Host,
     req: Request,
     runtime: &tokio::runtime::Handle,
     sidecars: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Vfs,
     snapshot: &requests::Snapshot,
 ) -> Result<Value> {
     let params: WorkspaceDiagnosticParams = serde_json::from_value(req.params)?;
-    let config = state::configuration()?;
+    let config = state::configuration(host);
     let documents = if config.solution_wide_analysis {
         let documents = runtime.block_on(documents(sidecars))?;
         snapshot.check()?;
         if let Some(revision) = snapshot.revision {
-            state::watch_documents(&documents, revision)?;
+            state::watch_documents(host, &documents, revision)?;
         }
         documents
     } else {
         Vec::new()
     };
     let filter = paths::project_glob_filter(&config.project_filter)?;
-    let items = collect_reports(documents, filter.as_ref(), &params, vfs, snapshot)?;
+    let items = collect_reports(host, documents, filter.as_ref(), &params, snapshot)?;
     Ok(json!({ "items": items }))
 }
 
 /// Stream when requested; otherwise return one ordered, complete workspace report.
 fn collect_reports(
+    host: &Host,
     documents: Vec<DiagnosticDocument>,
     filter: Option<&globset::GlobSet>,
     params: &WorkspaceDiagnosticParams,
-    vfs: &Vfs,
     snapshot: &requests::Snapshot,
 ) -> Result<Vec<Value>> {
     let mut seen = HashSet::new();
     let mut items = Vec::new();
-    let workspace = state::workspace()?;
+    let workspace = state::workspace(host)?;
     for document in documents
         .into_iter()
         .filter(|document| project_matches(document, filter, workspace.as_deref()))
@@ -91,7 +92,8 @@ fn collect_reports(
         snapshot.check()?;
         let uri = paths::path_to_lsp_uri(&document.file_path)?;
         if seen.insert(paths::comparison_key(&document.file_path)) {
-            let Some(report) = unrefused(workspace_report(uri.as_str(), params, vfs, snapshot))?
+            let Some(report) =
+                unrefused(host, workspace_report(host, uri.as_str(), params, snapshot))?
             else {
                 continue;
             };
@@ -114,9 +116,9 @@ fn collect_reports(
 /// seen so it is never retired as clean, while the other documents report. A
 /// refusal failed the whole pull before, which the editor asked again at once
 /// (#527). [DIAG-TRUTH-GUARANTEES]
-fn unrefused(report: Result<Value>) -> Result<Option<Value>> {
+fn unrefused(host: &Host, report: Result<Value>) -> Result<Option<Value>> {
     match report {
-        Err(error) if requests::settled_refusal(&error) => {
+        Err(error) if requests::settled_refusal(host, &error) => {
             tracing::debug!(%error, "Workspace pull left a refused document as it was");
             Ok(None)
         }
@@ -126,6 +128,7 @@ fn unrefused(report: Result<Value>) -> Result<Option<Value>> {
 
 /// Document-level report shared by individual and workspace pulls.
 fn document_report(
+    host: &Host,
     uri: &str,
     previous: Option<&str>,
     version: Option<i32>,
@@ -141,7 +144,7 @@ fn document_report(
         .store
         .diagnostics_cancellable(uri, version, snapshot.cancellation())?;
     if crate::diagnostics::has_restore_pending(report.items.as_ref()) {
-        state::invalidate()?;
+        state::invalidate(host)?;
     }
     snapshot.check()?;
     Ok(json!({ "kind": "full", "resultId": report.result_id, "items": report.items.as_ref() }))
@@ -149,17 +152,17 @@ fn document_report(
 
 /// Add workspace URI/version fields to a per-document report.
 fn workspace_report(
+    host: &Host,
     uri: &str,
     params: &WorkspaceDiagnosticParams,
-    vfs: &Vfs,
     snapshot: &requests::Snapshot,
 ) -> Result<Value> {
     let previous = previous_result_id(uri, params);
     let version = uri
         .parse()
         .ok()
-        .and_then(|uri| vfs.get_version_canonical(&uri));
-    let mut report = document_report(uri, previous, version, snapshot)?;
+        .and_then(|uri| host.vfs.get_version_canonical(&uri));
+    let mut report = document_report(host, uri, previous, version, snapshot)?;
     let fields = report
         .as_object_mut()
         .context("diagnostic report must be an object")?;
@@ -278,9 +281,10 @@ pub async fn paths_for_sidecar(
     sidecar: &SidecarManager,
     patterns: &[String],
 ) -> Result<Vec<String>> {
+    let host = sidecar.host();
     let documents = engine_documents(sidecar).await?;
     let filter = paths::project_glob_filter(patterns)?;
-    let workspace = state::workspace()?;
+    let workspace = state::workspace(host)?;
     Ok(documents
         .into_iter()
         .filter(|document| project_matches(document, filter.as_ref(), workspace.as_deref()))

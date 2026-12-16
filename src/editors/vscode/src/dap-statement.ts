@@ -6,7 +6,7 @@
 
 import * as vscode from 'vscode';
 import { fileUri, isLexicallyWithin } from './paths';
-import * as state from './state';
+import type { App } from './app.js';
 
 /** One source position reported by the adapter, in DAP's one-based coordinates. */
 export interface StatementLocation {
@@ -17,6 +17,7 @@ export interface StatementLocation {
 
 /** Whether a step location belongs to the user's workspace under JMC. */
 export async function carriesUserCode(
+  app: App,
   location: StatementLocation,
   justMyCode: boolean,
   launchRoot?: string,
@@ -24,7 +25,7 @@ export async function carriesUserCode(
   if (justMyCode && !belongsToUserCode(location, launchRoot)) {
     return false;
   }
-  return await carriesCode(location);
+  return await carriesCode(app, location);
 }
 
 export function belongsToUserCode(location: StatementLocation, launchRoot?: string): boolean {
@@ -48,9 +49,9 @@ interface StatementStopResponse {
  * source, or a failed request keeps the stop visible. Hiding a real statement
  * is worse than exposing one structural sequence point.
  */
-export async function carriesCode(location: StatementLocation): Promise<boolean> {
+export async function carriesCode(app: App, location: StatementLocation): Promise<boolean> {
   if (location.path === undefined || location.line <= 0) return true;
-  const lsp = state.client.value;
+  const lsp = app.client.value;
   if (lsp === undefined) return true;
   try {
     const response = await lsp.sendRequest<StatementStopResponse>('sharplsp/statementStop', {

@@ -40,9 +40,9 @@ let compilerDiagnostic filePath projectScope (diagnostic: FSharpDiagnostic) : Di
       Tags = DiagnosticTags.ofCode code }
 
 /// Source-file failures are answered by their existing document query, once.
-let internal belongsToProject (options: FSharp.Compiler.CodeAnalysis.FSharpProjectOptions) (diagnostic: FSharpDiagnostic) =
+let internal belongsToProject (paths: PathIdentity) (options: FSharp.Compiler.CodeAnalysis.FSharpProjectOptions) (diagnostic: FSharpDiagnostic) =
     options.SourceFiles
-    |> Array.exists (fun source -> NativePaths.AreEqual(source, diagnostic.FileName))
+    |> Array.exists (fun source -> paths.AreEqual(source, diagnostic.FileName))
     |> not
 
 /// Compiler setup failures are exposed by the first file's background check,
@@ -52,10 +52,8 @@ let private configurationDiagnostics (state: FSharpWorkspace.FSharpWorkspaceStat
         match options.SourceFiles |> Array.tryHead with
         | None -> return [||]
         | Some source ->
-            let! _, check = Async.StartAsTask(
-                state.Checker.GetBackgroundCheckResultsForFileInProject(source, options),
-                cancellationToken = ct)
-            return check.Diagnostics |> Array.filter (belongsToProject options)
+            let! _, check = FSharpCompilerCall.run state.Checker options (state.Checker.GetBackgroundCheckResultsForFileInProject(source, options)) ct
+            return check.Diagnostics |> Array.filter (belongsToProject state.Paths options)
     }
 
 /// Preserve distinct compiler findings while combining its diagnostic streams.
@@ -79,18 +77,18 @@ let private canonicalReferences (options: FSharp.Compiler.CodeAnalysis.FSharpPro
 let private checkProject (state: FSharpWorkspace.FSharpWorkspaceState) options ct =
     task {
         let _, optionDiagnostics = state.Checker.GetParsingOptionsFromProjectOptions options
-        let! project = Async.StartAsTask(state.Checker.ParseAndCheckProject options, cancellationToken = ct)
+        let! project = FSharpCompilerCall.run state.Checker options (state.Checker.ParseAndCheckProject options) ct
         let! configuration = configurationDiagnostics state options ct
         return Array.concat [ Array.ofList optionDiagnostics; project.Diagnostics; configuration ]
                |> Array.distinctBy diagnosticIdentity
     }
 
 /// Log compiler identity and counts without source content.
-let private logResults (options: FSharp.Compiler.CodeAnalysis.FSharpProjectOptions) (diagnostics: FSharpDiagnostic array) =
+let private logResults (paths: PathIdentity) (options: FSharp.Compiler.CodeAnalysis.FSharpProjectOptions) (diagnostics: FSharpDiagnostic array) =
     for diagnostic in diagnostics do
         let range = diagnostic.Range
         Log.Debug("Project compiler diagnostic {Code} SourceOwned={SourceOwned} StartLine={StartLine}",
-            diagnostic.ErrorNumber, not (belongsToProject options diagnostic), range.StartLine)
+            diagnostic.ErrorNumber, not (belongsToProject paths options diagnostic), range.StartLine)
     Log.Debug("Project compiler check completed with {DiagnosticCount} diagnostics and {OptionCount} options",
         diagnostics.Length, options.OtherOptions.Length)
 
@@ -101,9 +99,9 @@ let getDiagnostics (state: FSharpWorkspace.FSharpWorkspaceState) projectPath (ct
         | Error reason -> return Error reason
         | Ok options ->
             let! diagnostics = checkProject state options ct
-            logResults options diagnostics
+            logResults state.Paths options diagnostics
             return diagnostics
-                   |> Array.filter (belongsToProject options)
+                   |> Array.filter (belongsToProject state.Paths options)
                    |> canonicalReferences options
                    |> Array.map (compilerDiagnostic options.ProjectFileName true)
                    |> Ok

@@ -101,7 +101,11 @@ public sealed class RazorEngineSettingsTests : IDisposable
     {
         var project = Create();
         var target = Unlocated(project, missingProject);
-        Assert.Null(await RazorMarkupEngine.ProcessAsync(target, default).ConfigureAwait(true));
+        Assert.Null(
+            await RazorMarkupEngine
+                .ProcessAsync(new CSharpState(), target, default)
+                .ConfigureAwait(true)
+        );
         var valid = await ProcessAsync(project).ConfigureAwait(true);
         Assert.NotNull(valid);
         Assert.Equal("<p>hello</p>", valid.HtmlText);
@@ -114,7 +118,11 @@ public sealed class RazorEngineSettingsTests : IDisposable
         var target = AdhocRazorProject.Additional(project, Board);
         _ = await Assert
             .ThrowsAnyAsync<OperationCanceledException>(() =>
-                RazorMarkupEngine.ProcessAsync(target, new CancellationToken(canceled: true))
+                RazorMarkupEngine.ProcessAsync(
+                    new CSharpState(),
+                    target,
+                    new CancellationToken(canceled: true)
+                )
             )
             .ConfigureAwait(true);
         Assert.Equal("<p>hello</p>", (await target.GetTextAsync().ConfigureAwait(true)).ToString());
@@ -173,6 +181,7 @@ public sealed class RazorEngineSettingsTests : IDisposable
     private static Task<RazorMarkup?> ProcessAsync(Project project)
     {
         return RazorMarkupEngine.ProcessAsync(
+            new CSharpState(),
             AdhocRazorProject.Additional(project, Board),
             default
         );

@@ -24,6 +24,7 @@ import {
   uiCommand,
   waitFor,
 } from './profiler-kit';
+import { readSpeedscope } from './profiler-fsharp-artifacts';
 import { captureToasts } from './profiler-ui-helpers';
 import {
   lastMemorySnapshot,
@@ -415,6 +416,42 @@ export async function rawError(
   assert.fail(`${name} with ${JSON.stringify(args)} should have failed`);
 }
 
+/**
+ * Recompute every function's share from the weights the same session exported. One thread's
+ * samples ARE its retained ticks, so there the report must say exactly what the weights add up to;
+ * ticks several threads share cannot be told apart in the export.
+ */
+function assertSharesAddUp(report: ProfileReport): void {
+  const file = readSpeedscope(report.artifacts.speedscope_path);
+  const [only, ...others] = file.profiles;
+  if (only === undefined || others.length > 0) return;
+  const total = only.weights.reduce((sum, weight) => sum + weight, 0);
+  for (const fn of report.hot_functions) {
+    const seconds: number = only.samples.reduce((sum, stack, index) => {
+      const credited = stack.some((id) => {
+        const frame = file.shared.frames[id];
+        return frame?.name === fn.name && frame.file === fn.file;
+      });
+      return credited ? sum + (only.weights[index] ?? 0) : sum;
+    }, 0);
+    const expected = (seconds / total) * 100;
+    assert.ok(
+      Math.abs(fn.percentage - expected) < 0.01,
+      `[PROF-AGGREGATION-LOGIC] ${fn.name}: ${fn.percentage}%, its weights say ${expected}%`,
+    );
+  }
+}
+
+/**
+ * A share is the TIME its ticks stand for over the time of every retained tick, never the ratio of
+ * their counts. At any pace of the sampler, no ticks is no time and every tick is all of it.
+ */
+function assertTimeShare(share: number, ticks: number, retained: number, what: string): void {
+  const rule = `[PROF-AGGREGATION-LOGIC] ${what}: ${share}% from ${ticks} of ${retained} ticks`;
+  assert.equal(share > 0, ticks > 0, `${rule}: time and ticks come together`);
+  assert.equal(Math.abs(share - 100) < 1e-9, ticks === retained, `${rule}: only every tick is all`);
+}
+
 /** [PROF-CPU-REPORT] + [PROF-AGGREGATION-LOGIC] + [PROF-SAMPLE] + [PROF-EXPORT]. */
 export function assertProfileShape(report: ProfileReport): void {
   assert.ok(Array.isArray(report.hot_functions), 'hot functions are a list');
@@ -437,16 +474,8 @@ export function assertProfileShape(report: ProfileReport): void {
     );
     assert.ok(fn.samples >= fn.self_samples, 'inclusive samples cover the self samples');
     assert.ok(fn.samples <= report.user_samples, 'a function cannot exceed retained ticks');
-    assert.equal(
-      fn.percentage,
-      (fn.samples / report.user_samples) * 100,
-      '[PROF-AGGREGATION-LOGIC] inclusive share uses retained ticks as its denominator',
-    );
-    assert.equal(
-      fn.self_percentage,
-      (fn.self_samples / report.user_samples) * 100,
-      '[PROF-AGGREGATION-LOGIC] self share uses the same retained-tick denominator',
-    );
+    assertTimeShare(fn.percentage, fn.samples, report.user_samples, `${fn.name} inclusive`);
+    assertTimeShare(fn.self_percentage, fn.self_samples, report.user_samples, `${fn.name} self`);
     if (fn.line !== undefined) {
       assert.ok(fn.line >= 1, `[PROF-SAMPLE] 1-based definition line: ${fn.line}`);
       assert.ok((fn.file ?? '').length > 0, 'a located function names its file');
@@ -466,10 +495,11 @@ export function assertProfileShape(report: ProfileReport): void {
       `a hot line share: ${line.percentage}`,
     );
     assert.ok(line.samples <= report.user_samples, 'a hot line cannot exceed retained ticks');
-    assert.equal(
+    assertTimeShare(
       line.percentage,
-      (line.samples / report.user_samples) * 100,
-      '[PROF-AGGREGATION-LOGIC] a hot line’s share agrees with its tick count',
+      line.samples,
+      report.user_samples,
+      `${line.file}:${line.line.toString()}`,
     );
   }
   const artifacts = report.artifacts;
@@ -481,5 +511,6 @@ export function assertProfileShape(report: ProfileReport): void {
     assert.ok(artifact, '[PROF-EXPORT] every required CPU artifact is returned');
     assert.ok(fs.existsSync(artifact), `[PROF-EXPORT] the artifact exists: ${artifact}`);
   }
+  assertSharesAddUp(report);
   assert.ok(Array.isArray(report.diagnostics), 'diagnostics travel with the result');
 }

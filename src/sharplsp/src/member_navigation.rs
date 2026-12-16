@@ -16,9 +16,9 @@ use tokio::runtime::Runtime;
 use tracing::debug;
 
 use crate::document_symbols;
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, TsParsers, parse_file};
-use crate::vfs::Vfs;
 
 /// Which neighbour is wanted.
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -53,16 +53,16 @@ struct AdjacentMemberResponse {
 pub fn handle(
     req: Request,
     parsers: &TsParsers,
-    vfs: &Vfs,
+    host: &Host,
     runtime: &Runtime,
     engines: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<Value> {
     let params: AdjacentMemberParams = serde_json::from_value(req.params)?;
     let path = crate::paths::uri_to_path(params.text_document.uri.as_str())?;
-    let symbols = match LangId::from_uri(&params.text_document.uri) {
-        Some(LangId::CSharp) => syntax_symbols(&path, parsers, vfs)?,
+    let symbols = match LangId::from_uri(&params.text_document.uri, &host.templates) {
+        Some(LangId::CSharp) => syntax_symbols(&path, parsers, host)?,
         Some(LangId::FSharp) if engines[1].is_some_and(|e| e.loading_workspace()) => {
-            syntax_symbols(&path, parsers, vfs)?
+            syntax_symbols(&path, parsers, host)?
         }
         Some(LangId::Razor) => sidecar_symbols(runtime, engines[0], path)?,
         Some(LangId::FSharp) => sidecar_symbols(runtime, engines[1], path)?,
@@ -77,8 +77,8 @@ pub fn handle(
 }
 
 /// A C# document's symbols, from its concrete syntax tree.
-fn syntax_symbols(path: &str, parsers: &TsParsers, vfs: &Vfs) -> Result<Vec<DocumentSymbol>> {
-    let (source, tree) = parse_file(path, parsers, vfs)?;
+fn syntax_symbols(path: &str, parsers: &TsParsers, host: &Host) -> Result<Vec<DocumentSymbol>> {
+    let (source, tree) = parse_file(path, parsers, host)?;
     Ok(crate::syntax::document_symbols(&tree, &source))
 }
 

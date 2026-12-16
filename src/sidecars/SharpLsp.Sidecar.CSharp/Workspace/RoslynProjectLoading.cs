@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
 using SharpLsp.Sidecar.Common;
-using SharpLsp.Sidecar.Common.Messages;
 using SharpLsp.Sidecar.Common.Solutions;
 using SharpLsp.Sidecar.CSharp.Razor;
 
@@ -27,12 +26,13 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 internal static class RoslynProjectLoading
 {
     /// <summary>The project files Roslyn itself loads; an <c>.fsproj</c> is the F# sidecar's.</summary>
-    private static readonly string[] RoslynProjects = [".csproj", ".vbproj"];
+    private static readonly ImmutableArray<string> RoslynProjects = [".csproj", ".vbproj"];
 
     /// <summary>Load <paramref name="target"/>, a solution or one project, with no F# built.
     /// <paramref name="projects"/> names the exact entries to load, or <see langword="null"/>
     /// to load what the target lists.</summary>
     internal static async Task<Solution> LoadAsync(
+        CSharpState state,
         MSBuildWorkspace workspace,
         string target,
         CancellationToken ct,
@@ -45,19 +45,28 @@ internal static class RoslynProjectLoading
         var isSolution = SolutionFileReader.IsSolutionFile(target);
         if (isSolution && projects is null && fsharp.Count is 0)
         {
-            return await LoadWholeSolutionAsync(workspace.CurrentSolution, loader, target, ct)
+            return await LoadWholeSolutionAsync(
+                    state,
+                    workspace.CurrentSolution,
+                    loader,
+                    target,
+                    ct
+                )
                 .ConfigureAwait(false);
         }
         var solution = WithPlaceholders(workspace.CurrentSolution, fsharp);
         return
             isSolution
-            && await TryLoadMixedSolutionAsync(solution, loader, entries, ct).ConfigureAwait(false)
+            && await TryLoadMixedSolutionAsync(state, solution, loader, entries, ct)
+                .ConfigureAwait(false)
                 is { } batched
             ? batched
-            : await LoadEachProjectAsync(solution, loader, entries, ct).ConfigureAwait(false);
+            : await LoadEachProjectAsync(state, solution, loader, entries, ct)
+                .ConfigureAwait(false);
     }
 
     private static async Task<Solution?> TryLoadMixedSolutionAsync(
+        CSharpState state,
         Solution solution,
         MSBuildProjectLoader loader,
         IReadOnlyList<string> entries,
@@ -72,7 +81,7 @@ internal static class RoslynProjectLoading
         {
             return null;
         }
-        ReportLoaded(projects);
+        ReportLoaded(state, projects);
         return WithNew(solution, loaded);
     }
 
@@ -84,6 +93,7 @@ internal static class RoslynProjectLoading
     /// [SHARPLSP-ARCHITECTURE-PROJECTS-LOAD].
     /// </summary>
     internal static async Task<Solution> LoadDiscoveredAsync(
+        CSharpState state,
         MSBuildWorkspace workspace,
         string target,
         IReadOnlyList<string> walked,
@@ -93,21 +103,22 @@ internal static class RoslynProjectLoading
     {
         if (!SolutionFileReader.IsSolutionFile(target))
         {
-            return await LoadAsync(workspace, target, ct, walked.Count > 0 ? walked : null)
+            return await LoadAsync(state, workspace, target, ct, walked.Count > 0 ? walked : null)
                 .ConfigureAwait(false);
         }
         var listed = await EntriesAsync(target, ct).ConfigureAwait(false);
         var allowed = restoreFailures is { Count: > 0 }
             ? listed.Where(project => !restoreFailures.ContainsKey(project)).ToArray()
             : null;
-        var solution = await LoadAsync(workspace, target, ct, allowed).ConfigureAwait(false);
+        var solution = await LoadAsync(state, workspace, target, ct, allowed).ConfigureAwait(false);
         var siblings = SolutionLoader.Siblings(walked, listed);
         IReadOnlyList<string> unlisted = restoreFailures is { Count: > 0 }
             ? siblings.Where(project => !restoreFailures.ContainsKey(project)).ToArray()
             : siblings;
         return unlisted.Count is 0
             ? solution
-            : await LoadUnlistedAsync(workspace, solution, unlisted, ct).ConfigureAwait(false);
+            : await LoadUnlistedAsync(state, workspace, solution, unlisted, ct)
+                .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -116,6 +127,7 @@ internal static class RoslynProjectLoading
     /// reach that it does not hold yet.
     /// </summary>
     private static async Task<Solution> LoadUnlistedAsync(
+        CSharpState state,
         MSBuildWorkspace workspace,
         Solution solution,
         IReadOnlyList<string> unlisted,
@@ -127,7 +139,13 @@ internal static class RoslynProjectLoading
         // Not the solution's: built outside the project, exactly as an adopted owner is, so a
         // running debuggee's locked output and the user's own folders are never written.
         var loader = new MSBuildProjectLoader(workspace, OutsideTheProject(workspace));
-        return await LoadEachProjectAsync(WithPlaceholders(solution, fsharp), loader, unlisted, ct)
+        return await LoadEachProjectAsync(
+                state,
+                WithPlaceholders(solution, fsharp),
+                loader,
+                unlisted,
+                ct
+            )
             .ConfigureAwait(false);
     }
 
@@ -174,6 +192,7 @@ internal static class RoslynProjectLoading
     /// batch needs no placeholders. Implements [SHARPLSP-ARCHITECTURE-PROJECTS-LOAD].
     /// </summary>
     private static async Task<Solution> LoadWholeSolutionAsync(
+        CSharpState state,
         Solution solution,
         MSBuildProjectLoader loader,
         string target,
@@ -190,15 +209,15 @@ internal static class RoslynProjectLoading
             .OfType<string>()
             .Distinct(NativePaths.Comparer)
             .ToList();
-        ReportLoaded(loaded);
+        ReportLoaded(state, loaded);
         return WithNew(solution, info.Projects);
     }
 
-    private static void ReportLoaded(List<string> projects)
+    private static void ReportLoaded(CSharpState state, List<string> projects)
     {
         foreach (var (project, done) in projects.Select((project, index) => (project, index + 1)))
         {
-            LoadProgress.Report("loaded", project, done, projects.Count);
+            state.Report("loaded", project, done, projects.Count);
         }
     }
 
@@ -207,6 +226,7 @@ internal static class RoslynProjectLoading
     /// the F# placeholders: the only public load that takes one, and it takes one project.
     /// </summary>
     private static async Task<Solution> LoadEachProjectAsync(
+        CSharpState state,
         Solution solution,
         MSBuildProjectLoader loader,
         IReadOnlyList<string> entries,
@@ -221,7 +241,7 @@ internal static class RoslynProjectLoading
                 .LoadProjectInfoAsync(project, map, cancellationToken: ct)
                 .ConfigureAwait(false);
             solution = WithNew(solution, infos);
-            LoadProgress.Report("loaded", project, done, roslyn.Count);
+            state.Report("loaded", project, done, roslyn.Count);
         }
         return solution;
     }

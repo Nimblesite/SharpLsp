@@ -9,6 +9,7 @@ import { reportCodeActionFailure } from './code-action-failures.js';
 import { info } from './log.js';
 import { executeServerCommand } from './server-command.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 /** The command's one argument, as the server builds it. */
 export interface VulnerableUpdateArgument {
@@ -19,13 +20,16 @@ export interface VulnerableUpdateArgument {
 }
 
 /** The `sharplsp.nuget.updateVulnerable` command handler. */
-export async function updateVulnerablePackage(argument: VulnerableUpdateArgument): Promise<void> {
+export async function updateVulnerablePackage(
+  app: App,
+  argument: VulnerableUpdateArgument,
+): Promise<void> {
   const title = `Update ${argument.packageId} to ${argument.version}`;
   try {
-    const updated = await executeServerCommand(CMD_UPDATE_VULNERABLE_PACKAGE, argument);
-    info(`${title}: ${updated.message}`);
+    const updated = await executeServerCommand(app, CMD_UPDATE_VULNERABLE_PACKAGE, argument);
+    info(app, `${title}: ${updated.message}`);
     void vscode.window.showInformationMessage(`SharpLsp: ${updated.message}.`);
   } catch (error: unknown) {
-    await reportCodeActionFailure(title, getErrorMessage(error));
+    await reportCodeActionFailure(app, title, getErrorMessage(error));
   }
 }

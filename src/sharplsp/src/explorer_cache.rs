@@ -8,14 +8,15 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use tracing::{debug, info, warn};
 
 use crate::document_symbols::SidecarDocumentSymbol;
-use crate::sidecar::manager::SidecarManager;
+use crate::host_state::Host;
+use crate::sidecar::manager::{Asking, ReadAhead, SidecarManager};
 use crate::tree_sitter_parse::LangId;
 use crate::vfs::Vfs;
 use crate::workspace_symbols::SolutionFileModel;
@@ -87,45 +88,43 @@ struct Store {
     read_ahead: std::collections::HashSet<&'static str>,
 }
 
-/// The process-wide store; selecting another solution empties it.
-static STORE: Mutex<Option<Store>> = Mutex::new(None);
+/// What the explorer keeps of its compilers. [SHARPLSP-ARCHITECTURE-STATE]
+#[derive(Default)]
+pub(crate) struct Explorer {
+    /// The cached answers; selecting another solution empties them.
+    store: Store,
+    /// Read-aheads scheduled but not finished, by solution comparison key.
+    pending: pending::Pending<String>,
+}
 
 /// Make `solution` the one the store holds, emptying it of any other. Only the
 /// open of a solution selects: a folder or a single file opened beside it, and
 /// any late answer for a solution no longer selected, leave the store alone.
-fn select(solution: &str) {
+fn select(host: &Host, solution: &str) {
     if !crate::workspace_targets::is_solution(Path::new(solution)) {
         return;
     }
     let key = crate::paths::comparison_key(solution);
-    let mut guard = STORE.lock().unwrap_or_else(PoisonError::into_inner);
-    let store = guard.get_or_insert_with(Store::default);
-    if store.solution.as_deref() != Some(key.as_str()) {
-        *store = Store {
-            solution: Some(key),
-            ..Store::default()
-        };
-    }
-    drop(guard);
+    host.explorer.update(|explorer| {
+        if explorer.store.solution.as_deref() != Some(key.as_str()) {
+            explorer.store = Store {
+                solution: Some(key),
+                ..Store::default()
+            };
+        }
+    });
 }
 
 /// Run `f` on the store when it holds `solution` (or holds nothing yet, which
 /// `solution` then claims); `None` for any other solution, which is answered
 /// without the cache, so a stale ask never evicts the selected solution.
-fn with_store<T>(solution: &str, f: impl FnOnce(&mut Store) -> T) -> Option<T> {
-    let mut guard = STORE.lock().unwrap_or_else(PoisonError::into_inner);
-    let store = guard.get_or_insert_with(Store::default);
+fn with_store<T>(host: &Host, solution: &str, f: impl FnOnce(&mut Store) -> T) -> Option<T> {
     let key = crate::paths::comparison_key(solution);
-    let current = match store.solution.as_deref() {
-        None => {
-            store.solution = Some(key);
-            true
-        }
-        Some(held) => held == key,
-    };
-    let answer = current.then(|| f(store));
-    drop(guard);
-    answer
+    host.explorer.update(|explorer| {
+        let store = &mut explorer.store;
+        let current = *store.solution.get_or_insert_with(|| key.clone()) == key;
+        current.then(|| f(store))
+    })
 }
 
 /// The fresh entry for `key`, if one is cached.
@@ -137,24 +136,25 @@ fn fresh<T>(entries: &HashMap<String, Entry<T>>, path: &str, now: Option<Stamp>)
 }
 
 /// `solution`'s model when the cache holds it fresh, without asking anyone.
-pub(crate) fn cached_model(solution: &str) -> Option<Arc<SolutionFileModel>> {
+pub(crate) fn cached_model(host: &Host, solution: &str) -> Option<Arc<SolutionFileModel>> {
     let now = stamp(solution, None);
-    with_store(solution, |store| {
+    let key = crate::paths::comparison_key(solution);
+    host.explorer.read(|Explorer { store, .. }| {
         store
             .model
             .as_ref()
+            .filter(|_| store.solution.as_ref() == Some(&key))
             .filter(|(stamp, _)| sharplsp_load_state::fresh::fresh(stamp, now.as_ref()))
             .map(|(_, model)| Arc::clone(model))
     })
-    .flatten()
 }
 
 /// `solution`'s model, read by `sidecar` only when the file changed since.
 pub(crate) async fn solution_model(
     solution: &str,
-    sidecar: &SidecarManager,
+    sidecar: Asking<'_>,
 ) -> Result<Arc<SolutionFileModel>> {
-    if let Some(model) = cached_model(solution) {
+    if let Some(model) = cached_model(sidecar.host(), solution) {
         return Ok(model);
     }
     let now = stamp(solution, None);
@@ -165,13 +165,10 @@ pub(crate) async fn solution_model(
         .context("sidecar solution/read request")?;
     let model: Arc<SolutionFileModel> =
         Arc::new(rmp_serde::from_slice(&response).context("deserialize solution/read response")?);
-    if let Some(now) = now
-        && with_store(solution, |store| {
+    if let Some(now) = now {
+        let _kept = with_store(sidecar.host(), solution, |store| {
             store.model = Some((now, Arc::clone(&model)));
-        })
-        .is_some()
-    {
-        READ_AHEAD_CHANGED.notify_waiters();
+        });
     }
     Ok(model)
 }
@@ -181,17 +178,19 @@ pub(crate) async fn solution_model(
 pub(crate) async fn compile_items(
     solution: &str,
     project: &str,
-    sidecar: &SidecarManager,
+    sidecar: Asking<'_>,
 ) -> Result<Arc<Vec<String>>> {
     let now = project_stamp(project);
-    if let Some(items) =
-        with_store(solution, |store| fresh(&store.compile_items, project, now)).flatten()
+    if let Some(items) = with_store(sidecar.host(), solution, |store| {
+        fresh(&store.compile_items, project, now)
+    })
+    .flatten()
     {
         return Ok(items);
     }
     let items = Arc::new(crate::project_sources::request_compile_items(project, sidecar).await?);
     if let Some(now) = now {
-        let _kept = with_store(solution, |store| {
+        let _kept = with_store(sidecar.host(), solution, |store| {
             drop(store.compile_items.insert(
                 crate::paths::comparison_key(project),
                 (now, Arc::clone(&items)),
@@ -226,14 +225,13 @@ pub(crate) async fn fsharp_symbols(
     solution: &str,
     files: &[String],
     coverage: Coverage,
-    sidecar: &SidecarManager,
-    vfs: Option<&Vfs>,
+    sidecar: Asking<'_>,
 ) -> Result<HashMap<String, Arc<Vec<SidecarDocumentSymbol>>>> {
     let stamps: Vec<(String, Option<Stamp>)> = files
         .iter()
-        .map(|file| (file.clone(), stamp(file, vfs)))
+        .map(|file| (file.clone(), stamp(file, Some(&sidecar.host().vfs))))
         .collect();
-    let (mut found, missing) = with_store(solution, |store| {
+    let (mut found, missing) = with_store(sidecar.host(), solution, |store| {
         if coverage == Coverage::Solution {
             let wanted: std::collections::HashSet<String> = files
                 .iter()
@@ -283,7 +281,7 @@ pub(crate) async fn fsharp_symbols(
         }
         drop(found.insert(file.file_path, symbols));
     }
-    let _kept = with_store(solution, |store| {
+    let _kept = with_store(sidecar.host(), solution, |store| {
         for (key, now, symbols) in kept {
             drop(store.symbols.insert(key, (now, symbols)));
         }
@@ -294,66 +292,57 @@ pub(crate) async fn fsharp_symbols(
 /// The longest anything waits on a scheduled read-ahead before going on.
 pub(crate) const READ_AHEAD_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Read-aheads scheduled but not finished, by solution comparison key.
-static PENDING: Mutex<pending::Pending<String>> = Mutex::new(Vec::new());
-/// Wakes Explorer requests when a model becomes available or a read-ahead finishes.
-static READ_AHEAD_CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
-
 /// Announce, synchronously where an open is scheduled, that a read-ahead of
 /// `target` is coming: a walk that arrives before it starts waits for it
 /// instead of racing it into the compiler's queue behind `workspace/open`.
-pub(crate) fn announce(target: &str) {
-    select(target);
+pub(crate) fn announce(host: &Host, target: &str) {
+    select(host, target);
     let key = crate::paths::comparison_key(target);
-    let mut held = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-    pending::announce(&mut *held, key);
-    drop(held);
+    host.explorer
+        .update(|explorer| pending::announce(&mut explorer.pending, key));
 }
 
 /// How many read-aheads of `key` are still to finish.
-fn pending(key: &str) -> usize {
-    let held = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-    pending::count(&*held, &key.to_owned())
+fn pending(host: &Host, key: &String) -> usize {
+    host.explorer
+        .read(|explorer| pending::count(&explorer.pending, key))
 }
 
 /// One read-ahead of `key` finished, whatever its outcome.
-struct Settles(String);
+struct Settles(Host, String);
 
 impl Drop for Settles {
     fn drop(&mut self) {
-        let mut held = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-        pending::settle(&mut *held, &self.0);
-        drop(held);
-        READ_AHEAD_CHANGED.notify_waiters();
+        let Self(host, key) = self;
+        host.explorer
+            .update(|explorer| pending::settle(&mut explorer.pending, key));
     }
 }
 
 /// Wait, at most `limit`, until no read-ahead of `solution` is pending.
-pub(crate) async fn read_ahead_settled(solution: &str, limit: std::time::Duration) {
-    wait_for_read_ahead(solution, limit, || false).await;
+pub(crate) async fn read_ahead_settled(host: &Host, solution: &str, limit: std::time::Duration) {
+    wait_for_read_ahead(host, solution, limit, || false).await;
 }
 
 /// A lazy listing needs only the solution model. Full symbol read-ahead can keep running.
-pub(crate) async fn read_ahead_model_ready(solution: &str, limit: std::time::Duration) {
-    wait_for_read_ahead(solution, limit, || cached_model(solution).is_some()).await;
+pub(crate) async fn read_ahead_model_ready(
+    host: &Host,
+    solution: &str,
+    limit: std::time::Duration,
+) {
+    let ready = || cached_model(host, solution).is_some();
+    wait_for_read_ahead(host, solution, limit, ready).await;
 }
 
 /// Wait until a read-ahead provides what the caller needs, or none is pending.
-async fn wait_for_read_ahead(solution: &str, limit: std::time::Duration, ready: impl Fn() -> bool) {
+async fn wait_for_read_ahead(
+    host: &Host,
+    solution: &str,
+    limit: std::time::Duration,
+    ready: impl Fn() -> bool,
+) {
     let key = crate::paths::comparison_key(solution);
-    let wait = async {
-        loop {
-            let notified = READ_AHEAD_CHANGED.notified();
-            tokio::pin!(notified);
-            let woken = notified.as_mut().enable();
-            if pending(&key) == 0 || ready() {
-                return;
-            }
-            if !woken {
-                notified.await;
-            }
-        }
-    };
+    let wait = host.explorer.until(|| pending(host, &key) == 0 || ready());
     if tokio::time::timeout(limit, wait).await.is_err() {
         debug!(solution, "Explorer walk stopped waiting for a read-ahead");
     }
@@ -362,13 +351,14 @@ async fn wait_for_read_ahead(solution: &str, limit: std::time::Duration, ready: 
 /// Read everything the explorer needs from `sidecar` for `target` before the
 /// compiler loads it, so the tree is ready while the load runs. Only a solution
 /// is read ahead; a failure is logged and leaves the explorer to ask later.
-pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) {
-    let settles = Settles(crate::paths::comparison_key(target));
+pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str) {
+    let host = sidecar.host();
+    let settles = Settles(host.clone(), crate::paths::comparison_key(target));
     if !crate::workspace_targets::is_solution(Path::new(target)) {
         return;
     }
     let language = crate::load_progress::language_name(sidecar);
-    let Some(first) = with_store(target, |store| store.read_ahead.insert(language)) else {
+    let Some(first) = with_store(host, target, |store| store.read_ahead.insert(language)) else {
         // Another solution was selected since: nothing to read ahead for this one.
         return;
     };
@@ -377,13 +367,13 @@ pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) 
         // the compiler's queue between that read-ahead's requests, so it waits.
         drop(settles);
         debug!(sidecar = %sidecar.name(), "Explorer read-ahead under way; waiting");
-        read_ahead_settled(target, READ_AHEAD_WAIT).await;
+        read_ahead_settled(host, target, READ_AHEAD_WAIT).await;
         return;
     }
     let _settles = settles;
     let started = std::time::Instant::now();
     match sidecar
-        .read_ahead(prefetch_solution(sidecar, target, vfs))
+        .read_ahead(|compiler| prefetch_solution(compiler, target))
         .await
     {
         Ok(files) => info!(
@@ -394,7 +384,7 @@ pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) 
         ),
         Err(error) => {
             // Not read: the next open of this solution reads ahead again.
-            let _retried = with_store(target, |store| store.read_ahead.remove(language));
+            let _retried = with_store(host, target, |store| store.read_ahead.remove(language));
             warn!(sidecar = %sidecar.name(), %error, "Explorer read-ahead failed");
         }
     }
@@ -402,7 +392,8 @@ pub(crate) async fn prefetch(sidecar: &SidecarManager, target: &str, vfs: &Vfs) 
 
 /// The model, then — for the F# compiler — each F# project's files and their
 /// symbols. Returns how many files' symbols are cached.
-async fn prefetch_solution(sidecar: &SidecarManager, solution: &str, vfs: &Vfs) -> Result<usize> {
+async fn prefetch_solution(sidecar: ReadAhead<'_>, solution: &str) -> Result<usize> {
+    let sidecar = sidecar.asking();
     let model = solution_model(solution, sidecar).await?;
     if sidecar.language() != Some(LangId::FSharp) {
         return Ok(0);
@@ -412,7 +403,7 @@ async fn prefetch_solution(sidecar: &SidecarManager, solution: &str, vfs: &Vfs) 
         files.extend(crate::project_sources::fsharp_sources(solution, project, sidecar).await);
     }
     Ok(
-        fsharp_symbols(solution, &files, Coverage::Solution, sidecar, Some(vfs))
+        fsharp_symbols(solution, &files, Coverage::Solution, sidecar)
             .await?
             .len(),
     )

@@ -3,6 +3,7 @@ using Outcome;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.Common.Messages;
 using SharpLsp.Sidecar.Common.Solutions;
+using SharpLsp.Sidecar.CSharp.Debugging;
 using SharpLsp.Sidecar.CSharp.Workspace;
 using ByteResult = Outcome.Result<byte[], string>;
 
@@ -15,10 +16,15 @@ namespace SharpLsp.Sidecar.CSharp;
 internal sealed partial class CSharpSidecar : SidecarHost
 {
     public CSharpSidecar()
-        : base("csharp")
+        : this(new CSharpState()) { }
+
+    private CSharpSidecar(CSharpState state)
+        : base(state)
     {
-        _workspace = new WorkspaceManager(NotifyDiagnosticsChangedAsync);
-        RegisterWorkspaceOpen(HandleWorkspaceOpenAsync, () => _refreshSupported);
+        _state = state;
+        _workspace = new WorkspaceManager(state, NotifyDiagnosticsChangedAsync);
+        _hotReload = new HotReloadSessionRegistry(state.HotReloadSessions);
+        RegisterWorkspaceOpen(HandleWorkspaceOpenAsync, () => _state.RefreshSupported.Value);
         Register("workspace/status", HandleWorkspaceStatusAsync);
         Register("solution/read", HandleSolutionReadAsync);
         Register("workspace/diagnostics", HandleDiagnosticsAsync);
@@ -130,7 +136,7 @@ internal sealed partial class CSharpSidecar : SidecarHost
             _workspace.DirectiveReloadDebounce = TimeSpan.FromMilliseconds(
                 request.ReloadDebounceMs ?? 0
             );
-            _refreshSupported = request.RefreshSupported;
+            _state.RefreshSupported.Value = request.RefreshSupported;
             var bytes = MessagePackSerializer.Serialize("ok");
             return Task.FromResult<ByteResult>(new ByteResult.Ok<byte[], string>(bytes));
         }
@@ -162,12 +168,12 @@ internal sealed partial class CSharpSidecar : SidecarHost
     }
 
     private readonly WorkspaceManager _workspace;
-    private bool _refreshSupported;
+    private readonly CSharpState _state;
 
     /// <summary>Compiler-originated invalidation, including while IPC is idle. [DIAG-IPC-REFRESH]</summary>
     private async Task<Result<Unit, string>> NotifyDiagnosticsChangedAsync(CancellationToken ct)
     {
-        if (!_refreshSupported)
+        if (!_state.RefreshSupported.Value)
         {
             return new Result<Unit, string>.Ok<Unit, string>(Unit.Value);
         }

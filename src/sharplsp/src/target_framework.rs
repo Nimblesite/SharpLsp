@@ -5,8 +5,7 @@
 //! project, so the editor is told to re-request what it shows.
 //! Implements [NETFX-CONTEXT].
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use lsp_server::{Message, Notification, Request, RequestId};
@@ -14,6 +13,7 @@ use lsp_types::{ClientCapabilities, TextDocumentIdentifier};
 use serde::{Deserialize, Serialize};
 use tracing::info;
 
+use crate::host_state::Host;
 use crate::paths;
 use crate::sidecar::manager::SidecarManager;
 
@@ -51,15 +51,20 @@ pub struct FrameworkContext {
     project: Option<String>,
 }
 
-/// The `workspace/*/refresh` requests this client accepts, read once at initialize.
-static REFRESHES: OnceLock<Vec<&'static str>> = OnceLock::new();
-
-/// Ids for the refresh requests; the client's replies are ignored.
-static NEXT_REFRESH: AtomicU64 = AtomicU64::new(0);
+/// The `workspace/*/refresh` requests of one connection. [SHARPLSP-ARCHITECTURE-STATE]
+#[derive(Default)]
+pub(crate) struct Refreshes {
+    /// Those this client accepts, read once at initialize.
+    accepted: Vec<&'static str>,
+    /// How many were sent, which numbers the next; the client's replies are ignored.
+    sent: u64,
+}
 
 /// Remember which refresh requests the client declared support for.
-pub fn remember_client(capabilities: &ClientCapabilities) {
-    drop(REFRESHES.set(refreshes_supported(capabilities)));
+pub fn remember_client(host: &Host, capabilities: &ClientCapabilities) {
+    let accepted = refreshes_supported(capabilities);
+    host.refreshes
+        .update(|refreshes| refreshes.accepted = accepted);
 }
 
 /// The refresh methods whose `refreshSupport` the client declared.
@@ -123,9 +128,10 @@ impl Switched {
     /// Announce the switch and ask for the refreshes, then answer the request.
     pub fn announce(
         self,
+        host: &Host,
         sender: &crossbeam_channel::Sender<Message>,
     ) -> Result<serde_json::Value> {
-        announce(sender, &self.document, &self.context)?;
+        announce(host, sender, &self.document, &self.context)?;
         Ok(serde_json::to_value(self.context)?)
     }
 }
@@ -171,6 +177,7 @@ fn forward(
 
 /// Tell the editor the framework changed, then ask it to re-request what it shows.
 fn announce(
+    host: &Host,
     sender: &crossbeam_channel::Sender<Message>,
     document: &TextDocumentIdentifier,
     context: &FrameworkContext,
@@ -185,29 +192,38 @@ fn announce(
         CHANGED.to_string(),
         params,
     )))?;
-    for method in REFRESHES.get().map_or(&[][..], Vec::as_slice) {
-        send_refresh(sender, method)?;
+    for method in host.refreshes.read(|refreshes| refreshes.accepted.clone()) {
+        send_refresh(host, sender, method)?;
     }
     Ok(())
 }
 
 /// Ask the client to request `method`'s feature again, when it declared that refresh.
-pub fn refresh(sender: &crossbeam_channel::Sender<Message>, method: &str) -> Result<()> {
-    if REFRESHES
-        .get()
-        .is_some_and(|supported| supported.contains(&method))
+pub fn refresh(
+    host: &Host,
+    sender: &crossbeam_channel::Sender<Message>,
+    method: &str,
+) -> Result<()> {
+    if host
+        .refreshes
+        .read(|refreshes| refreshes.accepted.contains(&method))
     {
-        send_refresh(sender, method)?;
+        send_refresh(host, sender, method)?;
     }
     Ok(())
 }
 
 /// Send one refresh request; the client's reply is ignored.
-fn send_refresh(sender: &crossbeam_channel::Sender<Message>, method: &str) -> Result<()> {
-    let id = RequestId::from(format!(
-        "sharplsp/refresh/{}",
-        NEXT_REFRESH.fetch_add(1, Ordering::Relaxed)
-    ));
+fn send_refresh(
+    host: &Host,
+    sender: &crossbeam_channel::Sender<Message>,
+    method: &str,
+) -> Result<()> {
+    let number = host.refreshes.update(|refreshes| {
+        refreshes.sent = refreshes.sent.wrapping_add(1);
+        refreshes.sent
+    });
+    let id = RequestId::from(format!("sharplsp/refresh/{number}"));
     sender.send(Message::Request(Request::new(
         id,
         method.to_string(),

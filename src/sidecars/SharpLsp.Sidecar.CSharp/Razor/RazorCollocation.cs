@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -17,7 +18,7 @@ namespace SharpLsp.Sidecar.CSharp.Razor;
 internal static class RazorCollocation
 {
     /// <summary>The types whose <c>InvokeAsync</c> imports a JavaScript module.</summary>
-    private static readonly string[] JruntimeTypes =
+    private static readonly ImmutableArray<string> JruntimeTypes =
     [
         "Microsoft.JSInterop.IJSRuntime",
         "Microsoft.JSInterop.IJSObjectReference",

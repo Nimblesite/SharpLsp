@@ -2,10 +2,8 @@
 /// Completion and resolve portion of [SHARPLSP-FEATURES-INTELLIGENCE].
 module SharpLsp.Sidecar.FSharp.FSharpCompletion
 
-open System.Collections.Concurrent
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.EditorServices
-open SharpLsp.Sidecar.Common
 open Serilog
 
 /// A completion item in the sidecar's neutral domain shape. The handler maps
@@ -91,23 +89,15 @@ let private toEntry
       EditEndLine = spanEndLine
       EditEndCharacter = spanEnd }
 
-/// The namespace each item of a file's last completion must open, by item index, and
-/// the 0-based line the completion was asked on: what resolving an item turns into
-/// its `open`. [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
-[<NoComparison; NoEquality>]
-type private PendingOpens = { Line: int; Namespaces: Map<int, string> }
-
 /// Maximum files whose pending completion opens stay cached (#713).
 [<Literal>]
 let private MaxPendingOpenFiles = 64
 
-/// The last completion's pending opens, by file.
-let private pendingOpens = ConcurrentDictionary<string, PendingOpens>(NativePaths.Comparer)
-
-let private recordPendingOpens (filePath: string) (entry: PendingOpens) =
-    if pendingOpens.Count >= MaxPendingOpenFiles && not (pendingOpens.ContainsKey filePath) then
-        pendingOpens.Clear()
-    pendingOpens[filePath] <- entry
+let private recordPendingOpens (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: string) (entry: FSharpWorkspace.PendingOpens) =
+    state.PendingOpens.Update(fun held ->
+        let kept = if held.Count >= MaxPendingOpenFiles && not (held.ContainsKey filePath) then held.Clear() else held
+        kept.SetItem(filePath, entry))
+    |> ignore
 
 /// The namespace each listed item from an unopened namespace needs, by its index.
 let private namespacesToOpen (listed: (int * DeclarationListItem) array) : Map<int, string> =
@@ -169,7 +159,7 @@ let getCompletions
                     checkedAt.TotalMilliseconds,
                     (System.Diagnostics.Stopwatch.GetElapsedTime started - checkedAt).TotalMilliseconds
                 )
-                recordPendingOpens filePath { Line = line; Namespaces = namespaces }
+                recordPendingOpens state filePath { Line = line; Namespaces = namespaces }
                 return entries
         with ex ->
             Log.Debug(ex, "[F# Completion] failed")
@@ -182,7 +172,7 @@ let getCompletions
 /// [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
 let resolve (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: string) (index: int) =
     task {
-        match pendingOpens.TryGetValue filePath with
+        match state.PendingOpens.Value.TryGetValue filePath with
         | true, last when last.Namespaces.ContainsKey index ->
             let namespaceName = last.Namespaces[index]
             let! checkData = FSharpWorkspace.checkFileWithParse state filePath

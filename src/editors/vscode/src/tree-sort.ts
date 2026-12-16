@@ -2,7 +2,7 @@
 import { SortOrder } from './state.js';
 import type { ExplorerNode } from './tree-nodes.js';
 
-const ACCESS_PRIORITY: Record<string, number> = {
+const ACCESS_PRIORITY: Readonly<Record<string, number>> = {
   public: 0,
   'internal protected': 1,
   'protected internal': 1,

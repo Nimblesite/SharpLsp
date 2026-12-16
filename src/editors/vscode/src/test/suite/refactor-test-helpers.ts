@@ -10,15 +10,15 @@ import {
   pollUntilResult,
   warmSemanticEngine,
 } from './test-helpers';
-
-/** Re-exported so the refactor suites warm via their existing import. */
-export { warmSemanticEngine } from './test-helpers';
 import {
   ACTIVATION_MS,
   FIXTURE_BUILD_MS,
   LSP_RESPONSE_MS,
   POLL_INTERVAL_MS,
 } from './test-timeouts';
+
+/** Re-exported so the refactor suites warm via their existing import. */
+export { warmSemanticEngine } from './test-helpers';
 
 const FIXTURE_ROOT = path.resolve(__dirname, '../../../test-fixtures/workspace');
 const RESOLVE_COUNT = 1_000;

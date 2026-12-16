@@ -50,15 +50,17 @@ import {
   writeOpenEditSave,
 } from './fsi-build-kit.js';
 import { COMMAND_MS, DOTNET_CLI_MS, FAST_MS, QUIET_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 function isHotReloadRunning(): boolean {
   const ext = vscode.extensions.getExtension<SharpLspExtensionApi>(EXTENSION_ID);
-  return ext?.exports?.hotReloadRunning?.peek() === true;
+  return ext?.exports?.app.hotReloadRunning.peek() === true;
 }
 
 // ── Suite ─────────────────────────────────────────────────────────
 
 suite('FSI / Build / Output-filter / Hot-reload E2E', () => {
+  const app = testApp();
   let tmpDir: string;
   let stubs: UiStubs;
   const preexistingTerminals = new Set<vscode.Terminal>();
@@ -301,7 +303,7 @@ suite('FSI / Build / Output-filter / Hot-reload E2E', () => {
     // dispatching a ProcessExecution instead of typing a shell line: the whole
     // path arrives as ONE argv entry, so there is no shell left to re-split it.
     const spaced = '/has spaces/App.csproj';
-    const task = createBuildTask('build', 'Build', spaced);
+    const task = createBuildTask(app, 'build', 'Build', spaced);
     const execution = task.execution;
     assert.ok(execution instanceof vscode.ProcessExecution, 'a build runs a process, not a shell');
     assert.deepStrictEqual(execution.args, ['build', spaced], 'the spaced path stays one argument');

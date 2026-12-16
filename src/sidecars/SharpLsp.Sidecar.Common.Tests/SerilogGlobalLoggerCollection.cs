@@ -10,8 +10,7 @@ namespace SharpLsp.Sidecar.Common.Tests;
 ///
 /// <see cref="MessageRouterTests" /> installs a capturing sink to assert routing
 /// is logged (#78); <see cref="SidecarHostEndToEndTests" /> drives
-/// <c>SidecarHost</c>, which calls <c>SidecarLog.Initialize</c> (swaps
-/// <c>Log.Logger</c> to a rolling-file logger) and <c>SidecarLog.Shutdown</c>
+/// <c>SidecarHost</c>, which calls <c>SidecarLog.Shutdown</c>
 /// (<c>Log.CloseAndFlush</c> → <c>SilentLogger</c>). Run in parallel the host's
 /// logger swap races the router test's sink window, so the router's log lands in
 /// the wrong logger and the assertion misses it — deterministically green on

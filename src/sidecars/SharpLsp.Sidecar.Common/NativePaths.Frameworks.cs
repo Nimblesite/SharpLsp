@@ -4,8 +4,6 @@ namespace SharpLsp.Sidecar.Common;
 
 public static partial class NativePaths
 {
-    private static readonly EnumerationOptions Accessible = new() { IgnoreInaccessible = true };
-
     /// <summary>
     /// The assembly that implements what the reference assembly <paramref name="assembly"/>
     /// only declares. A targeting pack's <c>Name.Ref/version/ref/tfm/X.dll</c> — under the SDK's
@@ -82,7 +80,11 @@ public static partial class NativePaths
     private static IEnumerable<string> SubdirectoriesOf(string directory)
     {
         return Directory.Exists(directory)
-            ? Directory.EnumerateDirectories(directory, "*", Accessible)
+            ? Directory.EnumerateDirectories(
+                directory,
+                "*",
+                new EnumerationOptions { IgnoreInaccessible = true }
+            )
             : [];
     }
 

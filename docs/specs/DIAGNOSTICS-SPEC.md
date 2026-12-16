@@ -448,6 +448,10 @@ There is no background scan thread. Roslyn analysis happens only when the editor
 - A `WorkspaceChanged` event mid-pull does not cancel the pull. The pull completes against its snapshot, returns its `resultId`, and the bumped `global_state_version` causes the next refresh to invalidate it. This matches `AbstractPullDiagnosticHandler`'s snapshot-isolation behavior in `dotnet/roslyn`.
 - A compiler finishing the load of the selected workspace (`workspace/initializationComplete`, or the selected solution's open completing) is not a `WorkspaceChanged`: in-flight pulls enumerated that compiler's inputs while it loaded, so they never held the selection's projects. They are superseded and retried, and the first successful pull after a selection carries every loaded compiler's reports.
 
+#### [DIAG-ANALYSIS-CANCELLATION-LOCK] The F# compiler's lock
+
+FCS 43.12 takes a project's lock and only then enters the block that gives it back. A cancellation landing between the two keeps the lock, and every later check of that project waits for it forever. Every cancellable compiler call therefore goes through `FSharpCompilerCall.run`, which, once its call is cancelled, frees the lock of the project and of each project it reads in memory. A lock another call holds is waited for, never taken from it (#735).
+
 ### [DIAG-ANALYSIS-INCREMENTAL] Incremental Updates
 
 When a file changes:

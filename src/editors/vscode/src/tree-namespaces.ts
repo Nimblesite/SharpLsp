@@ -7,7 +7,7 @@
 import { commands, ConfigurationTarget, type ExtensionContext, workspace } from 'vscode';
 import { CMD_FLATTEN_NAMESPACES, CMD_NEST_NAMESPACES, CONFIG_SECTION } from './constants.js';
 import * as log from './log.js';
-import * as state from './state.js';
+import type { App } from './app.js';
 
 const NEST_KEY = 'solutionExplorer.nestNamespaces';
 
@@ -78,10 +78,13 @@ function nestingSetting(): boolean {
 }
 
 /** Store `nest` where it takes effect: the workspace when it pins a value, else the user. */
-async function storeNesting(nest: boolean): Promise<void> {
+async function storeNesting(app: App, nest: boolean): Promise<void> {
   const section = workspace.getConfiguration(CONFIG_SECTION);
   const pinned = section.inspect<boolean>(NEST_KEY)?.workspaceValue !== undefined;
-  log.traceInfo(`Namespace layout: ${nest ? 'nested' : 'flat'} (${pinned ? 'workspace' : 'user'})`);
+  log.traceInfo(
+    app,
+    `Namespace layout: ${nest ? 'nested' : 'flat'} (${pinned ? 'workspace' : 'user'})`,
+  );
   await section.update(
     NEST_KEY,
     nest,
@@ -90,18 +93,18 @@ async function storeNesting(nest: boolean): Promise<void> {
 }
 
 /** Register the title-bar toggles and keep `state.nestNamespaces` in step with the setting. */
-export function registerNamespaceLayout(context: ExtensionContext): void {
-  state.nestNamespaces.value = nestingSetting();
+export function registerNamespaceLayout(app: App, context: ExtensionContext): void {
+  app.nestNamespaces.value = nestingSetting();
   context.subscriptions.push(
     commands.registerCommand(CMD_NEST_NAMESPACES, async () => {
-      await storeNesting(true);
+      await storeNesting(app, true);
     }),
     commands.registerCommand(CMD_FLATTEN_NAMESPACES, async () => {
-      await storeNesting(false);
+      await storeNesting(app, false);
     }),
     workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration(`${CONFIG_SECTION}.${NEST_KEY}`)) {
-        state.nestNamespaces.value = nestingSetting();
+        app.nestNamespaces.value = nestingSetting();
       }
     }),
   );

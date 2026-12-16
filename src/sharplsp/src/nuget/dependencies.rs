@@ -11,6 +11,7 @@ use tracing::warn;
 
 use super::parse::attribute_value;
 use super::sources;
+use crate::host_state::Host;
 
 /// One declared dependency: the package and the version range it asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,10 +25,15 @@ pub struct Dependency {
 /// The dependency groups of `package_id` at `version`, one per target
 /// framework; a package that declares its dependencies without groups has
 /// one. `None` when no source of the project has that version.
-pub async fn of(project: &str, package_id: &str, version: &str) -> Option<Vec<Vec<Dependency>>> {
+pub async fn of(
+    host: &Host,
+    project: &str,
+    package_id: &str,
+    version: &str,
+) -> Option<Vec<Vec<Dependency>>> {
     let sources = sources::resolve(Path::new(project));
     for source in &sources.http {
-        match sources::nuspec(source, package_id, version).await {
+        match sources::nuspec(host, source, package_id, version).await {
             Ok(Some(text)) => return Some(groups(&text)),
             Ok(None) => {}
             Err(error) => warn!(source = %source, %error, "Package manifest unavailable"),

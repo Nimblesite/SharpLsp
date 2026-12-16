@@ -16,7 +16,7 @@ use lsp_server::Request;
 use serde_json::{Value, json};
 use tracing::{debug, warn};
 
-use crate::sidecar::manager::SidecarManager;
+use crate::sidecar::manager::{Asking, SidecarManager};
 use crate::source_walk::collect_files;
 
 /// The F# sidecar request answering a project's Compile items, full paths in order.
@@ -32,7 +32,9 @@ pub(crate) async fn project_source_files(
     fsharp_sidecar: Option<&SidecarManager>,
 ) -> Vec<String> {
     match fsharp_sidecar.filter(|_| crate::paths::has_extension(project, &["fsproj"])) {
-        Some(sidecar) => fsharp_sources(solution, &project.to_string_lossy(), sidecar).await,
+        Some(sidecar) => {
+            fsharp_sources(solution, &project.to_string_lossy(), sidecar.asking()).await
+        }
         None => project.parent().map_or_else(Vec::new, find_source_files),
     }
 }
@@ -41,7 +43,7 @@ pub(crate) async fn project_source_files(
 pub(crate) async fn fsharp_sources(
     solution: &str,
     project: &str,
-    sidecar: &SidecarManager,
+    sidecar: Asking<'_>,
 ) -> Vec<String> {
     let folder = || {
         Path::new(project)
@@ -81,7 +83,10 @@ pub(crate) fn handle_compile_items(
 ) -> Result<Value> {
     let params: CompileItemsParams = serde_json::from_value(req.params)?;
     let sidecar = fsharp_sidecar.context("F# sidecar unavailable for project/compileItems")?;
-    let items = runtime.block_on(request_compile_items(&params.project_path, sidecar))?;
+    let items = runtime.block_on(request_compile_items(
+        &params.project_path,
+        sidecar.asking(),
+    ))?;
     debug!(project = %params.project_path, count = items.len(), "sharplsp/project/compileItems");
     Ok(json!({ "items": items }))
 }
@@ -89,7 +94,7 @@ pub(crate) fn handle_compile_items(
 /// Ask the F# sidecar for `project`'s evaluated Compile items.
 pub(crate) async fn request_compile_items(
     project: &str,
-    sidecar: &SidecarManager,
+    sidecar: Asking<'_>,
 ) -> Result<Vec<String>> {
     let payload = rmp_serde::to_vec(project)?;
     let response = sidecar.request(COMPILE_ITEMS, payload).await?;

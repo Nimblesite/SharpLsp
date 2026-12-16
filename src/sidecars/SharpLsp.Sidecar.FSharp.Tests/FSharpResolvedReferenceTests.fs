@@ -95,12 +95,12 @@ let private openSolution () =
 
 /// The loaded project that compiles `file`.
 let private entryOf (state: FSharpWorkspace.FSharpWorkspaceState) (file: string) =
-    state.Projects.Values
+    state.Projects.Value.Values
     |> Seq.find (fun entry -> entry.Options.SourceFiles |> Array.exists (fun source -> NativePaths.AreEqual(source, file)))
 
 /// The reference to Lib MSBuild resolved for `entry` under `framework`.
 let private resolvedLib (entry: FSharpDesignTime.FSharpProjectEntry) (framework: string) =
-    entry.Resolved[framework]
+    entry.Resolved.Value[framework]
     |> List.find (fun reference -> NativePaths.NameOf reference.Project = "Lib.fsproj")
 
 /// The errors FCS reports for `file`, as (0-based line, message).

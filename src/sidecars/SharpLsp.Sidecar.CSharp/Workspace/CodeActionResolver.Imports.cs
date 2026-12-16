@@ -83,15 +83,14 @@ internal sealed partial class CodeActionResolver
                 continue;
             }
 
-            var import = _pendingActions.TryGetValue(item.Id, out var pending)
+            var import = _state.Actions.Value.Pending.TryGetValue(item.Id, out var pending)
                 ? await ImportRetitling
                     .RetitleAsync(document, subject, pending.Action, ct)
                     .ConfigureAwait(false)
                 : null;
-            if (import is not null && _pendingActions.TryGetValue(item.Id, out var current))
+            if (import is not null && _state.Actions.Retitle(item.Id, import.Action))
             {
                 items[index] = item with { Title = import.Action.Title };
-                _pendingActions[item.Id] = current with { Action = import.Action };
                 retitled.Add(import);
             }
         }
@@ -110,7 +109,7 @@ internal sealed partial class CodeActionResolver
     }
 
     /// <summary>The rows SharpLsp offers itself; the reference rows only when nothing in reach declares the name.</summary>
-    private static async Task<ImmutableArray<ImportFix>> OwnImportFixesAsync(
+    private async Task<ImmutableArray<ImportFix>> OwnImportFixesAsync(
         Document document,
         ImportSubject subject,
         ImmutableArray<RetitledImport> offered,
@@ -122,7 +121,7 @@ internal sealed partial class CodeActionResolver
             .OfferAsync(document, subject, namespaces, ct)
             .ConfigureAwait(false);
         var statics = await StaticImportFixes
-            .OfferAsync(document, subject, ct)
+            .OfferAsync(_state, document, subject, ct)
             .ConfigureAwait(false);
         return offered.IsEmpty && aliases.IsEmpty && statics.IsEmpty
             ? await ReferenceImportFixes.OfferAsync(document, subject, ct).ConfigureAwait(false)
@@ -143,7 +142,9 @@ internal sealed partial class CodeActionResolver
 
     private CodeActionItem CacheImport(Document document, ImportFix fix)
     {
-        var id = Remember(fix.Action, document.Project.Solution, document.Id);
+        var id = _state.Actions.Offer(
+            new PendingAction(fix.Action, document.Project.Solution, document.Id)
+        );
         return new CodeActionItem(
             Id: id,
             Title: fix.Action.Title,

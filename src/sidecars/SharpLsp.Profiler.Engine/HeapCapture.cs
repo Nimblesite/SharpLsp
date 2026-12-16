@@ -20,6 +20,7 @@ namespace SharpLsp.Profiler.Engine;
 internal static class HeapCapture
 {
     private const string RuntimeProvider = "Microsoft-Windows-DotNETRuntime";
+    private const string Collection = "the heap snapshot collection";
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(90);
 
     /// <summary>How long a heap walk may report nothing before its end is taken as dropped.</summary>
@@ -34,24 +35,45 @@ internal static class HeapCapture
         | ClrTraceEventParser.Keywords.GCHeapAndTypeNames;
 
     /// <summary>
-    /// The live heap, captured whole. A capture that dropped events is repeated with
-    /// the next larger buffer; only at the ceiling is the heap refused, because a
-    /// partial graph would misreport what is live.
+    /// The live heap, captured whole. A capture that dropped events or fell silent is
+    /// repeated with the next larger buffer; only at the ceiling is the heap refused,
+    /// because a partial graph would misreport what is live.
     /// </summary>
-    public static HeapGraph Capture(DiagnosticsClient client, int bufferMB, int ceilingMB)
+    public static HeapGraph Capture(
+        Emit emit,
+        DiagnosticsClient client,
+        int bufferMB,
+        int ceilingMB
+    )
     {
         while (true)
         {
-            var (graph, lost) = Attempt(client, bufferMB);
+            var (graph, lost) = Attempt(emit, client, bufferMB);
             if (graph is not null)
             {
                 return graph;
             }
             var filled = bufferMB;
-            bufferMB = HeapBuffer.Next(filled, ceilingMB)
-                ?? throw new InvalidOperationException(TooLarge(lost, filled));
-            Emit.Trace($"{lost} heap events dropped; capturing again with {bufferMB} MB");
+            bufferMB = HeapBuffer.Next(filled, ceilingMB) ?? throw Refused(lost, filled);
+            emit.Trace($"{lost} heap events dropped; capturing again with {bufferMB} MB");
         }
+    }
+
+    /// <summary>
+    /// Whether another capture can succeed where this one did not: it dropped events, or
+    /// its walk fell silent unfinished, as one starved of processor time also does.
+    /// </summary>
+    public static bool WorthRepeating(SessionEnd end, long lost, bool collected)
+    {
+        return lost > 0 || (end == SessionEnd.Abandoned && !collected);
+    }
+
+    /// <summary>The failure of the last capture the ceiling allows.</summary>
+    public static Exception Refused(long lost, int bufferMB)
+    {
+        return lost > 0
+            ? new InvalidOperationException(TooLarge(lost, bufferMB))
+            : SessionRun.Unobserved(SessionEnd.Abandoned, Collection);
     }
 
     /// <summary>Why a heap no buffer under the ceiling holds is refused.</summary>
@@ -60,8 +82,12 @@ internal static class HeapCapture
         return $"The heap is too large to capture completely: the runtime dropped {lost} heap events because the {bufferMB} MB capture buffer filled. A partial snapshot would misreport what is live, so none was kept.";
     }
 
-    /// <summary>One collection's graph, or the number of events the buffer dropped.</summary>
-    private static (HeapGraph? Graph, long Lost) Attempt(DiagnosticsClient client, int bufferMB)
+    /// <summary>One collection's graph, or no graph and the number of events dropped.</summary>
+    private static (HeapGraph? Graph, long Lost) Attempt(
+        Emit emit,
+        DiagnosticsClient client,
+        int bufferMB
+    )
     {
         EventPipeProvider[] providers = [new(RuntimeProvider, EventLevel.Verbose, (long)Keywords)];
         using var session = client.StartEventPipeSession(
@@ -70,22 +96,22 @@ internal static class HeapCapture
             circularBufferMB: bufferMB
         );
         using var source = new EventPipeEventSource(session.EventStream);
-        using var watch = new GcWatch();
+        using var watch = new GcWatch(emit);
         var events = new HeapEvents(watch);
         watch.Attach(source);
         events.Attach(source);
-        Emit.Trace($"session started with a {bufferMB} MB buffer; processing events");
+        emit.Trace($"session started with a {bufferMB} MB buffer; processing events");
         // A buffer that dropped events cannot yield the whole heap, and the end of the
         // collection may be among them: stop waiting as soon as any are known missing, or
         // the walk has gone quiet without ending. Stopping the session counts the rest.
-        var end = SessionRun.Until(session, source, watch, Deadline, () =>
+        var end = SessionRun.Until(emit, session, source, watch, Deadline, () =>
             source.EventsLost > 0 || events.Walk.Stalled(Environment.TickCount64, Quiet)
         );
-        Emit.Trace(
+        emit.Trace(
             $"event stream ended; lost={source.EventsLost} collected={watch.Collected} nodes={events.NodeCount} edges={events.EdgeCount} roots={events.RootCount} types={events.TypeCount}"
         );
-        return source.EventsLost > 0 ? (null, source.EventsLost)
-            : !watch.Collected ? throw SessionRun.Unobserved(end, "the heap snapshot collection")
+        return WorthRepeating(end, source.EventsLost, watch.Collected) ? (null, source.EventsLost)
+            : !watch.Collected ? throw SessionRun.Unobserved(end, Collection)
             : (new HeapGraph(events.Assemble(watch.Generations())), 0);
     }
 }

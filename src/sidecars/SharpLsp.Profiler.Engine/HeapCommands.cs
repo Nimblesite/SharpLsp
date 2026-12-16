@@ -9,38 +9,50 @@ internal static class HeapCommands
 {
     private const int SummaryTypes = 20;
 
-    public static int Snapshot(int pid, string graphPath, int maxTypes, HeapBufferRequest buffer)
+    public static int Snapshot(
+        Emit emit,
+        int pid,
+        string graphPath,
+        int maxTypes,
+        HeapBufferRequest buffer
+    )
     {
         var (client, failure) = Errors.Connect(pid);
         if (client is null)
         {
-            Emit.Message(failure);
+            emit.Message(failure);
             return 1;
         }
         var ceiling = buffer.CeilingMB ?? HeapBuffer.Ceiling(MachineBytes());
         var first = HeapBuffer.First(buffer.FirstMB, TargetBytes(pid), ceiling);
-        var graph = HeapCapture.Capture(client, first, ceiling);
+        var graph = HeapCapture.Capture(emit, client, first, ceiling);
         graph.Save(graphPath);
-        return Summarize(graphPath, graph, maxTypes);
+        return Summarize(emit, graphPath, graph, maxTypes);
     }
 
-    public static int Analyze(string graphPath, int maxTypes)
+    public static int Analyze(Emit emit, string graphPath, int maxTypes)
     {
-        return Summarize(graphPath, HeapGraph.Load(graphPath), maxTypes);
+        return Summarize(emit, graphPath, HeapGraph.Load(graphPath), maxTypes);
     }
 
-    public static int References(string graphPath, string type, int maxDepth, int maxNodes)
+    public static int References(
+        Emit emit,
+        string graphPath,
+        string type,
+        int maxDepth,
+        int maxNodes
+    )
     {
         var live = LiveHeap.Mark(HeapGraph.Load(graphPath));
-        Emit.Message(RetentionGraph.Build(live, type, maxDepth, maxNodes));
+        emit.Message(RetentionGraph.Build(live, type, maxDepth, maxNodes));
         return 0;
     }
 
-    public static int ObjectsOfType(string graphPath, string type, int limit)
+    public static int ObjectsOfType(Emit emit, string graphPath, string type, int limit)
     {
         using var locator = new SourceLocator();
         var live = LiveHeap.Mark(HeapGraph.Load(graphPath));
-        Emit.Message(HeapSummary.Objects(live, locator, type, limit, SummaryTypes));
+        emit.Message(HeapSummary.Objects(live, locator, type, limit, SummaryTypes));
         return 0;
     }
 
@@ -63,11 +75,11 @@ internal static class HeapCommands
         return GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
     }
 
-    private static int Summarize(string graphPath, HeapGraph graph, int maxTypes)
+    private static int Summarize(Emit emit, string graphPath, HeapGraph graph, int maxTypes)
     {
         using var locator = new SourceLocator();
         var live = LiveHeap.Mark(graph);
-        Emit.Message(HeapSummary.Snapshot(graphPath, live, locator, maxTypes));
+        emit.Message(HeapSummary.Snapshot(graphPath, live, locator, maxTypes));
         return 0;
     }
 }

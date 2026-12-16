@@ -12,9 +12,7 @@ open System
 open System.Diagnostics
 open System.Threading
 open Serilog
-
-/// The limits, in bytes, on the memory the sidecar holds.
-type Budget = { SoftBytes: int64; HardBytes: int64 }
+open SharpLsp.Sidecar.FSharp.FSharpWorkspace
 
 /// The environment variable that sets the soft limit in megabytes; the hard limit is twice it.
 [<Literal>]
@@ -50,11 +48,11 @@ let heldBytes () =
 
 /// Drop every cached builder, check result, referenced entity, XML doc and Roslyn
 /// compilation, then compact Gen2 + LOH so memory actually returns to the OS (#713).
-let private trim (state: FSharpWorkspace.FSharpWorkspaceState) =
+let private trim (state: FSharpWorkspaceState) =
     FSharpWorkspaceLoading.releaseCaches state
 
 /// The readings either side of a trim, when `measure` reads over the soft limit.
-let private trimmed (state: FSharpWorkspace.FSharpWorkspaceState) (budget: Budget) (measure: unit -> int64) =
+let private trimmed (state: FSharpWorkspaceState) (budget: MemoryBudget) (measure: unit -> int64) =
     let before = measure ()
 
     if before <= budget.SoftBytes then
@@ -78,7 +76,7 @@ let GraceForLoading = TimeSpan.FromMinutes 10.0
 
 /// `budget` with its soft limit an eighth of the hard limit above `before`, the level a
 /// trim just answered: only growth past it is worth trimming again.
-let private raisedPast (before: int64) (budget: Budget) =
+let private raisedPast (before: int64) (budget: MemoryBudget) =
     { budget with SoftBytes = before + budget.HardBytes / 8L }
 
 /// One check of a running sidecar of the given `age`, returning the budget the next
@@ -89,7 +87,7 @@ let private raisedPast (before: int64) (budget: Budget) =
 /// past it, and it keeps serving — a restart would reload straight back to it, in a loop.
 /// Older and still over the hard limit after trimming, `stop` ends the process with
 /// `OverLimitExitCode` so the host restarts it.
-let watch state (budget: Budget) (age: TimeSpan) measure (stop: int -> unit) : Budget =
+let watch state (budget: MemoryBudget) (age: TimeSpan) measure (stop: int -> unit) : MemoryBudget =
     match trimmed state budget measure with
     | None -> budget
     | Some(before, after) when after <= budget.HardBytes -> raisedPast before budget
@@ -107,8 +105,12 @@ let private exitProcess (code: int) =
     Environment.Exit code
 
 /// Check the budget every interval for the life of the returned timer.
-let start (state: FSharpWorkspace.FSharpWorkspaceState) : IDisposable =
-    let mutable budget = configuredBudget ()
+let start (state: FSharpWorkspaceState) : IDisposable =
     let age = Stopwatch.StartNew()
-    let tick _ = budget <- watch state budget age.Elapsed heldBytes exitProcess
+
+    let check held =
+        let budget = held |> Option.defaultWith configuredBudget
+        Some(watch state budget age.Elapsed heldBytes exitProcess)
+
+    let tick _ = state.Budget.Update check |> ignore
     new Timer(tick, null, interval, interval)

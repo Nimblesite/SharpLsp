@@ -12,6 +12,7 @@ open Xunit
 open SharpLsp.Sidecar.Common
 open SharpLsp.Sidecar.FSharp
 open SharpLsp.Sidecar.FSharp.FSharpMemoryBudget
+open SharpLsp.Sidecar.FSharp.FSharpWorkspace
 open SharpLsp.Sidecar.FSharp.Tests.FSharpCoverageTests
 open SharpLsp.Sidecar.FSharp.Tests.FSharpMultiProjectTests
 
@@ -28,27 +29,27 @@ let private addFile (project: string) (round: int) =
     document.Save project
 
 /// Whether the checker still holds results for `file` under `options`.
-let private cached (state: FSharpWorkspace.FSharpWorkspaceState) file options =
-    let projectPath = FSharpWorkspace.projectFilePath state file
+let private cached (state: FSharpWorkspaceState) file options =
+    let projectPath = projectFilePath state file
     state.Checker.TryGetRecentCheckResultsForFile(projectPath, options, SourceText.ofString source).IsSome
 
 /// Check `file` and return the options it was checked under, asserting the checker
 /// now caches results for exactly those options.
-let private checkedOptions (state: FSharpWorkspace.FSharpWorkspaceState) file =
+let private checkedOptions (state: FSharpWorkspaceState) file =
     task {
-        let! checkedFile = FSharpWorkspace.checkFile state file
+        let! checkedFile = checkFile state file
         Assert.True(checkedFile.IsSome, "the file checks in its project")
-        let options = (FSharpWorkspace.optionsFor state file).Value
+        let options = (optionsFor state file).Value
         Assert.True(cached state file options, "current build is cached")
         return options
     }
 
 /// A real one-project workspace, loaded; disposed with its folder.
-let private withProject (body: FSharpWorkspace.FSharpWorkspaceState -> string -> string -> Threading.Tasks.Task<unit>) =
+let private withProject (body: FSharpWorkspaceState -> string -> string -> Threading.Tasks.Task<unit>) =
     task {
         let root = NativePaths.Temp($"sharplsp-memory-{Guid.NewGuid():N}")
         let file = writeProject root "Leak" "Program.fs" source []
-        let state = FSharpWorkspace.create ()
+        let state = create ()
 
         try
             let! loaded = FSharpWorkspaceLoading.loadProject state root
@@ -98,13 +99,13 @@ let ``a background build keeps symbol uses but no name resolutions nobody reads`
     withProject (fun state _ file ->
         task {
             // Interaction 1 — the file's own check resolves the symbol under the cursor.
-            let! checkedFile = FSharpWorkspace.checkFile state file
+            let! checkedFile = checkFile state file
             let foreground = fst checkedFile.Value
             Assert.Equal(Some "answer", answerSymbol foreground)
             Assert.Empty(foreground.Diagnostics)
 
             // Interaction 2 — the background build of the same file keeps no resolutions.
-            let options = (FSharpWorkspace.optionsFor state file).Value
+            let options = (optionsFor state file).Value
             let! _, background = state.Checker.GetBackgroundCheckResultsForFileInProject(file, options)
             Assert.Equal(None, answerSymbol background)
             Assert.Empty(background.Diagnostics)
@@ -138,9 +139,9 @@ let private collected (handle: WeakReference) =
 
 /// Check `file`, build its project's referenced entities, and return the project
 /// context with a weak handle on one of them, asserting the cache holds them.
-let private warmedEntities (state: FSharpWorkspace.FSharpWorkspaceState) file =
+let private warmedEntities (state: FSharpWorkspaceState) file =
     task {
-        let! checkedFile = FSharpWorkspace.checkFile state file
+        let! checkedFile = checkFile state file
         let results = fst checkedFile.Value
         FSharpEntityIndex.warm state results.ProjectContext Threading.CancellationToken.None
         Assert.True(entitiesBuilt state results.ProjectContext, "warming builds the referenced entities")
@@ -361,55 +362,54 @@ let ``the memory limit setting sets the soft limit and twice it as the hard limi
 let ``trim and reload release XML doc caches and read digests and rebuild cleanly`` () =
     withProject (fun state root file ->
         task {
-            use _ = Hover.FSharpXmlDocFiles.isolate ()
             let project = NativePaths.Resolve(root, "Leak", "Leak.fsproj")
 
             // Interaction 1 — populate checker, read digests (via whole-project read), and XML doc caches.
             let! options = checkedOptions state file
             let! _ = state.Checker.ParseAndCheckProject options
-            Assert.False(state.Reads.IsEmpty, "checking populates read digests")
-            let docBefore = Hover.FSharpXmlDocFiles.tryMember typeof<string>.Assembly.Location "T:System.String"
+            Assert.False(state.Reads.Value.IsEmpty, "checking populates read digests")
+            let docBefore = Hover.FSharpXmlDocFiles.tryMember state.XmlDocs typeof<string>.Assembly.Location "T:System.String"
             let hadXmlPack = docBefore.IsSome
             if hadXmlPack then
-                Assert.True(Hover.FSharpXmlDocFiles.cachedCount () > 0, "hover XML doc lookup caches parsed XML")
+                Assert.True(state.XmlDocs.Count > 0, "hover XML doc lookup caches parsed XML")
 
             // Interaction 2 — budget trim clears XML doc caches, read digests, and checker caches.
             let stops = Collections.Generic.List<int>()
             watch state budget settled (readings [ 1500L; 1200L ]) stops.Add |> ignore
             Assert.Empty(stops)
-            Assert.Equal(0, Hover.FSharpXmlDocFiles.cachedCount ())
-            Assert.True(state.Reads.IsEmpty, "trim clears read digests")
+            Assert.Equal(0, state.XmlDocs.Count)
+            Assert.True(state.Reads.Value.IsEmpty, "trim clears read digests")
 
             // Interaction 3 — subsequent check and hover doc lookup rebuild cleanly, then reload clears again.
             let! rebuilt = checkedOptions state file
             let! _ = state.Checker.ParseAndCheckProject rebuilt
-            Assert.False(state.Reads.IsEmpty, "subsequent check repopulates reads")
-            let docAfter = Hover.FSharpXmlDocFiles.tryMember typeof<string>.Assembly.Location "T:System.String"
+            Assert.False(state.Reads.Value.IsEmpty, "subsequent check repopulates reads")
+            let docAfter = Hover.FSharpXmlDocFiles.tryMember state.XmlDocs typeof<string>.Assembly.Location "T:System.String"
             Assert.Equal(docBefore, docAfter)
 
             addFile project 1
             let! reloaded = FSharpWorkspaceLoading.loadProject state root
             Assert.True(Result.isOk reloaded, $"reload succeeds: {reloaded}")
-            Assert.Equal(0, Hover.FSharpXmlDocFiles.cachedCount ())
-            Assert.True(state.Reads.IsEmpty, "workspace replacement clears stale read digests")
+            Assert.Equal(0, state.XmlDocs.Count)
+            Assert.True(state.Reads.Value.IsEmpty, "workspace replacement clears stale read digests")
         })
 
 /// Unresolved code-action edits must stay bounded over long editing sessions while
 /// continuing to resolve the most recent actions (#713). [SIDECAR-PROCESS-MEMORY]
 [<Fact>]
 let ``codeFixState bounds pending edits while resolving the newest actions`` () =
-    let fixState = FSharpCodeFixes.createState ()
-    let edit: FSharpCodeFixes.WorkspaceEdit = { DocumentChanges = [] }
-    let total = FSharpCodeFixes.MaxPendingEdits + 64
+    let fixState = FSharpPendingEdits.PendingEdits()
+    let edit: FSharpPendingEdits.WorkspaceEdit = { DocumentChanges = [] }
+    let total = FSharpPendingEdits.MaxPendingEdits + 64
     let items =
         [ for i in 1..total ->
             FSharpCodeFixes.cacheAction fixState $"Fix {i}" "quickfix" false edit ]
 
     Assert.True(
-        fixState.PendingEdits.Count <= FSharpCodeFixes.MaxPendingEdits,
-        $"pending edits must stay <= {FSharpCodeFixes.MaxPendingEdits}, got {fixState.PendingEdits.Count}"
+        fixState.Edits.Value.Count <= FSharpPendingEdits.MaxPendingEdits,
+        $"pending edits must stay <= {FSharpPendingEdits.MaxPendingEdits}, got {fixState.Edits.Value.Count}"
     )
-    Assert.True((FSharpCodeFixes.resolveCodeAction fixState items[0].Id).IsNone, "oldest evicted edit returns None")
-    Assert.True((FSharpCodeFixes.resolveCodeAction fixState items[63].Id).IsNone, "evicted boundary edit returns None")
-    Assert.True((FSharpCodeFixes.resolveCodeAction fixState items[64].Id).IsSome, "oldest retained edit resolves")
-    Assert.True((FSharpCodeFixes.resolveCodeAction fixState items[total - 1].Id).IsSome, "newest edit resolves")
+    Assert.True((FSharpPendingEdits.take fixState items[0].Id).IsNone, "oldest evicted edit returns None")
+    Assert.True((FSharpPendingEdits.take fixState items[63].Id).IsNone, "evicted boundary edit returns None")
+    Assert.True((FSharpPendingEdits.take fixState items[64].Id).IsSome, "oldest retained edit resolves")
+    Assert.True((FSharpPendingEdits.take fixState items[total - 1].Id).IsSome, "newest edit resolves")

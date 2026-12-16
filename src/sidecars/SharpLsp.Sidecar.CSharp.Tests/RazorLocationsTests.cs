@@ -25,6 +25,7 @@ public sealed class RazorLocationsTests
             .Project.Solution;
 
         var projection = await RazorLocations.FindProjectionAsync(
+            NativePaths.Comparer,
             solution,
             NativePaths.Temp("Console.cs"),
             default

@@ -16,6 +16,7 @@ internal static class RazorLocations
 {
     /// <summary><paramref name="result"/> with every projection location mapped or dropped.</summary>
     public static async Task<LocationListResult> MapAsync(
+        PathIdentity paths,
         Solution solution,
         LocationListResult result,
         CancellationToken ct
@@ -28,7 +29,7 @@ internal static class RazorLocations
         {
             if (!projections.TryGetValue(location.FilePath, out var projection))
             {
-                projection = await FindProjectionAsync(solution, location.FilePath, ct)
+                projection = await FindProjectionAsync(paths, solution, location.FilePath, ct)
                     .ConfigureAwait(false);
                 projections[location.FilePath] = projection;
             }
@@ -44,6 +45,7 @@ internal static class RazorLocations
 
     /// <summary><paramref name="location"/> mapped out of a projection, or null when it is hidden scaffolding.</summary>
     public static async Task<LocationResult?> MapAsync(
+        PathIdentity paths,
         Solution solution,
         LocationResult? location,
         CancellationToken ct
@@ -54,7 +56,7 @@ internal static class RazorLocations
             return null;
         }
 
-        var projection = await FindProjectionAsync(solution, location.FilePath, ct)
+        var projection = await FindProjectionAsync(paths, solution, location.FilePath, ct)
             .ConfigureAwait(false);
         return Map(projection, location);
     }
@@ -71,12 +73,13 @@ internal static class RazorLocations
     /// generators for the lookup.
     /// </summary>
     public static async Task<RazorProjection?> FindProjectionAsync(
+        PathIdentity paths,
         Solution solution,
         string path,
         CancellationToken ct
     )
     {
-        if (SolutionPaths.FindDocument(solution, path) is not null)
+        if (SolutionPaths.FindDocument(paths, solution, path) is not null)
         {
             return null;
         }
@@ -87,9 +90,7 @@ internal static class RazorLocations
                 .GetSourceGeneratedDocumentsAsync(ct)
                 .ConfigureAwait(false);
             if (
-                generated.FirstOrDefault(document =>
-                    NativePaths.AreEqual(document.FilePath, path)
-                ) is
+                generated.FirstOrDefault(document => paths.AreEqual(document.FilePath, path)) is
                 { } found
             )
             {

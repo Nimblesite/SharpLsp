@@ -4,7 +4,6 @@ import { directoryOf, fileNameOf, joinPath } from './paths';
 import { runDotnet } from './dotnet-process.js';
 import { info } from './log';
 import { findSolutions } from './solution.js';
-import * as state from './state.js';
 import { type ExplorerNode, NodeType } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
 import { addFileToNearestProject } from './add-source-file.js';
@@ -16,8 +15,16 @@ import {
   CMD_OPEN_SOLUTION,
   CMD_REFRESH_EXPLORER,
 } from './constants.js';
+import type { App } from './app.js';
 
-const PROJECT_TEMPLATES = [
+interface ProjectTemplate {
+  readonly label: string;
+  readonly template: string;
+  /** Absent for C#, the default of `dotnet new`. */
+  readonly lang?: string;
+}
+
+const PROJECT_TEMPLATES: readonly ProjectTemplate[] = [
   { label: 'Console App', template: 'console' },
   { label: 'Class Library', template: 'classlib' },
   { label: 'Web API', template: 'webapi' },
@@ -36,7 +43,7 @@ const FILE_TEMPLATES = [
   { label: 'Enum', snippet: 'enum' },
   { label: 'Struct', snippet: 'struct' },
   { label: 'Record', snippet: 'record' },
-];
+] as const;
 
 // ── .NET CLI core (no UI — pure + testable) ─────────────────────
 
@@ -66,8 +73,8 @@ export function newProjectArgs(
  * while older SDKs emit a classic `.sln`. We detect whichever was produced
  * instead of assuming an extension.
  */
-export async function createSolution(folder: string, name: string): Promise<string> {
-  await dotnet(newSolutionArgs(name, folder), folder);
+export async function createSolution(app: App, folder: string, name: string): Promise<string> {
+  await dotnet(app, newSolutionArgs(name, folder), folder);
   for (const ext of ['slnx', 'sln']) {
     const candidate = joinPath(folder, `${name}.${ext}`);
     if (fs.existsSync(candidate)) {
@@ -79,21 +86,23 @@ export async function createSolution(folder: string, name: string): Promise<stri
 
 /** Create a project via the .NET CLI. Returns the absolute project directory. */
 export async function createProject(
+  app: App,
   folder: string,
   name: string,
   template: string,
   lang?: string,
 ): Promise<string> {
-  await dotnet(newProjectArgs(template, name, folder, lang), folder);
+  await dotnet(app, newProjectArgs(template, name, folder, lang), folder);
   return joinPath(folder, name);
 }
 
 /** Add a project to a solution via the .NET CLI. */
 export async function addProjectToSolutionFile(
+  app: App,
   solutionPath: string,
   projectPath: string,
 ): Promise<void> {
-  await dotnet(['sln', solutionPath, 'add', projectPath], directoryOf(solutionPath));
+  await dotnet(app, ['sln', solutionPath, 'add', projectPath], directoryOf(solutionPath));
 }
 
 /** Locate the `.csproj`/`.fsproj` for a freshly created project. */
@@ -132,12 +141,12 @@ async function pickProjectTemplate(): Promise<
 }
 
 /** Resolve the solution a new project should join, if any. */
-async function resolveTargetSolution(explicit?: string): Promise<string | undefined> {
+async function resolveTargetSolution(app: App, explicit?: string): Promise<string | undefined> {
   if (explicit !== undefined) {
     return explicit;
   }
-  if (state.solutionPath.value !== undefined) {
-    return state.solutionPath.value;
+  if (app.solutionPath.value !== undefined) {
+    return app.solutionPath.value;
   }
   const solutions = await findSolutions();
   return solutions.length === 1 ? solutions[0]?.path : undefined;
@@ -145,11 +154,12 @@ async function resolveTargetSolution(explicit?: string): Promise<string | undefi
 
 /** Add a newly created project to the active/target solution when one exists. */
 async function addToSolutionIfAny(
+  app: App,
   projectDir: string,
   name: string,
   explicitSolution?: string,
 ): Promise<void> {
-  const solutionPath = await resolveTargetSolution(explicitSolution);
+  const solutionPath = await resolveTargetSolution(app, explicitSolution);
   if (solutionPath === undefined) {
     return;
   }
@@ -157,27 +167,27 @@ async function addToSolutionIfAny(
   if (projectFile === undefined) {
     return;
   }
-  await addProjectToSolutionFile(solutionPath, projectFile);
-  info(`Added ${name} to ${fileNameOf(solutionPath)}`);
+  await addProjectToSolutionFile(app, solutionPath, projectFile);
+  info(app, `Added ${name} to ${fileNameOf(solutionPath)}`);
 }
 
 // ── Commands ────────────────────────────────────────────────────
 
 /** Create a new solution via `dotnet new sln`, then offer to add a first project. */
-async function newSolution(): Promise<void> {
+async function newSolution(app: App): Promise<void> {
   try {
-    const created = await createSolutionByName();
+    const created = await createSolutionByName(app);
     if (created === undefined) return;
-    info(`Created solution ${fileNameOf(created.path)}`);
+    info(app, `Created solution ${fileNameOf(created.path)}`);
     await vscode.commands.executeCommand(CMD_OPEN_SOLUTION, created.path);
-    await offerFirstProject(created.path);
+    await offerFirstProject(app, created.path);
   } catch (err) {
     reportFailure(err);
   }
 }
 
 /** Ask for a solution name and scaffold it in the workspace root. */
-async function createSolutionByName(): Promise<SolutionTarget | undefined> {
+async function createSolutionByName(app: App): Promise<SolutionTarget | undefined> {
   const folder = workspaceFolder();
   if (folder === undefined) {
     void vscode.window.showErrorMessage('No workspace folder open.');
@@ -188,29 +198,29 @@ async function createSolutionByName(): Promise<SolutionTarget | undefined> {
     placeHolder: 'MySolution',
   });
   if (name === undefined || name === '') return undefined;
-  return { path: await createSolution(folder, name), created: true };
+  return { path: await createSolution(app, folder, name), created: true };
 }
 
 /** Offer to scaffold the workspace's first solution instead of dead-ending. */
-async function offerNewSolution(message: string): Promise<SolutionTarget | undefined> {
+async function offerNewSolution(app: App, message: string): Promise<SolutionTarget | undefined> {
   const choice = await vscode.window.showWarningMessage(message, 'Create Solution');
-  return choice === 'Create Solution' ? await createSolutionByName() : undefined;
+  return choice === 'Create Solution' ? await createSolutionByName(app) : undefined;
 }
 
 /** Prompt to scaffold a first project into a brand-new solution. */
-async function offerFirstProject(solutionPath: string): Promise<void> {
+async function offerFirstProject(app: App, solutionPath: string): Promise<void> {
   const choice = await vscode.window.showInformationMessage(
     `Created ${fileNameOf(solutionPath)}. Add a project now?`,
     'Add Project',
     'Later',
   );
   if (choice === 'Add Project') {
-    await newProject(solutionPath);
+    await newProject(app, solutionPath);
   }
 }
 
 /** Create a new .NET project via `dotnet new`, joining the active solution if any. */
-async function newProject(explicitSolution?: string): Promise<void> {
+async function newProject(app: App, explicitSolution?: string): Promise<void> {
   const pick = await pickProjectTemplate();
   if (pick === undefined) {
     return;
@@ -228,10 +238,10 @@ async function newProject(explicitSolution?: string): Promise<void> {
     return;
   }
   try {
-    const projectDir = await createProject(folder, name, pick.template, pick.lang);
-    await addToSolutionIfAny(projectDir, name, explicitSolution);
+    const projectDir = await createProject(app, folder, name, pick.template, pick.lang);
+    await addToSolutionIfAny(app, projectDir, name, explicitSolution);
     void vscode.window.showInformationMessage(`Created ${name}`);
-    info(`Created project ${name} from template ${pick.template}`);
+    info(app, `Created project ${name} from template ${pick.template}`);
     await vscode.commands.executeCommand(CMD_REFRESH_EXPLORER);
   } catch (err) {
     reportFailure(err);
@@ -239,7 +249,7 @@ async function newProject(explicitSolution?: string): Promise<void> {
 }
 
 /** Create a new C# file from a template. */
-async function newFile(): Promise<void> {
+async function newFile(app: App): Promise<void> {
   const pick = await vscode.window.showQuickPick(FILE_TEMPLATES, {
     placeHolder: 'Select file type',
   });
@@ -281,7 +291,7 @@ async function newFile(): Promise<void> {
   // ([SE-ADD-FILE-CSHARP]). It runs after the file opens and is not awaited: an
   // SDK project compiles every .cs by glob, and the new file must never wait
   // behind a workspace reload in the compiler. Failures are logged by the helper.
-  void addFileToNearestProject(filePath, '*.csproj');
+  void addFileToNearestProject(app, filePath, '*.csproj');
 }
 
 /** Select an existing workspace project for the palette command. */
@@ -320,7 +330,7 @@ async function projectForSelection(node?: ExplorerNode): Promise<vscode.Uri | un
 }
 
 /** Add an existing project to the selected solution. Implements [SE-SOLUTION-ADD]. */
-async function addProjectToSolution(node?: ExplorerNode): Promise<void> {
+async function addProjectToSolution(app: App, node?: ExplorerNode): Promise<void> {
   const project = await projectForSelection(node);
   if (project === undefined) return;
   // A solution row fixes the target to that solution; every other entry point
@@ -330,9 +340,9 @@ async function addProjectToSolution(node?: ExplorerNode): Promise<void> {
     const target =
       solutionRow !== undefined
         ? { path: solutionRow, created: false }
-        : await pickTargetSolution(node === undefined);
+        : await pickTargetSolution(app, node === undefined);
     if (target === undefined) return;
-    await addProjectToSolutionFile(target.path, project.fsPath);
+    await addProjectToSolutionFile(app, target.path, project.fsPath);
     void vscode.window.showInformationMessage(
       `Added ${vscode.workspace.asRelativePath(project)} to solution`,
     );
@@ -382,14 +392,17 @@ function solutionPicks(solutions: readonly { name: string; path: string }[]): So
  * none — a workspace without a solution must never dead-end at a warning
  * (#576). Implements [SE-SOLUTION-ADD-CONTEXT].
  */
-async function pickTargetSolution(preferActive: boolean): Promise<SolutionTarget | undefined> {
+async function pickTargetSolution(
+  app: App,
+  preferActive: boolean,
+): Promise<SolutionTarget | undefined> {
   if (preferActive) {
-    const selected = state.solutionPath.value;
+    const selected = app.solutionPath.value;
     if (selected !== undefined) return { path: selected, created: false };
   }
   const solutions = await findSolutions();
   if (solutions.length === 0) {
-    return await offerNewSolution('No .sln or .slnx file found in the workspace.');
+    return await offerNewSolution(app, 'No .sln or .slnx file found in the workspace.');
   }
   const [only] = solutions;
   if (only !== undefined && solutions.length === 1) {
@@ -399,7 +412,7 @@ async function pickTargetSolution(preferActive: boolean): Promise<SolutionTarget
     placeHolder: 'Select solution file',
   });
   if (picked === undefined) return undefined;
-  if (picked === CREATE_SOLUTION_PICK) return await createSolutionByName();
+  if (picked === CREATE_SOLUTION_PICK) return await createSolutionByName(app);
   return picked.path !== undefined ? { path: picked.path, created: false } : undefined;
 }
 
@@ -425,25 +438,29 @@ export function generateFileContent(type: string, name: string): string {
  * the first `dotnet new` on a cold machine (template scan plus restore) and
  * reported a project that was still being created as failed.
  */
-async function dotnet(args: string[], cwd: string): Promise<void> {
-  const run = await runDotnet(args, cwd);
+async function dotnet(app: App, args: string[], cwd: string): Promise<void> {
+  const run = await runDotnet(app, args, cwd);
   if (run.failed) {
     throw new Error(run.stderr !== '' ? run.stderr : (run.errorMessage ?? 'dotnet failed'));
   }
 }
 
 /** Register scaffolding commands. */
-export function registerScaffoldingCommands(context: vscode.ExtensionContext): void {
+export function registerScaffoldingCommands(app: App, context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand(CMD_NEW_SOLUTION, async () => {
-      await newSolution();
+      await newSolution(app);
     }),
     // Wrap so menu/keybinding invocation args are never mistaken for a target solution.
     vscode.commands.registerCommand(CMD_NEW_PROJECT, async () => {
-      await newProject();
+      await newProject(app);
     }),
-    vscode.commands.registerCommand(CMD_NEW_FILE, newFile),
-    vscode.commands.registerCommand(CMD_ADD_PROJECT_TO_SOLUTION, addProjectToSolution),
+    vscode.commands.registerCommand(CMD_NEW_FILE, async () => {
+      await newFile(app);
+    }),
+    vscode.commands.registerCommand(CMD_ADD_PROJECT_TO_SOLUTION, async (node?: ExplorerNode) => {
+      await addProjectToSolution(app, node);
+    }),
   );
-  info('Scaffolding commands registered');
+  info(app, 'Scaffolding commands registered');
 }

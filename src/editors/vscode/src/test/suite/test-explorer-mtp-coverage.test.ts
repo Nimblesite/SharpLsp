@@ -44,6 +44,8 @@ import {
 import { assertPassed, cachedFor, runIds } from './test-explorer-outcome-assertions';
 import { removeDirRecursive } from './test-helpers';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 const LIBRARY = 'CovLibFs';
 const LIBRARY_FILE = 'Calc.fs';
@@ -117,8 +119,8 @@ function reportsOneLevelDown(dir: string): string[] {
 }
 
 /** Statements covered and in total, summed over every class of `file`. */
-function statementsOf(report: string, file: string): { covered: number; total: number } {
-  const entries = parseCoberturaXml(report).filter(
+function statementsOf(app: App, report: string, file: string): { covered: number; total: number } {
+  const entries = parseCoberturaXml(app, report).filter(
     (entry) => path.basename(entry.uri.fsPath) === file,
   );
   return entries.reduce(
@@ -131,6 +133,7 @@ function statementsOf(report: string, file: string): { covered: number; total: n
 }
 
 suite('Test Explorer e2e — Run with Coverage on a Microsoft.Testing.Platform module', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let slnPath: string;
@@ -176,7 +179,7 @@ suite('Test Explorer e2e — Run with Coverage on a Microsoft.Testing.Platform m
 
     // 3. The report says what ran: `add` was called and `sub` never was, so the
     //    library is PARTLY covered — neither a blank nor a blanket green.
-    const library = statementsOf(report, LIBRARY_FILE);
+    const library = statementsOf(app, report, LIBRARY_FILE);
     assert.ok(library.total > 0, `${LIBRARY_FILE} is in the report: ${JSON.stringify(library)}`);
     assert.ok(library.covered > 0, `the called function is covered: ${JSON.stringify(library)}`);
     assert.ok(library.covered < library.total, `the other is not: ${JSON.stringify(library)}`);
@@ -193,12 +196,12 @@ suite('Test Explorer e2e — Run with Coverage on a Microsoft.Testing.Platform m
     );
     // [TEST-COVERAGE] the entry is the user's own source file, and its detail —
     // resolved lazily — says line by line what ran and what did not.
-    const entry = parseCoberturaXml(report).find(
+    const entry = parseCoberturaXml(app, report).find(
       (candidate) => path.basename(candidate.uri.fsPath) === LIBRARY_FILE,
     );
     assert.ok(entry && fs.existsSync(entry.uri.fsPath), `the real ${LIBRARY_FILE} on disk`);
     assert.equal(path.basename(path.dirname(entry.uri.fsPath)), LIBRARY, 'in the library');
-    const executed = loadDetailedCoverage(entry).map((detail) => Number(detail.executed));
+    const executed = loadDetailedCoverage(app, entry).map((detail) => Number(detail.executed));
     assert.ok(
       executed.some((hits) => hits > 0),
       `a line of add ran: ${executed.join(',')}`,

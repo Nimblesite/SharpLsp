@@ -30,9 +30,9 @@ let private declares (state: FSharpWorkspace.FSharpWorkspaceState) options (name
     }
 
 /// The files compiled after `filePath`; none when the project does not list it.
-let private laterFiles (files: string array) (filePath: string) =
+let private laterFiles (paths: PathIdentity) (files: string array) (filePath: string) =
     files
-    |> Array.tryFindIndex (fun file -> NativePaths.AreEqual(file, filePath))
+    |> Array.tryFindIndex (fun file -> paths.AreEqual(file, filePath))
     |> Option.map (fun index -> files[index + 1 ..])
     |> Option.defaultValue [||]
 
@@ -74,6 +74,6 @@ let actions (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: string) (na
                 return []
             | Ok files ->
                 let parsing = fst (state.Checker.GetParsingOptionsFromProjectOptions own)
-                let! found = declaring state parsing name (laterFiles files filePath |> List.ofArray)
+                let! found = declaring state parsing name (laterFiles state.Paths files filePath |> List.ofArray)
                 return found |> List.map (moveAction own.ProjectFileName filePath name)
     }

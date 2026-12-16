@@ -14,11 +14,11 @@ use lspkit::sidecar::cancellation::RequestCancelled;
 use lspkit_server::CancellationToken;
 use tracing::{debug, warn};
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 
 mod convert;
-mod gate;
+pub(crate) mod gate;
 mod membership;
 mod msbuild;
 mod policy;
@@ -28,11 +28,9 @@ mod restored;
 use convert::map_severity;
 use convert::{SidecarDiagnostic, to_lsp_diagnostic};
 #[cfg(test)]
-use gate::PROVISIONAL_PUBLISHED;
-#[cfg(test)]
 use gate::next_generation;
 pub use gate::published_set_is_provisional;
-use gate::{PUSH_GENERATIONS, begin_generation, current_generation, is_current};
+use gate::{begin_generation, current_generation, is_current};
 pub use membership::reconcile;
 pub(crate) use restored::publish_after_restore;
 
@@ -73,8 +71,9 @@ pub fn request_in_background(
     uri: Uri,
     file_path: String,
 ) {
+    let host = sidecar.host();
     let source_tag = source_tag_for_uri(&uri);
-    let (generation, cancel) = begin_generation(&uri);
+    let (generation, cancel) = begin_generation(host, &uri);
     let _handle = runtime.spawn(async move {
         fetch_and_publish_gated(
             &sidecar,
@@ -94,6 +93,7 @@ pub fn request_in_background(
 /// that failed, or answered a provisional set, goes on as a background push.
 /// Implements [NETFX-CONTEXT] and [DIAG-PUSH-GATE].
 pub fn publish_now(
+    host: &Host,
     runtime: &tokio::runtime::Runtime,
     targets: Vec<PushTarget>,
     sender: &crossbeam_channel::Sender<Message>,
@@ -101,7 +101,7 @@ pub fn publish_now(
     let unfinished = runtime.block_on(async {
         let mut pushes = tokio::task::JoinSet::new();
         for target in targets {
-            let (generation, cancel) = begin_generation(&target.1);
+            let (generation, cancel) = begin_generation(host, &target.1);
             let _push = pushes.spawn(first_push(target, generation, cancel, sender.clone()));
         }
         still_pushing(pushes).await
@@ -120,6 +120,7 @@ async fn first_push(
 ) -> Option<PushTarget> {
     loop {
         let (sidecar, uri, file_path) = &target;
+        let host = sidecar.host();
         let source_tag = source_tag_for_uri(uri);
         match publish_once(
             sidecar,
@@ -132,8 +133,8 @@ async fn first_push(
         )
         .await
         {
-            Ok(again) if is_current(uri, generation) => return again.then_some(target),
-            Ok(_) => (generation, cancel) = begin_generation(uri),
+            Ok(again) if is_current(host, uri, generation) => return again.then_some(target),
+            Ok(_) => (generation, cancel) = begin_generation(host, uri),
             Err(err) => {
                 warn!(uri = %uri.as_str(), "Sidecar diagnostics unavailable: {err:#}");
                 return Some(target);
@@ -154,29 +155,27 @@ async fn still_pushing(mut pushes: tokio::task::JoinSet<Option<PushTarget>>) -> 
     unfinished
 }
 
-/// Publish only when `generation` is still the newest for the document. The
-/// map entry guard is held across the (non-blocking) send so publications for
-/// one document cannot interleave out of generation order. [DIAG-PUSH-GATE]
+/// Publish only when `generation` is still the newest for the document. The gate
+/// is held across the (non-blocking) send so publications for one document cannot
+/// interleave out of generation order. [DIAG-PUSH-GATE]
 fn publish_if_current(
+    host: &Host,
     sender: &crossbeam_channel::Sender<Message>,
     uri: &Uri,
     generation: u64,
     diagnostics: Vec<Diagnostic>,
 ) -> Result<bool> {
-    let Some(current) = PUSH_GENERATIONS.get(uri.as_str()) else {
-        return Ok(false);
-    };
-    if current.0 != generation {
-        debug!(
-            uri = uri.as_str(),
-            generation,
-            current = current.0,
-            "Diagnostic publication superseded"
-        );
-        return Ok(false);
-    }
-    publish(sender, uri.clone(), diagnostics)?;
-    Ok(true)
+    let provisional = has_restore_pending(&diagnostics);
+    let notice = publication(host, uri.clone(), diagnostics)?;
+    host.gate.update(|gate| {
+        let admitted = gate.admit(uri, generation, provisional);
+        if admitted {
+            sender
+                .send(notice)
+                .context("send diagnostics notification")?;
+        }
+        Ok(admitted)
+    })
 }
 
 /// Publish a fetched set and report whether the loop must keep going.
@@ -187,13 +186,14 @@ fn publish_if_current(
 /// keep the placeholder's phantom `CS0246`s forever. Implements
 /// [SCRIPT-FILEBASED-REFERENCES-FALLBACK].
 fn publish_provisional(
+    host: &Host,
     sender: &crossbeam_channel::Sender<Message>,
     uri: &Uri,
     generation: u64,
     diagnostics: Vec<Diagnostic>,
 ) -> bool {
     let pending = has_restore_pending(&diagnostics);
-    match publish_if_current(sender, uri, generation, diagnostics) {
+    match publish_if_current(host, sender, uri, generation, diagnostics) {
         Ok(published) => published && pending,
         Err(err) => {
             warn!("Failed to publish diagnostics: {err:#}");
@@ -232,6 +232,7 @@ async fn fetch_and_publish_gated(
     generation: u64,
     cancel: CancellationToken,
 ) {
+    let host = sidecar.host();
     for attempt in 1..=MAX_PUSH_ATTEMPTS {
         match publish_once(
             sidecar,
@@ -246,7 +247,7 @@ async fn fetch_and_publish_gated(
         {
             Ok(false) => return,
             Ok(true) => {}
-            Err(_) if cancel.is_cancelled() || !is_current(uri, generation) => return,
+            Err(_) if cancel.is_cancelled() || !is_current(host, uri, generation) => return,
             Err(err) if err.is::<RequestCancelled>() => {
                 debug!(
                     uri = %uri.as_str(),
@@ -278,14 +279,21 @@ async fn publish_once(
     generation: u64,
     cancel: Option<&CancellationToken>,
 ) -> Result<bool> {
+    let host = sidecar.host();
     if sidecar.is_shutting_down()
-        || !is_current(uri, generation)
+        || !is_current(host, uri, generation)
         || cancel.is_some_and(CancellationToken::is_cancelled)
     {
         return Ok(false);
     }
     let diagnostics = fetch_cancellable(sidecar, file_path, source_tag, cancel).await?;
-    Ok(publish_provisional(sender, uri, generation, diagnostics))
+    Ok(publish_provisional(
+        host,
+        sender,
+        uri,
+        generation,
+        diagnostics,
+    ))
 }
 
 /// Determine the diagnostic source tag based on the document language.
@@ -318,7 +326,6 @@ pub fn request_solution_in_background(
     sidecar: Arc<SidecarManager>,
     sender: crossbeam_channel::Sender<Message>,
     project_filter: Vec<String>,
-    _vfs: Arc<Vfs>,
 ) {
     drop(tokio::spawn(async move {
         if let Err(error) = publish_solution(&sidecar, &sender, &project_filter).await {
@@ -334,8 +341,9 @@ async fn publish_entered(
     uri: &Uri,
     path: &str,
 ) {
+    let host = sidecar.host();
     let tag = source_tag_for_path(path);
-    let (generation, cancel) = begin_generation(uri);
+    let (generation, cancel) = begin_generation(host, uri);
     fetch_and_publish_gated(sidecar, sender, uri, path, tag, generation, cancel).await;
 }
 
@@ -355,9 +363,11 @@ async fn publish_solution(
 /// Clear diagnostics for a closed document and forget it: retiring its push
 /// generation means no in-flight fetch for the just-closed text can republish
 /// afterwards. [DIAG-PUSH-GATE]
-pub fn clear(sender: &crossbeam_channel::Sender<Message>, uri: Uri) -> Result<()> {
-    gate::retire(&uri);
-    publish(sender, uri, vec![])
+pub fn clear(host: &Host, sender: &crossbeam_channel::Sender<Message>, uri: Uri) -> Result<()> {
+    gate::retire(host, &uri);
+    sender
+        .send(publication(host, uri, vec![])?)
+        .context("send diagnostics notification")
 }
 
 /// Fetch actual compiler truth with the caller's cancellation lifetime.
@@ -368,7 +378,7 @@ pub async fn fetch_from_sidecar(
 ) -> Result<Vec<Diagnostic>> {
     let diagnostics =
         fetch_cancellable(sidecar, file_path, source_tag_for_path(file_path), cancel).await?;
-    policy::configured(diagnostics)
+    Ok(policy::configured(sidecar.host(), diagnostics))
 }
 
 /// Fetch diagnostics from the sidecar for a single file.
@@ -390,7 +400,8 @@ async fn fetch_cancellable(
     source_tag: &str,
     cancel: Option<&lspkit_server::CancellationToken>,
 ) -> Result<Vec<Diagnostic>> {
-    if let Some(owned) = msbuild::host_owned(file_path).await {
+    let host = sidecar.host();
+    if let Some(owned) = msbuild::host_owned(host, file_path).await {
         return Ok(owned);
     }
     let compiler = async {
@@ -406,7 +417,7 @@ async fn fetch_cancellable(
             .map(|r| to_lsp_diagnostic(r, source_tag))
             .collect::<Vec<_>>())
     };
-    msbuild::with_host_findings(file_path, compiler.await).await
+    msbuild::with_host_findings(host, file_path, compiler.await).await
 }
 
 /// Re-fetch and republish `uri`'s diagnostics because a semantic response is
@@ -426,15 +437,16 @@ pub async fn converge_provisional(
     uri: &Uri,
     file_path: &str,
 ) {
-    if !published_set_is_provisional(uri) {
+    let host = sidecar.host();
+    if !published_set_is_provisional(host, uri) {
         return;
     }
-    let Some(generation) = current_generation(uri) else {
+    let Some(generation) = current_generation(host, uri) else {
         return;
     };
     match fetch(sidecar, file_path, &source_tag_for_uri(uri)).await {
         Ok(diagnostics) => {
-            if let Err(err) = publish_if_current(sender, uri, generation, diagnostics) {
+            if let Err(err) = publish_if_current(host, sender, uri, generation, diagnostics) {
                 warn!("Failed to republish provisional diagnostics: {err:#}");
             }
         }
@@ -445,14 +457,9 @@ pub async fn converge_provisional(
     }
 }
 
-/// Send `textDocument/publishDiagnostics` notification to the editor.
-fn publish(
-    sender: &crossbeam_channel::Sender<Message>,
-    uri: Uri,
-    diagnostics: Vec<Diagnostic>,
-) -> Result<()> {
-    gate::mark_published(&uri, has_restore_pending(&diagnostics));
-    let diagnostics = policy::configured(diagnostics)?;
+/// The `textDocument/publishDiagnostics` notification that shows `diagnostics`.
+fn publication(host: &Host, uri: Uri, diagnostics: Vec<Diagnostic>) -> Result<Message> {
+    let diagnostics = policy::configured(host, diagnostics);
     let params = PublishDiagnosticsParams {
         uri,
         diagnostics,
@@ -468,14 +475,10 @@ fn publish(
             .collect::<Vec<_>>(),
         "Publishing diagnostics"
     );
-    let notification = Notification {
+    Ok(Message::Notification(Notification {
         method: "textDocument/publishDiagnostics".to_string(),
         params: serde_json::to_value(params).context("serialize diagnostics params")?,
-    };
-    sender
-        .send(Message::Notification(notification))
-        .context("send diagnostics notification")?;
-    Ok(())
+    }))
 }
 
 #[cfg(test)]

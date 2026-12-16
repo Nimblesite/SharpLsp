@@ -30,14 +30,15 @@ async fn a_cold_lazy_listing_returns_before_fsharp_read_ahead_settles() {
     )
     .unwrap();
     std::fs::write(&project, r#"<Project Sdk="Microsoft.NET.Sdk" />"#).unwrap();
-    let (host, compiler) = tokio::io::duplex(4096);
+    let host = Host::default();
+    let (stream, compiler) = tokio::io::duplex(4096);
     let sidecar =
-        Arc::new(SidecarManager::compiler_on_stream_for_tests(host, LangId::FSharp).await);
+        Arc::new(SidecarManager::compiler_on_stream_for_tests(&host, stream, LangId::FSharp).await);
     let mut compiler = FramedTransport::from_stream(compiler);
-    announce(&solution);
+    announce(&host, &solution);
     let (read_sidecar, target) = (Arc::clone(&sidecar), solution.clone());
     let read_ahead = tokio::spawn(async move {
-        prefetch(&read_sidecar, &target, &Vfs::new()).await;
+        prefetch(&read_sidecar, &target).await;
     });
     let read = compiler.read_envelope().await.unwrap().unwrap();
     assert_eq!(read.method.as_deref(), Some("solution/read"));
@@ -50,8 +51,8 @@ async fn a_cold_lazy_listing_returns_before_fsharp_read_ahead_settles() {
             lazy: true,
         };
         handle(
+            &host,
             &params,
-            &Vfs::new(),
             &runtime,
             Some(&lazy_sidecar),
             Some(&lazy_sidecar),

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FindSymbols;
@@ -24,13 +23,13 @@ internal sealed record SearchScope(
     /// </summary>
     internal static async Task<SearchScope> OfAsync(
         Document document,
-        ConcurrentDictionary<string, string> chosen,
+        CSharpState state,
         CancellationToken ct
     )
     {
         var solution = document.Project.Solution;
         var active = solution
-            .Projects.Where(project => TargetFrameworks.IsActive(solution, project, chosen))
+            .Projects.Where(project => TargetFrameworks.IsActive(solution, project, state))
             .ToImmutableHashSet();
         if (active.Count == solution.ProjectIds.Count)
         {

@@ -13,6 +13,7 @@ import {
   findProjectFile,
 } from '../../scaffolding';
 import { DOTNET_CLI_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 interface PackageJson {
   contributes: {
@@ -36,6 +37,7 @@ function readNls(file: string): Record<string, string> {
 }
 
 suite('Scaffolding (Create Solution / Project)', () => {
+  const app = testApp();
   // ── Command Registration ─────────────────────────────────────
 
   for (const cmd of [
@@ -129,7 +131,7 @@ suite('Scaffolding (Create Solution / Project)', () => {
     try {
       // 1. Create the solution via the .NET CLI. The SDK picks the format
       //    (.NET 9+ → .slnx, older → .sln); createSolution returns whichever.
-      const slnPath = await createSolution(work, 'Demo');
+      const slnPath = await createSolution(app, work, 'Demo');
       assert.ok(fs.existsSync(slnPath), 'solution file should exist on disk');
       assert.match(
         path.basename(slnPath),
@@ -138,18 +140,18 @@ suite('Scaffolding (Create Solution / Project)', () => {
       );
 
       // 2. Create a C# console project. F# is first-class, so create one too.
-      const csDir = await createProject(work, 'Api', 'console');
+      const csDir = await createProject(app, work, 'Api', 'console');
       const csProj = findProjectFile(csDir, 'Api');
       assert.ok(csProj?.endsWith('Api.csproj'), 'C# project file should be found');
 
-      const fsDir = await createProject(work, 'Core', 'classlib', 'F#');
+      const fsDir = await createProject(app, work, 'Core', 'classlib', 'F#');
       const fsProj = findProjectFile(fsDir, 'Core');
       assert.ok(fsProj?.endsWith('Core.fsproj'), 'F# project file should be found');
 
       // 3. Add both to the solution via the .NET CLI.
       assert.ok(csProj && fsProj);
-      await addProjectToSolutionFile(slnPath, csProj);
-      await addProjectToSolutionFile(slnPath, fsProj);
+      await addProjectToSolutionFile(app, slnPath, csProj);
+      await addProjectToSolutionFile(app, slnPath, fsProj);
 
       // 4. The solution must now reference both projects.
       const slnText = fs.readFileSync(slnPath, 'utf-8');

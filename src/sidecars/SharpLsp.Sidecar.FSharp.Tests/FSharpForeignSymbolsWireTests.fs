@@ -74,3 +74,23 @@ type FSharpForeignSymbolsWireTests(fixture: SidecarFixture) =
         Assert.Null(missing.Error)
         Assert.Empty((deserialize<LocationListResult> missing.Payload).Locations)
     }
+
+    /// The host sends every C# buffer the editor holds after each edit; a later list
+    /// replaces the earlier one, down to none. [DEFINITION-CROSSLANG]
+    [<Fact>]
+    member _.``the C# buffers the editor holds are accepted, replaced and emptied``() = task {
+        let held paths =
+            MessagePackSerializer.Serialize(
+                { CSharpBuffersRequest.Buffers =
+                    paths |> Array.map (fun path -> { DidChangeRequest.FilePath = path; NewText = "class Held {}" }) }
+            )
+
+        for paths in [ [| "/held/A.cs"; "/held/B.cs" |]; [| "/held/A.cs" |]; [||] ] do
+            let! answer = fixture.Send("workspace/csharpBuffers", held paths)
+            Assert.Null(answer.Error)
+            Assert.Equal("ok", deserialize<string> answer.Payload)
+
+        let! still = fixture.Send("workspace/declarationForeign", request "TestProject" "T:TestProject.Library.Person" true)
+        Assert.Null(still.Error)
+        Assert.Single((deserialize<LocationListResult> still.Payload).Locations) |> ignore
+    }

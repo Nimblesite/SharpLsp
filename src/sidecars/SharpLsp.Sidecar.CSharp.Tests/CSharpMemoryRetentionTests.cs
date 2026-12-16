@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
@@ -111,10 +110,11 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
     [Fact]
     public async Task Reloading_workspace_disposes_previous_msbuild_workspace_and_clears_pending_actions()
     {
-        using var manager = await OpenLoadedAsync();
+        var state = new CSharpState();
+        using var manager = await OpenLoadedAsync(state);
 
         // Interaction 1 — capture weak refs to the first workspace/solution and offer a code action.
-        var (firstWorkspaceRef, firstSolutionRef) = CaptureWorkspaceAndSolution(manager);
+        var (firstWorkspaceRef, firstSolutionRef) = CaptureWorkspaceAndSolution(state);
         Assert.True(firstWorkspaceRef.IsAlive, "First MSBuildWorkspace is live");
         Assert.True(firstSolutionRef.IsAlive, "First Solution is live");
         var offered = OkOf(await manager.GetCodeActionsAsync(_sourcePath, 4, 32, 4, 38));
@@ -158,9 +158,9 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
         );
     }
 
-    private async Task<WorkspaceManager> OpenLoadedAsync()
+    private async Task<WorkspaceManager> OpenLoadedAsync(CSharpState? state = null)
     {
-        var manager = new WorkspaceManager();
+        var manager = new WorkspaceManager(state);
         var opened = await manager.OpenAsync(_csprojPath);
         Assert.True(opened.IsOk, opened.IsError ? !opened : string.Empty);
         return manager;
@@ -170,12 +170,9 @@ public sealed class CSharpMemoryRetentionTests : IDisposable
     private static (
         WeakReference WorkspaceRef,
         WeakReference SolutionRef
-    ) CaptureWorkspaceAndSolution(WorkspaceManager manager)
+    ) CaptureWorkspaceAndSolution(CSharpState state)
     {
-        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var ws = typeof(WorkspaceManager).GetField("_workspace", flags)?.GetValue(manager);
-        var sol = typeof(WorkspaceManager).GetField("_solution", flags)?.GetValue(manager);
-        return (new WeakReference(ws), new WeakReference(sol));
+        return (new WeakReference(state.Workspace.Value), new WeakReference(state.Solution.Value));
     }
 
     /// <summary>

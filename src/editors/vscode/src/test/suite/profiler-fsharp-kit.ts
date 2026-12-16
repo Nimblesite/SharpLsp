@@ -44,9 +44,9 @@ import {
   waitFor,
 } from './profiler-kit';
 import { isFile } from './profiler-fsharp-artifacts';
-export { isFile, assertArtifacts } from './profiler-fsharp-artifacts';
 import { LSP_RESPONSE_MS, PROCESS_START_MS } from './test-timeouts';
 import { SHARPLSP_PALETTE } from '../../profiler-host';
+export { isFile, assertArtifacts } from './profiler-fsharp-artifacts';
 
 export const ENGINE = 'FsPricingEngine';
 export const LEDGER = 'FsOrderLedger';

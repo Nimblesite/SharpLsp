@@ -12,17 +12,17 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { samePath } from '../../paths.js';
-import { clear, prepareSolutionSwitch, symbolsState } from '../../state.js';
+import { clear, prepareSolutionSwitch } from '../../state.js';
 import { SolutionExplorerProvider } from '../../tree.js';
 import { removeDirRecursive } from './test-helpers';
 import {
   ensureAllTracked,
   ensureTracked,
   initProjectDepsStore,
-  projectDependencies,
   resetForTests,
 } from '../../project-deps-store.js';
 import { COMMAND_MS, SETTLE_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 const CSPROJ = `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
@@ -40,15 +40,16 @@ async function pollUntil(check: () => boolean, timeoutMs: number): Promise<boole
 }
 
 suite('Project-deps node watcher survives project dir deletion', () => {
+  const app = testApp();
   suiteSetup(() => {
-    resetForTests();
+    resetForTests(app);
     // Minimal real-shaped context: the store only pushes onto `subscriptions`.
     const context = { subscriptions: [] } as unknown as vscode.ExtensionContext;
-    initProjectDepsStore(context);
+    initProjectDepsStore(app, context);
   });
 
   suiteTeardown(() => {
-    resetForTests();
+    resetForTests(app);
   });
 
   test('changing the selected projects releases external dependency watchers', async () => {
@@ -61,25 +62,28 @@ suite('Project-deps node watcher survives project dir deletion', () => {
     const first = project('First');
     const shared = project('Shared');
     const second = project('Second');
-    const provider = new SolutionExplorerProvider();
+    const provider = new SolutionExplorerProvider(app);
     let fullRebuilds = 0;
     const renders = provider.onDidChangeTreeData((node) => {
       if (node === undefined) fullRebuilds += 1;
     });
     try {
-      prepareSolutionSwitch(path.join(dir, 'Selected.slnx'));
-      symbolsState.value = { kind: 'loaded', response: { projects: [first, shared] } };
-      const snapshot = projectDependencies.peek().get(shared.path);
+      prepareSolutionSwitch(app, path.join(dir, 'Selected.slnx'));
+      app.symbolsState.value = { kind: 'loaded', response: { projects: [first, shared] } };
+      const snapshot = app.projectDependencies.peek().get(shared.path);
       assert.ok(snapshot !== undefined);
-      assert.ok(projectDependencies.peek().has(first.path));
+      assert.ok(app.projectDependencies.peek().has(first.path));
 
       const beforeRefresh = fullRebuilds;
-      symbolsState.value = { kind: 'loaded', response: { projects: [shared, second] } };
+      app.symbolsState.value = { kind: 'loaded', response: { projects: [shared, second] } };
       await Promise.resolve();
       assert.equal(fullRebuilds - beforeRefresh, 1, 'a changed project list repaints once');
-      assert.ok(!projectDependencies.peek().has(first.path), 'the removed project was released');
-      assert.strictEqual(projectDependencies.peek().get(shared.path), snapshot);
-      assert.ok(projectDependencies.peek().has(second.path));
+      assert.ok(
+        !app.projectDependencies.peek().has(first.path),
+        'the removed project was released',
+      );
+      assert.strictEqual(app.projectDependencies.peek().get(shared.path), snapshot);
+      assert.ok(app.projectDependencies.peek().has(second.path));
 
       const beforeDiskEdit = fullRebuilds;
       for (const item of [first, second]) {
@@ -87,17 +91,18 @@ suite('Project-deps node watcher survives project dir deletion', () => {
       }
       assert.ok(
         await pollUntil(
-          () => projectDependencies.peek().get(second.path)?.nugetPackages[0]?.version === '13.0.5',
+          () =>
+            app.projectDependencies.peek().get(second.path)?.nugetPackages[0]?.version === '13.0.5',
           SETTLE_MS,
         ),
       );
       assert.ok(fullRebuilds > beforeDiskEdit, 'a disk edit still updates the tree');
-      assert.ok(!projectDependencies.peek().has(first.path), 'old file events stay ignored');
-      clear();
-      assert.ok(!projectDependencies.peek().has(shared.path));
-      assert.ok(!projectDependencies.peek().has(second.path));
+      assert.ok(!app.projectDependencies.peek().has(first.path), 'old file events stay ignored');
+      clear(app);
+      assert.ok(!app.projectDependencies.peek().has(shared.path));
+      assert.ok(!app.projectDependencies.peek().has(second.path));
     } finally {
-      clear();
+      clear(app);
       renders.dispose();
       provider.dispose();
       removeDirRecursive(dir);
@@ -110,20 +115,26 @@ suite('Project-deps node watcher survives project dir deletion', () => {
     const projectPath = path.join(dir, 'Deleted.csproj');
     fs.writeFileSync(projectPath, CSPROJ);
 
-    const parsed = ensureTracked(projectPath);
+    const parsed = ensureTracked(app, projectPath);
     assert.strictEqual(
       parsed.nugetPackages.length,
       1,
       'tracked project parses its PackageReference',
     );
-    assert.ok(projectDependencies.value.has(projectPath), 'project is tracked after ensureTracked');
+    assert.ok(
+      app.projectDependencies.value.has(projectPath),
+      'project is tracked after ensureTracked',
+    );
 
     // Delete the tree out from under the node fs.watch. On Windows this fires
     // the watcher's async 'error' (EPERM); without an 'error' listener Node
     // raises it as an uncaught exception, which mocha attributes to this test.
     removeDirRecursive(dir);
 
-    const removed = await pollUntil(() => !projectDependencies.value.has(projectPath), SETTLE_MS);
+    const removed = await pollUntil(
+      () => !app.projectDependencies.value.has(projectPath),
+      SETTLE_MS,
+    );
     assert.ok(removed, 'deleted project must be dropped from projectDependencies');
     assert.ok(!fs.existsSync(projectPath), 'fixture tree really was deleted');
     assert.ok(!fs.existsSync(dir), 'and so was the directory that held it');
@@ -132,11 +143,11 @@ suite('Project-deps node watcher survives project dir deletion', () => {
     // undefined value is a tree row that renders blank and offers build and
     // debug actions against a file that no longer exists.
     assert.ok(
-      !projectDependencies.value.has(projectPath),
+      !app.projectDependencies.value.has(projectPath),
       'no key remains for the deleted project',
     );
     assert.ok(
-      ![...projectDependencies.value.keys()].some((key) => key.includes('Deleted.csproj')),
+      ![...app.projectDependencies.value.keys()].some((key) => key.includes('Deleted.csproj')),
       'and none under any spelling of its path',
     );
 
@@ -149,14 +160,14 @@ suite('Project-deps node watcher survives project dir deletion', () => {
     const survivorPath = path.join(survivor, 'Survivor.csproj');
     fs.writeFileSync(survivorPath, CSPROJ);
     try {
-      const stillWorks = ensureTracked(survivorPath);
+      const stillWorks = ensureTracked(app, survivorPath);
       assert.strictEqual(
         stillWorks.nugetPackages.length,
         1,
         'the store still parses a project after a watched tree vanished',
       );
-      assert.ok(projectDependencies.value.has(survivorPath), 'and still tracks it');
-      assert.strictEqual(projectDependencies.value.size, 1, 'holding only the survivor');
+      assert.ok(app.projectDependencies.value.has(survivorPath), 'and still tracks it');
+      assert.strictEqual(app.projectDependencies.value.size, 1, 'holding only the survivor');
     } finally {
       removeDirRecursive(survivor);
     }
@@ -164,7 +175,7 @@ suite('Project-deps node watcher survives project dir deletion', () => {
 
   test('tracking a known project does not hide an edit the watcher missed', async function () {
     this.timeout(SETTLE_MS + 5_000);
-    resetForTests();
+    resetForTests(app);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-watch-missed-'));
     const projectPath = path.join(dir, 'Missed.csproj');
     const workspace = vscode.workspace as {
@@ -174,8 +185,8 @@ suite('Project-deps node watcher survives project dir deletion', () => {
     try {
       fs.writeFileSync(projectPath, CSPROJ);
       const readVersion = (): string | undefined =>
-        projectDependencies.peek().get(projectPath)?.nugetPackages[0]?.version;
-      ensureTracked(projectPath);
+        app.projectDependencies.peek().get(projectPath)?.nugetPackages[0]?.version;
+      ensureTracked(app, projectPath);
       assert.strictEqual(readVersion(), '13.0.4');
 
       // No watcher is attached yet. A tree rebuild tracks the same project
@@ -183,7 +194,7 @@ suite('Project-deps node watcher survives project dir deletion', () => {
       fs.writeFileSync(projectPath, CSPROJ.replace('13.0.4', '13.0.5'));
       const modified = new Date(Date.now() - 5_000);
       fs.utimesSync(projectPath, modified, modified);
-      ensureAllTracked([projectPath]);
+      ensureAllTracked(app, [projectPath]);
       assert.strictEqual(readVersion(), '13.0.4', 'tracking alone keeps the existing snapshot');
 
       // Model a missed native event: the path is outside the workspace glob,
@@ -193,13 +204,13 @@ suite('Project-deps node watcher survives project dir deletion', () => {
       workspace.getWorkspaceFolder = (uri) =>
         samePath(uri.fsPath, projectPath) ? workspaceFolder : getWorkspaceFolder(uri);
       const context = { subscriptions: [] } as unknown as vscode.ExtensionContext;
-      initProjectDepsStore(context);
+      initProjectDepsStore(app, context);
       const updated = await pollUntil(() => readVersion() === '13.0.5', SETTLE_MS);
       assert.ok(updated, 'the mtime guard recovers the missed edit without a refresh command');
-      assert.strictEqual(projectDependencies.peek().size, 1);
+      assert.strictEqual(app.projectDependencies.peek().size, 1);
     } finally {
       workspace.getWorkspaceFolder = getWorkspaceFolder;
-      resetForTests();
+      resetForTests(app);
       removeDirRecursive(dir);
     }
   });

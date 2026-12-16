@@ -43,7 +43,7 @@ internal sealed record TextSpanLocation(int Start, int Length);
 /// </remarks>
 internal static class FileLevelDirectives
 {
-    private static readonly char[] ArgumentSeparators = [' ', '\t'];
+    private const string ArgumentSeparators = " \t";
 
     /// <summary>Extract every file-level directive from a parsed syntax tree.</summary>
     public static IReadOnlyList<FileDirective> Parse(SyntaxNode root)
@@ -85,7 +85,7 @@ internal static class FileLevelDirectives
 
     private static (string Keyword, string Argument) SplitFirstWord(string content)
     {
-        var index = content.IndexOfAny(ArgumentSeparators);
+        var index = content.AsSpan().IndexOfAny(ArgumentSeparators);
         return index < 0
             ? (content, string.Empty)
             : (content[..index], content[(index + 1)..].Trim());

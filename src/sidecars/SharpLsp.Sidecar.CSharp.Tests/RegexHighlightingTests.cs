@@ -67,7 +67,7 @@ public sealed class RegexHighlightingTests : IAsyncLifetime, IDisposable
         var wanted = Array.FindIndex(lines, line =>
             line.Contains(marker, StringComparison.Ordinal)
         );
-        var types = SemanticTokensResolver.GetTokenTypes();
+        var types = SemanticTokensResolver.TokenTypes;
         var tokens = new List<(string, string)>();
         var (line, character) = (0, 0);
         for (var index = 0; index < data.Length; index += 5)

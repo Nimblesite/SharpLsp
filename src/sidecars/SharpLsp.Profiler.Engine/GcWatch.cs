@@ -9,7 +9,7 @@ using Microsoft.Diagnostics.Tracing.Parsers.Clr;
 
 namespace SharpLsp.Profiler.Engine;
 
-internal sealed class GcWatch : IDisposable
+internal sealed class GcWatch(Emit emit) : IDisposable
 {
     private static readonly TimeSpan StatsGrace = TimeSpan.FromSeconds(2);
     private int _induced = -1;
@@ -57,7 +57,7 @@ internal sealed class GcWatch : IDisposable
 
     private void OnStart(GCStartTraceData start)
     {
-        Emit.Trace($"gc start #{start.Count} depth {start.Depth} reason {start.Reason}");
+        emit.Trace($"gc start #{start.Count} depth {start.Depth} reason {start.Reason}");
         if (_induced < 0 && start.Depth == 2)
         {
             _induced = start.Count;
@@ -66,7 +66,7 @@ internal sealed class GcWatch : IDisposable
 
     private void OnStop(GCEndTraceData stop)
     {
-        Emit.Trace($"gc stop #{stop.Count}");
+        emit.Trace($"gc stop #{stop.Count}");
         if (stop.Count != _induced || Collected)
         {
             return;
@@ -77,7 +77,7 @@ internal sealed class GcWatch : IDisposable
 
     private void OnStats(GCHeapStatsTraceData stats)
     {
-        Emit.Trace($"gc heap stats total {stats.TotalHeapSize}");
+        emit.Trace($"gc heap stats total {stats.TotalHeapSize}");
         if (Collected && Stats is null)
         {
             Stats = (GCHeapStatsTraceData)stats.Clone();
@@ -109,6 +109,7 @@ internal static class SessionRun
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
 
     public static SessionEnd Until(
+        Emit emit,
         Microsoft.Diagnostics.NETCore.Client.EventPipeSession session,
         EventPipeEventSource source,
         GcWatch watch,
@@ -118,7 +119,7 @@ internal static class SessionRun
     {
         var processing = Task.Run(source.Process);
         var end = Await(watch.Done.WaitHandle, processing, session.Stop, deadline, abandoned);
-        Emit.Trace(
+        emit.Trace(
             processing.IsFaulted
                 ? $"session ended: {end}; the stream failed: {processing.Exception?.GetBaseException().Message}"
                 : $"session ended: {end}"

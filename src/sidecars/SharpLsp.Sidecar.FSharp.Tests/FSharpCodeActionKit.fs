@@ -22,7 +22,7 @@ let checkedFixture (state: FSharpWorkspace.FSharpWorkspaceState) (path: string) 
 /// the fixes of the `analyzers` configuration (None: the analyzers are off).
 let actionsWith analyzers (state: FSharpWorkspace.FSharpWorkspaceState) (path: string) (line: int) (col: int) =
     task {
-        let fixes = FSharpCodeFixes.createState ()
+        let fixes = FSharpPendingEdits.PendingEdits()
         let! actions = FSharpCodeFixes.getCodeActions fixes state analyzers path line col line 200 CancellationToken.None
         return (fixes, actions)
     }
@@ -32,12 +32,12 @@ let actionsAt state path line col = actionsWith None state path line col
 
 /// Resolve the single offered action with `title`, or None when it is absent.
 let resolveSole
-    (fixes: FSharpCodeFixes.CodeFixState)
+    (fixes: FSharpPendingEdits.PendingEdits)
     (title: string)
     (actions: FSharpCodeFixes.CodeActionItem list)
-    : FSharpCodeFixes.WorkspaceEdit option =
+    : FSharpPendingEdits.WorkspaceEdit option =
     match actions |> List.filter (fun a -> a.Title = title) with
-    | [ sole ] -> FSharpCodeFixes.resolveCodeAction fixes sole.Id
+    | [ sole ] -> FSharpPendingEdits.take fixes sole.Id
     | [] -> None
     | many -> failwith $"expected at most one '{title}' action, got {many.Length}"
 
@@ -48,7 +48,7 @@ let private offsetOf (src: string) (line: int) (character: int) =
     else (lines |> Array.take line |> Array.sumBy (fun text -> text.Length + 1)) + character
 
 /// Apply an edit, on one line or across several, to the whole-file source.
-let applyEdit (src: string) (edit: FSharpCodeFixes.TextEdit) : string =
+let applyEdit (src: string) (edit: FSharpPendingEdits.TextEdit) : string =
     let start = offsetOf src edit.StartLine edit.StartCharacter
     let finish = offsetOf src edit.EndLine edit.EndCharacter
     src.Substring(0, start) + edit.NewText + src.Substring(finish)

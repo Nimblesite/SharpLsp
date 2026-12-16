@@ -161,8 +161,9 @@ fn add_package(
     sender: Sender<Message>,
     reference: &SidecarReferenceImport,
 ) -> Result<String> {
+    let host = sidecar.host();
     let version = match reference.version.as_str() {
-        "" => runtime.block_on(search::latest_stable(&reference.reference))?,
+        "" => runtime.block_on(search::latest_stable(host, &reference.reference))?,
         pinned => pinned.to_string(),
     };
     let response = handlers::install_into_project(

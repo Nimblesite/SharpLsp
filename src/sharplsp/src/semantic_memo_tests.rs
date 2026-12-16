@@ -121,10 +121,10 @@ fn releasing_drops_every_answer_and_input() {
     for each in &keys {
         drop(ask(&memo, each, 1, &asked, json!("hover"), true));
     }
-    assert_eq!(memo.state().questions.len(), 8);
+    assert_eq!(memo.held(), 8);
     let before = memo.generation();
     memo.release();
-    assert_eq!(memo.state().questions.len(), 0, "closing releases inputs");
+    assert_eq!(memo.held(), 0, "closing releases inputs");
     assert!(memo.generation() > before, "and moves the generation");
     let again = ask(
         &memo,
@@ -151,7 +151,7 @@ fn the_question_table_is_bounded() {
             true,
         ));
     }
-    assert_eq!(memo.state().questions.len(), super::QUESTION_LIMIT);
+    assert_eq!(memo.held(), super::QUESTION_LIMIT);
     drop(ask(
         &memo,
         &key("textDocument/hover", 1),
@@ -160,7 +160,7 @@ fn the_question_table_is_bounded() {
         json!("h"),
         true,
     ));
-    assert_eq!(memo.state().questions.len(), 1, "the table was replaced");
+    assert_eq!(memo.held(), 1, "the table was replaced");
 }
 
 #[test]

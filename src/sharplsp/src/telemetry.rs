@@ -7,15 +7,16 @@
 //! metrics carry methods, compiler names, outcomes and durations, never
 //! document text.
 
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Counter, Histogram};
+use opentelemetry::metrics::{Counter, Histogram, MeterProvider as _};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::{SdkTracerProvider, Tracer};
+
+use crate::host_state::Host;
 
 /// The service and instrumentation scope every signal is reported under.
 const SERVICE: &str = "sharplsp";
@@ -34,11 +35,9 @@ fn enabled(lookup: impl Fn(&str) -> Option<String>) -> bool {
         .any(|name| lookup(name).is_some_and(|value| !value.trim().is_empty()))
 }
 
-/// The request instruments; `None` while export is off.
-static INSTRUMENTS: OnceLock<Instruments> = OnceLock::new();
-
 /// What every request is measured with.
-struct Instruments {
+#[derive(Clone)]
+pub(crate) struct Instruments {
     /// How long each request took, in milliseconds.
     duration: Histogram<f64>,
     /// How many requests were answered.
@@ -87,22 +86,23 @@ impl Telemetry {
             .with_periodic_exporter(measurements)
             .with_resource(resource)
             .build();
-        opentelemetry::global::set_meter_provider(metrics.clone());
-        let meter = opentelemetry::global::meter(SERVICE);
-        drop(
-            INSTRUMENTS.set(Instruments {
-                duration: meter
-                    .f64_histogram("sharplsp.request.duration")
-                    .with_unit("ms")
-                    .with_description("How long an LSP request took to answer")
-                    .build(),
-                requests: meter
-                    .u64_counter("sharplsp.requests")
-                    .with_description("LSP requests answered")
-                    .build(),
-            }),
-        );
         Ok(Self { traces, metrics })
+    }
+
+    /// The instruments requests are measured with.
+    pub(crate) fn instruments(&self) -> Instruments {
+        let meter = self.metrics.meter(SERVICE);
+        Instruments {
+            duration: meter
+                .f64_histogram("sharplsp.request.duration")
+                .with_unit("ms")
+                .with_description("How long an LSP request took to answer")
+                .build(),
+            requests: meter
+                .u64_counter("sharplsp.requests")
+                .with_description("LSP requests answered")
+                .build(),
+        }
     }
 
     /// The tracer `tracing` spans are exported through.
@@ -128,8 +128,8 @@ impl Drop for Telemetry {
 
 /// The span one LSP request is exported as; no span at all while export is
 /// off, so the log lines of a default run are unchanged.
-pub fn request_span(method: &str) -> tracing::Span {
-    if INSTRUMENTS.get().is_some() {
+pub fn request_span(host: &Host, method: &str) -> tracing::Span {
+    if host.instruments.is_some() {
         tracing::info_span!("lsp.request", rpc.method = %method)
     } else {
         tracing::Span::none()
@@ -137,18 +137,17 @@ pub fn request_span(method: &str) -> tracing::Span {
 }
 
 /// The span one compiler exchange is exported as, inside its request's.
-pub fn sidecar_span(sidecar: &str, method: &str) -> tracing::Span {
-    if INSTRUMENTS.get().is_some() {
+pub fn sidecar_span(host: &Host, sidecar: &str, method: &str) -> tracing::Span {
+    if host.instruments.is_some() {
         tracing::info_span!("sidecar.request", sidecar = %sidecar, rpc.method = %method)
     } else {
         tracing::Span::none()
     }
 }
 
-/// Count one answered request and how long it took. Costs one atomic load
-/// while export is off.
-pub fn record_request(method: &str, elapsed: Duration, succeeded: bool) {
-    let Some(instruments) = INSTRUMENTS.get() else {
+/// Count one answered request and how long it took; nothing while export is off.
+pub fn record_request(host: &Host, method: &str, elapsed: Duration, succeeded: bool) {
+    let Some(instruments) = &host.instruments else {
         return;
     };
     let attributes = [
@@ -179,8 +178,9 @@ mod tests {
         let unrelated = |asked: &str| (asked == "OTEL_SERVICE_NAME").then(|| "x".to_owned());
         assert!(!enabled(unrelated), "other OTEL settings do not");
         // Off: recording is a no-op and no span exists to change a log line.
-        record_request("textDocument/hover", Duration::from_millis(3), true);
-        assert!(request_span("textDocument/hover").is_none());
-        assert!(sidecar_span("C# (Roslyn)", "textDocument/hover").is_none());
+        let host = Host::default();
+        record_request(&host, "textDocument/hover", Duration::from_millis(3), true);
+        assert!(request_span(&host, "textDocument/hover").is_none());
+        assert!(sidecar_span(&host, "C# (Roslyn)", "textDocument/hover").is_none());
     }
 }

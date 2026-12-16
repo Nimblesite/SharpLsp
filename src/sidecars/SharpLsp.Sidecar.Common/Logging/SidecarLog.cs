@@ -19,8 +19,6 @@ public static class SidecarLog
     private const string OutputTemplate =
         "{Timestamp:yyyy-MM-ddTHH:mm:ss.fffZ} [{Level:u3}] {Message:lj}{NewLine}{Exception}";
 
-    private static int _initialized;
-
     /// <summary>
     /// Directory holding the rolling per-sidecar log files. Surfaced so a fatal
     /// startup failure can point the operator (and the Rust host's inherited
@@ -30,18 +28,12 @@ public static class SidecarLog
     public static string LogDirectory { get; } = NativePaths.Temp("sharplsp-logs");
 
     /// <summary>
-    /// Configures the global <see cref="Log.Logger" /> exactly once. Subsequent
-    /// calls are no-ops, so it is safe to call from both process startup and the
-    /// host constructor.
+    /// Configures the global <see cref="Log.Logger" />. Only a process entry point calls
+    /// it, so a host made inside another process never takes that process's logger.
     /// </summary>
     /// <param name="name">Identifies the sidecar (e.g. "csharp"); names the log file.</param>
     public static void Initialize(string name)
     {
-        if (Interlocked.Exchange(ref _initialized, 1) == 1)
-        {
-            return;
-        }
-
         _ = Directory.CreateDirectory(LogDirectory);
 
         Log.Logger = new LoggerConfiguration()

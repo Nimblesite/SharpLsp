@@ -57,8 +57,10 @@ import {
   taskDefinitions,
   DEBUG_TYPE,
 } from './run-debug-manifest-kit';
+import { testApp } from './app-kit.js';
 
 suite('Run/Debug manifest contributions', () => {
+  const app = testApp();
   suiteSetup(async function () {
     this.timeout(ACTIVATION_MS);
     const extension = vscode.extensions.getExtension(EXTENSION_ID);
@@ -446,7 +448,7 @@ suite('Run/Debug manifest contributions', () => {
     assert.strictEqual(BUILD_TYPE, 'sharplsp-build', 'the registered type is the prefixed one');
 
     // 2. The user asks VS Code for the SharpLsp build tasks.
-    const provider = new SharpLspBuildTaskProvider();
+    const provider = new SharpLspBuildTaskProvider(app);
     const provided = provider.provideTasks();
     assert.strictEqual(provided.length, 3, 'build, rebuild and clean are provided');
     const shape = provided.map((task) => [task.definition.type, task.source, task.group?.id]);

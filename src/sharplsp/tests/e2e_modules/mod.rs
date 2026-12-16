@@ -164,21 +164,12 @@ pub use session_helpers::*;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use wait_timeout::ChildExt;
 
 // ── Test Harness ──────────────────────────────────────────────────
-
-/// Atomic counter for generating unique request IDs across tests.
-pub static REQUEST_ID: AtomicI32 = AtomicI32::new(1);
-
-pub fn next_id() -> i32 {
-    REQUEST_ID.fetch_add(1, Ordering::Relaxed)
-}
 
 /// A running LSP server process with helpers for the JSON-RPC protocol.
 pub struct LspClient {
@@ -190,9 +181,17 @@ pub struct LspClient {
     /// so it outlives the server process running inside it. Never read: dropping it
     /// deletes the directory, so ownership is the whole point.
     config_dir: Option<tempfile::TempDir>,
+    /// The ID of the last request this client sent.
+    last_id: i32,
 }
 
 impl LspClient {
+    /// An ID no earlier request of this client used.
+    pub fn next_id(&mut self) -> i32 {
+        self.last_id += 1;
+        self.last_id
+    }
+
     /// Spawn the sharplsp binary (stderr suppressed for fast tests).
     pub fn start() -> Self {
         Self::spawn(Stdio::null())
@@ -283,7 +282,7 @@ impl LspClient {
 
     /// Send a request and wait for its response through server-originated messages.
     pub fn request(&mut self, method: &str, params: Value) -> Value {
-        let id = next_id();
+        let id = self.next_id();
         self.send(&with_member(
             json!({"jsonrpc": "2.0", "id": id, "method": method}),
             "params",
@@ -409,7 +408,7 @@ impl LspClient {
         method: &str,
         params: Value,
     ) -> (Value, Vec<Value>) {
-        let id = next_id();
+        let id = self.next_id();
         self.send(&with_member(
             json!({"jsonrpc": "2.0", "id": id, "method": method}),
             "params",
@@ -472,11 +471,6 @@ impl Drop for LspClient {
 }
 
 fn sharplsp_binary_path() -> PathBuf {
-    static BINARY: OnceLock<PathBuf> = OnceLock::new();
-    BINARY.get_or_init(resolve_sharplsp_binary_path).clone()
-}
-
-fn resolve_sharplsp_binary_path() -> PathBuf {
     std::env::var_os("SHARPLSP_EXECUTABLE_PATH")
         .map(PathBuf::from)
         .map_or_else(

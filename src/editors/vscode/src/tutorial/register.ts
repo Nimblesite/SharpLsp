@@ -15,7 +15,6 @@ import { createTutorialPanel, type TutorialPanel } from './panel.js';
 import {
   EMPTY_PROGRESS,
   isTutorialProgress,
-  progress,
   record,
   resetProgress,
   stepStates,
@@ -29,6 +28,7 @@ import {
   stepOf,
 } from './steps.js';
 import { tutorialSourceFile } from './source-file.js';
+import type { App } from '../app.js';
 
 const PROGRESS_KEY = 'sharplsp.tutorial.progress';
 const SHOWN_KEY = 'sharplsp.tutorial.shown';
@@ -39,17 +39,17 @@ export interface TutorialApi {
   readonly panel: TutorialPanel;
 }
 
-function restore(state: vscode.Memento): TutorialProgress {
+function restore(app: App, state: vscode.Memento): TutorialProgress {
   const stored = state.get<unknown>(PROGRESS_KEY);
   if (stored === undefined || isTutorialProgress(stored)) return stored ?? EMPTY_PROGRESS;
-  log.warn('Tutorial: discarding stored progress this version does not understand');
+  log.warn(app, 'Tutorial: discarding stored progress this version does not understand');
   return EMPTY_PROGRESS;
 }
 
 /** Persist every change, and mirror it into the walkthrough's context keys. */
-function mirror(context: vscode.ExtensionContext): void {
+function mirror(app: App, context: vscode.ExtensionContext): void {
   const stop = effect(() => {
-    const current = progress.value;
+    const current = app.tutorialProgress.value;
     void context.globalState.update(PROGRESS_KEY, current);
     for (const { step, done } of stepStates(current)) {
       void vscode.commands.executeCommand('setContext', contextKey(step), done);
@@ -58,32 +58,38 @@ function mirror(context: vscode.ExtensionContext): void {
   context.subscriptions.push({ dispose: stop });
 }
 
-function noteEditor(editor: vscode.TextEditor | undefined): void {
+function noteEditor(app: App, editor: vscode.TextEditor | undefined): void {
   const document = editor?.document;
   if (document === undefined || !['file', 'untitled'].includes(document.uri.scheme)) return;
   const language = languageOfId(document.languageId);
-  if (language !== undefined) record(stepOf(language, 'OpenFile'));
+  if (language !== undefined) record(app, stepOf(language, 'OpenFile'));
 }
 
-function noteExplorer(visible: boolean): void {
+function noteExplorer(app: App, visible: boolean): void {
   if (!visible) return;
-  for (const language of LANGUAGES) record(stepOf(language, 'SolutionExplorer'));
+  for (const language of LANGUAGES) record(app, stepOf(language, 'SolutionExplorer'));
 }
 
-function watchEditor(context: vscode.ExtensionContext, explorer: vscode.TreeView<unknown>): void {
+function watchEditor(
+  app: App,
+  context: vscode.ExtensionContext,
+  explorer: vscode.TreeView<unknown>,
+): void {
   context.subscriptions.push(
-    vscode.window.onDidChangeActiveTextEditor(noteEditor),
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      noteEditor(app, editor);
+    }),
     explorer.onDidChangeVisibility((event) => {
-      noteExplorer(event.visible);
+      noteExplorer(app, event.visible);
     }),
   );
-  noteEditor(vscode.window.activeTextEditor);
-  noteExplorer(explorer.visible);
+  noteEditor(app, vscode.window.activeTextEditor);
+  noteExplorer(app, explorer.visible);
 }
 
 /** Open a `language` file the server has loaded ([TUTORIAL-OPEN-FILE]). */
-async function openFirstFile(language: LanguageKind): Promise<void> {
-  const file = await tutorialSourceFile(language);
+async function openFirstFile(app: App, language: LanguageKind): Promise<void> {
+  const file = await tutorialSourceFile(app, language);
   if (file.kind === 'none') {
     const where = file.where === 'solution' ? 'the loaded solution' : 'this workspace';
     void vscode.window.showInformationMessage(
@@ -91,7 +97,7 @@ async function openFirstFile(language: LanguageKind): Promise<void> {
     );
     return;
   }
-  log.info(`Tutorial: opening ${file.uri.toString()} for ${language}`);
+  log.info(app, `Tutorial: opening ${file.uri.toString()} for ${language}`);
   await vscode.window.showTextDocument(file.uri, {
     viewColumn: vscode.ViewColumn.One,
     preview: false,
@@ -102,15 +108,17 @@ function languageArg(value: unknown): LanguageKind {
   return LANGUAGES.find((language) => language === value) ?? 'FSharp';
 }
 
-function registerCommands(context: vscode.ExtensionContext, panel: TutorialPanel): void {
+function registerCommands(app: App, context: vscode.ExtensionContext, panel: TutorialPanel): void {
   context.subscriptions.push(
     vscode.commands.registerCommand(CMD_TUTORIAL_OPEN, (language?: unknown) => {
       panel.open(languageArg(language));
     }),
     vscode.commands.registerCommand(CMD_TUTORIAL_OPEN_FILE, async (language?: unknown) => {
-      await openFirstFile(languageArg(language));
+      await openFirstFile(app, languageArg(language));
     }),
-    vscode.commands.registerCommand(CMD_TUTORIAL_RESET, resetProgress),
+    vscode.commands.registerCommand(CMD_TUTORIAL_RESET, () => {
+      resetProgress(app);
+    }),
   );
 }
 
@@ -128,18 +136,19 @@ async function firstRun(context: vscode.ExtensionContext, panel: TutorialPanel):
 }
 
 export function registerTutorial(
+  app: App,
   context: vscode.ExtensionContext,
   explorer: vscode.TreeView<unknown>,
 ): TutorialApi {
-  progress.value = restore(context.globalState);
-  mirror(context);
-  const panel = createTutorialPanel(context, (language) => {
-    void openFirstFile(language);
+  app.tutorialProgress.value = restore(app, context.globalState);
+  mirror(app, context);
+  const panel = createTutorialPanel(app, context, (language) => {
+    void openFirstFile(app, language);
   });
-  registerCommands(context, panel);
-  watchEditor(context, explorer);
+  registerCommands(app, context, panel);
+  watchEditor(app, context, explorer);
   void firstRun(context, panel).catch((error: unknown) => {
-    log.warn(`Tutorial first run failed: ${getErrorMessage(error)}`);
+    log.warn(app, `Tutorial first run failed: ${getErrorMessage(error)}`);
   });
-  return { progress, panel };
+  return { progress: app.tutorialProgress, panel };
 }

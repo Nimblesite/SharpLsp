@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Implements [SIDECAR-PROCESS-MEMORY]: formal-verification and static
 // refinement gate ensuring the Lean 4 memory-bounds proofs stay sorry-free
-// and the actual sidecar code conforms to every proven invariant.
+// and both sidecars run under the garbage collector settings the proofs assume.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -50,26 +50,9 @@ export function violations(root = REPO_ROOT) {
         }
     }
 
-    // 3. C# CodeActionResolver must evict _pendingActions on each new listing.
-    const resolverRel = "src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/CodeActionResolver.cs";
-    const resolverPath = join(root, resolverRel);
-    if (existsSync(resolverPath)) {
-        const cs = readFileSync(resolverPath, "utf8");
-        if (!cs.includes("_pendingActions.Clear()")) {
-            found.push(`${resolverRel}: _pendingActions is never cleared (unbounded Solution retention)`);
-        }
-    }
-
-    // 4. C# WorkspaceManager must dispose the previous MSBuildWorkspace on reload.
-    const wsRel = "src/sidecars/SharpLsp.Sidecar.CSharp/Workspace/WorkspaceManager.cs";
-    const wsPath = join(root, wsRel);
-    if (existsSync(wsPath)) {
-        const cs = readFileSync(wsPath, "utf8");
-        if (/^\s*_workspace\s*=\s*MSBuildWorkspace\.Create\(/m.test(cs)) {
-            found.push(`${wsRel}: overwrites _workspace directly without disposing previous MSBuildWorkspace`);
-        }
-    }
-
+    // What the running sidecars release is proven by running them: CSharpMemoryRetentionTests
+    // and FSharpMemoryRetentionTests bound every retained offer and watch a replaced workspace
+    // being collected.
     return found;
 }
 

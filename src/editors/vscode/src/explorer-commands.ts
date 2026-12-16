@@ -30,14 +30,18 @@ import { addNuGetPackageToProject } from './nuget.js';
 import { NuGetBrowserPanel } from './nuget-browser.js';
 import * as pkgMaint from './package-maintenance.js';
 import { samePath } from './paths';
-import { addReferenceAndImport } from './reference-import-command.js';
-import { updateVulnerablePackage } from './vulnerable-update-command.js';
+import { addReferenceAndImport, type ReferenceImportArgument } from './reference-import-command.js';
+import {
+  updateVulnerablePackage,
+  type VulnerableUpdateArgument,
+} from './vulnerable-update-command.js';
 import { removeFSharpSourceFile } from './remove-source-file.js';
 import { DEFAULT_SORT_POLICY } from './sort-members-policy.js';
 import { type SolutionExplorerProvider } from './tree.js';
 import { buildQualifiedName } from './tree-build.js';
 import { type ExplorerNode } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 /** The live client and explorer the commands act on; either may not exist yet. */
 export interface ExplorerCommandDeps {
@@ -49,6 +53,7 @@ type NodeCommand = (node?: ExplorerNode) => Promise<void> | void;
 
 /** Register every Solution Explorer row command. */
 export function registerExplorerCommands(
+  app: App,
   context: ExtensionContext,
   api: ExplorerCommandDeps,
 ): void {
@@ -64,37 +69,55 @@ export function registerExplorerCommands(
     },
     [CMD_REVEAL_IN_EXPLORER]: revealInExplorer,
     [CMD_SORT_MEMBERS]: async (node) => {
-      await sortMembers(node, api.client());
+      await sortMembers(app, node, api.client());
     },
-    [CMD_OPEN_PROJECT_FILE]: openProjectFile,
+    [CMD_OPEN_PROJECT_FILE]: async (node) => {
+      await openProjectFile(app, node);
+    },
     [CMD_ADD_PROJECT_REFERENCE]: async (node) => {
-      await addProjectReference(node, refresh);
+      await addProjectReference(app, node, refresh);
     },
-    [CMD_ADD_FSHARP_FILE]: addFSharpSourceFile,
-    [CMD_REMOVE_FSHARP_FILE]: removeFSharpSourceFile,
-    [CMD_NUGET_ADD_FROM_EXPLORER]: addNuGetFromExplorer,
+    [CMD_ADD_FSHARP_FILE]: async (node) => {
+      await addFSharpSourceFile(app, node);
+    },
+    [CMD_REMOVE_FSHARP_FILE]: async (node) => {
+      await removeFSharpSourceFile(app, node);
+    },
+    [CMD_NUGET_ADD_FROM_EXPLORER]: async (node) => {
+      await addNuGetFromExplorer(app, node);
+    },
     [CMD_REMOVE_NUGET_PACKAGE]: async (node) => {
-      await confirmAndRemoveDependency(node, 'package', refresh);
+      await confirmAndRemoveDependency(app, node, 'package', refresh);
     },
     [CMD_REMOVE_PROJECT_REFERENCE]: async (node) => {
-      await confirmAndRemoveDependency(node, 'reference', refresh);
+      await confirmAndRemoveDependency(app, node, 'reference', refresh);
     },
     [CMD_BROWSE_NUGET_PACKAGES]: (node) => {
-      browseNuGetPackages(node, context, api.client);
+      browseNuGetPackages(app, node, context, api.client);
     },
     [CMD_REMOVE_UNUSED_PACKAGES]: async (node) => {
-      await pkgMaint.removeUnusedPackages(node, api.client(), refresh);
+      await pkgMaint.removeUnusedPackages(app, node, api.client(), refresh);
     },
     [CMD_CONSOLIDATE_PACKAGES]: async (node) => {
-      await pkgMaint.consolidatePackages(node, api.client(), refresh);
+      await pkgMaint.consolidatePackages(app, node, api.client(), refresh);
     },
   };
   context.subscriptions.push(
     ...Object.entries(handlers).map(([id, handler]) => commands.registerCommand(id, handler)),
     // Invoked by the import quick fix with its own argument, never a tree row.
-    commands.registerCommand(CMD_ADD_REFERENCE_AND_IMPORT, addReferenceAndImport),
+    commands.registerCommand(
+      CMD_ADD_REFERENCE_AND_IMPORT,
+      async (argument: ReferenceImportArgument) => {
+        await addReferenceAndImport(app, argument);
+      },
+    ),
     // Invoked by the vulnerable-package update quick fix ([PKG-VULN-FIX], #578).
-    commands.registerCommand(CMD_UPDATE_VULNERABLE_PACKAGE, updateVulnerablePackage),
+    commands.registerCommand(
+      CMD_UPDATE_VULNERABLE_PACKAGE,
+      async (argument: VulnerableUpdateArgument) => {
+        await updateVulnerablePackage(app, argument);
+      },
+    ),
   );
 }
 
@@ -130,21 +153,22 @@ function projectPathOf(node: ExplorerNode | undefined): string | undefined {
   return node.projectFilePath;
 }
 
-async function openProjectFile(node?: ExplorerNode): Promise<void> {
+async function openProjectFile(app: App, node?: ExplorerNode): Promise<void> {
   const projectFilePath = projectPathOf(node);
   if (projectFilePath === undefined) return;
   const doc = await workspace.openTextDocument(vscode.Uri.file(projectFilePath));
   await window.showTextDocument(doc);
-  log.info(`Opened project file: ${projectFilePath}`);
+  log.info(app, `Opened project file: ${projectFilePath}`);
 }
 
-async function addNuGetFromExplorer(node?: ExplorerNode): Promise<void> {
+async function addNuGetFromExplorer(app: App, node?: ExplorerNode): Promise<void> {
   const projectFilePath = projectPathOf(node);
   if (projectFilePath === undefined) return;
-  await addNuGetPackageToProject(projectFilePath);
+  await addNuGetPackageToProject(app, projectFilePath);
 }
 
 async function addProjectReference(
+  app: App,
   node: ExplorerNode | undefined,
   refresh: () => Promise<void>,
 ): Promise<void> {
@@ -161,7 +185,7 @@ async function addProjectReference(
     { placeHolder: 'Select project to reference' },
   );
   if (pick === undefined) return;
-  const error = await deps.addProjectReference(projectFilePath, pick.uri.fsPath);
+  const error = await deps.addProjectReference(app, projectFilePath, pick.uri.fsPath);
   if (error !== undefined) {
     void window.showErrorMessage(`Failed to add project reference: ${error}`);
     return;
@@ -171,6 +195,7 @@ async function addProjectReference(
 }
 
 async function confirmAndRemoveDependency(
+  app: App,
   node: ExplorerNode | undefined,
   kind: 'package' | 'reference',
   refresh: () => Promise<void>,
@@ -185,7 +210,12 @@ async function confirmAndRemoveDependency(
     'Remove',
   );
   if (answer !== 'Remove') return;
-  const removeFn = kind === 'package' ? deps.removeNuGetPackage : deps.removeProjectReference;
+  const removeFn =
+    kind === 'package'
+      ? async (projectPath: string, packageName: string) =>
+          await deps.removeNuGetPackage(app, projectPath, packageName)
+      : async (projectPath: string, referencePath: string) =>
+          await deps.removeProjectReference(app, projectPath, referencePath);
   const error = await removeFn(node.projectFilePath, node.referenceName);
   if (error !== undefined) {
     void window.showErrorMessage(`Failed to remove ${label}: ${error}`);
@@ -196,14 +226,15 @@ async function confirmAndRemoveDependency(
 }
 
 function browseNuGetPackages(
+  app: App,
   node: ExplorerNode | undefined,
   context: ExtensionContext,
   client: () => LanguageClient | undefined,
 ): void {
   const projectFilePath = projectPathOf(node);
   if (node === undefined || projectFilePath === undefined) return;
-  log.info(`Opening NuGet browser for ${node.sortName} (${projectFilePath})`);
-  NuGetBrowserPanel.open(context, projectFilePath, node.sortName, client);
+  log.info(app, `Opening NuGet browser for ${node.sortName} (${projectFilePath})`);
+  NuGetBrowserPanel.open(app, context, projectFilePath, node.sortName, client);
 }
 
 // ── Sort Members ────────────────────────────────────────────────
@@ -235,6 +266,7 @@ function sortConfig(): Record<keyof typeof DEFAULT_SORT_POLICY, string[]> {
 }
 
 async function sortMembers(
+  app: App,
   node: ExplorerNode | undefined,
   lsp: LanguageClient | undefined,
 ): Promise<void> {
@@ -257,10 +289,10 @@ async function sortMembers(
       return;
     }
     await workspace.applyEdit(sortEdit(vscode.Uri.parse(node.symbolUri), response.edits));
-    log.info('Sort Members applied successfully');
+    log.info(app, 'Sort Members applied successfully');
   } catch (err: unknown) {
     const msg = getErrorMessage(err);
-    log.info(`Sort Members failed: ${msg}`);
+    log.info(app, `Sort Members failed: ${msg}`);
     void window.showErrorMessage(`Sort Members failed: ${msg}`);
   }
 }

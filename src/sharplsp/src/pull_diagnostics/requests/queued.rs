@@ -6,24 +6,26 @@
 //! [`QueuedRequest`] owns that registration, and dropping it early would release it.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, PoisonError};
 
 use lspkit_server::{QueuedRequest, RequestId};
 
+use crate::host_state::Host;
+
 /// The reader's registrations that no dispatch has adopted yet.
-static QUEUED: LazyLock<Mutex<HashMap<RequestId, QueuedRequest>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+pub(crate) type Queued = HashMap<RequestId, QueuedRequest>;
 
 /// Keep `guard` until its request is prepared. A reused ID replaces, and so
 /// releases, the older registration.
-pub(super) fn hold(guard: QueuedRequest) {
-    let mut queued = QUEUED.lock().unwrap_or_else(PoisonError::into_inner);
-    drop(queued.insert(guard.id().clone(), guard));
+pub(super) fn hold(host: &Host, guard: QueuedRequest) {
+    let replaced = host
+        .pull
+        .queued
+        .update(|queued| queued.insert(guard.id().clone(), guard));
+    drop(replaced);
 }
 
 /// Release `id`'s ingress registration once `prepare` has adopted it, or
 /// refused it: a prepared request keeps the control it adopted.
-pub(super) fn release(id: &RequestId) {
-    let mut queued = QUEUED.lock().unwrap_or_else(PoisonError::into_inner);
-    drop(queued.remove(id));
+pub(super) fn release(host: &Host, id: &RequestId) {
+    drop(host.pull.queued.update(|queued| queued.remove(id)));
 }

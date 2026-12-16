@@ -94,12 +94,12 @@ type ScriptPackageTests(fixture: EngineDiagnosticsFixture) =
 /// side by side, and only the surviving one reports itself resolved. [SCRIPT-FSX-NUGET]
 [<Fact>]
 let ``A directive edit cancels the restore it supersedes`` () = task {
-    let checker = FSharp.Compiler.CodeAnalysis.FSharpChecker.Create()
+    let scripts = SharpLsp.Sidecar.FSharp.FSharpScriptPackages.Scripts(FSharp.Compiler.CodeAnalysis.FSharpChecker.Create())
     let path = NativePaths.Resolve(Path.GetTempPath(), $"supersede-{Guid.NewGuid():N}.fsx")
     let mutable running = 0
     let mutable fired = 0
     let last = Threading.Tasks.TaskCompletionSource()
-    use _resolved = SharpLsp.Sidecar.FSharp.FSharpScriptPackages.Resolved.Subscribe(fun _ -> Threading.Interlocked.Increment(&fired) |> ignore)
+    use _resolved = scripts.Resolved.Subscribe(fun _ -> Threading.Interlocked.Increment(&fired) |> ignore)
     let resolve (final: bool) (token: Threading.CancellationToken) : Threading.Tasks.Task = task {
         Threading.Interlocked.Increment(&running) |> ignore
         if final then last.TrySetResult() |> ignore
@@ -110,7 +110,7 @@ let ``A directive edit cancels the restore it supersedes`` () = task {
     }
     let names = [ "N"; "Ne"; "Newtonsoft" ]
     for name in names do
-        let! plan = SharpLsp.Sidecar.FSharp.FSharpScriptPackages.plan checker path $"#r \"nuget: {name}\"\n" (resolve (name = List.last names))
+        let! plan = SharpLsp.Sidecar.FSharp.FSharpScriptPackages.plan scripts path $"#r \"nuget: {name}\"\n" (resolve (name = List.last names))
         Assert.True(plan.IsWithoutPackages, $"{name}: checked without its packages while they restore")
     let! started = Threading.Tasks.Task.WhenAny(last.Task, Threading.Tasks.Task.Delay 10000)
     Assert.Same(last.Task, started)

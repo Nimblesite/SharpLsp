@@ -11,9 +11,10 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { parseProjectDependencies } from '../../dependencies.js';
 import { effect } from '../../signals.js';
-import { projectDependencies } from '../../project-deps-store.js';
+
 import { assertContainsAll } from './test-helpers';
 import { type UiStubs } from './ui-stubs';
+import type { App } from '../../app.js';
 
 /** The dependency lists a parsed project carries, viewed by name only. */
 interface ParsedDeps {
@@ -100,10 +101,10 @@ export function assertPackageNames(
 }
 
 /** An `effect` observer of `projectDependencies.value.size`, with its disposer. */
-export function observeProjectCount(): { readonly runs: number[]; dispose: () => void } {
+export function observeProjectCount(app: App): { readonly runs: number[]; dispose: () => void } {
   const runs: number[] = [];
   const dispose = effect(() => {
-    runs.push(projectDependencies.value.size);
+    runs.push(app.projectDependencies.value.size);
   });
   return { runs, dispose };
 }
@@ -113,6 +114,7 @@ export function observeProjectCount(): { readonly runs: number[]; dispose: () =>
  * single project reference named `refName`; returns the parsed dependencies.
  */
 export function assertParsedProjectDeps(
+  app: App,
   projectPath: string,
   expectedPackages: readonly string[],
   packagesMessage: string,
@@ -120,7 +122,7 @@ export function assertParsedProjectDeps(
   refName: string,
   refNameMessage: string,
 ): ParsedDeps {
-  const parsed = parseProjectDependencies(projectPath);
+  const parsed = parseProjectDependencies(app, projectPath);
   assertPackageNames(parsed, expectedPackages, packagesMessage);
   assert.strictEqual(parsed.projectReferences.length, 1, refCountMessage);
   assert.strictEqual(parsed.projectReferences[0]?.name, refName, refNameMessage);
@@ -165,18 +167,24 @@ export function singlePackageProjectXml(include: string, version?: string): stri
 
 /** A project-count observer asserted to start with the store holding `initial` projects. */
 export function observeCountAt(
+  app: App,
   initial: number,
   message: string,
 ): { readonly runs: number[]; dispose: () => void } {
-  const observation = observeProjectCount();
+  const observation = observeProjectCount(app);
   assert.deepEqual(observation.runs, [initial], message);
   return observation;
 }
 
 /** Asserts the project tracked under `projectPath` keeps `name` as its first NuGet package. */
-export function assertStoredFirstName(projectPath: string, name: string, message: string): void {
+export function assertStoredFirstName(
+  app: App,
+  projectPath: string,
+  name: string,
+  message: string,
+): void {
   assert.strictEqual(
-    projectDependencies.value.get(path.resolve(projectPath))?.nugetPackages[0]?.name,
+    app.projectDependencies.value.get(path.resolve(projectPath))?.nugetPackages[0]?.name,
     name,
     message,
   );

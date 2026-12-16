@@ -4,10 +4,7 @@
 module SharpLsp.Sidecar.FSharp.FSharpOwningProject
 
 open System
-open System.Collections.Concurrent
-open System.Collections.Generic
 open System.IO
-open System.Runtime.CompilerServices
 open System.Threading
 open System.Threading.Tasks
 open Serilog
@@ -25,7 +22,7 @@ let private projectsIn (directory: string) =
 let private compiles (state: FSharpWorkspaceState) (filePath: string) (project: string) =
     task {
         match! compileSources state project CancellationToken.None with
-        | Ok sources -> return sources |> Array.exists (fun source -> NativePaths.AreEqual(source, filePath))
+        | Ok sources -> return sources |> Array.exists (fun source -> state.Paths.AreEqual(source, filePath))
         | Error reason ->
             Log.Debug("F# project {Project} compile items unavailable: {Reason}", project, reason)
             return false
@@ -57,31 +54,11 @@ let tryOwningProject (state: FSharpWorkspaceState) (filePath: string) =
 
     search (NativePaths.DirectoryOf filePath)
 
-/// An owner adoption in flight, keyed by the workspace generation that requested it and
-/// the owner project, so a workspace replacement never reuses the previous load.
-/// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-OWNING]
-[<Struct>]
-type private AdoptionKey =
-    { Epoch: int
-      Owner: string }
-
-type private AdoptionKeyComparer() =
-    interface IEqualityComparer<AdoptionKey> with
-        member _.Equals(left, right) =
-            left.Epoch = right.Epoch && NativePaths.Comparer.Equals(left.Owner, right.Owner)
-
-        member _.GetHashCode(key) =
-            HashCode.Combine(key.Epoch, NativePaths.Comparer.GetHashCode(key.Owner))
-
-/// The owning-project loads in flight for each workspace, so a burst of edits loads once.
-let private pending =
-    ConditionalWeakTable<FSharpWorkspaceState, ConcurrentDictionary<AdoptionKey, Task>>()
-
 /// Load `owner`'s design-time build, then commit it beside the workspace's projects only
 /// when the workspace generation that requested it is still current; a replacement in
 /// between returns false and discards the stale adoption.
 /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-OWNING]
-let private load (state: FSharpWorkspaceState) (owner: string) (epoch: int) (ct: CancellationToken) =
+let private load (state: FSharpWorkspaceState) (owner: string) (epoch: int64) (ct: CancellationToken) =
     task {
         let! entry = FSharpDesignTime.loadEntry state.Checker (buildProjectOptions state) owner ct
         match FSharpDesignTime.builtFramework entry with
@@ -91,46 +68,44 @@ let private load (state: FSharpWorkspaceState) (owner: string) (epoch: int) (ct:
     }
 
 let private needsOwner (state: FSharpWorkspaceState) (filePath: string) =
-    (state.IsLoaded || state.LastLoadWasEmpty)
+    (state.IsLoaded.Value || state.LastLoadWasEmpty.Value)
     && (NativePaths.HasExtension(filePath, ".fs") || NativePaths.HasExtension(filePath, ".fsi"))
     && (projectOf state filePath).IsNone
 
 /// Load `owner` now, logging the outcome; never throws.
 let private adoptNow
     (state: FSharpWorkspaceState)
-    (inFlight: ConcurrentDictionary<AdoptionKey, Task>)
-    (key: AdoptionKey)
+    (key: string)
+    (epoch: int64)
     (owner: string)
     (path: string)
     : Task =
     task {
         try
             try
-                match! load state owner key.Epoch CancellationToken.None with
+                match! load state owner epoch CancellationToken.None with
                 | true -> Log.Information("F# loaded {Project}, which owns {File}, beside the workspace", owner, path)
                 | false ->
                     Log.Debug("F# dropped a superseded owner adoption for {Project}, which owns {File}", owner, path)
             with ex ->
                 Log.Warning(ex, "F# could not load {Project}, which owns {File}", owner, path)
         finally
-            inFlight.TryRemove(key) |> ignore
+            state.OwningLoads.Remove key
     }
 
 /// Load the project owning `filePath` in the background, when no loaded project compiles it.
 let adoptOwner (state: FSharpWorkspaceState) (filePath: string) : Task<Task option> =
     task {
         let path = NativePaths.NormalizeFullPath filePath
-        let epoch = FSharpOwningEpoch.currentEpoch state
+        let epoch = state.Epoch.Value
 
         if needsOwner state path then
             match! tryOwningProject state path with
             | None -> return None
             | Some owner ->
-                let inFlight =
-                    pending.GetValue(state, fun _ -> ConcurrentDictionary<AdoptionKey, Task>(AdoptionKeyComparer()))
-
-                let key = { Epoch = epoch; Owner = owner }
-                return Some(inFlight.GetOrAdd(key, fun _ -> Task.Run(fun () -> adoptNow state inFlight key owner path)))
+                let key = $"{owner}|{epoch}"
+                let adoption = lazy (Task.Run(fun () -> adoptNow state key epoch owner path))
+                return Some (state.OwningLoads.GetOrAdd(key, adoption)).Value
         else
             return None
     }

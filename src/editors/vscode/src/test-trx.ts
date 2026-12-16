@@ -115,24 +115,26 @@ interface TrxDocument {
 }
 
 /** Elements that repeat under one parent, parsed as arrays even when there is one. */
-const REPEATED = new Set(['UnitTestResult', 'UnitTest', 'RunInfo']);
+const REPEATED: ReadonlySet<string> = new Set(['UnitTestResult', 'UnitTest', 'RunInfo']);
 
 /** `<Message>` repeats only as a written line; `ErrorInfo/Message` is ONE text. */
 const WRITTEN_LINE = 'TestRun.Results.UnitTestResult.Output.TextMessages.Message';
 
-const trxParser = new TypedXmlParser<TrxDocument>({
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  parseAttributeValue: false,
-  // Text stays text: a test that writes `42` wrote a line, not a number.
-  parseTagValue: false,
-  // VSTest writes every CR as `&#xD;`: character references must decode.
-  entityDecoder: xmlReferenceDecoder,
-  isArray: (tagName, jPath) => REPEATED.has(tagName) || jPath === WRITTEN_LINE,
-});
+function trxParser(): TypedXmlParser<TrxDocument> {
+  return new TypedXmlParser<TrxDocument>({
+    ignoreAttributes: false,
+    attributeNamePrefix: '@_',
+    parseAttributeValue: false,
+    // Text stays text: a test that writes `42` wrote a line, not a number.
+    parseTagValue: false,
+    // VSTest writes every CR as `&#xD;`: character references must decode.
+    entityDecoder: xmlReferenceDecoder,
+    isArray: (tagName, jPath) => REPEATED.has(tagName) || jPath === WRITTEN_LINE,
+  });
+}
 
 /** TRX outcome strings mapped onto the Testing API's three states. */
-const OUTCOMES = new Map<string, TestOutcome>([
+const OUTCOMES: ReadonlyMap<string, TestOutcome> = new Map([
   ['passed', 'passed'],
   ['failed', 'failed'],
   ['error', 'failed'],
@@ -165,7 +167,7 @@ export function parseTrx(xml: string): TrxTestResult[] {
  * the report is what lets a run recover instead of reporting a phantom failure.
  */
 export function parseTrxReport(xml: string): TrxReport {
-  const doc = trxParser.parse(xml);
+  const doc = trxParser().parse(xml);
   const definitions = doc.TestRun?.TestDefinitions?.UnitTest ?? [];
   const namesById = new Map(definitions.map((unit) => [unit['@_id'] ?? '', qualifiedName(unit)]));
   const sourcesById = new Map(

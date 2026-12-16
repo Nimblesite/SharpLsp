@@ -57,9 +57,9 @@ type ReferencedBuild =
 
 /// The value of `options`' own `-r:` naming `path`. FCS reads an in-memory reference in
 /// place of the `-r:` whose value is that reference's file name, character for character.
-let private argumentNaming (options: FSharpProjectOptions) (path: string) =
+let private argumentNaming (paths: PathIdentity) (options: FSharpProjectOptions) (path: string) =
     options.OtherOptions
-    |> Array.tryPick (valueOf [ "-r:"; "--reference:" ] >> Option.filter (fun value -> NativePaths.AreEqual(value, path)))
+    |> Array.tryPick (valueOf [ "-r:"; "--reference:" ] >> Option.filter (fun value -> paths.AreEqual(value, path)))
 
 /// `options` reading each build in memory under the `-r:` value that already names it,
 /// and each `assembly` — a C# project compiled in memory — in place of the `-r:` naming
@@ -83,6 +83,7 @@ let private readingBuilds
 /// project's F# references. A cycle — which MSBuild refuses anyway — stops at the project
 /// already being wired. [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-CSHARP-REFERENCES]
 let wireGraph
+    (paths: PathIdentity)
     (assembliesFor: FSharpProjectOptions -> FSharpReferencedProject list)
     (current: string -> FSharpProjectOptions option)
     (referencesOf: string -> string list)
@@ -91,15 +92,15 @@ let wireGraph
     =
     let rec wireFrom (trail: string list) (options: FSharpProjectOptions) =
         let trail = options.ProjectFileName :: trail
-        let unseen (project: string) = trail |> List.exists (fun seen -> NativePaths.AreEqual(seen, project)) |> not
+        let unseen (project: string) = trail |> List.exists (fun seen -> paths.AreEqual(seen, project)) |> not
 
         let resolved =
             builtFor options
             |> List.filter (fun build -> unseen build.Options.ProjectFileName)
-            |> List.choose (fun build -> argumentNaming options build.Reference |> Option.map (fun argument -> argument, wireFrom trail build.Options))
+            |> List.choose (fun build -> argumentNaming paths options build.Reference |> Option.map (fun argument -> argument, wireFrom trail build.Options))
 
         let assemblies =
-            assembliesFor options |> List.filter (fun assembly -> (argumentNaming options assembly.OutputFile).IsSome)
+            assembliesFor options |> List.filter (fun assembly -> (argumentNaming paths options assembly.OutputFile).IsSome)
 
         let dropped =
             referencesOf options.ProjectFileName |> List.filter unseen |> List.choose current |> List.filter (alreadyReferences options >> not)
@@ -118,7 +119,7 @@ let wireAll
     (builtFor: FSharpProjectOptions -> ReferencedBuild list)
     (options: FSharpProjectOptions)
     =
-    wireGraph (fun _ -> []) current referencesOf builtFor options
+    wireGraph NativePaths.Comparer (fun _ -> []) current referencesOf builtFor options
 
 /// `options` wired with nothing known of the builds MSBuild picked: a reference it
 /// resolved stands, and one the options do not carry reads its project's `current` options.

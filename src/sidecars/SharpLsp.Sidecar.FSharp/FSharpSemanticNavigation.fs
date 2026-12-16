@@ -63,7 +63,7 @@ let private isInactiveCode (checkResults: FSharpCheckFileResults) (lines: string
         && token.LeftColumn <= character
         && character <= token.RightColumn)
 
-let private extractToolTip (checkResults: FSharpCheckFileResults) (source: string) line character =
+let private extractToolTip docs (checkResults: FSharpCheckFileResults) (source: string) line character =
     let lines = source.Split('\n')
 
     if line < 0 || line >= lines.Length || isInactiveCode checkResults lines line character then
@@ -74,30 +74,30 @@ let private extractToolTip (checkResults: FSharpCheckFileResults) (source: strin
         QuickParse.GetCompleteIdentifierIsland true lineText character
         |> Option.bind (fun (name, endColumn, _) ->
             checkResults.GetToolTip(line + 1, endColumn, lineText, [ name ], FSharpTokenTag.Identifier)
-            |> FSharpHoverBuilder.renderToolTip
+            |> FSharpHoverBuilder.renderToolTip docs
             |> Option.map (fun markdown -> markdown, line, character, line, character + name.Length))
 
-let getHover (checkFile: string -> Task<ParsedFile option>) filePath line character =
+let getHover docs (checkFile: string -> Task<ParsedFile option>) filePath line character =
     task {
         try
             let! result = checkFile filePath
 
             return
                 result
-                |> Option.bind (fun (_, checkResults, source) -> extractToolTip checkResults source line character)
+                |> Option.bind (fun (_, checkResults, source) -> extractToolTip docs checkResults source line character)
         with ex ->
             Log.Debug(ex, "[F# Hover] failed")
             return None
     }
 
-let isSymbolInProject (options: FSharpProjectOptions option) (symbol: FSharpSymbol) =
+let isSymbolInProject (paths: PathIdentity) (options: FSharpProjectOptions option) (symbol: FSharpSymbol) =
     match symbol.DeclarationLocation, options with
     | Some range, Some projectOptions when range.FileName <> "" ->
         let target = NativePaths.NormalizeFullPath range.FileName
 
         let inSourceFiles =
             projectOptions.SourceFiles
-            |> Array.exists (fun file -> NativePaths.AreEqual(file, target))
+            |> Array.exists (fun file -> paths.AreEqual(file, target))
 
         let isSource =
             (NativePaths.HasExtension(target, ".fs") || NativePaths.HasExtension(target, ".fsi"))

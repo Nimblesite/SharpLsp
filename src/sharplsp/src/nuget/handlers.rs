@@ -10,10 +10,12 @@ use std::sync::Arc;
 use tokio::runtime::Runtime;
 use tracing::{debug, info};
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 
+use super::installed::{list_installed_for_target, resolve_target};
 use super::restore_job::{Engines, spawn_restore};
-use super::{cli, consolidate, edit, lanes, parse, search, targets, types, unused, update};
+use super::{consolidate, edit, lanes, parse, search, targets, types, unused, update};
 
 /// Handle `sharplsp/nuget/targets` — enumerate projects and props files.
 pub fn handle_targets(req: Request) -> Result<serde_json::Value> {
@@ -28,12 +30,17 @@ pub fn handle_targets(req: Request) -> Result<serde_json::Value> {
 }
 
 /// Handle `sharplsp/nuget/search`.
-pub fn handle_search(req: Request, runtime: &tokio::runtime::Runtime) -> Result<serde_json::Value> {
+pub fn handle_search(
+    host: &Host,
+    req: Request,
+    runtime: &tokio::runtime::Runtime,
+) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/search");
     let params: types::SearchParams = serde_json::from_value(req.params)?;
     let target = resolve_target(params.target, params.project_path.clone())?;
 
     let (mut packages, total_hits) = runtime.block_on(search::search_packages(
+        host,
         &params.query,
         params.prerelease,
         params.take,
@@ -60,25 +67,27 @@ pub fn handle_search(req: Request, runtime: &tokio::runtime::Runtime) -> Result<
 
 /// Handle `sharplsp/nuget/versions`.
 pub fn handle_versions(
+    host: &Host,
     req: Request,
     runtime: &tokio::runtime::Runtime,
 ) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/versions");
     let params: types::VersionsParams = serde_json::from_value(req.params)?;
-    let versions = runtime.block_on(search::fetch_versions(&params.package_id))?;
+    let versions = runtime.block_on(search::fetch_versions(host, &params.package_id))?;
     let response = types::VersionsResponse { versions };
     Ok(serde_json::to_value(response)?)
 }
 
 /// Handle `sharplsp/nuget/installed`.
 pub fn handle_installed(
+    host: &Host,
     req: Request,
     runtime: &tokio::runtime::Runtime,
 ) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/installed");
     let params: types::InstalledParams = serde_json::from_value(req.params)?;
     let target = resolve_target(params.target, params.project_path)?;
-    let lane = lanes::lane(&target.path)?;
+    let lane = lanes::lane(host, &target.path)?;
     let packages = runtime.block_on(async {
         let _listing = lane.lock().await;
         list_installed_for_target(&target).await
@@ -90,6 +99,7 @@ pub fn handle_installed(
 /// Handle `sharplsp/nuget/install` — MSBuild-DOM edit (C# sidecar) + background
 /// restore. [NUGET-XML-DOM]
 pub fn handle_install(
+    host: &Host,
     req: Request,
     runtime: &tokio::runtime::Runtime,
     sender: Sender<Message>,
@@ -97,11 +107,18 @@ pub fn handle_install(
 ) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/install");
     let params: types::InstallParams = serde_json::from_value(req.params)?;
-    runtime.block_on(install_async(params, runtime.handle(), sender, engines))
+    runtime.block_on(install_async(
+        host,
+        params,
+        runtime.handle(),
+        sender,
+        engines,
+    ))
 }
 
 /// Async form of [`handle_install`] for off-loop tasks (#651).
 pub(super) async fn install_async(
+    host: &Host,
     params: types::InstallParams,
     handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
@@ -109,6 +126,7 @@ pub(super) async fn install_async(
 ) -> Result<serde_json::Value> {
     let target = resolve_target(params.target, params.project_path.clone())?;
     update::ensure_current_async(
+        host,
         &target,
         &params.package_id,
         params.expected_version.as_deref(),
@@ -122,7 +140,7 @@ pub(super) async fn install_async(
     let response =
         apply_install_async(sidecar, &target, &params.package_id, &params.version).await?;
 
-    finish_with_restore(response, handle, sender, &target, [csharp, fsharp])
+    finish_with_restore(host, response, handle, sender, &target, [csharp, fsharp])
 }
 
 /// Pin `package_id` at `version` as a central `PackageVersion` alone, then
@@ -130,6 +148,7 @@ pub(super) async fn install_async(
 /// version a transitive package resolves to, with no reference in the project.
 /// [PKG-VULN-FIX] [NUGET-XML-DOM]
 pub(super) async fn pin_centrally_async(
+    host: &Host,
     project_path: &str,
     package_id: &str,
     version: &str,
@@ -154,7 +173,7 @@ pub(super) async fn pin_centrally_async(
         modified_files: outcome.modified.then_some(props).into_iter().collect(),
     };
     let target = types::NuGetTarget::from_project_path(project_path);
-    finish_with_restore(response, handle, sender, &target, [csharp, fsharp])
+    finish_with_restore(host, response, handle, sender, &target, [csharp, fsharp])
 }
 
 /// Install `package_id` at `version` into the project at `project_path` for an
@@ -168,9 +187,11 @@ pub fn install_into_project(
     package_id: &str,
     version: &str,
 ) -> Result<types::PackageEditResponse> {
+    let host = sidecar.host();
     let target = types::NuGetTarget::from_project_path(project_path);
     let response = runtime.block_on(apply_install_async(sidecar, &target, package_id, version))?;
     restore_if_modified(
+        host,
         &response,
         runtime.handle(),
         sender,
@@ -183,6 +204,7 @@ pub fn install_into_project(
 /// Handle `sharplsp/nuget/uninstall` — MSBuild-DOM edit (C# sidecar) + background
 /// restore. [NUGET-XML-DOM]
 pub fn handle_uninstall(
+    host: &Host,
     req: Request,
     runtime: &tokio::runtime::Runtime,
     sender: Sender<Message>,
@@ -198,6 +220,7 @@ pub fn handle_uninstall(
     let response = apply_uninstall(sidecar, runtime, &target, &params.package_id)?;
 
     finish_with_restore(
+        host,
         response,
         runtime.handle(),
         sender,
@@ -288,6 +311,7 @@ fn pick_package_sidecar<'a>(
 /// Implements [PKG-CONSOLIDATE-REQUEST]: pure Tier-1 work plus a single
 /// background restore for the files it touched.
 pub fn handle_consolidate(
+    host: &Host,
     req: Request,
     runtime: &Runtime,
     sender: Sender<Message>,
@@ -300,6 +324,7 @@ pub fn handle_consolidate(
     if !params.dry_run && !response.modified_files.is_empty() {
         let target = types::NuGetTarget::from_project_path(&params.solution_path);
         spawn_restore(
+            host,
             runtime.handle(),
             sender,
             &target,
@@ -313,18 +338,20 @@ pub fn handle_consolidate(
 /// Fire a background restore when the operation modified files, then serialize the
 /// response. Shared tail of `handle_install` and `handle_uninstall`.
 fn finish_with_restore(
+    host: &Host,
     response: types::PackageEditResponse,
     handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
     target: &types::NuGetTarget,
     engines: Engines<'_>,
 ) -> Result<serde_json::Value> {
-    restore_if_modified(&response, handle, sender, target, engines);
+    restore_if_modified(host, &response, handle, sender, target, engines);
     Ok(serde_json::to_value(response)?)
 }
 
 /// Restore in the background when an edit succeeded and changed files.
 fn restore_if_modified(
+    host: &Host,
     response: &types::PackageEditResponse,
     handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
@@ -333,6 +360,7 @@ fn restore_if_modified(
 ) {
     if response.success && !response.modified_files.is_empty() {
         spawn_restore(
+            host,
             handle,
             sender,
             target,
@@ -343,53 +371,6 @@ fn restore_if_modified(
 }
 
 // ── Helpers ─────────────────────────────────────────────────────
-
-/// Accept either a full `target` or a bare `projectPath` string for
-/// backwards compatibility.
-pub(super) fn resolve_target(
-    target: Option<types::NuGetTarget>,
-    project_path: Option<String>,
-) -> Result<types::NuGetTarget> {
-    if let Some(t) = target {
-        return Ok(t);
-    }
-    if let Some(path) = project_path {
-        return Ok(types::NuGetTarget::from_project_path(&path));
-    }
-    anyhow::bail!("missing target / projectPath")
-}
-
-/// Parse installed packages for a target.
-///
-/// For `project` targets, shells out to `dotnet list package --format json`
-/// (the existing behaviour). For `buildProps` targets we scrape the XML
-/// directly — `dotnet list` doesn't understand a props file.
-pub(super) async fn list_installed_for_target(
-    target: &types::NuGetTarget,
-) -> Result<Vec<types::InstalledPackageInfo>> {
-    match target.kind {
-        types::TargetKind::Project => cli::list_installed(&target.path).await,
-        types::TargetKind::BuildProps => list_props_packages(&target.path),
-    }
-}
-
-/// Read `<PackageReference>` / `<PackageVersion>` entries from a props file.
-fn list_props_packages(path: &str) -> Result<Vec<types::InstalledPackageInfo>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
-    let items = parse::read_package_items(&text, "PackageReference")
-        .into_iter()
-        .chain(parse::read_package_items(&text, "PackageVersion"));
-    Ok(items
-        .map(|item| {
-            let version = item.version.unwrap_or_default();
-            types::InstalledPackageInfo {
-                id: item.id,
-                requested_version: version.clone(),
-                resolved_version: version,
-            }
-        })
-        .collect())
-}
 
 /// Apply install by delegating the XML mutation to the C# sidecar.
 async fn apply_install_async(

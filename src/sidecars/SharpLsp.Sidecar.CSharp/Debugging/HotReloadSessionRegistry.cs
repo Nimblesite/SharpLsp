@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using Serilog;
+using SharpLsp.Sidecar.Common;
 
 namespace SharpLsp.Sidecar.CSharp.Debugging;
 
@@ -9,13 +11,13 @@ namespace SharpLsp.Sidecar.CSharp.Debugging;
 /// capped: a client that vanished mid-start can never leak workspaces beyond
 /// <paramref name="maxSessions" /> — the oldest session is evicted first.
 /// </summary>
+/// <param name="sessions">The live sessions, oldest first.</param>
 /// <param name="maxSessions">Upper bound on concurrently held baselines.</param>
-internal sealed class HotReloadSessionRegistry(int maxSessions = 4)
+internal sealed class HotReloadSessionRegistry(
+    Signal<ImmutableList<HotReloadSession>> sessions,
+    int maxSessions = 4
+)
 {
-    private readonly Dictionary<Guid, HotReloadSession> _sessions = [];
-    private readonly List<Guid> _order = [];
-    private readonly Lock _sync = new();
-
     public async Task<HotReloadResponse> HandleAsync(HotReloadRequest request, CancellationToken ct)
     {
         return request.Action switch
@@ -63,17 +65,16 @@ internal sealed class HotReloadSessionRegistry(int maxSessions = 4)
         CancellationToken ct
     )
     {
-        var session = await HotReloadSession
-            .CreateAsync(projectPath, [.. capabilities], ct)
-            .ConfigureAwait(false);
-        lock (_sync)
-        {
-            _sessions.Add(session.Id, session);
-            _order.Add(session.Id);
-        }
+        // The signal owns the session from here, as it owns every other live one.
+        var opened = ImmutableList<HotReloadSession>.Empty.Add(
+            await HotReloadSession
+                .CreateAsync(projectPath, [.. capabilities], ct)
+                .ConfigureAwait(false)
+        );
+        _ = sessions.Update(live => live.AddRange(opened));
 
         await EvictBeyondCapAsync().ConfigureAwait(false);
-        return session.Response("started", [], []);
+        return opened[0].Response("started", [], []);
     }
 
     /// <summary>Dispose whatever the cap pushed out, oldest first.</summary>
@@ -86,38 +87,27 @@ internal sealed class HotReloadSessionRegistry(int maxSessions = 4)
         }
     }
 
-    private List<HotReloadSession> TakeBeyondCap()
+    private ImmutableList<HotReloadSession> TakeBeyondCap()
     {
-        lock (_sync)
+        ImmutableList<HotReloadSession> evicted = [];
+        _ = sessions.Update(live =>
         {
-            var evicted = new List<HotReloadSession>();
-            while (_order.Count > maxSessions)
-            {
-                var oldest = _order[0];
-                _order.RemoveAt(0);
-                if (_sessions.Remove(oldest, out var stale))
-                {
-                    evicted.Add(stale);
-                }
-            }
-
-            return evicted;
-        }
+            var excess = Math.Max(0, live.Count - maxSessions);
+            evicted = live.GetRange(0, excess);
+            return live.RemoveRange(0, excess);
+        });
+        return evicted;
     }
 
     private async Task<HotReloadResponse> EndAsync(Guid id)
     {
-        HotReloadSession session;
-        lock (_sync)
+        HotReloadSession? ended = null;
+        _ = sessions.Update(live =>
         {
-            if (!_sessions.Remove(id, out session!))
-            {
-                throw new InvalidOperationException($"Unknown hot reload session '{id}'.");
-            }
-
-            _ = _order.Remove(id);
-        }
-
+            ended = live.Find(session => session.Id == id);
+            return ended is null ? live : live.Remove(ended);
+        });
+        var session = ended ?? throw Unknown(id);
         var response = session.Response("ended", [], []);
         await session.DisposeAsync().ConfigureAwait(false);
         return response;
@@ -125,12 +115,12 @@ internal sealed class HotReloadSessionRegistry(int maxSessions = 4)
 
     private HotReloadSession Find(Guid id)
     {
-        lock (_sync)
-        {
-            return _sessions.TryGetValue(id, out var session)
-                ? session
-                : throw new InvalidOperationException($"Unknown hot reload session '{id}'.");
-        }
+        return sessions.Value.Find(session => session.Id == id) ?? throw Unknown(id);
+    }
+
+    private static InvalidOperationException Unknown(Guid id)
+    {
+        return new($"Unknown hot reload session '{id}'.");
     }
 
     private static string Required(string? value, string name)

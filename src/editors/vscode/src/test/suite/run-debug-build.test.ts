@@ -47,6 +47,8 @@ import {
 } from './test-helpers';
 import { DEBUG_SESSION_MS, DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { installUiStubs, type UiStubs } from './ui-stubs';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 /** The build command the extension registers today (`src/build.ts`). */
 const CMD_BUILD = 'sharplsp.build';
@@ -74,8 +76,8 @@ async function targetPathOf(project: ConsoleProject, tfm?: string): Promise<stri
 }
 
 /** Run the provider the way VS Code does on F5 with no launch.json. */
-async function resolveFor(root: string): Promise<vscode.DebugConfiguration | undefined> {
-  const provider = new SharpLspLaunchProvider();
+async function resolveFor(app: App, root: string): Promise<vscode.DebugConfiguration | undefined> {
+  const provider = new SharpLspLaunchProvider(app);
   const resolved = await Promise.resolve(
     provider.resolveDebugConfiguration(fakeFolder(root), bareF5Config()),
   );
@@ -101,8 +103,8 @@ function assertDirEntries(dir: string, entries: readonly string[], why: string):
  * Resolve `project` through the real provider and assert the parts of the
  * synthesized configuration that never vary. Returns the resolved `program`.
  */
-async function resolveProgram(project: ConsoleProject): Promise<string | undefined> {
-  const resolved = await resolveFor(project.dir);
+async function resolveProgram(app: App, project: ConsoleProject): Promise<string | undefined> {
+  const resolved = await resolveFor(app, project.dir);
   assert.strictEqual(resolved?.type, DEBUG_TYPE_ID, 'F5 must synthesize the SharpLsp debug type');
   assert.strictEqual(resolved?.request, 'launch', 'a synthesized configuration launches');
   assert.strictEqual(resolved?.name, 'Launch .NET Project', 'the synthesized name is fixed');
@@ -174,8 +176,8 @@ function assertResolutionOutcome(
  * SharpLsp-only install VS Code fails pre-launch with
  * `Could not find the task 'dotnet: build'.`
  */
-async function assertPreLaunchTask(project: ConsoleProject): Promise<void> {
-  const task: unknown = (await resolveFor(project.dir))?.preLaunchTask;
+async function assertPreLaunchTask(app: App, project: ConsoleProject): Promise<void> {
+  const task: unknown = (await resolveFor(app, project.dir))?.preLaunchTask;
   assert.notStrictEqual(task, FOREIGN_TASK, `'${FOREIGN_TASK}' is the C# extension's task type`);
   const own = task === undefined || !shown(task).startsWith('dotnet: ');
   assert.ok(own, `preLaunchTask must be a SharpLsp task; got ${shown(task)}`);
@@ -185,11 +187,17 @@ async function assertPreLaunchTask(project: ConsoleProject): Promise<void> {
  * Focus a project's own source file, resolve it through the provider, and hold
  * the answer to MSBuild's — and to the `<dir>/<rel>` layout MSBuild reports.
  */
-async function resolveFocused(label: string, project: ConsoleProject, rel: string, tfm?: string) {
+async function resolveFocused(
+  app: App,
+  label: string,
+  project: ConsoleProject,
+  rel: string,
+  tfm?: string,
+) {
   const editor = await focusDocument(project.sourceFile);
   const active = comparablePath(editor.document.uri.fsPath);
   assert.strictEqual(active, comparablePath(project.sourceFile), `${label}: wrong editor focused`);
-  const program = definedProgram(label, await resolveProgram(project));
+  const program = definedProgram(label, await resolveProgram(app, project));
   await assertMatchesMsbuild(project, program, tfm);
   assert.strictEqual(relativeOutput(project, program), rel, `${label}: MSBuild's own layout`);
   return program;
@@ -208,6 +216,7 @@ interface ComplaintMark {
 
 // Implements [DEBUG-FEATURES-LAUNCH-BUILD]
 suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUILD]', () => {
+  const app = testApp();
   let tmpRoot: string;
   let caseDir: string;
   let stubs: UiStubs;
@@ -309,7 +318,7 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
 
     // 3 — F5 with no launch.json, against a project with no output.
     const unbuiltMark = complaintMark();
-    const unbuilt = await resolveProgram(project);
+    const unbuilt = await resolveProgram(app, project);
     assertResolutionOutcome(project, unbuilt, complaintsSince(unbuiltMark)); // B28
     await sessions.assertNoSession('resolving a configuration must not start a debug session');
     await tasks.assertNoTask('resolving a configuration must not run the dotnet CLI');
@@ -328,7 +337,7 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
     // 5 — resolve again. The answer must now be MSBuild's, and only MSBuild's.
     // An implicit build in step 3 is allowed, but only if it produced THIS file.
     const builtMark = complaintMark();
-    const built = await resolveFocused('built console project', project, rel); // B28
+    const built = await resolveFocused(app, 'built console project', project, rel); // B28
     assert.deepStrictEqual(complaintsSince(builtMark), [], 'success must show the user nothing');
     assert.strictEqual(comparablePath(built), comparablePath(target), 'and it is MSBuild’s answer');
     const implicit = comparablePath(String(unbuilt)) === comparablePath(target);
@@ -351,6 +360,7 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
       'B29: net7.0 was built',
     );
     const net7Program = await resolveFocused(
+      app,
       'net7.0',
       net7Console,
       'bin/Debug/net7.0/Net7Console.dll',
@@ -363,7 +373,7 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
     assert.strictEqual(fsFile, 'OriginalFs.fsproj', 'B30 premise: file name ≠ assembly name');
     assert.strictEqual(renamedFs.assemblyName, 'RenamedFs', '<AssemblyName> is what MSBuild emits');
     const fsRel = 'bin/Debug/net10.0/RenamedFs.dll';
-    const fsProgram = await resolveFocused('renamed F#', renamedFs, fsRel); // B30
+    const fsProgram = await resolveFocused(app, 'renamed F#', renamedFs, fsRel); // B30
     const lang = vscode.window.activeTextEditor?.document.languageId;
     assert.strictEqual(lang, 'fsharp', 'F# is a first-class launch target, resolved before C#');
     const ghost = path.join(renamedFs.dir, 'bin', 'Debug', 'net10.0', 'OriginalFs.dll');
@@ -373,11 +383,16 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
 
     // 3 — the same rule in C#, so neither language is special-cased.
     const csRel = 'bin/Debug/net10.0/RenamedCs.dll';
-    const csProgram = await resolveFocused('renamed C#', renamedCs, csRel); // B30
+    const csProgram = await resolveFocused(app, 'renamed C#', renamedCs, csRel); // B30
     assert.strictEqual(path.basename(csProgram), 'RenamedCs.dll', 'B30: <AssemblyName> wins in C#');
 
     // 4 — <OutputPath> moves the whole tree out from under bin/.
-    const outProgram = await resolveFocused('OutputPath', customOut, 'out/net10.0/CustomOut.dll');
+    const outProgram = await resolveFocused(
+      app,
+      'OutputPath',
+      customOut,
+      'out/net10.0/CustomOut.dll',
+    );
     const underBin = fs.existsSync(path.join(customOut.dir, 'bin'));
     assert.ok(!underBin, 'B32: probing bin/ finds nothing once OutputPath moves it');
 
@@ -415,7 +430,7 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
 
     // 2 — with one TFM on disk, that is the TFM to launch.
     const rel = 'bin/Debug/net8.0/MultiBuilt.dll';
-    const builtProgram = await resolveFocused('multi-TFM', multiBuilt, rel, 'net8.0'); // B31
+    const builtProgram = await resolveFocused(app, 'multi-TFM', multiBuilt, rel, 'net8.0'); // B31
     const net10 = fs.existsSync(path.join(outputs, 'net10.0'));
     assert.ok(!net10, 'the net10.0 output must be absent for this case to mean it');
     assert.ok(fs.existsSync(symbolsFor(builtProgram)), 'the TFM chosen has symbols');
@@ -427,7 +442,7 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
     const unbuiltEntry = projectEntryFromFile(multiUnbuilt.projectFile);
     assertNeverFabricated('unbuilt multi-TFM projectEntryFromFile', unbuiltEntry.dll); // B31
     const unbuiltMark = complaintMark();
-    const unbuilt = await resolveProgram(multiUnbuilt);
+    const unbuilt = await resolveProgram(app, multiUnbuilt);
     assertResolutionOutcome(multiUnbuilt, unbuilt, complaintsSince(unbuiltMark)); // B31
     const guessed = String(unbuilt).includes('net10.0');
     assert.ok(!guessed, 'B31: fall back to the FIRST TFM (net8.0), never net10.0');
@@ -453,7 +468,10 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
     // pre-launch build ([DEBUG-FEATURES-LAUNCH-BUILD] rule 1), so probing it on
     // BuildOnce would leave BuildOnce already built and this test — whose whole
     // subject is that ONE build runs — with nothing left to observe.
-    await assertPreLaunchTask(writeCSharpConsole(path.join(caseDir, 'ProbeTask'), 'ProbeTask')); // B33
+    await assertPreLaunchTask(
+      app,
+      writeCSharpConsole(path.join(caseDir, 'ProbeTask'), 'ProbeTask'),
+    ); // B33
     const terminalsBefore = buildTerminalCount();
     const files = ['BuildOnce.csproj', 'Program.cs'];
     assertDirEntries(project.dir, files, 'the fixture must start unbuilt so a build has work');
@@ -508,7 +526,7 @@ suite('Run/Debug — output path and build resolution [DEBUG-FEATURES-LAUNCH-BUI
 
     // 6 — the freshly built project now resolves to that same assembly.
     const rel = 'bin/Debug/net10.0/BuildOnce.dll';
-    const program = await resolveFocused('freshly built', project, rel);
+    const program = await resolveFocused(app, 'freshly built', project, rel);
     assert.strictEqual(comparablePath(program), comparablePath(target), 'MSBuild had the answer');
     await sessions.assertNoSession('a build command must not start a debug session');
     assert.deepStrictEqual(stubs.log.errorMessages, [], 'a successful build shows no error toast');

@@ -10,16 +10,16 @@ internal sealed class WorkspaceRestoreInputs(DateTime assetsTime)
     private readonly HashSet<string> _files = new(NativePaths.Comparer);
     private readonly Dictionary<string, bool> _projects = new(NativePaths.Comparer);
 
-    internal static bool AreCurrent(string project, DateTime assetsTime)
+    internal static bool AreCurrent(SidecarState state, string project, DateTime assetsTime)
     {
         try
         {
             var current =
-                WorkspaceRestoreProof.AreCurrent(project)
+                WorkspaceRestoreProof.AreCurrent(state, project)
                 && new WorkspaceRestoreInputs(assetsTime).ProjectCurrent(project);
             if (current)
             {
-                WorkspaceRestoreProof.Record(project);
+                WorkspaceRestoreProof.Record(state, project);
             }
             return current;
         }

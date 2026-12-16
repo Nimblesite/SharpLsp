@@ -27,7 +27,7 @@ const LISTING_HEADER = 'The following Tests are available:';
 const NAME_INDENT = '    ';
 
 /** What a line written by the listing itself, not by the build, starts with. */
-const LISTING_OPENERS = [NAME_INDENT, LISTING_HEADER, ASSEMBLY_BANNER];
+const LISTING_OPENERS = [NAME_INDENT, LISTING_HEADER, ASSEMBLY_BANNER] as const;
 
 /** Lower-cased prefixes of VSTest/MSBuild output lines that are never tests. */
 const NOISE_PREFIXES = [
@@ -47,10 +47,10 @@ const NOISE_PREFIXES = [
   'restore complete',
   'build succeeded',
   'build started',
-];
+] as const;
 
 /** Punctuation a display name never contains but a diagnostic or stack frame does. */
-const NON_NAME_CHARACTERS = ['\\', '/', ':', '(', ')', ',', '"', "'", '<', '>', '='];
+const NON_NAME_CHARACTERS = ['\\', '/', ':', '(', ')', ',', '"', "'", '<', '>', '='] as const;
 
 /**
  * Punctuation that disqualifies a trailing `(...)` from being a test-case
@@ -62,7 +62,7 @@ const NON_NAME_CHARACTERS = ['\\', '/', ':', '(', ')', ',', '"', "'", '<', '>', 
  * scope marker or nested parenthesis means the line is a diagnostic that merely
  * happens to end in `)`.
  */
-const NON_ARGUMENT_CHARACTERS = ['\\', '/', ':', '(', ')', '<', '>', '='];
+const NON_ARGUMENT_CHARACTERS = ['\\', '/', ':', '(', ')', '<', '>', '='] as const;
 
 /** A managed stack frame starts with this, and is otherwise dotted-identifier shaped. */
 const STACK_FRAME_PREFIX = 'at ';
@@ -122,6 +122,18 @@ function withoutGluedBanners(piece: string): string {
 }
 
 /**
+ * Adds `piece` to the pieces before it. A test case's own arguments may hold
+ * the indent (`Pads("a    b")`), so a piece whose list is still open takes the
+ * next one back.
+ */
+function rejoinArguments(pieces: string[], piece: string): string[] {
+  const last = pieces.at(-1);
+  return last !== undefined && last.includes('(') && !last.endsWith(')')
+    ? [...pieces.slice(0, -1), `${last}${NAME_INDENT}${piece}`]
+    : [...pieces, piece];
+}
+
+/**
  * What each pass wrote on one stdout line.
  *
  * A solution's VSTest passes share ONE stdout and write to it unsynchronised,
@@ -136,7 +148,7 @@ function listedPieces(raw: string): string[] {
   return LISTING_OPENERS.some((opener) => line.startsWith(opener))
     ? line
         .split(LISTING_HEADER)
-        .flatMap((part) => part.split(NAME_INDENT))
+        .flatMap((part) => part.split(NAME_INDENT).reduce<string[]>(rejoinArguments, []))
         .map(withoutGluedBanners)
     : [line];
 }

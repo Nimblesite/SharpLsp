@@ -14,6 +14,7 @@ open Xunit
 open SharpLsp.Sidecar.Common
 open SharpLsp.Sidecar.FSharp
 open SharpLsp.Sidecar.FSharp.FSharpMemoryBudget
+open SharpLsp.Sidecar.FSharp.FSharpWorkspace
 open SharpLsp.Sidecar.FSharp.Tests.FSharpCoverageTests
 open SharpLsp.Sidecar.FSharp.Tests.FSharpMultiProjectTests
 
@@ -86,12 +87,12 @@ let ``a reload forces no collection, a budget trim forces one, and both still an
     task {
         let root = NativePaths.Temp($"sharplsp-reload-cost-{Guid.NewGuid():N}")
         let file = writeProject root "Cost" "Program.fs" source []
-        let state = FSharpWorkspace.create ()
+        let state = create ()
 
         try
             let! loaded = FSharpWorkspaceLoading.loadProject state root
             Assert.True(Result.isOk loaded, $"project loads: {loaded}")
-            let! first = FSharpWorkspace.checkFile state file
+            let! first = checkFile state file
             Assert.True(first.IsSome, "the file checks before any reload")
 
             // Interaction 1 — replacing a loaded, checked graph never forces a collection.
@@ -101,11 +102,11 @@ let ``a reload forces no collection, a budget trim forces one, and both still an
                         for round in 1..reloads do
                             let! reloaded = FSharpWorkspaceLoading.loadProject state root
                             Assert.True(Result.isOk reloaded, $"reload {round} succeeds: {reloaded}")
-                            Assert.True(state.Reads.IsEmpty, $"reload {round} dropped the read digests")
+                            Assert.True(state.Reads.Value.IsEmpty, $"reload {round} dropped the read digests")
                     })
 
             Assert.Equal(0, forced)
-            let! afterReload = FSharpWorkspace.checkFile state file
+            let! afterReload = checkFile state file
             Assert.True(afterReload.IsSome, "the file checks after the reloads")
             Assert.Empty((fst afterReload.Value).Diagnostics)
 
@@ -120,10 +121,10 @@ let ``a reload forces no collection, a budget trim forces one, and both still an
 
             Assert.True(trimmed >= 1, $"a trim collects: {trimmed}")
             Assert.Empty(stops)
-            Assert.True(state.Reads.IsEmpty, "and drops the read digests")
+            Assert.True(state.Reads.Value.IsEmpty, "and drops the read digests")
 
             // Interaction 3 — and the workspace answers again after it.
-            let! afterTrim = FSharpWorkspace.checkFile state file
+            let! afterTrim = checkFile state file
             Assert.True(afterTrim.IsSome, "the file checks after the trim")
             Assert.Empty((fst afterTrim.Value).Diagnostics)
         finally

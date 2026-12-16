@@ -6,7 +6,7 @@ namespace SharpLsp.Sidecar.CSharp;
 
 internal sealed partial class CSharpSidecar
 {
-    private readonly HotReloadSessionRegistry _hotReload = new();
+    private readonly HotReloadSessionRegistry _hotReload;
 
     private async Task<ByteResult> HandleHotReloadAsync(byte[] payload, CancellationToken ct)
     {

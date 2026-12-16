@@ -6,73 +6,84 @@ use std::time::{Duration, Instant};
 /// [DIAG-ARCHITECTURE-SALSA] A stopped connection can establish a fresh session.
 #[test]
 fn diagnostics_session_reinitializes_after_shutdown() -> Result<()> {
-    shutdown()?;
+    let host = &Host::default();
+    shutdown(host);
     let runtime = tokio::runtime::Runtime::new()?;
     let (sender, _receiver) = crossbeam_channel::unbounded();
     let capabilities = ClientCapabilities::default();
     let config = DiagnosticsConfig::default();
     initialize(
+        host,
         &capabilities,
         &config,
         &runtime,
         [None, None],
         sender.clone(),
     )?;
-    shutdown()?;
-    initialize(&capabilities, &config, &runtime, [None, None], sender)?;
+    shutdown(host);
+    initialize(host, &capabilities, &config, &runtime, [None, None], sender)?;
     ensure!(
-        store().is_ok(),
+        store(host).is_ok(),
         "replacement connection owns a usable store"
     );
-    shutdown()
+    shutdown(host);
+    Ok(())
 }
 
 /// [DIAG-ARCHITECTURE-SALSA] Shutdown cannot leak the old connection's mode or loads.
 #[test]
 fn diagnostics_shutdown_clears_connection_state() -> Result<()> {
-    shutdown()?;
+    let host = &Host::default();
+    shutdown(host);
     let runtime = tokio::runtime::Runtime::new()?;
     let (sender, _receiver) = crossbeam_channel::unbounded();
     let capabilities: ClientCapabilities =
         serde_json::from_value(serde_json::json!({"textDocument":{"diagnostic":{}}}))?;
     let config = DiagnosticsConfig::default();
-    initialize(&capabilities, &config, &runtime, [None, None], sender)?;
-    load_started();
+    initialize(host, &capabilities, &config, &runtime, [None, None], sender)?;
+    load_started(host);
     ensure!(
-        is_pull(),
+        is_pull(host),
         "the first connection negotiated pull diagnostics"
     );
-    shutdown()?;
+    shutdown(host);
     ensure!(
-        !loading(),
+        !loading(host),
         "stopped compiler loads cannot outlive the connection"
     );
-    ensure!(!is_pull(), "the old connection's pull mode is discarded");
-    ensure!(configuration().is_ok(), "stopped state uses default policy");
+    ensure!(
+        !is_pull(host),
+        "the old connection's pull mode is discarded"
+    );
+    ensure!(
+        configuration(host) == DiagnosticsConfig::default(),
+        "stopped state uses default policy"
+    );
     Ok(())
 }
 
 /// [DIAG-TRUTH-GUARANTEES] #561: a held session cannot stall Tokio's timer worker.
 #[test]
 fn load_completion_does_not_block_a_tokio_worker() -> Result<()> {
-    let session = SESSION.get_or_init(|| Mutex::new(None));
+    let host = &Host::default();
+    let held = host.clone();
     let (locked, ready) = std::sync::mpsc::channel();
     let holder = std::thread::spawn(move || -> Result<()> {
-        let _guard = session
-            .lock()
-            .map_err(|poisoned| anyhow!("test session mutex poisoned: {poisoned}"))?;
-        locked.send(())?;
-        std::thread::sleep(Duration::from_millis(200));
-        Ok(())
+        held.pull.session.read(|_session| {
+            locked.send(())?;
+            std::thread::sleep(Duration::from_millis(200));
+            Ok(())
+        })
     });
     ready.recv()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()?;
     let elapsed = runtime.block_on(async {
-        load_started();
+        load_started(host);
         let started = Instant::now();
-        let completion = tokio::spawn(async { load_finished().await });
+        let loading = host.clone();
+        let completion = tokio::spawn(async move { load_finished(&loading).await });
         tokio::time::sleep(Duration::from_millis(20)).await;
         let elapsed = started.elapsed();
         completion.await.map(|()| elapsed)

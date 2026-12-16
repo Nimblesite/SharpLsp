@@ -6,20 +6,22 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
 use serde::Deserialize;
 use tracing::{debug, warn};
 
+use super::cache::Feeds;
 use super::version_range::{VersionRangeSpec, parse_range};
+use crate::host_state::Host;
 use crate::paths::SourceLocation;
 
 /// How long fetched source data (service indexes, advisory pages, version
 /// lists) stays fresh — the advisory feed's cache expiry that refreshes
 /// vulnerable-package diagnostics. [PKG-VULN-DIAG]
-const CACHE_TTL: Duration = Duration::from_mins(10);
+pub(super) const CACHE_TTL: Duration = Duration::from_mins(10);
 
 /// The default source `NuGet` uses with no `NuGet.Config`: nuget.org.
 const DEFAULT_SOURCE: &str = "https://api.nuget.org/v3/index.json";
@@ -33,10 +35,10 @@ pub struct AdvisoryRange {
 }
 
 /// Every advisory for one package across the project's audit sources.
-pub async fn advisories(project: &str, package_id: &str) -> Vec<AdvisoryRange> {
+pub async fn advisories(host: &Host, project: &str, package_id: &str) -> Vec<AdvisoryRange> {
     let mut found = Vec::new();
     for source in resolve(Path::new(project)).audit_sources() {
-        match raw_advisories(&source).await {
+        match raw_advisories(&host.nuget.feeds, &source).await {
             Ok(raw) => found.extend(raw.iter().filter_map(|advisory| {
                 advisory
                     .id
@@ -53,11 +55,11 @@ pub async fn advisories(project: &str, package_id: &str) -> Vec<AdvisoryRange> {
 
 /// Every published version of `package_id` across the project's configured
 /// sources: `HTTP` flat containers and folder-feed `{id}.{version}.nupkg` files.
-pub async fn candidate_versions(project: &str, package_id: &str) -> Vec<String> {
+pub async fn candidate_versions(host: &Host, project: &str, package_id: &str) -> Vec<String> {
     let sources = resolve(Path::new(project));
     let mut versions = Vec::new();
     for source in &sources.http {
-        match flat_container_versions(source, package_id).await {
+        match flat_container_versions(&host.nuget.feeds, source, package_id).await {
             Ok(listed) => versions.extend(listed),
             Err(error) => warn!(source = %source, %error, "Version list unavailable"),
         }
@@ -304,7 +306,7 @@ struct AdvisoryIndexEntry {
 
 /// One raw advisory from a data page, flattened with its package id.
 #[derive(Debug, Deserialize, Clone)]
-struct RawAdvisory {
+pub(super) struct RawAdvisory {
     /// Advised package id (the page dictionary key).
     #[serde(default)]
     id: String,
@@ -329,48 +331,11 @@ struct FlatVersions {
     versions: Vec<String>,
 }
 
-/// Fetched source data with its expiry, keyed by the URL it came from.
-type Ttl<V> = Mutex<HashMap<String, (Instant, Arc<V>)>>;
-
-/// Parsed advisory lists, keyed by audit source.
-static ADVISORIES: LazyLock<Ttl<Vec<RawAdvisory>>> = LazyLock::new(Ttl::default);
-
-/// Service indexes and flat-container version lists, keyed by URL: a code
-/// action on every cursor move must not refetch them. [PKG-VULN-FIX]
-static DOCUMENTS: LazyLock<Ttl<serde_json::Value>> = LazyLock::new(Ttl::default);
-
-/// `key`'s value from `cache` while fresh, else `fetch`ed and cached until
-/// [`CACHE_TTL`]. A failed fetch caches nothing; caching drops every expired
-/// entry, since most URLs are never fetched again to replace their own.
-async fn memo<V, F>(cache: &Ttl<V>, key: &str, fetch: F) -> Result<Arc<V>>
-where
-    F: std::future::Future<Output = Result<V>>,
-{
-    let fresh = cache.lock().ok().and_then(|entries| {
-        entries
-            .get(key)
-            .filter(|(expires, _)| *expires > Instant::now())
-            .map(|(_, value)| Arc::clone(value))
-    });
-    if let Some(value) = fresh {
-        return Ok(value);
-    }
-    let value = Arc::new(fetch.await?);
-    if let Ok(mut entries) = cache.lock() {
-        let now = Instant::now();
-        entries.retain(|_, (expires, _)| *expires > now);
-        drop(entries.insert(
-            key.to_string(),
-            (Instant::now() + CACHE_TTL, Arc::clone(&value)),
-        ));
-    }
-    Ok(value)
-}
-
 /// Fetch `url`'s body.
-async fn fetch_text(url: &str) -> Result<String> {
+async fn fetch_text(feeds: &Feeds, url: &str) -> Result<String> {
     debug!("nuget/source: fetching {url}");
-    Ok(super::cache::http_client()
+    Ok(feeds
+        .client()
         .get(url)
         .send()
         .await?
@@ -380,18 +345,20 @@ async fn fetch_text(url: &str) -> Result<String> {
 }
 
 /// Fetch `url` and parse it as `T`.
-async fn fetch_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
-    Ok(serde_json::from_str(&fetch_text(url).await?)?)
+async fn fetch_json<T: serde::de::DeserializeOwned>(feeds: &Feeds, url: &str) -> Result<T> {
+    Ok(serde_json::from_str(&fetch_text(feeds, url).await?)?)
 }
 
 /// The `.nuspec` of one package version from a source's flat container, cached
 /// until [`CACHE_TTL`]; `None` when the source has no flat container.
 pub(super) async fn nuspec(
+    host: &Host,
     source: &str,
     package_id: &str,
     version: &str,
 ) -> Result<Option<String>> {
-    let Some(flat) = service_resource(source, "PackageBaseAddress").await? else {
+    let feeds = &host.nuget.feeds;
+    let Some(flat) = service_resource(feeds, source, "PackageBaseAddress").await? else {
         return Ok(None);
     };
     let (id, version) = (
@@ -399,21 +366,25 @@ pub(super) async fn nuspec(
         version.to_ascii_lowercase(),
     );
     let url = format!("{flat}{id}/{version}/{id}.nuspec");
-    let fetch = async { fetch_text(&url).await.map(serde_json::Value::String) };
-    let document = memo(&DOCUMENTS, &url, fetch).await?;
+    let fetch = async {
+        let text = fetch_text(feeds, &url).await?;
+        Ok(Arc::new(serde_json::Value::String(text)))
+    };
+    let document = feeds.documents.get_or_fetch(&url, fetch).await?;
     Ok(document.as_str().map(str::to_owned))
 }
 
 /// `url`'s JSON document, cached until [`CACHE_TTL`], parsed as `T`.
-async fn cached_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
-    let document = memo(&DOCUMENTS, url, fetch_json::<serde_json::Value>(url)).await?;
+async fn cached_json<T: serde::de::DeserializeOwned>(feeds: &Feeds, url: &str) -> Result<T> {
+    let fetch = async { Ok(Arc::new(fetch_json(feeds, url).await?)) };
+    let document = feeds.documents.get_or_fetch(url, fetch).await?;
     Ok(T::deserialize(document.as_ref())?)
 }
 
 /// The resource URL of kind `kind` from a source's service index; a bare type
 /// matches its versioned form (`VulnerabilityInfo/6.7.0`).
-async fn service_resource(source: &str, kind: &str) -> Result<Option<String>> {
-    let index: ServiceIndex = cached_json(source).await?;
+async fn service_resource(feeds: &Feeds, source: &str, kind: &str) -> Result<Option<String>> {
+    let index: ServiceIndex = cached_json(feeds, source).await?;
     Ok(index
         .resources
         .into_iter()
@@ -422,19 +393,20 @@ async fn service_resource(source: &str, kind: &str) -> Result<Option<String>> {
 }
 
 /// Every raw advisory of one audit source, cached until [`CACHE_TTL`].
-async fn raw_advisories(source: &str) -> Result<Arc<Vec<RawAdvisory>>> {
-    memo(&ADVISORIES, source, fetch_advisories(source)).await
+async fn raw_advisories(feeds: &Feeds, source: &str) -> Result<Arc<[RawAdvisory]>> {
+    let fetch = async { Ok(fetch_advisories(feeds, source).await?.into()) };
+    feeds.advisories.get_or_fetch(source, fetch).await
 }
 
 /// Fetch every advisory page one audit source advertises.
-async fn fetch_advisories(source: &str) -> Result<Vec<RawAdvisory>> {
-    let Some(advisory_url) = service_resource(source, "VulnerabilityInfo").await? else {
+async fn fetch_advisories(feeds: &Feeds, source: &str) -> Result<Vec<RawAdvisory>> {
+    let Some(advisory_url) = service_resource(feeds, source, "VulnerabilityInfo").await? else {
         return Ok(Vec::new());
     };
-    let pages: Vec<AdvisoryIndexEntry> = fetch_json(&advisory_url).await?;
+    let pages: Vec<AdvisoryIndexEntry> = fetch_json(feeds, &advisory_url).await?;
     let mut advisories = Vec::new();
     for page in pages {
-        let data: HashMap<String, Vec<RawPageAdvisory>> = fetch_json(&page.id).await?;
+        let data: HashMap<String, Vec<RawPageAdvisory>> = fetch_json(feeds, &page.id).await?;
         advisories.extend(data.into_iter().flat_map(|(id, entries)| {
             entries.into_iter().map(move |entry| RawAdvisory {
                 id: id.clone(),
@@ -446,14 +418,18 @@ async fn fetch_advisories(source: &str) -> Result<Vec<RawAdvisory>> {
 }
 
 /// The flat-container version list of one `HTTP` source.
-async fn flat_container_versions(source: &str, package_id: &str) -> Result<Vec<String>> {
-    let Some(flat) = service_resource(source, "PackageBaseAddress").await? else {
+async fn flat_container_versions(
+    feeds: &Feeds,
+    source: &str,
+    package_id: &str,
+) -> Result<Vec<String>> {
+    let Some(flat) = service_resource(feeds, source, "PackageBaseAddress").await? else {
         return Ok(Vec::new());
     };
-    let index: FlatVersions = cached_json(&format!(
-        "{flat}{}/index.json",
-        package_id.to_ascii_lowercase()
-    ))
+    let index: FlatVersions = cached_json(
+        feeds,
+        &format!("{flat}{}/index.json", package_id.to_ascii_lowercase()),
+    )
     .await?;
     Ok(index.versions)
 }

@@ -9,6 +9,7 @@ import { closeLoadProgress, presentLoadProgress } from './load-progress-bar-stat
 import type * as Model from './load-progress-model.generated.js';
 import { fileNameOf, fileStemOf, hasExtension, normalizePath, samePath } from './paths';
 import { effect, type Signal } from './signals.js';
+import type { App } from './app.js';
 
 /** Language sidecar emitting a `sharplsp/loadProgress` notification. */
 export type LoadProgressLanguage = Model.LoadProgressLanguage['kind'];
@@ -238,6 +239,7 @@ export function loadingHoverMessage(
 
 /** Drive VS Code's Solution Explorer title progress bar reactively from signals. */
 export function wireLoadProgressBar(
+  app: App,
   phaseSignal: Signal<LoadPhase>,
   progressSignal: Signal<SolutionLoadProgress | undefined>,
   pendingSignal?: Signal<ReadonlySet<LoadProgressLanguage>>,
@@ -251,11 +253,11 @@ export function wireLoadProgressBar(
     const summary = summarizeLoadProgress(phase, progress, pendingSignal?.value, solution);
     const target =
       phase.kind === 'loading' ? phase.solutionPath : (progress?.solutionPath ?? solution);
-    presentLoadProgress(owner, phase.kind === 'discovering' ? undefined : target, summary);
+    presentLoadProgress(app, owner, phase.kind === 'discovering' ? undefined : target, summary);
   });
   return new Disposable(() => {
     disposeEffect();
-    closeLoadProgress(owner);
+    closeLoadProgress(app, owner);
   });
 }
 

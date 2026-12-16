@@ -16,11 +16,12 @@ using Microsoft.Diagnostics.Tracing.EventPipe;
 
 namespace SharpLsp.Profiler.Engine;
 
-internal sealed class Symbolizer(bool includeNative) : IDisposable
+internal sealed class Symbolizer(bool includeNative, Emit emit) : IDisposable
 {
     private const string SampleProvider = "Microsoft-DotNETCore-SampleProfiler";
     private const int TicksPerMessage = 256;
-    private const double MaxTickWeightMs = 10.0;
+    private const double MaxTickWeightMs = 100.0;
+    private const double UntimedTickMs = 1.0;
 
     private readonly FrameTable _frames = new(includeNative);
 
@@ -41,7 +42,7 @@ internal sealed class Symbolizer(bool includeNative) : IDisposable
             SecurityCheck = _ => true,
         };
         _frames.Begin(reader);
-        var output = new TickWriter(_frames);
+        var output = new TickWriter(_frames, emit);
         foreach (var sample in log.Events.Where(e => e.ProviderName == SampleProvider))
         {
             output.Add(sample);
@@ -52,6 +53,17 @@ internal sealed class Symbolizer(bool includeNative) : IDisposable
     public void Dispose()
     {
         _frames.Dispose();
+    }
+
+    /// <summary>
+    /// The milliseconds a tick at <paramref name="at"/> stands for: the time since the tick before it,
+    /// because a busy machine ticks slower and each late tick covers the time it missed. Capped, so a
+    /// suspended process does not credit its sleep to one stack. [PROFILER-SHARED-LIBRARY-ENGINE-WEIGHT]
+    /// </summary>
+    internal static double TickWeight(double previous, double at)
+    {
+        var gap = at - previous;
+        return double.IsNaN(gap) || gap <= 0 ? UntimedTickMs : Math.Min(gap, MaxTickWeightMs);
     }
 
     private static string SymbolPath(TraceLog log)
@@ -65,13 +77,13 @@ internal sealed class Symbolizer(bool includeNative) : IDisposable
     }
 
     /// <summary>Groups per-thread samples into ticks and flushes them in batches.</summary>
-    private sealed class TickWriter(FrameTable frames)
+    private sealed class TickWriter(FrameTable frames, Emit emit)
     {
         private readonly List<TickRecord> _pending = [];
         private readonly List<TickThread> _current = [];
         private readonly HashSet<int> _threadsInTick = [];
         private double _tickStart = double.NaN;
-        private double _weight = 1.0;
+        private double _weight = UntimedTickMs;
         private long _count;
 
         public void Add(TraceEvent sample)
@@ -105,8 +117,7 @@ internal sealed class Symbolizer(bool includeNative) : IDisposable
             }
             _current.Clear();
             _threadsInTick.Clear();
-            var gap = nextStart - _tickStart;
-            _weight = double.IsNaN(gap) || gap <= 0 ? 1.0 : Math.Min(gap, MaxTickWeightMs);
+            _weight = TickWeight(_tickStart, nextStart);
             _tickStart = nextStart;
             if (_pending.Count >= TicksPerMessage)
             {
@@ -119,11 +130,11 @@ internal sealed class Symbolizer(bool includeNative) : IDisposable
             var fresh = frames.TakeFresh();
             if (fresh.Count > 0)
             {
-                Emit.Message(new Frames("frames", fresh));
+                emit.Message(new Frames("frames", fresh));
             }
             if (_pending.Count > 0)
             {
-                Emit.Message(new Ticks("ticks", [.. _pending]));
+                emit.Message(new Ticks("ticks", [.. _pending]));
                 _pending.Clear();
             }
         }

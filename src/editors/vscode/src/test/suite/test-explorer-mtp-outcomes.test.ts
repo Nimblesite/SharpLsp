@@ -51,6 +51,7 @@ import {
 import { removeDirRecursive } from './test-helpers';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts';
 import { useScratchSuite } from './test-explorer-harness';
+import { testApp } from './app-kit.js';
 
 /** Every id that must come back green. */
 const PASSING: readonly string[] = MTP_FIXTURES.flatMap((fixture) => [
@@ -90,6 +91,7 @@ function assertFamilyOutcomes(api: SharpLspExtensionApi, fixture: MtpFixture): v
 }
 
 suite('Test Explorer e2e — Microsoft.Testing.Platform runs', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   let slnPath: string;
@@ -165,9 +167,9 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform runs', () => {
 
     // 2. A module the selection does not touch must not be started, so the run
     //    is a single invocation rather than six.
-    const listing = await listMtpTests(slnPath, root);
+    const listing = await listMtpTests(app, slnPath, root);
     assert.ok(listing.mtp);
-    const outcome = await runMtpTests(listing.mtp, [fsharp.passing], root);
+    const outcome = await runMtpTests(app, listing.mtp, [fsharp.passing], root);
     assert.deepStrictEqual(
       sorted([...outcome.results.keys()]),
       [fsharp.passing],
@@ -267,7 +269,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform runs', () => {
     // unfiltered retry the whole module reports nothing and four perfectly
     // runnable tests show as phantom failures.
     const fsharp = mtpFixtureFor('nunit-fsharp');
-    const listing = await listMtpTests(slnPath, root);
+    const listing = await listMtpTests(app, slnPath, root);
     assert.ok(listing.mtp);
     const module = listing.mtp.modules.find((candidate) =>
       candidate.modulePath.includes(fsharp.projectName),
@@ -281,7 +283,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform runs', () => {
 
     // 1. Running the refused selection still reports every test.
     const ids = [...module.uidsById.keys()];
-    const outcome = await runMtpTests({ modules: [module] }, ids, root);
+    const outcome = await runMtpTests(app, { modules: [module] }, ids, root);
     assert.equal(outcome.retriedUnfiltered, true, 'the refusal must trigger ONE unfiltered retry');
     assert.deepStrictEqual(
       sorted([...outcome.results.keys()]),
@@ -303,7 +305,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform runs', () => {
       candidate.modulePath.includes(csharp.projectName),
     );
     assert.ok(csModule);
-    const plain = await runMtpTests({ modules: [csModule] }, [csharp.passing], root);
+    const plain = await runMtpTests(app, { modules: [csModule] }, [csharp.passing], root);
     assert.equal(plain.retriedUnfiltered, false, 'an accepted selection needs no recovery');
     assert.deepStrictEqual(
       [...plain.results.keys()],
@@ -325,10 +327,10 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform runs', () => {
             packages: fixture.packages.filter((ref) => ref.id !== MTP_TRX_REPORT.id),
           },
         ]);
-        const listing = await listMtpTests(sln, bare);
+        const listing = await listMtpTests(app, sln, bare);
         assert.deepStrictEqual(sorted([...listing.names]), sorted(idsOf(fixture)));
         assert.ok(listing.mtp, 'discovery still supplies a run plan');
-        const outcome = await runMtpTests(listing.mtp, [...listing.names], bare);
+        const outcome = await runMtpTests(app, listing.mtp, [...listing.names], bare);
         assert.equal(outcome.results.size, 0, 'no reporter means no per-test result');
         assert.ok(outcome.failure, 'the run must not fail silently');
         assert.match(outcome.failure, /Microsoft\.Testing\.Extensions\.TrxReport/);
@@ -344,6 +346,7 @@ suite('Test Explorer e2e — Microsoft.Testing.Platform runs', () => {
 // [TEST-MTP-RUN]: xUnit already includes a TRX reporter. The user's project
 // must not need an extra package merely to run the tests the tree discovered.
 suite('Test Explorer e2e — built-in xUnit reporting', () => {
+  const app = testApp();
   const fixtures = MTP_FIXTURES.filter((fixture) => fixture.framework === 'xunit').map(
     (fixture) => ({
       ...fixture,
@@ -370,9 +373,9 @@ suite('Test Explorer e2e — built-in xUnit reporting', () => {
     test(`${fixture.language} runs and selects tests without the optional TRX package`, async function () {
       this.timeout(FIXTURE_BUILD_MS);
       const ids = idsOf(fixture);
-      const listing = await listMtpTests(slnPath, root);
+      const listing = await listMtpTests(app, slnPath, root);
       assert.ok(listing.mtp, 'discovery supplies an executable plan');
-      const outcome = await runMtpTests(listing.mtp, ids, root);
+      const outcome = await runMtpTests(app, listing.mtp, ids, root);
       assert.equal(outcome.failure, undefined, outcome.failure ?? 'the runner reports outcomes');
       assert.deepStrictEqual(sorted([...outcome.results.keys()]), sorted(ids));
       assert.equal(outcome.results.get(fixture.parameterized)?.outcome, 'passed');
@@ -382,7 +385,7 @@ suite('Test Explorer e2e — built-in xUnit reporting', () => {
       await api.testController.whenIdle();
       assertFamilyOutcomes(api, fixture);
 
-      const selected = await runMtpTests(listing.mtp, [fixture.passing], root);
+      const selected = await runMtpTests(app, listing.mtp, [fixture.passing], root);
       assert.equal(selected.failure, undefined);
       assert.deepStrictEqual([...selected.results.keys()], [fixture.passing]);
       assert.equal(selected.results.get(fixture.passing)?.outcome, 'passed');

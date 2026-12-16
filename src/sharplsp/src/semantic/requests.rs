@@ -6,8 +6,7 @@
 //! and [HOVER-CACHING].
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -18,9 +17,10 @@ use lspkit_server::{CancellationToken, HandlerResult, JsonRpcError};
 use serde_json::Value;
 
 use super::Route;
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
+use crate::signal::Signal;
 use crate::tree_sitter_parse::LangId;
-use crate::vfs::Vfs;
 
 pub(crate) mod editor;
 
@@ -47,11 +47,6 @@ const CONTENT_MODIFIED: i32 = -32801;
 /// What the shared dispatcher answers a superseded request with.
 const SUPERSEDED: i32 = -32802;
 
-/// The debounce window in milliseconds (`server.debounce_ms`).
-static DEBOUNCE_MS: AtomicU64 = AtomicU64::new(150);
-/// When a document last changed.
-static LAST_EDIT: Mutex<Option<Instant>> = Mutex::new(None);
-
 /// How long a request superseded by something other than its own document's
 /// change keeps being asked again before it answers `ContentModified` after
 /// all. A reload re-arms the file watcher, and a watcher under load reports
@@ -63,54 +58,88 @@ pub const RETRY_BUDGET: Duration = Duration::from_secs(30);
 /// without keeping the answer from a quiet moment between two reports.
 pub const RETRY_PAUSE: Duration = Duration::from_millis(25);
 
-/// Orders requests and document changes as the protocol reader saw them.
-static SEQUENCE: AtomicU64 = AtomicU64::new(1);
-/// Each document's last open, change or close, by its path key.
-static CHANGED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Mutex::default);
-/// Each request in flight: when it arrived and the document it asks about.
-static ARRIVED: LazyLock<Mutex<HashMap<String, (u64, String)>>> = LazyLock::new(Mutex::default);
+/// What the host knows of the requests in flight. [SHARPLSP-ARCHITECTURE-STATE]
+pub(crate) struct Requests {
+    /// The debounce window in milliseconds (`server.debounce_ms`).
+    pub(crate) debounce_ms: Signal<u64>,
+    /// When a document last changed.
+    last_edit: Signal<Option<Instant>>,
+    /// Requests and document changes, as the protocol reader saw them.
+    order: Signal<Order>,
+}
 
-/// The next position in the reader's order.
-fn next() -> u64 {
-    SEQUENCE.fetch_add(1, Ordering::AcqRel)
+impl Default for Requests {
+    fn default() -> Self {
+        Self {
+            debounce_ms: Signal::new(150),
+            last_edit: Signal::default(),
+            order: Signal::default(),
+        }
+    }
+}
+
+/// The protocol reader's order of requests and document changes.
+#[derive(Default)]
+struct Order {
+    /// The last position handed out.
+    sequence: u64,
+    /// Each document's last open, change or close, by its path key.
+    changed: HashMap<String, u64>,
+    /// Each request in flight: when it arrived and the document it asks about.
+    arrived: HashMap<String, (u64, String)>,
+}
+
+impl Order {
+    /// The next position.
+    const fn next(&mut self) -> u64 {
+        self.sequence = self.sequence.saturating_add(1);
+        self.sequence
+    }
 }
 
 /// The protocol reader saw `request`, which asks about the document `key`.
-pub fn arrived(request: &Request, key: &str) {
-    let entry = (next(), key.to_owned());
-    let mut arrivals = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    drop(arrivals.insert(request.id.to_string(), entry));
+pub fn arrived(host: &Host, request: &Request, key: &str) {
+    drop(host.requests.order.update(|order| {
+        let entry = (order.next(), key.to_owned());
+        order.arrived.insert(request.id.to_string(), entry)
+    }));
 }
 
 /// The protocol reader saw the document `key` open, change or close.
-pub fn document_changed(key: &str) {
-    let mut changes = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
-    let _ = changes.insert(key.to_owned(), next());
+pub fn document_changed(host: &Host, key: &str) {
+    let _previous = host.requests.order.update(|order| {
+        let position = order.next();
+        order.changed.insert(key.to_owned(), position)
+    });
 }
 
 /// `request` was answered; it is no longer in flight.
-pub fn finished(request: &Request) {
-    let mut arrivals = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    drop(arrivals.remove(&request.id.to_string()));
+pub fn finished(host: &Host, request: &Request) {
+    let id = request.id.to_string();
+    drop(
+        host.requests
+            .order
+            .update(|order| order.arrived.remove(&id)),
+    );
 }
 
 /// Whether a superseded request is asked again: its document has not changed
 /// since the request arrived, so what superseded it was a lost watcher event
 /// or a reload, which every request shares, never an edit of its own.
-pub fn asks_again(request: &Request, result: &HandlerResult) -> bool {
+pub fn asks_again(host: &Host, request: &Request, result: &HandlerResult) -> bool {
     let superseded = matches!(result, HandlerResult::Err(error) if error.code == SUPERSEDED);
     if !superseded || !user_request(&request.method) {
         return false;
     }
-    let arrivals = ARRIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    let Some((arrival, key)) = arrivals.get(&request.id.to_string()).cloned() else {
-        return false;
-    };
-    drop(arrivals);
-    let changes = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
-    let unchanged = changes.get(&key).is_none_or(|changed| *changed < arrival);
-    drop(changes);
-    unchanged
+    host.requests.order.read(|order| {
+        let arrival = order.arrived.get(&request.id.to_string());
+        arrival.is_some_and(|(arrival, key)| {
+            order
+                .changed
+                .get(key)
+                .is_none_or(|changed| changed < arrival)
+        })
+    })
 }
 
 /// Whether `method` is a user's own position request — one of [`METHODS`] or
@@ -129,34 +158,26 @@ pub(crate) fn handles_background(method: &str) -> bool {
     handles(method) || editor::handles(method)
 }
 
-/// Apply the configured debounce window.
-pub fn configure(debounce_ms: u64) {
-    DEBOUNCE_MS.store(debounce_ms, Ordering::Release);
-}
-
-/// The debounce window in milliseconds, as configured.
-pub fn debounce_ms() -> u64 {
-    DEBOUNCE_MS.load(Ordering::Acquire)
-}
-
 /// A document changed: requests arriving inside the debounce window wait it
 /// out before they reach a compiler.
-pub fn edited() {
-    *LAST_EDIT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+pub fn edited(host: &Host) {
+    let _previous = host.requests.last_edit.set(Some(Instant::now()));
 }
 
 /// What is left of the debounce window since the last edit.
-fn remaining() -> Duration {
-    let window = Duration::from_millis(DEBOUNCE_MS.load(Ordering::Acquire));
-    let last = *LAST_EDIT.lock().unwrap_or_else(PoisonError::into_inner);
-    last.map_or(Duration::ZERO, |at| window.saturating_sub(at.elapsed()))
+fn remaining(host: &Host) -> Duration {
+    let window = Duration::from_millis(host.requests.debounce_ms.get());
+    host.requests
+        .last_edit
+        .get()
+        .map_or(Duration::ZERO, |at| window.saturating_sub(at.elapsed()))
 }
 
 /// Wait out the debounce window, and say whether the request is still wanted.
 /// While the user types, each keystroke supersedes the requests of the one
 /// before, and they end here without a compiler round trip.
-fn still_wanted(route: &Route) -> bool {
-    let wait = remaining();
+fn still_wanted(host: &Host, route: &Route) -> bool {
+    let wait = remaining(host);
     if !wait.is_zero() {
         route.runtime.block_on(async {
             tokio::select! {
@@ -171,9 +192,9 @@ fn still_wanted(route: &Route) -> bool {
 /// Answer one of [`METHODS`] through the sidecar that owns its document.
 /// `engines` is the F# sidecar, then the C# one.
 pub fn answer(
+    host: &Host,
     request: Request,
     engines: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Vfs,
     runtime: &tokio::runtime::Handle,
     cancel: &CancellationToken,
     sender: &crossbeam_channel::Sender<Message>,
@@ -181,7 +202,8 @@ pub fn answer(
 ) -> Result<Value> {
     let [fsharp, csharp] = engines;
     let token = partial_token(&request);
-    let (primary, fallback) = crate::dispatch::pick_sidecar_with_fallback(&request, csharp, fsharp);
+    let (primary, fallback) =
+        crate::dispatch::pick_sidecar_with_fallback(host, &request, csharp, fsharp);
     let route = Route {
         runtime: runtime.clone(),
         cancel: cancel.clone(),
@@ -189,7 +211,7 @@ pub fn answer(
         fallback: fallback.cloned(),
     };
     let editor_query = editor::handles(&request.method);
-    if route.cancel.is_cancelled() || (!editor_query && !still_wanted(&route)) {
+    if route.cancel.is_cancelled() || (!editor_query && !still_wanted(host, &route)) {
         return Ok(Value::Null);
     }
     // Background work yields to this request now: its first exchange may be
@@ -199,12 +221,13 @@ pub fn answer(
     }
     let uri = crate::dispatch::request_document_uri(&request.params);
     let value = if editor_query {
-        editor::answer(request, route.caller(), route.primary.as_ref(), vfs)?
+        editor::answer(host, request, route.caller(), route.primary.as_ref())?
     } else {
-        navigation(request, vfs, route, fsharp, uri.as_ref())?
+        navigation(host, request, route, fsharp, uri.as_ref())?
     };
     // Before the answer is sent: see `dispatch::handle_request`. [DIAG-PUSH-GATE]
     crate::diagnostic_publish::converge_provisional_publication(
+        host,
         uri.as_ref(),
         runtime,
         csharp,
@@ -216,18 +239,18 @@ pub fn answer(
 
 /// Navigation through F# can resolve unsaved declarations from C# buffers.
 fn navigation(
+    host: &Host,
     request: Request,
-    vfs: &Vfs,
     route: Route,
     fsharp: Option<&Arc<SidecarManager>>,
     uri: Option<&lsp_types::Uri>,
 ) -> Result<Value> {
-    if uri.and_then(LangId::from_uri) == Some(LangId::FSharp)
+    if uri.and_then(|uri| LangId::from_uri(uri, &host.templates)) == Some(LangId::FSharp)
         && request.method != GotoImplementation::METHOD
     {
-        crate::cross_language::share_csharp_buffers(route.caller(), fsharp, vfs);
+        crate::cross_language::share_csharp_buffers(route.caller(), fsharp);
     }
-    super::handle(request, vfs, route)
+    super::handle(host, request, route)
 }
 
 /// The token a `textDocument/references` request asks partial results under.
@@ -300,43 +323,47 @@ mod tests {
             method: method.to_owned(),
             params: Value::Null,
         };
+        let host = Host::default();
         let superseded_error = || HandlerResult::Err(JsonRpcError::new(SUPERSEDED, "superseded"));
         let (hover, key) = (request(880_001, "textDocument/hover"), "/retry/program.cs");
         assert!(
-            !asks_again(&hover, &superseded_error()),
+            !asks_again(&host, &hover, &superseded_error()),
             "unknown until it arrives"
         );
-        arrived(&hover, key);
+        arrived(&host, &hover, key);
         assert!(
-            asks_again(&hover, &superseded_error()),
+            asks_again(&host, &hover, &superseded_error()),
             "a reload superseded it"
         );
         let cancelled = HandlerResult::Err(JsonRpcError::new(-32800, "cancelled"));
-        assert!(!asks_again(&hover, &cancelled), "a cancel is final");
-        assert!(!asks_again(&hover, &HandlerResult::Ok(Value::Null)));
+        assert!(!asks_again(&host, &hover, &cancelled), "a cancel is final");
+        assert!(!asks_again(&host, &hover, &HandlerResult::Ok(Value::Null)));
         let lens = request(880_002, "textDocument/codeLens");
-        arrived(&lens, key);
-        assert!(!asks_again(&lens, &superseded_error()), "a lens retriggers");
+        arrived(&host, &lens, key);
+        assert!(
+            !asks_again(&host, &lens, &superseded_error()),
+            "a lens retriggers"
+        );
 
         // Another document's change is not its own; its own ends it.
-        document_changed("/retry/other.cs");
-        assert!(asks_again(&hover, &superseded_error()));
-        document_changed(key);
+        document_changed(&host, "/retry/other.cs");
+        assert!(asks_again(&host, &hover, &superseded_error()));
+        document_changed(&host, key);
         assert!(
-            !asks_again(&hover, &superseded_error()),
+            !asks_again(&host, &hover, &superseded_error()),
             "its own edit ends it"
         );
         // A request that arrives after the edit is not ended by it.
         let later = request(880_003, "textDocument/definition");
-        arrived(&later, key);
-        assert!(asks_again(&later, &superseded_error()));
-        finished(&later);
+        arrived(&host, &later, key);
+        assert!(asks_again(&host, &later, &superseded_error()));
+        finished(&host, &later);
         assert!(
-            !asks_again(&later, &superseded_error()),
+            !asks_again(&host, &later, &superseded_error()),
             "answered requests are forgotten"
         );
-        finished(&hover);
-        finished(&lens);
+        finished(&host, &hover);
+        finished(&host, &lens);
     }
 
     /// A rename a reload superseded is the user's gesture, not a retrigger:
@@ -348,11 +375,12 @@ mod tests {
             method: "textDocument/rename".to_owned(),
             params: Value::Null,
         };
+        let host = Host::default();
         let superseded_error = || HandlerResult::Err(JsonRpcError::new(SUPERSEDED, "superseded"));
         let key = "/retry/rename.fs";
-        arrived(&rename, key);
+        arrived(&host, &rename, key);
         assert!(
-            asks_again(&rename, &superseded_error()),
+            asks_again(&host, &rename, &superseded_error()),
             "a reload superseded it"
         );
         let code = match superseded(&rename.method, superseded_error()) {
@@ -364,12 +392,12 @@ mod tests {
             Some(SUPERSEDED),
             "out of budget it stays retryable, never dropped as content modified"
         );
-        document_changed(key);
+        document_changed(&host, key);
         assert!(
-            !asks_again(&rename, &superseded_error()),
+            !asks_again(&host, &rename, &superseded_error()),
             "its own edit ends it"
         );
-        finished(&rename);
+        finished(&host, &rename);
     }
 
     #[test]
@@ -452,15 +480,21 @@ mod tests {
 
     #[test]
     fn the_debounce_window_runs_from_the_last_edit() {
-        configure(0);
-        edited();
-        assert_eq!(remaining(), Duration::ZERO, "a zero window never waits");
-        configure(60_000);
-        edited();
-        let left = remaining();
+        let host = Host::default();
+        let configure = |window| host.requests.debounce_ms.set(window);
+        assert_eq!(configure(0), 150, "the default window");
+        edited(&host);
+        assert_eq!(
+            remaining(&host),
+            Duration::ZERO,
+            "a zero window never waits"
+        );
+        assert_eq!(configure(60_000), 0);
+        edited(&host);
+        let left = remaining(&host);
         assert!(left > Duration::from_secs(59) && left <= Duration::from_secs(60));
-        configure(150);
+        assert_eq!(configure(150), 60_000);
         std::thread::sleep(Duration::from_millis(160));
-        assert_eq!(remaining(), Duration::ZERO, "the window has passed");
+        assert_eq!(remaining(&host), Duration::ZERO, "the window has passed");
     }
 }

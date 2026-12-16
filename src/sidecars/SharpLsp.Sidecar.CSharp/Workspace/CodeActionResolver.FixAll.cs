@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
@@ -26,12 +25,6 @@ internal sealed partial class CodeActionResolver
         + "document state that no longer exists; invoke it again";
 
     /// <summary>
-    /// The fix-all behind every fix key seen while listing fixes. Keyed by the
-    /// provider-qualified fix key: two providers may share an equivalence key.
-    /// </summary>
-    private readonly ConcurrentDictionary<string, FixAllCapability> _fixAllProviders = new();
-
-    /// <summary>
     /// Resolve a fix-all to one workspace edit over the scope, computed through
     /// Roslyn's <see cref="FixAllContext"/>. A fix-all that fixes nothing fails
     /// with a reason in plain words — never an empty edit. [REFACTOR-NEVER-SILENT]
@@ -43,7 +36,7 @@ internal sealed partial class CodeActionResolver
         CancellationToken ct
     )
     {
-        if (!_fixAllProviders.TryGetValue(fixKey, out var fixAll))
+        if (!_state.FixAll.Value.TryGetValue(fixKey, out var fixAll))
         {
             return FixAllFailure(fixKey, StaleFixAllReason);
         }
@@ -61,7 +54,7 @@ internal sealed partial class CodeActionResolver
                 .ConfigureAwait(false);
     }
 
-    private static async Task<ResolveResult> FixAllAsync(
+    private async Task<ResolveResult> FixAllAsync(
         Document anchor,
         CodeFixProvider provider,
         FixAllProvider fixAllProvider,
@@ -77,8 +70,9 @@ internal sealed partial class CodeActionResolver
             fixKey,
             fixAllProvider.GetSupportedFixAllDiagnosticIds(provider),
             new StyleDiagnosticProvider(
+                _state,
                 provider.FixableDiagnosticIds.ToImmutableHashSet(StringComparer.Ordinal),
-                CachedDiagnosticAnalyzers.Value
+                _state.Components.FixableAnalyzers
             ),
             ct
         );
@@ -186,6 +180,7 @@ internal sealed partial class CodeActionResolver
     /// [FIXALL-SCOPES]
     /// </summary>
     private sealed class StyleDiagnosticProvider(
+        CSharpState state,
         ImmutableHashSet<string> fixableIds,
         ImmutableArray<DiagnosticAnalyzer> analyzers
     ) : FixAllContext.DiagnosticProvider
@@ -205,7 +200,7 @@ internal sealed partial class CodeActionResolver
             // find that same occurrence, or the offered fix-all fixes nothing.
             var root = await model.SyntaxTree.GetRootAsync(ct).ConfigureAwait(false);
             var diagnostics = await AnalyzerDiagnosticResolver
-                .ResolveAsync(document, model, root.FullSpan, analyzers, ct)
+                .ResolveAsync(state, document, model, root.FullSpan, analyzers, ct)
                 .ConfigureAwait(false);
             // Compiler diagnostics (CS0219 and kin) list fixes too, so they feed it as well.
             return model

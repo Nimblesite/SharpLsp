@@ -16,30 +16,13 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 /// </summary>
 internal sealed partial class WorkspaceManager
 {
-    private bool _deadCodeEnabled;
-    private bool _monorepo;
-
-    /// <summary>
-    /// The workspace's C# projects an F# project references: Roslyn cannot see their F#
-    /// callers, so their public symbols are never reported unused (#617). [ANALYZERS-TRUTH]
-    /// </summary>
-    private CrossLanguageReferences _crossLanguage = CrossLanguageReferences.None;
-
-    /// <summary>
-    /// Whether project analyzers — the SDK/NuGet analyzers the project references and
-    /// the IDE style analyzers — report beside the compiler diagnostics. Toggled by
-    /// the host's <c>diagnostics/configure</c> push; compiler diagnostics are never
-    /// suppressed by it ([DIAG-CATEGORIES-ANALYZER]).
-    /// </summary>
-    private bool _analyzersEnabled = true;
-
     /// <summary>
     /// Configure the analyzer gate from the host's <c>diagnostics/configure</c> push.
     /// The flag persists across workspace re-opens, like the analyzer flags do.
     /// </summary>
     public void ConfigureDiagnostics(bool analyzersEnabled)
     {
-        _analyzersEnabled = analyzersEnabled;
+        _state.AnalyzersEnabled.Value = analyzersEnabled;
     }
 
     /// <summary>
@@ -51,13 +34,15 @@ internal sealed partial class WorkspaceManager
     /// <summary>Record which C# projects of <paramref name="path"/> F# code references.</summary>
     private async Task RecordCrossLanguageReferencesAsync(string path, CancellationToken ct)
     {
-        _crossLanguage = await CrossLanguageReferences.OfAsync(path, ct).ConfigureAwait(false);
+        _state.CrossLanguage.Value = await CrossLanguageReferences
+            .OfAsync(path, ct)
+            .ConfigureAwait(false);
     }
 
     public void ConfigureAnalyzers(bool deadCode, bool monorepo)
     {
-        _deadCodeEnabled = deadCode;
-        _monorepo = monorepo;
+        _state.DeadCodeEnabled.Value = deadCode;
+        _state.Monorepo.Value = monorepo;
     }
 
     /// <summary>
@@ -193,12 +178,15 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        if (!_analyzersEnabled)
+        if (!_state.AnalyzersEnabled.Value)
         {
             return [];
         }
 
-        var analyzers = AnalyzerDiagnosticResolver.DiscoverDocumentAnalyzers(document.Project);
+        var analyzers = AnalyzerDiagnosticResolver.DiscoverDocumentAnalyzers(
+            _state,
+            document.Project
+        );
         if (analyzers.IsEmpty)
         {
             return [];
@@ -219,17 +207,24 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        if (!_deadCodeEnabled || !_analyzersEnabled || _solution is null)
+        if (
+            !_state.DeadCodeEnabled.Value
+            || !_state.AnalyzersEnabled.Value
+            || _state.Solution.Value is null
+        )
         {
             return [];
         }
 
-        var scope = await SearchScope
-            .OfAsync(document, _activeFrameworks, ct)
-            .ConfigureAwait(false);
-        var sharedWithFSharp = _crossLanguage.Contains(document.Project.FilePath ?? "");
+        var scope = await SearchScope.OfAsync(document, _state, ct).ConfigureAwait(false);
+        var sharedWithFSharp = _state.CrossLanguage.Value.Contains(document.Project.FilePath ?? "");
         return await DeadCodeAnalyzer
-            .AnalyzeAsync(document, scope, new DeadCodeMode(_monorepo, sharedWithFSharp), ct)
+            .AnalyzeAsync(
+                document,
+                scope,
+                new DeadCodeMode(_state.Monorepo.Value, sharedWithFSharp),
+                ct
+            )
             .ConfigureAwait(false);
     }
 

@@ -15,6 +15,7 @@
 import { mergePlans, ownedBy, type MtpRunPlan, type TestListing } from './test-listing-model.js';
 import { mergeKeepingFailures, runMtpTests } from './test-mtp-run.js';
 import { runTests, type TestRunOptions, type TestRunOutcome } from './test-execution.js';
+import type { App } from './app.js';
 
 /** What the last discovery sweep found, as far as running it goes. */
 export interface RunnerMap {
@@ -77,32 +78,34 @@ export function splitByRunner(runners: RunnerMap, ids: readonly string[]): Runne
 
 /** One invocation of one runner. */
 async function invokeRunner(
+  app: App,
   call: RunnerCall,
   cwd: string,
   options: TestRunOptions,
   projects: ReadonlyMap<string, string> = new Map(),
 ): Promise<TestRunOutcome> {
-  if (call.runner === 'vstest') return await runProjectTests(call.ids, cwd, options, projects);
-  return await runMtpTests(call.plan, call.ids, cwd, options);
+  if (call.runner === 'vstest') return await runProjectTests(app, call.ids, cwd, options, projects);
+  return await runMtpTests(app, call.plan, call.ids, cwd, options);
 }
 
 /** Build each selected project's graph incrementally; unknown ownership keeps the safe target. */
 async function runProjectTests(
+  app: App,
   ids: readonly string[],
   cwd: string,
   options: TestRunOptions,
   projects: ReadonlyMap<string, string>,
 ): Promise<TestRunOutcome> {
   if (ids.length === 0 || ids.some((id) => !projects.has(id)))
-    return await runTests(ids, cwd, options);
+    return await runTests(app, ids, cwd, options);
   let merged: TestRunOutcome | undefined;
   for (const target of new Set(ids.flatMap((id) => projects.get(id) ?? []))) {
     if (options.signal?.aborted === true) break;
     const selected = ids.filter((id) => projects.get(id) === target);
-    const one = await runTests(selected, cwd, { ...options, target });
+    const one = await runTests(app, selected, cwd, { ...options, target });
     merged = merged === undefined ? one : mergeKeepingFailures(merged, one);
   }
-  return merged ?? (await runTests(ids, cwd, options));
+  return merged ?? (await runTests(app, ids, cwd, options));
 }
 
 /**
@@ -111,6 +114,7 @@ async function runProjectTests(
  * is kept beside the other's results rather than erased by them.
  */
 export async function runRouted(
+  app: App,
   runners: RunnerMap,
   ids: readonly string[],
   cwd: string,
@@ -120,13 +124,17 @@ export async function runRouted(
   // A non-empty selection always has an owner, so `first` exists; VSTest is
   // where an id with none has always gone.
   let merged = await invokeRunner(
+    app,
     first ?? { runner: 'vstest', ids },
     cwd,
     options,
     runners.projects,
   );
   for (const call of rest) {
-    merged = mergeKeepingFailures(merged, await invokeRunner(call, cwd, options, runners.projects));
+    merged = mergeKeepingFailures(
+      merged,
+      await invokeRunner(app, call, cwd, options, runners.projects),
+    );
   }
   return merged;
 }

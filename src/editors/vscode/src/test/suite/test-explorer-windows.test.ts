@@ -50,6 +50,7 @@ import {
   CS_MIXED_THEORY,
   XUNIT_PAIR_IDS as EXPECTED,
 } from './test-explorer-xunit-pair';
+import { testApp } from './app-kit.js';
 
 /** The real NUnit `[TestCase]` FQNs — the ones that kill the adapter unescaped. */
 const NUNIT_CASE = 'Cs.Nunit.Fixtures.CalculatorTests.Adds_Case(2,2,4)';
@@ -63,6 +64,7 @@ function sorted(names: readonly string[]): string[] {
 }
 
 suite('Test Explorer e2e — Windows-hostile paths, encodings and filter grammar', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let root: string;
   /** The hostile directory: a space AND parentheses in one path segment. */
@@ -706,7 +708,7 @@ suite('Test Explorer e2e — Windows-hostile paths, encodings and filter grammar
     // so the API is exercised without paying for a build.
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-ceiling-'));
     try {
-      const outcome = await runTests(many, cwd);
+      const outcome = await runTests(app, many, cwd);
       assert.notStrictEqual(
         outcome.failure,
         undefined,

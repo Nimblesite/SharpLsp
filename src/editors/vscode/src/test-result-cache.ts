@@ -12,8 +12,9 @@
 
 import * as vscode from 'vscode';
 import type { CacheWriter, CachedTestResult } from './test-reporting.js';
-import { testResults } from './test-state.js';
+
 import { forEachLeafIn } from './test-tree.js';
+import type { App } from './app.js';
 
 /**
  * Cached outcomes backed by the centralized `testResults` Signal ([VSCODE-REACTIVITY-STATE]).
@@ -27,30 +28,30 @@ export class TestResultCache {
   /** Fires after any test run completes and results are published. */
   public readonly onChanged = this.changed.event;
 
-  constructor() {
-    this.unsubscribe = testResults.subscribe(() => {
+  constructor(private readonly app: App) {
+    this.unsubscribe = app.testResults.subscribe(() => {
       this.changed.fire();
     });
   }
 
   /** Look up the last known result for a test id. */
   public get(testId: string): CachedTestResult | undefined {
-    return this.staged?.get(testId) ?? testResults.peek().get(testId);
+    return this.staged?.get(testId) ?? this.app.testResults.peek().get(testId);
   }
 
   /** All cached results keyed by test id. */
   public get all(): ReadonlyMap<string, CachedTestResult> {
-    return testResults.value;
+    return this.app.testResults.value;
   }
 
   /** Commit staged results to the centralized Signal so listeners repaint once. */
   public fire(): void {
-    const next = new Map(testResults.peek());
+    const next = new Map(this.app.testResults.peek());
     if (this.staged !== undefined) {
       for (const [id, result] of this.staged) next.set(id, result);
       this.staged = undefined;
     }
-    testResults.value = next;
+    this.app.testResults.value = next;
   }
 
   /** The writer a real RUN reports through; a debug run passes none. */
@@ -69,7 +70,7 @@ export class TestResultCache {
   /** Forget every outcome: a newly loaded solution's tests were never run here. */
   public clear(): void {
     this.staged = undefined;
-    if (testResults.peek().size > 0) testResults.value = new Map();
+    if (this.app.testResults.peek().size > 0) this.app.testResults.value = new Map();
   }
 
   /**
@@ -79,14 +80,14 @@ export class TestResultCache {
   public pruneTo(items: readonly vscode.TestItem[]): void {
     const alive = new Set<string>();
     forEachLeafIn(items, (item) => alive.add(item.id));
-    const current = testResults.peek();
+    const current = this.app.testResults.peek();
     const next = new Map<string, CachedTestResult>();
     let dropped = 0;
     for (const [id, result] of current) {
       if (alive.has(id)) next.set(id, result);
       else dropped += 1;
     }
-    if (dropped > 0) testResults.value = next;
+    if (dropped > 0) this.app.testResults.value = next;
   }
 
   public dispose(): void {

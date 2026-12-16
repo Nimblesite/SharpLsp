@@ -41,6 +41,7 @@ import {
 } from '../../blazor-wasm-launch';
 import { err, ok, type Result } from '../../result';
 import { fakeFolder } from './run-debug-kit';
+import { testApp } from './app-kit.js';
 
 /** The Blazor WebAssembly fixture in the repository. */
 const FIXTURE = path.resolve(__dirname, '../../../../../sharplsp/tests/fixtures/blazor-wasm');
@@ -131,6 +132,7 @@ function launchConfig(overrides: Record<string, unknown> = {}): vscode.DebugConf
 }
 
 suite('Blazor WebAssembly launch resolution', () => {
+  const app = testApp();
   test('expands the inspectUri onto the address the DevServer announced', () => {
     // 1. The loopback HTTP address the fixture's own profile binds.
     assert.strictEqual(expandInspectUri(DEFAULT_INSPECT_URI, HTTP_ADDRESS), HTTP_INSPECT);
@@ -230,8 +232,8 @@ suite('Blazor WebAssembly launch resolution', () => {
 
     // 2. The provider answers from the project list it is given, checking the
     //    Sdk attribute of each — the non-WebAssembly project is dropped.
-    const provider = new BlazorWasmDebugProvider();
-    const restore = useBlazorWasmHost({
+    const provider = new BlazorWasmDebugProvider(app);
+    const restore = useBlazorWasmHost(app, {
       listProjects: () => Promise.resolve([PROJECT, OTHER_PROJECT]),
     });
     try {
@@ -291,7 +293,7 @@ suite('Blazor WebAssembly launch resolution', () => {
     const runs: FakeRun[] = [];
     const handed: vscode.DebugConfiguration[] = [];
     let endBrowser: () => void = () => undefined;
-    const restore = useBlazorWasmHost({
+    const restore = useBlazorWasmHost(app, {
       startProcess: (args, cwd, onOutput) => {
         const run = fakeRun(args, cwd, onOutput);
         runs.push(run);
@@ -310,7 +312,7 @@ suite('Blazor WebAssembly launch resolution', () => {
     try {
       // 1. The launch runs the project's own profile and hands js-debug the
       //    expanded proxy — and touches no process while the session is live.
-      const first = await launchBlazorWasm(fakeFolder(FIXTURE), launchConfig());
+      const first = await launchBlazorWasm(app, fakeFolder(FIXTURE), launchConfig());
       assert.ok(first.ok, `the fake app served an address; ${JSON.stringify(first)}`);
       const firstRun = runs[0];
       const firstHanded = handed[0];
@@ -329,17 +331,17 @@ suite('Blazor WebAssembly launch resolution', () => {
       assert.strictEqual(firstHanded.webRoot, path.join(FIXTURE, 'wwwroot'));
       assert.strictEqual(first.value.url, HTTP_ADDRESS);
       assert.strictEqual(firstRun.stops(), 0);
-      assert.strictEqual(runningBlazorWasmLaunch(PROJECT), first.value);
+      assert.strictEqual(runningBlazorWasmLaunch(app, PROJECT), first.value);
 
       // 2. A second launch of the SAME project replaces the first: the old app
       //    is stopped once, so two DevServers never race for one port.
-      const second = await launchBlazorWasm(fakeFolder(FIXTURE), launchConfig());
+      const second = await launchBlazorWasm(app, fakeFolder(FIXTURE), launchConfig());
       assert.ok(second.ok);
       const secondRun = runs[1];
       assert.ok(secondRun !== undefined);
       assert.strictEqual(firstRun.stops(), 1);
       assert.strictEqual(handed.length, 2);
-      assert.strictEqual(runningBlazorWasmLaunch(PROJECT), second.value);
+      assert.strictEqual(runningBlazorWasmLaunch(app, PROJECT), second.value);
 
       // 3. The browser session ends, and with it the app it was attached to —
       //    and only that app, and only once.
@@ -347,7 +349,7 @@ suite('Blazor WebAssembly launch resolution', () => {
       await second.value.ended;
       assert.strictEqual(secondRun.stops(), 1);
       assert.strictEqual(firstRun.stops(), 1);
-      assert.strictEqual(runningBlazorWasmLaunch(PROJECT), undefined);
+      assert.strictEqual(runningBlazorWasmLaunch(app, PROJECT), undefined);
     } finally {
       restore();
     }
@@ -357,7 +359,7 @@ suite('Blazor WebAssembly launch resolution', () => {
     const runs: FakeRun[] = [];
     let browser: () => Promise<{ readonly ended: Promise<void> } | undefined> = () =>
       Promise.resolve(undefined);
-    const restore = useBlazorWasmHost({
+    const restore = useBlazorWasmHost(app, {
       startProcess: (args, cwd, onOutput) => {
         const run = fakeRun(args, cwd, onOutput);
         runs.push(run);
@@ -369,14 +371,14 @@ suite('Blazor WebAssembly launch resolution', () => {
     try {
       // 1. The app served its address, but js-debug never started: the app is
       //    stopped, and the refusal names the browser and the address.
-      const refused = await launchBlazorWasm(fakeFolder(FIXTURE), launchConfig());
+      const refused = await launchBlazorWasm(app, fakeFolder(FIXTURE), launchConfig());
       assert.strictEqual(refused.ok, false);
       assert.strictEqual(
         refused.ok ? '' : refused.error,
         `Could not start pwa-chrome for ${HTTP_ADDRESS}.`,
       );
       assert.strictEqual(runs[0]?.stops(), 1, 'the served app is stopped once');
-      assert.strictEqual(runningBlazorWasmLaunch(PROJECT), undefined);
+      assert.strictEqual(runningBlazorWasmLaunch(app, PROJECT), undefined);
 
       // 2. The browser started, but the app had died meanwhile: its reason is
       //    carried into the refusal, and nothing is left running.
@@ -385,14 +387,14 @@ suite('Blazor WebAssembly launch resolution', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         return { ended: new Promise<void>(() => undefined) };
       };
-      const died = await launchBlazorWasm(fakeFolder(FIXTURE), launchConfig());
+      const died = await launchBlazorWasm(app, fakeFolder(FIXTURE), launchConfig());
       assert.strictEqual(died.ok, false);
       assert.strictEqual(
         died.ok ? '' : died.error,
         'dotnet run for BlazorWasmApp.csproj stopped before it served anything: the DevServer crashed',
       );
       assert.strictEqual(runs.length, 2);
-      assert.strictEqual(runningBlazorWasmLaunch(PROJECT), undefined);
+      assert.strictEqual(runningBlazorWasmLaunch(app, PROJECT), undefined);
     } finally {
       restore();
     }
@@ -406,16 +408,16 @@ suite('Blazor WebAssembly launch resolution', () => {
       err("Cannot resolve 'App.csproj' without a workspace folder."),
     );
     assert.deepStrictEqual(
-      await resolveProject(undefined, undefined),
+      await resolveProject(app, undefined, undefined),
       err('Blazor WebAssembly launch found no runnable project for this workspace.'),
     );
 
     // 2. Without a stated project, the folder's only project is the one launched;
     //    a folder holding none is refused, never guessed at.
-    assert.deepStrictEqual(await resolveProject(fakeFolder(FIXTURE), '  '), ok(PROJECT));
+    assert.deepStrictEqual(await resolveProject(app, fakeFolder(FIXTURE), '  '), ok(PROJECT));
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-wasm-empty-'));
     try {
-      const none = await resolveProject(fakeFolder(empty), undefined);
+      const none = await resolveProject(app, fakeFolder(empty), undefined);
       assert.strictEqual(none.ok, false, 'an empty folder has no project to launch');
     } finally {
       fs.rmSync(empty, { recursive: true, force: true });
@@ -439,7 +441,7 @@ suite('Blazor WebAssembly launch resolution', () => {
   });
 
   test('refuses a project that stops before it serves anything', async () => {
-    const restore = useBlazorWasmHost({
+    const restore = useBlazorWasmHost(app, {
       startProcess: (args, cwd, onOutput) => {
         const run = fakeRun(args, cwd, onOutput);
         run.crash('MSB1009: Project file does not exist.');
@@ -449,16 +451,17 @@ suite('Blazor WebAssembly launch resolution', () => {
     });
     try {
       // 1. dotnet's own reason is carried into the refusal, named by project.
-      const failed = await launchBlazorWasm(fakeFolder(FIXTURE), launchConfig());
+      const failed = await launchBlazorWasm(app, fakeFolder(FIXTURE), launchConfig());
       assert.strictEqual(failed.ok, false);
       assert.match(
         failed.ok ? '' : failed.error,
         /dotnet run for BlazorWasmApp\.csproj stopped before it served anything: MSB1009/u,
       );
-      assert.strictEqual(runningBlazorWasmLaunch(PROJECT), undefined);
+      assert.strictEqual(runningBlazorWasmLaunch(app, PROJECT), undefined);
 
       // 2. A project path that does not exist is refused before a process runs.
       const missing = await launchBlazorWasm(
+        app,
         fakeFolder(FIXTURE),
         launchConfig({ project: path.join(FIXTURE, 'Nope.csproj') }),
       );
@@ -467,6 +470,7 @@ suite('Blazor WebAssembly launch resolution', () => {
 
       // 3. A profile the project does not declare is refused, not ignored.
       const unknownProfile = await launchBlazorWasm(
+        app,
         fakeFolder(FIXTURE),
         launchConfig({ launchProfile: 'nope' }),
       );

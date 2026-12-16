@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.Common.Messages;
 using FrameworkResult = Outcome.Result<
@@ -11,11 +10,6 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 /// <summary>The active target framework per project file. Implements [NETFX-CONTEXT].</summary>
 internal sealed partial class WorkspaceManager
 {
-    /// <summary>Project file path → the framework the user made active.</summary>
-    private readonly ConcurrentDictionary<string, string> _activeFrameworks = new(
-        NativePaths.Comparer
-    );
-
     /// <summary>
     /// The active framework and the frameworks of the project owning a document; nothing to
     /// choose, and no project, for a document no loaded project compiles.
@@ -26,7 +20,7 @@ internal sealed partial class WorkspaceManager
     )
     {
         var document = await FindDocumentAsync(filePath, ct).ConfigureAwait(false);
-        if (document is null || _solution is null)
+        if (document is null || _state.Solution.Value is null)
         {
             return new FrameworkResult.Ok<TargetFrameworkResult, string>(
                 new TargetFrameworkResult()
@@ -34,14 +28,14 @@ internal sealed partial class WorkspaceManager
         }
 
         var available = TargetFrameworks
-            .ContextsOf(_solution, document.Project)
+            .ContextsOf(_state.Paths, _state.Solution.Value, document.Project)
             .Select(TargetFrameworks.FrameworkOf)
             .OfType<string>()
             .ToList();
         var active =
             available.Count == 0
                 ? null
-                : TargetFrameworks.ActiveFramework(_solution, document.Project, _activeFrameworks);
+                : TargetFrameworks.ActiveFramework(_state.Solution.Value, document.Project, _state);
         return new FrameworkResult.Ok<TargetFrameworkResult, string>(
             new TargetFrameworkResult
             {
@@ -75,7 +69,7 @@ internal sealed partial class WorkspaceManager
             );
         }
 
-        _activeFrameworks[projectFile] = framework;
+        _state.ActiveFrameworks.Set(projectFile, framework);
         return await GetTargetFrameworksAsync(filePath, ct).ConfigureAwait(false);
     }
 }

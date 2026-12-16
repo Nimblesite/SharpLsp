@@ -8,9 +8,9 @@ use lsp_server::{Connection, Message, Notification, Response};
 use lsp_types::request::{Request as _, Shutdown};
 use tracing::{info, warn};
 
+use crate::host_state::Host;
 use crate::pull_diagnostics;
 use crate::sidecar::manager::SidecarManager;
-use crate::vfs::Vfs;
 
 /// The loop-internal marker that stands in for a `shutdown` the fast path
 /// has already answered.
@@ -18,12 +18,12 @@ pub(crate) const SHUTDOWN_ANSWERED: &str = "sharplsp/shutdownAnswered";
 
 /// Mount diagnostic request work separately from the foreground LSP loop.
 pub(crate) fn diagnostic_requests(
+    host: &Host,
     runtime: &tokio::runtime::Runtime,
     engines: [Option<&Arc<SidecarManager>>; 2],
-    vfs: &Arc<Vfs>,
     connection: &Connection,
 ) -> pull_diagnostics::requests::Requests {
-    pull_diagnostics::requests::Requests::new(runtime, engines, vfs, connection.sender.clone())
+    pull_diagnostics::requests::Requests::new(host, runtime, engines, connection.sender.clone())
 }
 
 /// Answer `shutdown` the moment it arrives, ahead of whatever the loop is
@@ -43,30 +43,36 @@ pub(crate) fn diagnostic_requests(
 /// Also returns a sender into the loop's queue for other internal notices, such
 /// as a changed configuration file ([CONFIG-RESOLUTION-LIVE]).
 pub(crate) fn inbound_with_inputs(
+    host: &Host,
     connection: &Connection,
     cancellation: lspkit_server::CancellationHandle,
 ) -> Result<(
     crossbeam_channel::Receiver<Message>,
     crossbeam_channel::Sender<Message>,
 )> {
-    let (inbound, inputs) = spawn_shutdown_fast_path(connection, cancellation.clone());
-    pull_diagnostics::state::connect_inputs(inputs.clone(), cancellation)?;
+    let (inbound, inputs) = spawn_shutdown_fast_path(host, connection, cancellation.clone());
+    pull_diagnostics::state::connect_inputs(host, inputs.clone(), cancellation)?;
     Ok((inbound, inputs))
 }
 
 /// Let the diagnostics engine see every inbound message before the main loop
 /// does: a queued edit may wait for a request's IPC, and `$/cancelRequest` must
 /// cancel at once. [DIAG-ANALYSIS-CANCELLATION]
-fn observe_for_diagnostics(cancellation: &lspkit_server::CancellationHandle, msg: &Message) {
+fn observe_for_diagnostics(
+    host: &Host,
+    cancellation: &lspkit_server::CancellationHandle,
+    msg: &Message,
+) {
     match msg {
         Message::Request(request) => {
-            if let Err(error) = pull_diagnostics::requests::Requests::observe(cancellation, request)
+            if let Err(error) =
+                pull_diagnostics::requests::Requests::observe(host, cancellation, request)
             {
                 warn!(%error, "Diagnostic request interest unavailable");
             }
         }
         Message::Notification(notification) => {
-            pull_diagnostics::requests::Requests::changed(cancellation, notification);
+            pull_diagnostics::requests::Requests::changed(host, cancellation, notification);
             if notification.method == "$/cancelRequest" {
                 cancellation.cancel_request(&notification.params);
             }
@@ -78,13 +84,13 @@ fn observe_for_diagnostics(cancellation: &lspkit_server::CancellationHandle, msg
 /// Take what the host's own requests wait on off the stream here, since the
 /// loop may be the one waiting: the editor's answers to them, and its
 /// cancellation of their progress. [LSP-OUTBOUND] [FIXALL-LSP]
-fn answers_the_host(msg: &Message) -> bool {
+fn answers_the_host(host: &Host, msg: &Message) -> bool {
     match msg {
-        Message::Response(response) => crate::client_requests::deliver(response),
+        Message::Response(response) => crate::client_requests::deliver(host, response),
         Message::Notification(notification)
-            if notification.method == crate::code_actions::command::PROGRESS_CANCEL =>
+            if notification.method == crate::code_actions::progress::PROGRESS_CANCEL =>
         {
-            crate::code_actions::command::cancel(&notification.params)
+            crate::code_actions::progress::cancel(host, &notification.params)
         }
         Message::Request(_) | Message::Notification(_) => false,
     }
@@ -110,6 +116,7 @@ fn answer_shutdown(msg: Message, outbound: &crossbeam_channel::Sender<Message>) 
 
 /// Read client messages while the foreground handler is occupied.
 fn spawn_shutdown_fast_path(
+    host: &Host,
     connection: &Connection,
     cancellation: lspkit_server::CancellationHandle,
 ) -> (
@@ -121,12 +128,13 @@ fn spawn_shutdown_fast_path(
     let outbound = connection.sender.clone();
     let inputs = to_loop.clone();
     // The thread ends with the client stream; nothing waits on it.
+    let host = host.clone();
     drop(std::thread::spawn(move || {
         for msg in &inbound {
-            if answers_the_host(&msg) {
+            if answers_the_host(&host, &msg) {
                 continue;
             }
-            observe_for_diagnostics(&cancellation, &msg);
+            observe_for_diagnostics(&host, &cancellation, &msg);
             let Some(forwarded) = answer_shutdown(msg, &outbound) else {
                 break;
             };

@@ -11,6 +11,7 @@ use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
 use tracing::{error, info};
 
+use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 
 use super::{lanes, types};
@@ -22,6 +23,7 @@ pub(crate) type Engines<'a> = [Option<&'a Arc<SidecarManager>>; 2];
 /// Spawn a background `dotnet restore` for `target` and stream its phases.
 /// "Started" is sent synchronously so the UI reacts before the task is scheduled.
 pub(super) fn spawn_restore(
+    host: &Host,
     handle: &tokio::runtime::Handle,
     sender: Sender<Message>,
     target: &types::NuGetTarget,
@@ -30,7 +32,7 @@ pub(super) fn spawn_restore(
 ) {
     let target_id = target.id.clone();
     let target_dir = crate::paths::directory_of(&target.path);
-    let lane = lanes::lane(&target.path);
+    let lane = lanes::lane(host, &target.path);
     let owner = if crate::paths::has_extension(&target.path, &["fsproj"]) {
         fsharp
     } else {
@@ -41,14 +43,16 @@ pub(super) fn spawn_restore(
     // The project file just changed on disk: invalidate the cached audit scan
     // now so any concurrent scan waits behind this restore's lane lock instead
     // of serving pre-edit findings (#651).
-    super::vulnerability::invalidate_restored(&project);
+    super::vulnerability::invalidate_restored(host, &project);
+    let host = host.clone();
     let sender_for_refresh = sender.clone();
     let refresh_handle = handle.clone();
     send_restore_progress(&sender, &target_id, types::RestorePhase::Started, None);
     drop(handle.spawn(async move {
         let (phase, message) = match (target_dir, lane) {
             (Some(dir), Ok(lane)) => {
-                let _turn = lanes::package_restore_turn(&lane, &lanes::WORKSPACE_RESTORES).await;
+                let _turn =
+                    lanes::package_restore_turn(&lane, &host.nuget.workspace_restores).await;
                 send_restore_progress(
                     &sender,
                     &target_id,
@@ -57,7 +61,7 @@ pub(super) fn spawn_restore(
                 );
                 let outcome = run_restore(&dir, &target_id).await;
                 if matches!(outcome.0, types::RestorePhase::Succeeded) {
-                    super::vulnerability::invalidate_restored(&project);
+                    super::vulnerability::invalidate_restored(&host, &project);
                 }
                 outcome
             }
@@ -71,6 +75,7 @@ pub(super) fn spawn_restore(
             // finding anchors on whichever file declares the version.
             for audited in super::vulnerability::audited_files(&project) {
                 crate::diagnostics::publish_after_restore(
+                    &host,
                     &refresh_handle,
                     &sender_for_refresh,
                     owner.as_ref(),

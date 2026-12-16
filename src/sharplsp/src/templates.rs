@@ -5,9 +5,10 @@
 //! on the Razor compiler or a tree-sitter grammar (#619). Implements [RAZOR-TEMPLATES].
 
 use std::collections::HashSet;
-use std::sync::{OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
+
+use crate::signal::Signal;
 
 /// Configuration for generic `#line`-mapped template files in `sharplsp.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -17,12 +18,24 @@ pub struct TemplatesConfig {
     pub extensions: Vec<String>,
 }
 
-/// Process-wide set of active normalized template extension keys.
-static EXTENSIONS: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
+/// The file types read as templates, as normalized keys. [SHARPLSP-ARCHITECTURE-STATE]
+#[derive(Debug, Default)]
+pub(crate) struct Templates(Signal<HashSet<String>>);
 
-/// Access the process-wide template extension set.
-fn store() -> &'static RwLock<HashSet<String>> {
-    EXTENSIONS.get_or_init(|| RwLock::new(HashSet::new()))
+impl Templates {
+    /// Replace the configured template file extensions.
+    pub(crate) fn configure(&self, extensions: &[String]) {
+        let normalized = extensions
+            .iter()
+            .filter_map(|extension| normalize_extension(extension))
+            .collect();
+        let _previous = self.0.set(normalized);
+    }
+
+    /// Whether an uppercase extension key (from `paths::extension_key`) is a configured template.
+    pub(crate) fn holds(&self, key: &str) -> bool {
+        self.0.read(|held| held.contains(key))
+    }
 }
 
 /// Normalize one extension entry (`".nwui"`, `"nwui"`, `" .NWUI "`) to its uppercase key (`"NWUI"`).
@@ -32,26 +45,6 @@ fn normalize_extension(raw: &str) -> Option<String> {
         return None;
     }
     Some(trimmed.to_ascii_uppercase())
-}
-
-/// Replace the active set of configured template file extensions.
-pub fn configure(extensions: &[String]) {
-    let normalized: HashSet<String> = extensions
-        .iter()
-        .filter_map(|ext| normalize_extension(ext))
-        .collect();
-    let mut guard = store()
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *guard = normalized;
-}
-
-/// Whether an uppercase extension key (from `paths::extension_key`) is a configured template.
-pub fn is_template_extension(ext_key: &str) -> bool {
-    store()
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .contains(ext_key)
 }
 
 #[cfg(test)]
@@ -67,23 +60,28 @@ mod tests {
         let config: SharpLspConfig = toml::from_str(toml_str).expect("valid templates toml");
         assert_eq!(config.templates.extensions, vec![".nwui", "tmpl"]);
 
-        configure(&config.templates.extensions);
+        let templates = Templates::default();
+        templates.configure(&config.templates.extensions);
         let nwui: Uri = "file:///repo/Counter.nwui".parse().expect("valid uri");
         let tmpl: Uri = "file:///repo/Page.TMPL".parse().expect("valid uri");
         let md: Uri = "file:///repo/README.md".parse().expect("valid uri");
 
-        assert_eq!(LangId::from_uri(&nwui), Some(LangId::Template));
-        assert_eq!(LangId::from_uri(&tmpl), Some(LangId::Template));
-        assert_eq!(LangId::from_uri(&md), None);
+        assert_eq!(LangId::from_uri(&nwui, &templates), Some(LangId::Template));
+        assert_eq!(LangId::from_uri(&tmpl, &templates), Some(LangId::Template));
+        assert_eq!(LangId::from_uri(&md, &templates), None);
         assert!(!LangId::Template.has_grammar());
         assert!(
             TsParsers::new()
-                .parse(LangId::Template, "<p>{x}</p>", None)
+                .parse(LangId::Template, "<p>{x}</p>")
                 .is_err()
         );
 
-        // Reset so other tests in the same process see default empty extensions.
-        configure(&[]);
-        assert_eq!(LangId::from_uri(&nwui), None);
+        assert_eq!(
+            LangId::from_uri(&nwui, &Templates::default()),
+            None,
+            "another root's templates are its own"
+        );
+        templates.configure(&[]);
+        assert_eq!(LangId::from_uri(&nwui, &templates), None);
     }
 }

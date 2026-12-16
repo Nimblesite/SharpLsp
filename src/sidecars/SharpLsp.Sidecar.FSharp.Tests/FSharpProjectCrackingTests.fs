@@ -323,7 +323,7 @@ let ``only a project compiling more than its own folder is evaluated for the Sol
         let state = FSharpWorkspace.create ()
         let! none = FSharpWorkspace.linkedCompileSources state ordinary CancellationToken.None
         Assert.Empty(ok none)
-        Assert.Empty(state.CompileSources)
+        Assert.Empty(state.CompileSources.Value)
         let! items = FSharpWorkspace.linkedCompileSources state linked CancellationToken.None
         Assert.Equal<string array>([| NativePaths.Resolve(dir, "Library.fs"); NativePaths.Resolve(root, "Source", "Extra.fs") |], ok items)
     finally

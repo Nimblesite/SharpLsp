@@ -11,6 +11,7 @@ import type { DapMessage, RouterChannel } from './dap-emulate';
 import { isRecord } from './dap-emulate';
 import { signalPid } from './child-signal';
 import { info } from './log';
+import type { App } from './app.js';
 
 /**
  * The DAP `runInTerminal` kind each `console` value names.
@@ -18,11 +19,11 @@ import { info } from './log';
  * terminal and `externalTerminal` to an OS terminal window; every other value
  * is adapter-hosted and asks the client for no terminal at all.
  */
-const TERMINAL_KINDS = new Map<string, 'integrated' | 'external'>([
+const TERMINAL_KINDS: ReadonlyMap<string, 'integrated' | 'external'> = new Map([
   ['integratedTerminal', 'integrated'],
   ['externalTerminal', 'external'],
 ]);
-const CONFIGURATION_COMMANDS = new Set([
+const CONFIGURATION_COMMANDS: ReadonlySet<string> = new Set([
   'setBreakpoints',
   'setFunctionBreakpoints',
   'setExceptionBreakpoints',
@@ -69,7 +70,10 @@ export class SessionReplayer {
   /** Set once the adapter announced the debuggee's process. */
   private processStarted = false;
 
-  constructor(private readonly host: ReplayHost) {}
+  constructor(
+    private readonly app: App,
+    private readonly host: ReplayHost,
+  ) {}
 
   /** The launch/attach request, for terminal routing decisions. */
   public launch(): DapMessage | undefined {
@@ -167,6 +171,7 @@ export class SessionReplayer {
       if (message.success === true && Number.isInteger(pid) && pid > 0) {
         const ended = signalPid(pid, 'SIGKILL');
         info(
+          this.app,
           ended.ok
             ? 'Ended cancelled terminal debuggee.'
             : `Could not end cancelled terminal debuggee: ${ended.error}`,

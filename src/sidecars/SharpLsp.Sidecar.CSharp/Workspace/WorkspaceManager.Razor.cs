@@ -53,7 +53,7 @@ internal sealed partial class WorkspaceManager
         var razor = FindRazorDocument(razorPath);
         return razor is null
             ? null
-            : await RazorMarkupEngine.ProcessAsync(razor, ct).ConfigureAwait(false);
+            : await RazorMarkupEngine.ProcessAsync(_state, razor, ct).ConfigureAwait(false);
     }
 
     /// <summary>Whether <paramref name="filePath"/> is a Razor file or an additional document listed by the solution.</summary>
@@ -65,12 +65,12 @@ internal sealed partial class WorkspaceManager
     /// <summary>The Razor or additional document at <paramref name="razorPath"/> in its active framework; null when no project lists it.</summary>
     internal TextDocument? FindRazorDocument(string razorPath)
     {
-        return _solution is null
+        return _state.Solution.Value is null
             ? null
             : TargetFrameworks.FindActiveAdditionalDocument(
-                _solution,
+                _state.Solution.Value,
                 razorPath,
-                _activeFrameworks
+                _state
             );
     }
 
@@ -150,7 +150,7 @@ internal sealed partial class WorkspaceManager
     /// compiler cannot finish yet, the projection of a copy of the file that finishes it. A copy
     /// that does not map the caret leaves the file's own projection to answer.
     /// </summary>
-    private static async Task<RazorProjection> FinishedAsync(
+    private async Task<RazorProjection> FinishedAsync(
         RazorProjection projection,
         LinePosition position,
         CancellationToken ct
@@ -168,13 +168,13 @@ internal sealed partial class WorkspaceManager
     }
 
     /// <summary>The Razor compiler's diagnostics for <paramref name="projection"/>'s file.</summary>
-    private static async Task<IEnumerable<MarkupDiagnostic>> MarkupDiagnosticsAsync(
+    private async Task<IEnumerable<MarkupDiagnostic>> MarkupDiagnosticsAsync(
         RazorProjection projection,
         CancellationToken ct
     )
     {
         var markup = await RazorMarkupEngine
-            .ProcessAsync(projection.Razor, ct)
+            .ProcessAsync(_state, projection.Razor, ct)
             .ConfigureAwait(false);
         return markup?.Diagnostics ?? [];
     }
@@ -212,8 +212,9 @@ internal sealed partial class WorkspaceManager
     /// </summary>
     private void UpdateRazorText(string filePath, string newText)
     {
-        _solution = TargetFrameworks.WithAdditionalTextInEveryContext(
-            _solution!,
+        _state.Solution.Value = TargetFrameworks.WithAdditionalTextInEveryContext(
+            _state.Paths,
+            _state.Solution.Value!,
             filePath,
             SourceText.From(newText)
         );
@@ -320,9 +321,9 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        return _solution is null
+        return _state.Solution.Value is null
             ? Task.FromResult(result)
-            : RazorLocations.MapAsync(_solution, result, ct);
+            : RazorLocations.MapAsync(_state.Paths, _state.Solution.Value, result, ct);
     }
 
     /// <summary>
@@ -357,8 +358,10 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        return _solution is null
+        return _state.Solution.Value is null
             ? location
-            : await RazorLocations.MapAsync(_solution, location, ct).ConfigureAwait(false);
+            : await RazorLocations
+                .MapAsync(_state.Paths, _state.Solution.Value, location, ct)
+                .ConfigureAwait(false);
     }
 }

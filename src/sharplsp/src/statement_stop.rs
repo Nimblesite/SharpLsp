@@ -30,9 +30,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use tree_sitter::Point;
 
+use crate::host_state::Host;
 use crate::paths::uri_to_path;
 use crate::tree_sitter_parse::{TsParsers, parse_file};
-use crate::vfs::Vfs;
 
 /// Request params for `sharplsp/statementStop`.
 #[derive(Debug, Deserialize)]
@@ -61,10 +61,10 @@ pub struct StatementStopResponse {
 pub fn handle(
     params: &StatementStopParams,
     parsers: &TsParsers,
-    vfs: &Vfs,
+    host: &Host,
 ) -> Result<StatementStopResponse> {
     let file_path = uri_to_path(&params.uri)?;
-    let (_source, tree) = parse_file(&file_path, parsers, vfs)?;
+    let (_source, tree) = parse_file(&file_path, parsers, host)?;
     Ok(StatementStopResponse {
         statement: carries_code(&tree, params.line, params.character),
     })
@@ -113,7 +113,6 @@ mod tests {
         let parsed = TsParsers::new().parse(
             LangId::FSharp,
             "let root seed =\n    task {\n        return seed\n    }\n",
-            None,
         );
         assert!(parsed.is_ok(), "F# task fixture must parse");
         if let Ok(tree) = parsed {

@@ -70,6 +70,7 @@ internal static class ReferenceImportFixes
     /// <summary>The other C# projects this one could reference without a cycle, one per project file.</summary>
     private static IEnumerable<Project> Referenceable(Project project)
     {
+        var paths = NativePaths.Comparer;
         var graph = project.Solution.GetProjectDependencyGraph();
         var reached = graph.GetProjectsThatThisProjectTransitivelyDependsOn(project.Id);
         return project
@@ -77,13 +78,13 @@ internal static class ReferenceImportFixes
                 other.Id != project.Id
                 && other.Language == LanguageNames.CSharp
                 && other.FilePath is not null
-                && !NativePaths.AreEqual(other.FilePath, project.FilePath)
+                && !paths.AreEqual(other.FilePath, project.FilePath)
                 && !reached.Contains(other.Id)
                 && !graph
                     .GetProjectsThatThisProjectTransitivelyDependsOn(other.Id)
                     .Contains(project.Id)
             )
-            .DistinctBy(other => NativePaths.IdentityOf(other.FilePath!));
+            .DistinctBy(other => paths.IdentityOf(other.FilePath!));
     }
 
     private static ImportFix ProjectFix(Document document, Project other, INamedTypeSymbol type)
@@ -188,9 +189,10 @@ internal static class ReferenceImportFixes
     /// <summary>Whether the project already compiles against the assembly at <paramref name="path"/>.</summary>
     private static bool Reaches(Project project, string path)
     {
+        var paths = NativePaths.Comparer;
         return project
             .MetadataReferences.OfType<PortableExecutableReference>()
-            .Any(reference => reference.FilePath is { } own && NativePaths.AreEqual(own, path));
+            .Any(reference => reference.FilePath is { } own && paths.AreEqual(own, path));
     }
 
     // ── A well-known package ─────────────────────────────────────────

@@ -61,21 +61,20 @@ mod contract {
 
     #[test]
     fn the_follow_up_scans_only_where_asked_and_enabled() -> Result<()> {
-        let vfs = Arc::new(Vfs::new());
         let (sender, _receiver) = crossbeam_channel::unbounded();
         let mut config = SharpLspConfig::default();
         config.diagnostics.project_filter = vec!["App".into()];
 
-        let csharp = OpenFollowUp::new(&config, &vfs, Some(&sender), Some(&sender));
+        let csharp = OpenFollowUp::new(&config, Some(&sender), Some(&sender));
         let (_, filter) = csharp.diagnostics.context("the C# scan runs")?;
         assert_eq!(filter, vec!["App".to_owned()]);
         assert!(csharp.report.is_some());
 
-        let fsharp = OpenFollowUp::new(&config, &vfs, None, None);
+        let fsharp = OpenFollowUp::new(&config, None, None);
         assert!(fsharp.diagnostics.is_none() && fsharp.report.is_none());
 
         config.diagnostics.solution_wide_analysis = false;
-        let off = OpenFollowUp::new(&config, &vfs, Some(&sender), None);
+        let off = OpenFollowUp::new(&config, Some(&sender), None);
         assert!(off.diagnostics.is_none(), "a disabled scan never runs");
         Ok(())
     }
@@ -164,6 +163,7 @@ mod contract {
     /// answering from the graph it loaded before the change. [DIAG-LSP-REFRESH]
     #[test]
     fn settings_naming_no_solution_keep_the_remembered_one() -> Result<()> {
+        let host = &Host::default();
         let dir = workspace()?;
         let remembered = dir.path().join("Remembered.slnx");
         std::fs::write(&remembered, "<Solution />")?;
@@ -188,7 +188,7 @@ mod contract {
             );
             assert_eq!(choice.target(), Some(&remembered), "{unrelated}");
             assert_eq!(choice.diagnostics_target(), Some(&remembered));
-            assert_eq!(choice.eager_targets()[0], Some(&remembered));
+            assert_eq!(choice.eager_targets(host)[0], Some(&remembered));
         }
 
         // Naming a solution moves there once; clearing it returns to the
@@ -207,6 +207,7 @@ mod contract {
 
     #[test]
     fn nothing_reopens_without_a_root_or_a_csharp_sidecar() -> Result<()> {
+        let host = &Host::default();
         let dir = workspace()?;
         let (sender, _receiver) = crossbeam_channel::unbounded();
         let mut configuration = Configuration::new(dir.path().to_path_buf());
@@ -217,9 +218,8 @@ mod contract {
         assert!(single_file.moved(&configuration).is_none());
 
         let runtime = tokio::runtime::Runtime::new()?;
-        let vfs = Arc::new(Vfs::new());
         let mut no_csharp = SolutionChoice::new(Some(dir.path()), None, &config, &sender, true);
-        no_csharp.settings_changed(&configuration, [None, None], &vfs, &runtime);
+        no_csharp.settings_changed(host, &configuration, [None, None], &runtime);
         assert_eq!(
             no_csharp.target(),
             Some(&dir.path().to_path_buf()),

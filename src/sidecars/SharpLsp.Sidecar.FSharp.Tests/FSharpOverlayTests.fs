@@ -55,7 +55,7 @@ let ``rename identity uses the real project assembly name`` () =
             let workspace = FSharpWorkspace.create ()
             let! loaded = FSharpWorkspaceLoading.loadProject workspace project
             Assert.True(match loaded with | Ok _ -> true | Error _ -> false)
-            let options = workspace.ProjectOptions |> Option.map _.OtherOptions |> Option.defaultValue [||]
+            let options = workspace.ProjectOptions.Value |> Option.map _.OtherOptions |> Option.defaultValue [||]
             Assert.Contains("--out:FSharpFixtures.dll", options)
             let! identity = FSharpRename.getRenameIdentity workspace source 2 7
             match identity with

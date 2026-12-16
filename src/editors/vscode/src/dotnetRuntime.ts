@@ -14,6 +14,7 @@ import { findSidecarSdk, supportsSidecars } from './dotnet-host.js';
 import { type Result, err, ok } from './result.js';
 import { ServerState, type SharpLspStatusBar } from './status.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 const DOTNET_VERSION = '10.0';
 const REQUESTING_EXTENSION_ID = 'nimblesite.sharplsp';
@@ -67,12 +68,15 @@ interface FindPathResult {
  * bar; never throws. Returns a `Result<string, string>` whose Ok value is the
  * absolute path to the `dotnet` executable of the acquired/located SDK.
  */
-export async function acquireDotnet10Sdk(statusBar: SharpLspStatusBar): Promise<Result<string>> {
+export async function acquireDotnet10Sdk(
+  app: App,
+  statusBar: SharpLspStatusBar,
+): Promise<Result<string>> {
   // The commands below only exist once the .NET Install Tool has activated and
   // registered them. `extensionDependencies` activates it before us, but we
   // activate it explicitly so a missing/disabled dependency yields a clear
   // message instead of an opaque "command 'dotnet.findPath' not found".
-  const toolReady = await ensureInstallToolActivated();
+  const toolReady = await ensureInstallToolActivated(app);
   if (!toolReady.ok) {
     return err(toolReady.error);
   }
@@ -80,13 +84,17 @@ export async function acquireDotnet10Sdk(statusBar: SharpLspStatusBar): Promise<
   const pin = workspaceSdkPin();
   if (pin !== undefined) {
     log.info(
+      app,
       `workspace pins .NET SDK ${pin.version} (rollForward: ${pin.rollForward}) via ${pin.source}`,
     );
   }
-  log.info(`checking for an existing .NET ${DOTNET_VERSION} SDK (arch=${dotnetArchitecture()})…`);
-  const existing = await tryFindExistingSdk(pin);
+  log.info(
+    app,
+    `checking for an existing .NET ${DOTNET_VERSION} SDK (arch=${dotnetArchitecture()})…`,
+  );
+  const existing = await tryFindExistingSdk(app, pin);
   if (existing.ok) {
-    log.info(`found existing .NET ${DOTNET_VERSION} SDK at ${existing.value}`);
+    log.info(app, `found existing .NET ${DOTNET_VERSION} SDK at ${existing.value}`);
     return ok(existing.value);
   }
 
@@ -96,62 +104,67 @@ export async function acquireDotnet10Sdk(statusBar: SharpLspStatusBar): Promise<
   // that resolved the system-wide install, and answering "install it" to a
   // machine that already has it leaves every dotnet entry point on the host
   // that cannot run them. [DIST-RUNTIME-ACQUIRE]
-  const unpinned: Result<string> = pin === undefined ? err('unpinned') : await tryFindExistingSdk();
+  const unpinned: Result<string> =
+    pin === undefined ? err('unpinned') : await tryFindExistingSdk(app);
   if (pin !== undefined) {
-    const elsewhere = await findSidecarSdk(pin, [
+    const elsewhere = await findSidecarSdk(app, pin, [
       ...(unpinned.ok ? [dotnetRootFromPath(unpinned.value)] : []),
       ...candidateDotnetRoots(),
     ]);
     if (elsewhere !== undefined) {
-      log.info(`.NET SDK ${pin.version} satisfied by ${elsewhere} — using it`);
+      log.info(app, `.NET SDK ${pin.version} satisfied by ${elsewhere} — using it`);
       return ok(elsewhere);
     }
   }
 
   log.info(
+    app,
     `no installed host satisfies the workspace SDK and sidecar requirements — invoking ${CMD_ACQUIRE_GLOBAL_SDK} via .NET Install Tool…`,
   );
   statusBar.setState(ServerState.Starting);
-  return await installPinnedSdk(pin);
+  return await installPinnedSdk(app, pin);
 }
 
 /** Run the Install Tool's global SDK install behind a progress notification. */
-async function installPinnedSdk(pin?: SdkPin): Promise<Result<string>> {
+async function installPinnedSdk(app: App, pin?: SdkPin): Promise<Result<string>> {
   return await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: `SharpLsp: Installing .NET ${pin?.version ?? DOTNET_VERSION} SDK`,
       cancellable: false,
     },
-    async (progress) => await acquireCompatibleSdk(progress, pin),
+    async (progress) => await acquireCompatibleSdk(app, progress, pin),
   );
 }
 
 /** Install the pin without losing the net10.0 SDK/runtime needed by both sidecars (#297). */
 async function acquireCompatibleSdk(
+  app: App,
   progress: vscode.Progress<{ message?: string; increment?: number }>,
   pin?: SdkPin,
 ): Promise<Result<string>> {
-  const installed = await callAcquireSdk(progress, pin);
+  const installed = await callAcquireSdk(app, progress, pin);
   if (!installed.ok) return installed;
-  if (await supportsSidecars(installed.value)) return validateAcquiredPin(installed.value, pin);
+  if (await supportsSidecars(app, installed.value))
+    return validateAcquiredPin(installed.value, pin);
   if (pin === undefined || (parseSdkVersion(pin.version)?.major ?? 10) >= 10) {
     return err(
       'The acquired host cannot run the sidecars: a .NET 10 or newer SDK and runtime are required.',
     );
   }
-  return await installSidecarSdk(progress, pin, installed.value);
+  return await installSidecarSdk(app, progress, pin, installed.value);
 }
 
 /** Add the sidecar SDK, then verify the installer produced a root usable for both roles. */
 async function installSidecarSdk(
+  app: App,
   progress: vscode.Progress<{ message?: string; increment?: number }>,
   pin: SdkPin,
   pinnedHost: string,
 ): Promise<Result<string>> {
-  const sidecarSdk = await callAcquireSdk(progress);
+  const sidecarSdk = await callAcquireSdk(app, progress);
   if (!sidecarSdk.ok) return sidecarSdk;
-  const compatible = await findSidecarSdk(pin, [
+  const compatible = await findSidecarSdk(app, pin, [
     dotnetRootFromPath(pinnedHost),
     dotnetRootFromPath(sidecarSdk.value),
     ...candidateDotnetRoots(),
@@ -171,10 +184,10 @@ function validateAcquiredPin(dotnetPath: string, pin?: SdkPin): Result<string> {
 }
 
 /** Activate the .NET Install Tool extension so its commands are registered. */
-async function ensureInstallToolActivated(): Promise<Result<void>> {
+async function ensureInstallToolActivated(app: App): Promise<Result<void>> {
   const extension = vscode.extensions.getExtension(INSTALL_TOOL_EXTENSION_ID);
   if (extension === undefined) {
-    log.error(`.NET Install Tool extension (${INSTALL_TOOL_EXTENSION_ID}) is not installed`);
+    log.error(app, `.NET Install Tool extension (${INSTALL_TOOL_EXTENSION_ID}) is not installed`);
     return err(
       `The .NET Install Tool extension (${INSTALL_TOOL_EXTENSION_ID}) is required but not installed. ` +
         'Install it from the Marketplace, then reload the window.',
@@ -185,16 +198,17 @@ async function ensureInstallToolActivated(): Promise<Result<void>> {
   }
   try {
     await extension.activate();
-    log.info(`.NET Install Tool extension activated`);
+    log.info(app, `.NET Install Tool extension activated`);
     return ok(undefined);
   } catch (caught: unknown) {
     const message = getErrorMessage(caught);
-    log.error(`.NET Install Tool extension failed to activate: ${message}`);
+    log.error(app, `.NET Install Tool extension failed to activate: ${message}`);
     return err(`The .NET Install Tool extension failed to activate: ${message}`);
   }
 }
 
 async function callAcquireSdk(
+  app: App,
   progress: vscode.Progress<{ message?: string; increment?: number }>,
   pin?: SdkPin,
 ): Promise<Result<string>> {
@@ -215,21 +229,22 @@ async function callAcquireSdk(
     installType: 'global',
   });
   if (!result.ok) {
-    log.error(`${CMD_ACQUIRE_GLOBAL_SDK} failed: ${result.error}`);
+    log.error(app, `${CMD_ACQUIRE_GLOBAL_SDK} failed: ${result.error}`);
     return err(`${CMD_ACQUIRE_GLOBAL_SDK} failed: ${result.error}`);
   }
   const dotnetPath = result.value?.dotnetPath;
   if (dotnetPath === undefined || dotnetPath === '') {
-    log.error(`${CMD_ACQUIRE_GLOBAL_SDK} returned without a dotnetPath`);
+    log.error(app, `${CMD_ACQUIRE_GLOBAL_SDK} returned without a dotnetPath`);
     return err(`${CMD_ACQUIRE_GLOBAL_SDK} returned without a dotnetPath`);
   }
   log.info(
+    app,
     `${CMD_ACQUIRE_GLOBAL_SDK} succeeded — .NET ${pin?.version ?? DOTNET_VERSION} SDK installed at ${dotnetPath}`,
   );
   return ok(dotnetPath);
 }
 
-async function tryFindExistingSdk(pin?: SdkPin): Promise<Result<string>> {
+async function tryFindExistingSdk(app: App, pin?: SdkPin): Promise<Result<string>> {
   // Implements [DIST-API-PARAMETERS]: acquireContext carries all four required
   // fields with mode 'sdk'; `greater_than_or_equal` accepts any SDK >= 10.0.
   const result = await safeExecuteCommand<FindPathResult | undefined>(CMD_FIND_PATH, {
@@ -242,20 +257,23 @@ async function tryFindExistingSdk(pin?: SdkPin): Promise<Result<string>> {
     versionSpecRequirement: 'greater_than_or_equal',
   });
   if (!result.ok) {
-    log.info(`${CMD_FIND_PATH} unavailable: ${result.error}`);
+    log.info(app, `${CMD_FIND_PATH} unavailable: ${result.error}`);
     return err(result.error);
   }
   const dotnetPath = result.value?.dotnetPath;
   if (dotnetPath === undefined || dotnetPath === '') {
-    log.info(`${CMD_FIND_PATH} returned no path`);
+    log.info(app, `${CMD_FIND_PATH} returned no path`);
     return err('not found');
   }
   if (!fs.existsSync(dotnetPath)) {
-    log.info(`${CMD_FIND_PATH} returned stale path (does not exist on disk): ${dotnetPath}`);
+    log.info(app, `${CMD_FIND_PATH} returned stale path (does not exist on disk): ${dotnetPath}`);
     return err('stale path');
   }
-  if (!(await supportsSidecars(dotnetPath))) {
-    log.info(`${CMD_FIND_PATH} returned a host without the SDK/runtime required by the sidecars`);
+  if (!(await supportsSidecars(app, dotnetPath))) {
+    log.info(
+      app,
+      `${CMD_FIND_PATH} returned a host without the SDK/runtime required by the sidecars`,
+    );
     return err('the sidecars require a .NET 10 or newer SDK and runtime');
   }
   if (pin !== undefined && !pinSatisfiedBy(installedSdkVersions(dotnetPath), pin)) {
@@ -263,11 +281,12 @@ async function tryFindExistingSdk(pin?: SdkPin): Promise<Result<string>> {
     // band the workspace pin forbids. Fall through to acquisition instead of
     // handing back an SDK every later `dotnet` call rejects with exit code 155.
     log.info(
+      app,
       `${CMD_FIND_PATH} returned ${dotnetPath}, but no SDK there satisfies the workspace pin — acquiring ${pin.version}`,
     );
     return err('installed SDKs do not satisfy the workspace global.json pin');
   }
-  log.info(`${CMD_FIND_PATH} returned ${dotnetPath}`);
+  log.info(app, `${CMD_FIND_PATH} returned ${dotnetPath}`);
   return ok(dotnetPath);
 }
 
@@ -357,6 +376,7 @@ export function dotnetRootFromPath(dotnetPath: string): string {
  * required actions. Implements [DIST-FAILURE-UX].
  */
 export async function showAcquireFailureNotification(
+  app: App,
   message: string,
   retryCommandId: string,
 ): Promise<void> {
@@ -376,7 +396,7 @@ export async function showAcquireFailureNotification(
     return;
   }
   if (choice === showLog) {
-    log.output().show();
+    log.output(app).show();
     return;
   }
   if (choice === retry) {

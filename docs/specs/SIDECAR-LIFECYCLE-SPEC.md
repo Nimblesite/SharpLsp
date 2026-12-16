@@ -333,6 +333,10 @@ Every new connection is bootstrapped in this order:
 
 Only then is the generation `Ready`; failure enters backoff. Eager, lazy/project-less, second-language, explicit-solution, and recovery paths MUST use this bootstrap. Generation and readiness are salsa inputs whose changes invalidate dependent queries and trigger feature refresh/retry, including [DIAG-PUSH-GATE]. Sidecars and lifecycle code MUST NOT keep semantic result caches.
 
+### Exit between Requests `[SIDECAR-RECOVERY-EXITED]`
+
+Before using a held connection, every request checks whether its process has exited. If so, the request discards that connection, connects to a new process and bootstraps it. A request sent after a crash is therefore answered by a new compiler, never failed on the dead one's pipe. A request in flight when the process exits still fails, because the compiler may have acted on it. The idle health ping covers an exit that no request follows.
+
 ### Compiler-independent Operations `[SIDECAR-RECOVERY-METADATA]`
 
 `solution/read`, `ping`, `analyzers/configure`, and `diagnostics/configure` do not require a loaded compiler workspace. They remain available on a connected transport when the remembered solution has been deleted or compiler bootstrap is pending. Inspecting another solution MUST NOT select it or mark that compiler generation semantically ready.

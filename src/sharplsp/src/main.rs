@@ -23,6 +23,7 @@ mod explorer_cache;
 mod folding;
 mod handlers;
 mod hierarchy;
+mod host_state;
 mod hot_reload;
 mod import_command;
 mod inbound;
@@ -44,6 +45,7 @@ mod semantic_memo;
 mod semantic_tokens;
 mod service_notifications;
 mod sidecar;
+mod signal;
 mod signature_help;
 mod solution_load;
 mod sort_members;
@@ -74,6 +76,7 @@ use tracing::{error, info};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+use crate::host_state::Host;
 use crate::inbound::{SHUTDOWN_ANSWERED, diagnostic_requests, inbound_with_inputs};
 use crate::sidecar::manager::SidecarManager;
 use crate::startup::{
@@ -82,7 +85,6 @@ use crate::startup::{
     start_host_services, watch_workspace_folders,
 };
 use crate::tree_sitter_parse::{Trees, TsParsers};
-use crate::vfs::Vfs;
 use crate::workspace_open::OpenFollowUp;
 
 /// Convert `lsp_server::ErrorCode` to `i32`.
@@ -158,7 +160,8 @@ fn main() -> ExitCode {
 
     info!(log_path = %log_dir.display(), "SharpLsp LSP starting");
 
-    match run_server() {
+    let instruments = telemetry.as_ref().map(telemetry::Telemetry::instruments);
+    match run_server(instruments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             error!("SharpLsp LSP exited with error: {e:#}");
@@ -168,10 +171,10 @@ fn main() -> ExitCode {
 }
 
 /// Initialize the LSP connection, start sidecars, and run the main message loop.
-/// Initialize the LSP connection, start sidecars, and run the main message loop.
-fn run_server() -> Result<()> {
+fn run_server(instruments: Option<telemetry::Instruments>) -> Result<()> {
     let (connection, io_threads) = Connection::stdio();
-    let init_params = initialize_connection(&connection)?;
+    let host = Host::new(instruments);
+    let init_params = initialize_connection(&host, &connection)?;
     let workspace_root = resolve_workspace_root(&init_params);
     let options = init_params.initialization_options.as_ref();
     let session = load_configuration(workspace_root.as_deref(), options)?;
@@ -181,51 +184,56 @@ fn run_server() -> Result<()> {
         "SharpLsp LSP initialized (log_level={}, debounce_ms={})",
         config.server.log_level, config.server.debounce_ms
     );
-    semantic::requests::configure(config.server.debounce_ms);
-    workspace_open::configure_scripts(&config.fsharp.script_arguments);
+    host.configure(config);
+    let _default = host.analyzers.set(config.analyzers.clone());
 
     // Create tokio runtime for async sidecar IPC.
     let runtime = tokio::runtime::Runtime::new().context("create tokio runtime")?;
 
-    // Shared VFS — created here so the solution-diagnostics verification pass
-    // can consult it before re-syncing files from disk and clobbering live edits.
-    let vfs = Arc::new(Vfs::new());
-
     let sidecar_root = workspace_root.as_deref().unwrap_or(&session.fallback_root);
-    let csharp_sidecar =
-        enabled_sidecar(config.csharp.enabled, sidecar_root, SidecarManager::csharp);
-    let fsharp_sidecar =
-        enabled_sidecar(config.fsharp.enabled, sidecar_root, SidecarManager::fsharp);
-    let host = HostHandles {
+    let csharp_sidecar = enabled_sidecar(
+        &host,
+        config.csharp.enabled,
+        sidecar_root,
+        SidecarManager::csharp,
+    );
+    let fsharp_sidecar = enabled_sidecar(
+        &host,
+        config.fsharp.enabled,
+        sidecar_root,
+        SidecarManager::fsharp,
+    );
+    let handles = HostHandles {
+        state: &host,
         runtime: &runtime,
-        vfs: &vfs,
         sender: &connection.sender,
         csharp: csharp_sidecar.as_ref(),
         fsharp: fsharp_sidecar.as_ref(),
     };
 
-    start_diagnostic_pumps(&host, &init_params.capabilities, config)?;
-    let csharp_event_pump = start_csharp_event_pump(host.csharp, host.runtime, host.sender.clone());
+    start_diagnostic_pumps(&handles, &init_params.capabilities, config)?;
+    let csharp_event_pump =
+        start_csharp_event_pump(handles.csharp, handles.runtime, handles.sender.clone());
 
-    let solution = open_workspaces(&host, workspace_root.as_deref(), options, config)?;
-    let mut services = start_host_services(session, solution, &connection, &host);
-    watch_workspace_folders(&init_params, &mut services, &host);
+    let solution = open_workspaces(&handles, workspace_root.as_deref(), options, config)?;
+    let mut services = start_host_services(session, solution, &connection, &handles);
+    watch_workspace_folders(&init_params, &mut services, &handles);
 
     main_loop(
+        &host,
         &connection,
         &runtime,
         &mut services,
         csharp_sidecar.as_ref(),
         fsharp_sidecar.as_ref(),
-        &vfs,
     )?;
 
     shutdown_host(
+        &host,
         runtime,
         services,
         csharp_event_pump,
-        csharp_sidecar.as_ref(),
-        fsharp_sidecar.as_ref(),
+        [csharp_sidecar.as_ref(), fsharp_sidecar.as_ref()],
         connection,
         io_threads,
     )
@@ -287,26 +295,26 @@ fn refuse_after_shutdown(req: Request, connection: &Connection) -> Result<()> {
 
 /// Process LSP messages until the connection closes or exit is received.
 fn main_loop(
+    host: &Host,
     connection: &Connection,
     runtime: &tokio::runtime::Runtime,
     services: &mut HostServices,
     csharp_sidecar: Option<&Arc<SidecarManager>>,
     fsharp_sidecar: Option<&Arc<SidecarManager>>,
-    vfs: &Arc<Vfs>,
 ) -> Result<()> {
     let parsers = TsParsers::new();
     let mut trees = Trees::new();
     let explorer = workspace_symbols::Worker::start(
-        vfs,
+        host,
         runtime.handle(),
         [csharp_sidecar, fsharp_sidecar],
         &connection.sender,
     );
     let mut shutdown_requested = false;
     let diagnostic_requests =
-        diagnostic_requests(runtime, [fsharp_sidecar, csharp_sidecar], vfs, connection);
+        diagnostic_requests(host, runtime, [fsharp_sidecar, csharp_sidecar], connection);
     let (inbound, internal) =
-        inbound_with_inputs(connection, diagnostic_requests.cancellation_handle())?;
+        inbound_with_inputs(host, connection, diagnostic_requests.cancellation_handle())?;
     let _config_watch = configuration_live::ConfigWatch::start(
         services.configuration.root(),
         runtime.handle(),
@@ -332,13 +340,13 @@ fn main_loop(
                     continue;
                 }
                 let settled = dispatch::settled_without_compiler(&req, &trees);
-                if diagnostic_requests.dispatch(&req, runtime, settled)? {
+                if diagnostic_requests.dispatch(host, &req, runtime, settled)? {
                     continue;
                 }
                 dispatch::answer(
                     req,
                     dispatch::RequestContext {
-                        vfs,
+                        host,
                         parsers: &parsers,
                         trees: &trees,
                         connection,
@@ -351,11 +359,11 @@ fn main_loop(
             }
             Message::Notification(notif) => {
                 let Some(notif) = service_notifications::route(
+                    host,
                     notif,
                     services,
                     &diagnostic_requests,
                     [csharp_sidecar, fsharp_sidecar],
-                    vfs,
                     runtime,
                     &connection.sender,
                 ) else {
@@ -375,13 +383,13 @@ fn main_loop(
                         &notif,
                         runtime,
                         [csharp_sidecar, fsharp_sidecar],
-                        OpenFollowUp::new(&services.applied, vfs, Some(&connection.sender), None),
+                        OpenFollowUp::new(&services.applied, Some(&connection.sender), None),
                     );
                 }
                 notifications::handle(
                     notif,
                     &mut notifications::DocumentContext {
-                        vfs,
+                        host,
                         parsers: &parsers,
                         trees: &mut trees,
                         connection,

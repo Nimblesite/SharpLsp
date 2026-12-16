@@ -26,6 +26,54 @@ fn valid_selection_rehydrates_after_independent_metadata_and_heartbeat() {
 }
 
 #[test]
+fn the_first_request_after_a_crash_is_answered_by_a_new_compiler() {
+    let selected = recovery_workspace();
+    let next = create_medium_workspace();
+    let mut client = initialized(&selected);
+    let host = client.child.id();
+    let mut traffic = Vec::new();
+    let uris = open_unsaved_error(&selected, &mut client, &mut traffic);
+    assert_truth(&mut client, &uris, &mut traffic, "before the crashes");
+    let first = crash_csharp(&client);
+    await_exit(first);
+    let second = metadata_transport(&mut client, &next, first);
+    assert_truth(&mut client, &uris, &mut traffic, "after the first crash");
+    assert_eq!(
+        crash_csharp(&client),
+        second,
+        "the replacement is the owned one"
+    );
+    await_exit(second);
+    // A diagnostic pull needs the compiler, where the metadata above is now remembered.
+    assert_truth(&mut client, &uris, &mut traffic, "after the second crash");
+    let third = owned_csharp(&client);
+    assert_ne!(third, second, "the crashed compiler is replaced");
+    assert_ne!(
+        third, first,
+        "each crash is answered by a compiler of its own"
+    );
+    assert_no_push(&traffic);
+    assert_same_host(&mut client, host);
+    client.shutdown_and_exit();
+}
+
+/// Wait until the killed compiler has stopped running, reaped or not: no request
+/// after this can have reached it.
+fn await_exit(pid: sysinfo::Pid) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let running = || {
+        let system = sysinfo::System::new_all().expect("read the process table");
+        system
+            .process(pid)
+            .is_some_and(|process| process.status() != sysinfo::ProcessStatus::Zombie)
+    };
+    while running() {
+        assert!(std::time::Instant::now() < deadline, "the compiler exits");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn deleted_selected_solution_preserves_metadata_and_deferred_semantic_recovery() {
     require_dotnet();
     let selected = create_medium_workspace();

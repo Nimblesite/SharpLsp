@@ -34,14 +34,12 @@ import {
   clear,
   loadSolution as loadSolutionState,
   refresh as refreshState,
-  sortOrder,
-  solutionPath,
-  symbolsState,
-  client as clientSignal,
 } from '../../state.js';
 import { notifyActivationFailure } from '../../extension.js';
 import { ACTIVATION_MS, COMMAND_MS, LSP_RESPONSE_MS, PROCESS_START_MS } from './test-timeouts';
 import { useLspTestSuite } from './lsp-suite-kit';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 /** Assert a `sharplsp` setting is inspectable and declares exactly `expected`. */
 function assertSettingDefault(key: string, expected: string, why: string): void {
@@ -58,11 +56,11 @@ interface StateRecord {
 }
 
 /** Start recording every solutionPath value and symbolsState kind emitted. */
-function recordStateSignals(): StateRecord {
+function recordStateSignals(app: App): StateRecord {
   const paths: (string | undefined)[] = [];
   const kinds: string[] = [];
-  const stopPath = solutionPath.subscribe((value) => paths.push(value));
-  const stopState = symbolsState.subscribe((value) => kinds.push(value.kind));
+  const stopPath = app.solutionPath.subscribe((value) => paths.push(value));
+  const stopState = app.symbolsState.subscribe((value) => kinds.push(value.kind));
   return {
     paths,
     kinds,
@@ -81,6 +79,7 @@ function recordStateSignals(): StateRecord {
  * and REAL exported functions and assert their deterministic effects.
  */
 suite('Lifecycle E2E', () => {
+  const app = testApp();
   const tmpDir = useLspTestSuite('lifecycle-e2e-');
   let stubs: UiStubs;
   let scratchDir: string;
@@ -92,17 +91,17 @@ suite('Lifecycle E2E', () => {
     scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-lifecycle-'));
     // Snapshot the shared reactive state we are about to mutate so other
     // suites observe pristine signals afterwards.
-    savedSortOrder = sortOrder.value;
-    savedSolutionPath = solutionPath.value;
+    savedSortOrder = app.sortOrder.value;
+    savedSolutionPath = app.solutionPath.value;
   });
 
   teardown(async () => {
     stubs.restore();
     await closeAllEditors();
     // Restore the shared state mutated by these tests.
-    sortOrder.value = savedSortOrder;
-    solutionPath.value = savedSolutionPath;
-    symbolsState.value = { kind: 'empty' };
+    app.sortOrder.value = savedSortOrder;
+    app.solutionPath.value = savedSolutionPath;
+    app.symbolsState.value = { kind: 'empty' };
     removeDirRecursive(scratchDir);
   });
 
@@ -269,7 +268,7 @@ suite('Lifecycle E2E', () => {
     // Click "Show Log" -> opens the output channel, does NOT invoke the retry command.
     stubs.queueError('Show Log');
     await assert.doesNotReject(
-      showAcquireFailureNotification('disk full', 'sharplsp.restartServer'),
+      showAcquireFailureNotification(app, 'disk full', 'sharplsp.restartServer'),
       'Show Log branch must not throw',
     );
     assert.strictEqual(stubs.log.errorMessages.length, 1, 'Exactly one error notification shown');
@@ -283,7 +282,7 @@ suite('Lifecycle E2E', () => {
     // command (showOutput) and assert the whole flow resolves.
     stubs.queueError('Retry').queueInfo(undefined);
     await assert.doesNotReject(
-      showAcquireFailureNotification('network down', 'sharplsp.showOutput'),
+      showAcquireFailureNotification(app, 'network down', 'sharplsp.showOutput'),
       'Retry branch must not throw',
     );
     assert.strictEqual(stubs.log.errorMessages.length, 1, 'One failure notification was shown');
@@ -291,7 +290,7 @@ suite('Lifecycle E2E', () => {
     // Dismissing the notification (no choice) is also a no-throw path.
     stubs.queueError(undefined);
     await assert.doesNotReject(
-      showAcquireFailureNotification('transient', 'sharplsp.showOutput'),
+      showAcquireFailureNotification(app, 'transient', 'sharplsp.showOutput'),
       'Dismiss branch must not throw',
     );
     assert.strictEqual(stubs.log.errorMessages.length, 2, 'Second notification was shown');
@@ -300,7 +299,7 @@ suite('Lifecycle E2E', () => {
   // ── status.ts: SharpLspStatusBar state transitions ──────────────
 
   test('SharpLspStatusBar cycles through every ServerState without throwing', () => {
-    const bar = new SharpLspStatusBar();
+    const bar = new SharpLspStatusBar(app);
     try {
       // Constructor seeds Starting; drive the full lifecycle explicitly.
       assert.doesNotThrow(() => {
@@ -321,7 +320,7 @@ suite('Lifecycle E2E', () => {
 
   test('a server that cannot launch leaves the status bar in Error, never Running', async function () {
     this.timeout(PROCESS_START_MS);
-    const bar = new SharpLspStatusBar();
+    const bar = new SharpLspStatusBar(app);
     const states: ServerState[] = [];
     const setState = bar.setState.bind(bar);
     bar.setState = (state: ServerState): void => {
@@ -333,7 +332,7 @@ suite('Lifecycle E2E', () => {
     } as unknown as vscode.ExtensionContext;
     try {
       await assert.rejects(
-        startClient(context, bar, { serverPath: path.join(scratchDir, 'no-such-sharplsp') }),
+        startClient(app, context, bar, { serverPath: path.join(scratchDir, 'no-such-sharplsp') }),
         'start() must reject when the server binary cannot be spawned',
       );
       assert.strictEqual(states[0], ServerState.Starting, 'start() announces Starting first');
@@ -371,16 +370,16 @@ suite('Lifecycle E2E', () => {
   test('cycleSortOrder advances the signal through SORT_CYCLE reactively', () => {
     const observed: SortOrder[] = [];
     const dispose = effect(() => {
-      observed.push(sortOrder.value);
+      observed.push(app.sortOrder.value);
     });
 
-    sortOrder.value = SortOrder.Natural;
-    cycleSortOrder(); // Natural -> Alphabetical
-    cycleSortOrder(); // Alphabetical -> Accessibility
-    cycleSortOrder(); // Accessibility -> Natural
+    app.sortOrder.value = SortOrder.Natural;
+    cycleSortOrder(app); // Natural -> Alphabetical
+    cycleSortOrder(app); // Alphabetical -> Accessibility
+    cycleSortOrder(app); // Accessibility -> Natural
     dispose();
     // A change after disposing must NOT be observed.
-    sortOrder.value = SortOrder.Alphabetical;
+    app.sortOrder.value = SortOrder.Alphabetical;
 
     assert.deepStrictEqual(
       observed,
@@ -421,22 +420,22 @@ suite('Lifecycle E2E', () => {
     this.timeout(COMMAND_MS);
     // No live client is bound to state.client here, so refresh resolves to the
     // empty branch deterministically — exactly the no-client code path.
-    assert.strictEqual(clientSignal.value, undefined, 'state.client starts unbound');
+    assert.strictEqual(app.client.value, undefined, 'state.client starts unbound');
 
-    const recorder = recordStateSignals();
+    const recorder = recordStateSignals(app);
 
     const fakeSolution = path.join(scratchDir, 'Demo.sln');
-    await loadSolutionState(fakeSolution);
-    assert.strictEqual(solutionPath.value, fakeSolution, 'loadSolution records the path');
+    await loadSolutionState(app, fakeSolution);
+    assert.strictEqual(app.solutionPath.value, fakeSolution, 'loadSolution records the path');
     // With no client, refresh sets symbolsState back to empty.
-    assert.strictEqual(symbolsState.value.kind, 'empty', 'No client -> empty symbols');
+    assert.strictEqual(app.symbolsState.value.kind, 'empty', 'No client -> empty symbols');
 
-    await refreshState();
-    assert.strictEqual(symbolsState.value.kind, 'empty', 'Repeated refresh stays empty');
+    await refreshState(app);
+    assert.strictEqual(app.symbolsState.value.kind, 'empty', 'Repeated refresh stays empty');
 
-    clear();
-    assert.strictEqual(solutionPath.value, undefined, 'clear resets the solution path');
-    assert.strictEqual(symbolsState.value.kind, 'empty', 'clear resets symbols to empty');
+    clear(app);
+    assert.strictEqual(app.solutionPath.value, undefined, 'clear resets the solution path');
+    assert.strictEqual(app.symbolsState.value.kind, 'empty', 'clear resets symbols to empty');
 
     recorder.stop();
     assertContainsAll(recorder.paths, [fakeSolution, undefined], 'solutionPath signal emitted the');
@@ -460,14 +459,14 @@ suite('Lifecycle E2E', () => {
     // Dismiss the notification: no action taken, must resolve.
     stubs.queueError(undefined);
     await assert.doesNotReject(
-      notifyActivationFailure('SharpLsp failed to activate.', 'sidecar missing'),
+      notifyActivationFailure(app, 'SharpLsp failed to activate.', 'sidecar missing'),
       'Dismiss branch must not throw',
     );
 
     // Click "Show Log": opens output channel, must not reload the window.
     stubs.queueError('Show Log');
     await assert.doesNotReject(
-      notifyActivationFailure('SharpLsp failed to activate.', 'binary mismatch'),
+      notifyActivationFailure(app, 'SharpLsp failed to activate.', 'binary mismatch'),
       'Show Log branch must not throw',
     );
 

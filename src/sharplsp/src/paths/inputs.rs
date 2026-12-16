@@ -6,7 +6,7 @@ use super::{has_extension, has_file_name};
 
 /// Source and project diagnostics owned by the F# engine. [DIAG-CATEGORIES-COMPILER]
 pub fn is_fsharp_diagnostic_input(path: impl AsRef<Path>) -> bool {
-    crate::document_kind::Engine::of_file(path.as_ref())
+    crate::document_kind::Engine::of_language(path.as_ref())
         == Some(crate::document_kind::Engine::FSharp)
 }
 

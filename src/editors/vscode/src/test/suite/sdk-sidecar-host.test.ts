@@ -24,10 +24,12 @@ import {
 } from './sdk-host-kit.js';
 import { DOTNET_CLI_MS, FIXTURE_BUILD_MS } from './test-timeouts.js';
 import { mustHave } from './test-helpers';
+import { testApp } from './app-kit.js';
 
 // #297: an older workspace SDK must never evict the runtime both sidecars require.
 // Implements [DIST-RUNTIME-ACQUIRE], exercising the actual acquisition entry point.
 suite('SDK pin preserves the sidecar host', () => {
+  const app = testApp();
   let store: string;
   let storedOld: string;
   let storedModern: string;
@@ -72,7 +74,7 @@ suite('SDK pin preserves the sidecar host', () => {
     previousRoot = process.env['DOTNET_ROOT'];
     process.env['DOTNET_ROOT'] = directoryOf(oldHost);
     ui = installUiStubs();
-    status = new SharpLspStatusBar();
+    status = new SharpLspStatusBar(app);
   });
 
   teardown(() => {
@@ -86,7 +88,7 @@ suite('SDK pin preserves the sidecar host', () => {
   });
 
   async function acquireRunnableHost(): Promise<string> {
-    const selected = await acquireDotnet10Sdk(status);
+    const selected = await acquireDotnet10Sdk(app, status);
     assert.ok(selected.ok, JSON.stringify(selected));
     assertSidecarsRun(selected.value, scratch);
     return selected.value;
@@ -127,7 +129,7 @@ suite('SDK pin preserves the sidecar host', () => {
         );
         assert.equal(run.signal, null, describeRun(`${language} must decide, not time out`, run));
       }
-      assert.equal(await supportsSidecars(modernHost), compatible, version);
+      assert.equal(await supportsSidecars(app, modernHost), compatible, version);
     });
   }
 
@@ -195,7 +197,7 @@ suite('SDK pin preserves the sidecar host', () => {
       () => oldHost,
       () => oldHost,
     );
-    const selected = await acquireDotnet10Sdk(status);
+    const selected = await acquireDotnet10Sdk(app, status);
     assert.equal(selected.ok, false, 'SDK directories alone cannot prove the sidecars can start');
     assert.ok(!selected.ok && selected.error.includes('SDK/runtime'));
     assert.ok(!selected.ok && selected.error.includes(pinnedVersion));
@@ -208,7 +210,7 @@ suite('SDK pin preserves the sidecar host', () => {
       () => modernHost,
       () => modernHost,
     );
-    const selected = await acquireDotnet10Sdk(status);
+    const selected = await acquireDotnet10Sdk(app, status);
     assert.equal(selected.ok, false, 'never return an unpinned host as success');
     assert.ok(!selected.ok && selected.error.includes(pinnedVersion));
     assert.equal(existingSdkSatisfiesWorkspace(modernHost, scratch), false);
@@ -223,7 +225,7 @@ suite('SDK pin preserves the sidecar host', () => {
         throw new Error('SDK install refused');
       },
     );
-    const selected = await acquireDotnet10Sdk(status);
+    const selected = await acquireDotnet10Sdk(app, status);
     assert.equal(selected.ok, false, 'installation failure must remain a failure');
     assert.ok(!selected.ok && selected.error.includes('SDK install refused'));
     assert.deepEqual(ui.log.errorMessages, [], 'the acquisition caller owns failure reporting');

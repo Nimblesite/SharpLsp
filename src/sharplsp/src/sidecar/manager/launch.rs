@@ -3,11 +3,11 @@
 //! Implements [SIDECAR-STARTUP-RESOLUTION], [SIDECAR-STARTUP-ENDPOINT], [SIDECAR-STARTUP-SPAWN].
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use tracing::{debug, info, warn};
 
+use crate::host_state::Host;
 use crate::sidecar::transport::{FramedTransport, ProgressOutput};
 
 /// Resolve sidecar launch command and arguments.
@@ -158,9 +158,6 @@ pub(super) fn installed_sidecar_exe(subdir: &str, name: &str) -> Option<std::pat
     Some(path.clone())
 }
 
-/// Monotonic counter making each sidecar endpoint unique within this process.
-static IPC_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
 /// A short endpoint token that is unique per spawn.
 ///
 /// #151: deriving the endpoint from the workspace root alone makes two hosts on
@@ -173,8 +170,8 @@ static IPC_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 /// are folded in, so no other local process can predict the endpoint and bind it
 /// first. It is computed once per manager and reused across restarts, so a
 /// restart keeps its own endpoint. [SIDECAR-STARTUP-ENDPOINT]
-fn unique_endpoint_token(workspace_root: &Path) -> String {
-    let sequence = IPC_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+fn unique_endpoint_token(host: &Host, workspace_root: &Path) -> String {
+    let sequence = host.endpoints.advance();
     let key = format!(
         "{}|{}|{}",
         workspace_root.to_string_lossy(),
@@ -198,22 +195,22 @@ fn endpoint_nonce() -> u64 {
 
 /// Build a platform-appropriate IPC path for a sidecar.
 #[cfg(unix)]
-pub(super) fn ipc_path(name: &str, workspace_root: &Path) -> String {
+pub(super) fn ipc_path(host: &Host, name: &str, workspace_root: &Path) -> String {
     format!(
         "{}/{}-{}.sock",
         std::env::temp_dir().display(),
         name,
-        unique_endpoint_token(workspace_root)
+        unique_endpoint_token(host, workspace_root)
     )
 }
 
 /// Build a platform-appropriate IPC path for a sidecar.
 #[cfg(windows)]
-pub(super) fn ipc_path(name: &str, workspace_root: &Path) -> String {
+pub(super) fn ipc_path(host: &Host, name: &str, workspace_root: &Path) -> String {
     format!(
         r"\\.\pipe\{}-{}",
         name,
-        unique_endpoint_token(workspace_root)
+        unique_endpoint_token(host, workspace_root)
     )
 }
 
@@ -270,7 +267,7 @@ pub(super) fn sidecar_log_level() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{endpoint_nonce, unique_endpoint_token};
+    use super::{Host, endpoint_nonce, unique_endpoint_token};
     use std::collections::HashSet;
     use std::path::Path;
 
@@ -278,11 +275,12 @@ mod tests {
     /// constant length, so it is unpredictable and never trips the socket-path limit.
     #[test]
     fn endpoint_tokens_are_unpredictable_and_constant_length() {
+        let host = &Host::default();
         let nonces: HashSet<u64> = (0..64).map(|_| endpoint_nonce()).collect();
         assert_eq!(nonces.len(), 64, "every nonce is fresh");
         assert!(!nonces.contains(&0), "the CSPRNG answered");
         let root = Path::new("/workspace");
-        let tokens: HashSet<String> = (0..64).map(|_| unique_endpoint_token(root)).collect();
+        let tokens: HashSet<String> = (0..64).map(|_| unique_endpoint_token(host, root)).collect();
         assert_eq!(tokens.len(), 64, "the same root never repeats a token");
         assert!(
             tokens

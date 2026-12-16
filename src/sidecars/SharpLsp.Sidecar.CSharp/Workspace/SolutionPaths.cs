@@ -13,20 +13,24 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 internal static class SolutionPaths
 {
     /// <summary>Find a regular (non-generated) document by file path.</summary>
-    internal static Document? FindDocument(Solution solution, string filePath)
+    internal static Document? FindDocument(PathIdentity paths, Solution solution, string filePath)
     {
-        return DocumentsAt(solution, filePath).FirstOrDefault();
+        return DocumentsAt(paths, solution, filePath).FirstOrDefault();
     }
 
     /// <summary>
     /// Every regular document at <paramref name="filePath"/>: one per target framework of a
     /// multi-targeted project. [NETFX-PROJECTS-CSHARP]
     /// </summary>
-    internal static IEnumerable<Document> DocumentsAt(Solution solution, string filePath)
+    internal static IEnumerable<Document> DocumentsAt(
+        PathIdentity paths,
+        Solution solution,
+        string filePath
+    )
     {
         return solution
             .Projects.SelectMany(project => project.Documents)
-            .Where(document => NativePaths.AreEqual(document.FilePath, filePath));
+            .Where(document => paths.AreEqual(document.FilePath, filePath));
     }
 
     /// <summary>
@@ -34,13 +38,14 @@ internal static class SolutionPaths
     /// target framework of each project that lists it. [RAZOR-ARCHITECTURE-DOCUMENTS]
     /// </summary>
     internal static IEnumerable<TextDocument> AdditionalDocumentsAt(
+        PathIdentity paths,
         Solution solution,
         string filePath
     )
     {
         return solution
             .Projects.SelectMany(project => project.AdditionalDocuments)
-            .Where(document => NativePaths.AreEqual(document.FilePath, filePath));
+            .Where(document => paths.AreEqual(document.FilePath, filePath));
     }
 
     /// <summary>The projects that list any additional document (Razor or generic <c>#line</c>-mapped template).</summary>
@@ -56,10 +61,10 @@ internal static class SolutionPaths
     }
 
     /// <summary>Find a loaded project by its project-file path.</summary>
-    internal static Project? FindProject(Solution solution, string projectPath)
+    internal static Project? FindProject(PathIdentity paths, Solution solution, string projectPath)
     {
         return solution.Projects.FirstOrDefault(project =>
-            NativePaths.AreEqual(project.FilePath, projectPath)
+            paths.AreEqual(project.FilePath, projectPath)
         );
     }
 }

@@ -123,36 +123,41 @@ internal sealed record GcDone(
 [JsonSerializable(typeof(GcDone))]
 internal sealed partial class ProtocolJson : JsonSerializerContext;
 
-/// <summary>Writes protocol messages to stdout, one per line.</summary>
-internal static class Emit
+/// <summary>
+/// Writes protocol messages to <paramref name="output"/>, one per line. The command line makes
+/// one and hands it down. [SHARPLSP-ARCHITECTURE-STATE]
+/// </summary>
+internal sealed class Emit(Stream output, bool tracing)
 {
-    private static readonly Stream Stdout = Console.OpenStandardOutput();
-    private static readonly object Gate = new();
+    private readonly object _gate = new();
 
-    public static void Message<T>(T message)
+    /// <summary>Whether the environment asks for diagnostic lines.</summary>
+    public static bool TracingRequested()
+    {
+        return Environment.GetEnvironmentVariable("LSP_PROFILER_ENGINE_TRACE") is { Length: > 0 };
+    }
+
+    public void Message<T>(T message)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(message, typeof(T), ProtocolJson.Default);
-        lock (Gate)
+        lock (_gate)
         {
-            Stdout.Write(bytes);
-            Stdout.WriteByte((byte)'\n');
-            Stdout.Flush();
+            output.Write(bytes);
+            output.WriteByte((byte)'\n');
+            output.Flush();
         }
     }
 
-    private static readonly bool Tracing =
-        Environment.GetEnvironmentVariable("LSP_PROFILER_ENGINE_TRACE") is { Length: > 0 };
-
     /// <summary>Diagnostic line on stderr, only when LSP_PROFILER_ENGINE_TRACE is set.</summary>
-    public static void Trace(string line)
+    public void Trace(string line)
     {
-        if (Tracing)
+        if (tracing)
         {
             Console.Error.WriteLine($"[engine] {line}");
         }
     }
 
-    public static int Fail(ErrorKind kind, string message)
+    public int Fail(ErrorKind kind, string message)
     {
         Message(new Failure("failure", kind, message));
         return 1;

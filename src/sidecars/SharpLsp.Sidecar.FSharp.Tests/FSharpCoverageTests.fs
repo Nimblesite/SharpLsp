@@ -73,7 +73,7 @@ let ``loadProject carries every compile item into the FCS source file set`` () =
               "Uses.fs", "module Uses\nlet result = Defs.helper 5\n" ]
     try
         let sourceFileNames =
-            state.ProjectOptions.Value.SourceFiles
+            state.ProjectOptions.Value.Value.SourceFiles
             |> Array.map (fun (path: string) -> NativePaths.NameOf path |> string)
         Assert.Equal<string array>([| "Defs.fs"; "Uses.fs" |], sourceFileNames)
         // And the project-wide usage search must find the cross-file use.
@@ -150,19 +150,19 @@ let ``getCompileOrder returns files in declared order`` () = task {
 
 [<Fact>]
 let ``createState returns state with empty pending edits`` () =
-    let state = FSharpCodeFixes.createState ()
-    Assert.Empty(state.PendingEdits)
-    Assert.Equal(0, state.NextId)
+    let state = FSharpPendingEdits.PendingEdits()
+    Assert.Empty(state.Edits.Value)
+    Assert.Equal(0, state.LastId.Value)
 
 [<Fact>]
 let ``resolveCodeAction returns None for unknown id`` () =
-    let state = FSharpCodeFixes.createState ()
-    let result = FSharpCodeFixes.resolveCodeAction state 99999
+    let state = FSharpPendingEdits.PendingEdits()
+    let result = FSharpPendingEdits.take state 99999
     Assert.True(result.IsNone)
 
 [<Fact>]
 let ``getCodeActions returns empty when workspace not loaded`` () = task {
-    let cfState = FSharpCodeFixes.createState ()
+    let cfState = FSharpPendingEdits.PendingEdits()
     let wsState = FSharpWorkspace.create ()
     let! actions =
         FSharpCodeFixes.getCodeActions cfState wsState None
@@ -175,7 +175,7 @@ let ``getCodeActions handles read failure gracefully`` () = task {
     let! (wsState, dir, _, _) =
         loadWorkspace [ ("File.fs", "module File\nlet x = 1\n") ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         // Non-existent file → File.ReadAllText throws → handler returns [].
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
@@ -194,7 +194,7 @@ let ``getCodeActions produces fix for unused value (FS1182)`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 1 0 1 20 CancellationToken.None
@@ -211,14 +211,14 @@ let ``getCodeActions produces fix for implicitly ignored (FS0020)`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 10 100 CancellationToken.None
         Assert.NotNull(actions :> obj)
         // If a fix was generated, resolve it round-trips through pending edits.
         for a in actions do
-            let resolved = FSharpCodeFixes.resolveCodeAction cfState a.Id
+            let resolved = FSharpPendingEdits.take cfState a.Id
             Assert.True(resolved.IsSome)
     finally
         cleanup dir
@@ -236,7 +236,7 @@ let ``getCodeActions handles incomplete match (FS0025)`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 10 100 CancellationToken.None
@@ -245,7 +245,7 @@ let ``getCodeActions handles incomplete match (FS0025)`` () = task {
         for a in actions do
             Assert.NotNull(a.Title)
             Assert.Equal("quickfix", a.Kind)
-            let resolved = FSharpCodeFixes.resolveCodeAction cfState a.Id
+            let resolved = FSharpPendingEdits.take cfState a.Id
             Assert.True(resolved.IsSome)
     finally
         cleanup dir
@@ -258,7 +258,7 @@ let ``getCodeActions handles undefined name (FS0039)`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 5 100 CancellationToken.None
@@ -276,7 +276,7 @@ let ``getCodeActions handles undefined name matching List heuristic`` () = task 
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 5 100 CancellationToken.None
@@ -291,7 +291,7 @@ let ``getCodeActions handles undefined name Path heuristic`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 5 100 CancellationToken.None
@@ -306,7 +306,7 @@ let ``getCodeActions handles undefined name Regex heuristic`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 5 100 CancellationToken.None
@@ -321,7 +321,7 @@ let ``getCodeActions handles undefined name Task heuristic`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 5 100 CancellationToken.None
@@ -337,7 +337,7 @@ let ``getCodeActions handles type mismatch (FS0001)`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 5 100 CancellationToken.None
@@ -353,14 +353,14 @@ let ``resolveCodeAction removes entry once taken`` () = task {
     let! (wsState, dir, _, paths) =
         loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None
                 paths[0] 0 0 10 100 CancellationToken.None
         for a in actions do
-            let first = FSharpCodeFixes.resolveCodeAction cfState a.Id
+            let first = FSharpPendingEdits.take cfState a.Id
             Assert.True(first.IsSome)
-            let second = FSharpCodeFixes.resolveCodeAction cfState a.Id
+            let second = FSharpPendingEdits.take cfState a.Id
             Assert.True(second.IsNone)
     finally
         cleanup dir
@@ -375,7 +375,7 @@ let private parseAndCheck (state: FSharpWorkspace.FSharpWorkspaceState) (filePat
         let srcText = FSharp.Compiler.Text.SourceText.ofString source
         let! parse, answer =
             state.Checker.ParseAndCheckFileInProject(
-                filePath, 0, srcText, state.ProjectOptions.Value)
+                filePath, 0, srcText, state.ProjectOptions.Value.Value)
         match answer with
         | FSharp.Compiler.CodeAnalysis.FSharpCheckFileAnswer.Succeeded check ->
             return Some (parse, check, source)
@@ -501,8 +501,8 @@ let ``loadProject succeeds for a real fsproj`` () = task {
     let! (state, dir, _, _) =
         loadWorkspace [ ("Hello.fs", "module Hello\nlet h = 1\n") ]
     try
-        Assert.True(state.IsLoaded)
-        Assert.True(state.ProjectOptions.IsSome)
+        Assert.True(state.IsLoaded.Value)
+        Assert.True(state.ProjectOptions.Value.IsSome)
     finally
         cleanup dir
 }
@@ -1141,7 +1141,7 @@ let ``FIX getCodeActions adds open for the exact generic Dictionary type`` () = 
     let src = "module M\nlet ys = Dictionary<int, string>()\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 1 0 1 20 CancellationToken.None
         let opt = fixFindByTitle actions "Add 'open System.Collections.Generic'"
@@ -1150,7 +1150,7 @@ let ``FIX getCodeActions adds open for the exact generic Dictionary type`` () = 
         Assert.Equal("quickfix", action.Kind)
         Assert.False(action.IsPreferred)
         // Resolve the cached edit and assert it inserts after the module header.
-        let resolved = FSharpCodeFixes.resolveCodeAction cfState action.Id
+        let resolved = FSharpPendingEdits.take cfState action.Id
         Assert.True(resolved.IsSome)
         let edit = resolved.Value
         let docEdit = List.exactlyOne edit.DocumentChanges
@@ -1169,7 +1169,7 @@ let ``FIX getCodeActions returns no fix for undefined name without namespace hin
     let src = "module M\nlet x = SomeUnknownThing\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 1 0 1 30 CancellationToken.None
         Assert.Empty(actions)
@@ -1182,12 +1182,12 @@ let ``FIX getCodeActions adds open System.IO for exact Path name`` () = task {
     let src = "module M\nlet p = Path.GetTempPath()\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 1 0 1 20 CancellationToken.None
         let opt = fixFindByTitle actions "Add 'open System.IO'"
         Assert.True(opt.IsSome)
-        let resolved = FSharpCodeFixes.resolveCodeAction cfState opt.Value.Id
+        let resolved = FSharpPendingEdits.take cfState opt.Value.Id
         Assert.True(resolved.IsSome)
         let textEdit =
             resolved.Value.DocumentChanges |> List.exactlyOne |> (fun d -> List.exactlyOne d.Edits)
@@ -1201,12 +1201,12 @@ let ``FIX getCodeActions adds open System.Text.RegularExpressions for exact Rege
     let src = "module M\nlet r = Regex.IsMatch(\"abc\", \"a\")\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 1 0 1 20 CancellationToken.None
         let opt = fixFindByTitle actions "Add 'open System.Text.RegularExpressions'"
         Assert.True(opt.IsSome)
-        let resolved = FSharpCodeFixes.resolveCodeAction cfState opt.Value.Id
+        let resolved = FSharpPendingEdits.take cfState opt.Value.Id
         Assert.True(resolved.IsSome)
         let textEdit =
             resolved.Value.DocumentChanges |> List.exactlyOne |> (fun d -> List.exactlyOne d.Edits)
@@ -1220,12 +1220,12 @@ let ``FIX getCodeActions adds open System.Threading.Tasks for exact Task name`` 
     let src = "module M\nlet t = Task.Delay(1)\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 1 0 1 20 CancellationToken.None
         let opt = fixFindByTitle actions "Add 'open System.Threading.Tasks'"
         Assert.True(opt.IsSome)
-        let resolved = FSharpCodeFixes.resolveCodeAction cfState opt.Value.Id
+        let resolved = FSharpPendingEdits.take cfState opt.Value.Id
         Assert.True(resolved.IsSome)
         let textEdit =
             resolved.Value.DocumentChanges |> List.exactlyOne |> (fun d -> List.exactlyOne d.Edits)
@@ -1240,7 +1240,7 @@ let ``FIX getCodeActions adds pipe-ignore for implicitly ignored expression FS00
     let src = "module M\nlet f () =\n    1 + 1\n    ()\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 2 0 2 20 CancellationToken.None
         let opt = fixFindByTitle actions "Add '|> ignore'"
@@ -1248,7 +1248,7 @@ let ``FIX getCodeActions adds pipe-ignore for implicitly ignored expression FS00
         let action = opt.Value
         Assert.True(action.IsPreferred)
         Assert.Equal("quickfix", action.Kind)
-        let resolved = FSharpCodeFixes.resolveCodeAction cfState action.Id
+        let resolved = FSharpPendingEdits.take cfState action.Id
         Assert.True(resolved.IsSome)
         let textEdit =
             resolved.Value.DocumentChanges |> List.exactlyOne |> (fun d -> List.exactlyOne d.Edits)
@@ -1270,7 +1270,7 @@ let ``FIX getCodeActions adds wildcard case for incomplete match FS0025`` () = t
         "    | Circle r -> r\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 3 0 4 30 CancellationToken.None
         let opt = fixFindByTitle actions "Add wildcard case"
@@ -1278,7 +1278,7 @@ let ``FIX getCodeActions adds wildcard case for incomplete match FS0025`` () = t
         let action = opt.Value
         Assert.Equal("quickfix", action.Kind)
         Assert.False(action.IsPreferred)
-        let resolved = FSharpCodeFixes.resolveCodeAction cfState action.Id
+        let resolved = FSharpPendingEdits.take cfState action.Id
         Assert.True(resolved.IsSome)
         let textEdit =
             resolved.Value.DocumentChanges |> List.exactlyOne |> (fun d -> List.exactlyOne d.Edits)
@@ -1299,12 +1299,12 @@ let ``FIX getCodeActions removes redundant pattern case FS0026`` () = task {
         "    | A -> 3\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 6 0 6 20 CancellationToken.None
         let opt = fixFindByTitle actions "Remove redundant pattern case"
         Assert.True(opt.IsSome, "expected a redundant-case removal fix for FS0026")
-        let resolved = FSharpCodeFixes.resolveCodeAction cfState opt.Value.Id
+        let resolved = FSharpPendingEdits.take cfState opt.Value.Id
         Assert.True(resolved.IsSome)
         let textEdit =
             resolved.Value.DocumentChanges |> List.exactlyOne |> (fun d -> List.exactlyOne d.Edits)
@@ -1328,7 +1328,7 @@ let ``FIX getCodeActions ignores diagnostics outside the requested range`` () = 
         "    | A -> 3\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         // Range entirely before the redundant rule on line 6.
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 0 0 1 0 CancellationToken.None
@@ -1344,7 +1344,7 @@ let ``FIX getCodeActions returns empty for a clean file`` () = task {
     let src = "module M\nlet x = 1\nlet y = x + 1\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 0 0 2 20 CancellationToken.None
         Assert.Empty(actions)
@@ -1363,7 +1363,7 @@ let ``FIX getCodeActions union stubs surfaced through the action pipeline`` () =
         "    | Circle -> 1\n"
     let! (wsState, dir, _, paths) = loadWorkspace [ ("M.fs", src) ]
     try
-        let cfState = FSharpCodeFixes.createState ()
+        let cfState = FSharpPendingEdits.PendingEdits()
         // Position the request cursor on the 'match s with' line.
         let! actions =
             FSharpCodeFixes.getCodeActions cfState wsState None paths[0] 3 4 4 20 CancellationToken.None
@@ -1371,7 +1371,7 @@ let ``FIX getCodeActions union stubs surfaced through the action pipeline`` () =
         Assert.True(opt.IsSome, "expected union-stub generation in the action pipeline")
         let action = opt.Value
         Assert.True(action.IsPreferred)
-        let resolved = FSharpCodeFixes.resolveCodeAction cfState action.Id
+        let resolved = FSharpPendingEdits.take cfState action.Id
         Assert.True(resolved.IsSome)
         let textEdit =
             resolved.Value.DocumentChanges |> List.exactlyOne |> (fun d -> List.exactlyOne d.Edits)
@@ -1895,7 +1895,7 @@ let ``FEAT renderToolTip returns None for an empty tooltip`` () =
     let tip =
         FSharp.Compiler.EditorServices.ToolTipText([])
     let result =
-        Hover.FSharpHoverBuilder.renderToolTip tip
+        Hover.FSharpHoverBuilder.renderToolTip (Hover.FSharpXmlDocFiles.XmlDocs()) tip
     Assert.True(result.IsNone)
 
 [<Fact>]
@@ -1906,7 +1906,7 @@ let ``FEAT renderToolTip renders a CompositionError element`` () =
     let tip =
         FSharp.Compiler.EditorServices.ToolTipText([ element ])
     let result =
-        Hover.FSharpHoverBuilder.renderToolTip tip
+        Hover.FSharpHoverBuilder.renderToolTip (Hover.FSharpXmlDocFiles.XmlDocs()) tip
     Assert.True(result.IsSome)
     Assert.Contains("Error", result.Value)
     Assert.Contains("boom", result.Value)
@@ -1919,7 +1919,7 @@ let ``FEAT renderToolTip returns None for a None element`` () =
         FSharp.Compiler.EditorServices.ToolTipText(
             [ FSharp.Compiler.EditorServices.ToolTipElement.None ])
     let result =
-        Hover.FSharpHoverBuilder.renderToolTip tip
+        Hover.FSharpHoverBuilder.renderToolTip (Hover.FSharpXmlDocFiles.XmlDocs()) tip
     Assert.True(result.IsNone)
 
 // ── FEAT FSharpFeatures: field-kind semantic token ───────────────
@@ -2125,9 +2125,9 @@ let ``WS2 loadProject opens an empty workspace for a directory with no fsproj`` 
     try
         let! result = FSharpWorkspaceLoading.loadProject state dir
         Assert.True(Result.isOk result, $"a project-less directory is a valid workspace, got {result}")
-        Assert.False(state.IsLoaded, "no project is loaded")
-        Assert.True(state.LastLoadWasEmpty, "the load is recorded as empty")
-        Assert.Empty(state.Projects)
+        Assert.False(state.IsLoaded.Value, "no project is loaded")
+        Assert.True(state.LastLoadWasEmpty.Value, "the load is recorded as empty")
+        Assert.Empty(state.Projects.Value)
     finally
         cleanup dir
 }
@@ -2172,7 +2172,7 @@ let ``WS2 getImplementations on an interface override returns its location`` () 
 // ════════════════════════════════════════════════════════════════
 
 /// Collect every NewText emitted by a resolved workspace edit.
-let private editTexts (edit: FSharpCodeFixes.WorkspaceEdit) =
+let private editTexts (edit: FSharpPendingEdits.WorkspaceEdit) =
     edit.DocumentChanges
     |> List.collect (fun dc -> dc.Edits)
     |> List.map (fun e -> e.NewText)
@@ -2189,13 +2189,13 @@ let ``record stub action fills missing fields with typed defaults`` () = task {
                + "type Rec = { S: string; I: int; B: bool; L: int list }\n"
                + "let r : Rec = { S = \"x\" }\n") ]
     try
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         let! actions = FSharpCodeFixes.getCodeActions cf state None paths[0] 2 14 2 25 CancellationToken.None
         let stub =
             actions
             |> Seq.tryFind (fun a -> a.Title.Contains("field") || a.Title.Contains("record"))
         Assert.True(stub.IsSome, "an incomplete record must offer a field-stub action")
-        let edit = FSharpCodeFixes.resolveCodeAction cf stub.Value.Id
+        let edit = FSharpPendingEdits.take cf stub.Value.Id
         Assert.True(edit.IsSome)
         let text = editTexts edit.Value
         // defaultValue: int→0, bool→false, list→[], string→"".
@@ -2218,7 +2218,7 @@ let ``record stub resolver skips a value-use before the record field`` () = task
                + "let basePerson = { Name = \"a\"; Age = 1 }\n"
                + "let p = { basePerson with Name = \"b\" }\n") ]
     try
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         // Must not throw; the copy-update record is complete so no stub is forced,
         // but resolveRecordType still iterates the value-use first.
         let! actions = FSharpCodeFixes.getCodeActions cf state None paths[0] 3 8 3 38 CancellationToken.None
@@ -2240,7 +2240,7 @@ let ``union stub generation returns nothing for an enum match`` () = task {
                + "    match c with\n"
                + "    | Color.Red -> 1\n") ]
     try
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         // Position over the `match c with` line; no union-stub action results.
         let! actions = FSharpCodeFixes.getCodeActions cf state None paths[0] 3 4 4 15 CancellationToken.None
         Assert.DoesNotContain(actions, fun (a: FSharpCodeFixes.CodeActionItem) -> a.Title.Contains("union case"))
@@ -2260,12 +2260,12 @@ let ``code fix offers a conversion for a numeric type mismatch`` () = task {
                + "let n : float = 5.0\n"
                + "let y = g n\n") ]
     try
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         let! actions = FSharpCodeFixes.getCodeActions cf state None paths[0] 3 0 3 12 CancellationToken.None
         Assert.NotNull(actions :> obj)
         // Whatever actions exist must resolve cleanly.
         for a in actions do
-            Assert.True((FSharpCodeFixes.resolveCodeAction cf a.Id).IsSome)
+            Assert.True((FSharpPendingEdits.take cf a.Id).IsSome)
     finally
         cleanup dir
 }
@@ -2284,12 +2284,12 @@ let ``code fix converts a decimal passed where a float is expected`` () = task {
              + "let actualValue: decimal = 1M\n"
              + "let value = accept actualValue\n"
              + "let sentinel = 48\n")
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         let title = "Convert to float using 'float'"
         let! actions = FSharpCodeFixes.getCodeActions cf state None paths[0] 4 19 4 30 CancellationToken.None
         let conversions = actions |> List.filter (fun a -> a.Title = title)
         Assert.Single(conversions) |> ignore
-        let edit = (FSharpCodeFixes.resolveCodeAction cf conversions.Head.Id).Value
+        let edit = (FSharpPendingEdits.take cf conversions.Head.Id).Value
         let change = Assert.Single(edit.DocumentChanges)
         let text = Assert.Single(change.Edits)
         Assert.Equal("(float actualValue)", text.NewText)
@@ -2312,14 +2312,14 @@ let ``code fix prefixes an unused value with underscore`` () = task {
                + "    let unusedVar = 42\n"
                + "    ()\n") ]
     try
-        let opts = state.ProjectOptions.Value
-        state.ProjectOptions <-
+        let opts = state.ProjectOptions.Value.Value
+        state.ProjectOptions.Value <-
             Some { opts with OtherOptions = Array.append opts.OtherOptions [| "--warnon:1182" |] }
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         let! actions = FSharpCodeFixes.getCodeActions cf state None paths[0] 2 0 2 24 CancellationToken.None
         let prefix = actions |> Seq.tryFind (fun a -> a.Title.Contains("_"))
         Assert.True(prefix.IsSome, "unused value must offer an underscore-prefix fix")
-        let edit = FSharpCodeFixes.resolveCodeAction cf prefix.Value.Id
+        let edit = FSharpPendingEdits.take cf prefix.Value.Id
         Assert.True(edit.IsSome)
         Assert.Contains("_unusedVar", editTexts edit.Value)
     finally
@@ -2334,7 +2334,7 @@ let ``code fix ignores a diagnostic with no registered handler`` () = task {
         loadWorkspace
             [ ("M.fs", "module M\nlet f x = match x with | Y -> 1 | _ -> 2\n") ]
     try
-        let cf = FSharpCodeFixes.createState ()
+        let cf = FSharpPendingEdits.PendingEdits()
         let! actions = FSharpCodeFixes.getCodeActions cf state None paths[0] 1 0 1 40 CancellationToken.None
         Assert.NotNull(actions :> obj)
     finally
@@ -2388,7 +2388,7 @@ let ``loadProject discovers and loads the first of several projects`` () = task 
         let ws = FSharpWorkspace.create ()
         let! result = FSharpWorkspaceLoading.loadProject ws dir
         Assert.True(match result with | Ok _ -> true | Error _ -> false)
-        Assert.True(ws.IsLoaded)
+        Assert.True(ws.IsLoaded.Value)
     finally
         cleanup dir
 }
@@ -2412,7 +2412,7 @@ let ``loadProject accepts a direct fsproj path and ignores attribute-less Compil
         // Pass the .fsproj path directly (isFsprojPath true → Ok [| fullPath |]).
         let! result = FSharpWorkspaceLoading.loadProject ws fsproj
         Assert.True(match result with | Ok _ -> true | Error _ -> false)
-        Assert.True(ws.IsLoaded)
+        Assert.True(ws.IsLoaded.Value)
     finally
         cleanup dir
 }

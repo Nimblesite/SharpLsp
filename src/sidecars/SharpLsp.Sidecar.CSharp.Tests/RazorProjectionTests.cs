@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Text;
+using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Razor;
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
@@ -123,6 +124,7 @@ public sealed class RazorProjectionTests
         var referenced = await SymbolFinder.FindReferencesAsync(field, project.Solution);
 
         var edits = await RazorRenameEdits.FromReferencesAsync(
+            NativePaths.Comparer,
             project.Solution,
             referenced,
             ("count", "total"),
@@ -138,7 +140,13 @@ public sealed class RazorProjectionTests
             edit.Edits.Select(e => (e.StartLine, e.StartCharacter, e.EndLine, e.EndCharacter))
         );
         Assert.All(edit.Edits, e => Assert.Equal("total", e.NewText));
-        var found = await RazorRenameEdits.FindAsync(project.Solution, field, "total", default);
+        var found = await RazorRenameEdits.FindAsync(
+            NativePaths.Comparer,
+            project.Solution,
+            field,
+            "total",
+            default
+        );
         Assert.Equal(
             edit.Edits.Select(e => (e.StartLine, e.StartCharacter)),
             Assert.Single(found).Edits.Select(e => (e.StartLine, e.StartCharacter))

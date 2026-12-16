@@ -136,9 +136,11 @@ let deadCodeDiagnostics
 
 /// Compare two paths for identity, tolerant of casing, relative segments and
 /// Windows extended-length (`\\?\`) prefixes. Delegates to the shared sidecar
-/// helper so C# and F# agree on path identity. [GitHub #110]
-let samePath (a: string) (b: string) =
-    SharpLsp.Sidecar.Common.NativePaths.AreEqual(a, b)
+/// helper so C# and F# agree on path identity, and comparing one path with many
+/// resolves each folder once. [GitHub #110]
+let samePath (a: string) : string -> bool =
+    let paths = SharpLsp.Sidecar.Common.NativePaths.Comparer
+    fun b -> paths.AreEqual(a, b)
 
 /// Dead-code diagnostics scoped to a single file. The analysis itself is
 /// project-wide, but `workspace/diagnostics` is pulled per file, so only the
@@ -148,8 +150,17 @@ let deadCodeDiagnosticsForFile
     (allUses: FSharpSymbolUse[])
     (filePath: string)
     : DiagnosticResult list =
+    let inFile = samePath filePath
     deadCodeDiagnostics config allUses
-    |> List.filter (fun d -> samePath d.FilePath filePath)
+    |> List.filter (fun d -> inFile d.FilePath)
+
+/// The analyzers the host configured, or none when it switched them off.
+/// [DIAG-CATEGORIES-ANALYZER]
+let configured (state: FSharpWorkspace.FSharpWorkspaceState) =
+    if state.AnalyzersEnabled.Value then
+        Some(AnalyzerConfig.Create(state.DeadCodeEnabled.Value, state.Monorepo.Value))
+    else
+        None
 
 /// [ANALYZERS-DEADCODE-SEVERITY] The dead declarations in `filePath`, judged against every
 /// use in the query scope: the whole monorepo when it is the world, else the declaring
@@ -157,7 +168,7 @@ let deadCodeDiagnosticsForFile
 /// range and the offered fix never disagree. Empty until a workspace loads, or when off.
 let deadCodeInFile (workspace: FSharpWorkspace.FSharpWorkspaceState) (config: AnalyzerConfig) (filePath: string) ct =
     task {
-        if not workspace.IsLoaded || not config.DeadCodeEnabled then
+        if not workspace.IsLoaded.Value || not config.DeadCodeEnabled then
             return []
         else
             let scope = FSharpWorkspace.queryScope workspace filePath
@@ -165,7 +176,7 @@ let deadCodeInFile (workspace: FSharpWorkspace.FSharpWorkspaceState) (config: An
             let shared =
                 scope
                 |> List.tryHead
-                |> Option.exists (fun own -> workspace.CrossLanguage.Contains own.ProjectFileName)
+                |> Option.exists (fun own -> workspace.CrossLanguage.Value.Contains own.ProjectFileName)
             let config = { config with SharedAcrossLanguages = shared }
             let! checkedProjects = FSharpWorkspace.checkAllWithCancellation workspace projects ct
             let uses = checkedProjects |> Seq.collect _.GetAllUsesOfAllSymbols() |> Array.ofSeq

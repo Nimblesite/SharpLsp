@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using SharpLsp.Sidecar.Common;
@@ -34,46 +33,47 @@ internal static class TargetFrameworks
     }
 
     /// <summary>The per-framework projects built from <paramref name="project"/>'s file, in load order.</summary>
-    internal static IEnumerable<Project> ContextsOf(Solution solution, Project project)
+    internal static IEnumerable<Project> ContextsOf(
+        PathIdentity paths,
+        Solution solution,
+        Project project
+    )
     {
         return solution.Projects.Where(candidate =>
             FrameworkOf(candidate) is not null
-            && NativePaths.AreEqual(candidate.FilePath, project.FilePath)
+            && paths.AreEqual(candidate.FilePath, project.FilePath)
         );
     }
 
     /// <summary>The framework a project file answers from: the chosen one, else its first.</summary>
-    internal static string? ActiveFramework(
-        Solution solution,
-        Project project,
-        ConcurrentDictionary<string, string> chosen
-    )
+    internal static string? ActiveFramework(Solution solution, Project project, CSharpState state)
     {
         return
-            project.FilePath is not null && chosen.TryGetValue(project.FilePath, out var framework)
+            project.FilePath is not null
+            && state.ActiveFrameworks.Value.TryGetValue(project.FilePath, out var framework)
             ? framework
-            : ContextsOf(solution, project).Select(FrameworkOf).FirstOrDefault();
+            : ContextsOf(state.Paths, solution, project).Select(FrameworkOf).FirstOrDefault();
     }
 
     /// <summary>True for a single-target project, or the active framework's project.</summary>
-    internal static bool IsActive(
-        Solution solution,
-        Project project,
-        ConcurrentDictionary<string, string> chosen
-    )
+    internal static bool IsActive(Solution solution, Project project, CSharpState state)
     {
         return FrameworkOf(project) is not { } framework
-            || framework == ActiveFramework(solution, project, chosen);
+            || framework == ActiveFramework(solution, project, state);
     }
 
     /// <summary>The document at <paramref name="filePath"/> in its project's active framework.</summary>
     internal static Document? FindActiveDocument(
         Solution solution,
         string filePath,
-        ConcurrentDictionary<string, string> chosen
+        CSharpState state
     )
     {
-        return FindActive(solution, SolutionPaths.DocumentsAt(solution, filePath), chosen);
+        return FindActive(
+            solution,
+            SolutionPaths.DocumentsAt(state.Paths, solution, filePath),
+            state
+        );
     }
 
     /// <summary>
@@ -83,25 +83,21 @@ internal static class TargetFrameworks
     internal static TextDocument? FindActiveAdditionalDocument(
         Solution solution,
         string filePath,
-        ConcurrentDictionary<string, string> chosen
+        CSharpState state
     )
     {
         return FindActive(
             solution,
-            SolutionPaths.AdditionalDocumentsAt(solution, filePath),
-            chosen
+            SolutionPaths.AdditionalDocumentsAt(state.Paths, solution, filePath),
+            state
         );
     }
 
-    private static T? FindActive<T>(
-        Solution solution,
-        IEnumerable<T> documents,
-        ConcurrentDictionary<string, string> chosen
-    )
+    private static T? FindActive<T>(Solution solution, IEnumerable<T> documents, CSharpState state)
         where T : TextDocument
     {
         var candidates = documents.ToList();
-        return candidates.Find(document => IsActive(solution, document.Project, chosen))
+        return candidates.Find(document => IsActive(solution, document.Project, state))
             ?? candidates.FirstOrDefault();
     }
 
@@ -110,13 +106,14 @@ internal static class TargetFrameworks
     /// (a Razor file) at <paramref name="filePath"/>. [RAZOR-ARCHITECTURE-DOCUMENTS]
     /// </summary>
     internal static Solution WithAdditionalTextInEveryContext(
+        PathIdentity paths,
         Solution solution,
         string filePath,
         SourceText text
     )
     {
         return SolutionPaths
-            .AdditionalDocumentsAt(solution, filePath)
+            .AdditionalDocumentsAt(paths, solution, filePath)
             .Select(document => document.Id)
             .ToList()
             .Aggregate(solution, (current, id) => current.WithAdditionalDocumentText(id, text));

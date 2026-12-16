@@ -26,89 +26,66 @@ namespace SharpLsp.Sidecar.CSharp.Workspace;
 /// </summary>
 internal sealed partial class WorkspaceManager : IDisposable
 {
+    private readonly CSharpState _state;
+    private readonly CodeActionResolver _codeActionResolver;
     private readonly Func<CancellationToken, Task<VoidResult>>? _diagnosticsChanged;
 
-    /// <summary>The host invalidates its diagnostic query after a background compiler mutation.</summary>
-    public WorkspaceManager(Func<CancellationToken, Task<VoidResult>>? diagnosticsChanged = null)
+    /// <summary>A manager over <paramref name="state"/>, or over a root of its own.</summary>
+    /// <param name="state">What the sidecar remembers. [SHARPLSP-ARCHITECTURE-STATE]</param>
+    /// <param name="diagnosticsChanged">
+    /// The host invalidates its diagnostic query after a background compiler mutation.
+    /// </param>
+    public WorkspaceManager(
+        CSharpState? state = null,
+        Func<CancellationToken, Task<VoidResult>>? diagnosticsChanged = null
+    )
     {
+        _state = state ?? new CSharpState();
+        _codeActionResolver = new CodeActionResolver(_state);
         _diagnosticsChanged = diagnosticsChanged;
     }
 
-    private MSBuildWorkspace? _workspace;
-    private WorkspaceEventRegistration? _workspaceFailedRegistration;
-    private Solution? _solution;
-    private IReadOnlyDictionary<string, string>? _restoreFailures;
-
-    /// <summary>No project is loaded: each loose document that arrives loads as its own app.</summary>
-    private bool _isProjectless;
-
-    /// <summary>The project-less workspace is a folder, so a source a project owns opens that
-    /// project in its place (#470). One opened on a file keeps its apps (#673).</summary>
-    private bool _isProjectlessDirectory;
-    private int _disposeState;
-    private readonly CodeActionResolver _codeActionResolver = new();
-
-    // Roslyn's Solution is immutable; mutating _solution = _solution.WithX(...)
+    // Roslyn's Solution is immutable; mutating _state.Solution.Value = _state.Solution.Value.WithX(...)
     // is a non-atomic read-modify-write. Concurrent didChange and workspace-load
     // mutations would drop edits, leaving Roslyn with stale text.
     private readonly SemaphoreSlim _solutionMutationLock = new(1, 1);
     private readonly SemaphoreSlim _projectlessLoadLock = new(1, 1);
 
-    // Distinct workspace-load failure summaries already logged. MSBuild reports
-    // the same type-load failure once per project, so de-duplicating prevents the
-    // log flood described in issue #78.
-    private readonly HashSet<string> _loggedWorkspaceFailures = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The loose files that may restore together: each restore is a `dotnet` process and an
+    /// MSBuild host, and a folder opens one app per file. [SCRIPT-FILEBASED-REFERENCES-TURNS]
+    /// </summary>
+    private readonly SemaphoreSlim _restoreTurns = new(2, 2);
 
     /// <summary>Whether <see cref="Dispose" /> ran: the MSBuild workspace, and its BuildHost, are released.</summary>
-    internal bool IsDisposed => Volatile.Read(ref _disposeState) != 0;
+    internal bool IsDisposed => _state.IsDisposed.Value;
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposeState, 1) != 0)
+        if (!_state.IsDisposed.TrySet())
         {
             return;
         }
 
-        _packageResolutionGenerations.Clear();
-        _packageResolutionCancellation.Cancel();
+        _state.PackageGenerations.Clear();
+        _state.PackageCancellation.Value.Cancel();
         DrainPackageResolutions();
-        _packageResolutionCancellation.Dispose();
-        _codeActionResolver.ClearPendingActions();
-        _razorActions = [];
-        _workspaceFailedRegistration?.Dispose();
-        _workspace?.Dispose();
-        _adhocWorkspace?.Dispose();
+        _state.PackageCancellation.Value.Dispose();
+        _state.Actions.Withdraw();
+        _state.RazorActions.Clear();
+        _state.WorkspaceFailures.Value?.Dispose();
+        _state.Workspace.Value?.Dispose();
+        _state.AdhocWorkspace.Value?.Dispose();
         _solutionMutationLock.Dispose();
         _projectlessLoadLock.Dispose();
+        _restoreTurns.Dispose();
     }
 
-    // Pending text edits keyed by file path that arrived BEFORE the workspace
-    // finished loading. We replay them after OpenAsync completes so live edits
-    // sent during workspace warmup aren't silently lost.
-    private readonly Dictionary<string, string> _pendingTextEdits = new(NativePaths.Comparer);
-
-    private readonly Dictionary<string, IReadOnlyList<PackageRef>> _documentPackages = new(
-        NativePaths.Comparer
-    );
-    private readonly Dictionary<string, IReadOnlyList<FileDirective>> _documentDirectives = new(
-        NativePaths.Comparer
-    );
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<
-        string,
-        ProjectlessDegradation
-    > _projectlessDegradations = new(NativePaths.Comparer);
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<
-        string,
-        long
-    > _packageResolutionGenerations = new(NativePaths.Comparer);
-    private CancellationTokenSource _packageResolutionCancellation = new();
-    private long _nextPackageResolutionGeneration;
-
-    public bool IsLoaded => _solution is not null;
+    public bool IsLoaded => _state.Solution.Value is not null;
 
     /// <summary>Current workspace state, including visible file-based fallback mode.</summary>
     public string Status =>
-        !_projectlessDegradations.IsEmpty ? "filebased-degraded"
+        !_state.Degradations.Value.IsEmpty ? "filebased-degraded"
         : IsLoaded ? "loaded"
         : "not_loaded";
 
@@ -140,7 +117,7 @@ internal sealed partial class WorkspaceManager : IDisposable
     {
         try
         {
-            if (_isProjectless && !IsProjectedDocument(filePath))
+            if (_state.IsProjectless.Value && !IsProjectedDocument(filePath))
             {
                 await _projectlessLoadLock.WaitAsync(ct).ConfigureAwait(false);
                 try
@@ -166,11 +143,11 @@ internal sealed partial class WorkspaceManager : IDisposable
             await _solutionMutationLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (_solution is null)
+                if (_state.Solution.Value is null)
                 {
                     // Workspace still loading. Stash the edit; OpenAsync will
                     // replay it once the solution is materialized.
-                    _pendingTextEdits[filePath] = newText;
+                    _state.PendingTextEdits.Set(filePath, newText);
                     return new VoidResult.Ok<Unit, string>(Unit.Value);
                 }
 
@@ -186,8 +163,8 @@ internal sealed partial class WorkspaceManager : IDisposable
                     return AdoptOwner(filePath, newText);
                 }
 
-                _solution = TargetFrameworks.WithTextInEveryContext(
-                    _solution,
+                _state.Solution.Value = TargetFrameworks.WithTextInEveryContext(
+                    _state.Solution.Value,
                     document,
                     SourceText.From(newText)
                 );
@@ -293,7 +270,8 @@ internal sealed partial class WorkspaceManager : IDisposable
     {
         try
         {
-            return _solution is not { } solution ? ResolveResult.Failure("No solution loaded")
+            return _state.Solution.Value is not { } solution
+                    ? ResolveResult.Failure("No solution loaded")
                 : IsRazorAction(actionId) ? ResolveRazorCodeAction(actionId)
                 : await _codeActionResolver
                     .ResolveAsync(actionId, solution, ct)
@@ -328,7 +306,7 @@ internal sealed partial class WorkspaceManager : IDisposable
 
     private async Task<VoidResult> OpenCoreAsync(string path, CancellationToken ct)
     {
-        _loggedWorkspaceFailures.Clear();
+        _ = _state.LoggedFailures.Update(logged => logged.Clear());
 
         var discovered = SolutionLoader.Discover(path);
         if (discovered.IsError)
@@ -357,8 +335,8 @@ internal sealed partial class WorkspaceManager : IDisposable
                 // The host eagerly opened a workspace folder, but it contains no projects.
                 // We cannot load a directory as a file-based app. Instead, we succeed
                 // initialization but defer actual workspace creation until a file is opened.
-                _isProjectless = true;
-                _isProjectlessDirectory = true;
+                _state.IsProjectless.Value = true;
+                _state.IsProjectlessDirectory.Value = true;
                 return new VoidResult.Ok<Unit, string>(Unit.Value);
             }
 
@@ -369,8 +347,8 @@ internal sealed partial class WorkspaceManager : IDisposable
             // place. A failed open changes nothing: a project-less folder keeps loading its apps.
             // Implements [SCRIPT-DETECT] and [SCRIPT-MULTIROOT].
             var opened = await OpenProjectlessAsync(path, ct).ConfigureAwait(false);
-            _isProjectless |= !opened.IsError;
-            _isProjectlessDirectory &= opened.IsError;
+            _ = _state.IsProjectless.Update(projectless => projectless || !opened.IsError);
+            _ = _state.IsProjectlessDirectory.Update(directory => directory && opened.IsError);
             return opened;
         }
 
@@ -380,7 +358,7 @@ internal sealed partial class WorkspaceManager : IDisposable
         if (AutoRestoreOnOpen && SolutionFileReader.IsSolutionFile(target))
         {
             var restored = await WorkspaceRestore
-                .RestoreSolutionAsync(target, standalone, ct)
+                .RestoreSolutionAsync(_state, target, standalone, ct)
                 .ConfigureAwait(false);
             if (restored.IsError)
             {
@@ -415,7 +393,7 @@ internal sealed partial class WorkspaceManager : IDisposable
         try
         {
             loaded = await RoslynProjectLoading
-                .LoadDiscoveredAsync(nextWorkspace, target, standalone, failures, ct)
+                .LoadDiscoveredAsync(_state, nextWorkspace, target, standalone, failures, ct)
                 .ConfigureAwait(false);
         }
         catch
@@ -432,14 +410,14 @@ internal sealed partial class WorkspaceManager : IDisposable
         await _solutionMutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            previousWorkspace = _workspace;
-            previousFailedRegistration = _workspaceFailedRegistration;
-            _workspace = nextWorkspace;
-            _workspaceFailedRegistration = nextFailedRegistration;
-            _restoreFailures = failures;
-            _solution = AddCrossLanguageMetadataReferences(loaded);
-            _codeActionResolver.ClearPendingActions();
-            _razorActions = [];
+            previousWorkspace = _state.Workspace.Value;
+            previousFailedRegistration = _state.WorkspaceFailures.Value;
+            _state.Workspace.Value = nextWorkspace;
+            _state.WorkspaceFailures.Value = nextFailedRegistration;
+            _state.RestoreFailures.Value = failures;
+            _state.Solution.Value = AddCrossLanguageMetadataReferences(loaded);
+            _state.Actions.Withdraw();
+            _state.RazorActions.Clear();
             ReplayPendingTextEdits();
         }
         finally
@@ -452,7 +430,7 @@ internal sealed partial class WorkspaceManager : IDisposable
 
         Log.Information(
             "Loaded {ProjectCount} project(s) from {Target}",
-            _solution.ProjectIds.Count,
+            _state.Solution.Value.ProjectIds.Count,
             target
         );
 
@@ -465,15 +443,17 @@ internal sealed partial class WorkspaceManager : IDisposable
     /// never restored on open: the tree may hold projects mid-build or mid-delete, and
     /// restoring one of those stalled the whole open for the restore timeout. [DIAG-RESTORE]
     /// </summary>
-    private static async Task<VoidResult> RestoreOwnedAsync(
+    private async Task<VoidResult> RestoreOwnedAsync(
         string target,
         string[] standalone,
         CancellationToken ct
     )
     {
         return standalone.Length is 0
-            ? await WorkspaceRestore.EnsureTargetAsync(target, ct).ConfigureAwait(false)
-            : await WorkspaceRestore.EnsureProjectsAsync(standalone, ct).ConfigureAwait(false);
+            ? await WorkspaceRestore.EnsureTargetAsync(_state, target, ct).ConfigureAwait(false)
+            : await WorkspaceRestore
+                .EnsureProjectsAsync(_state, standalone, ct)
+                .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -485,7 +465,7 @@ internal sealed partial class WorkspaceManager : IDisposable
     private void LogWorkspaceFailure(WorkspaceDiagnosticEventArgs args)
     {
         var summary = SidecarLog.CollapseRepeatedLines(args.Diagnostic.Message);
-        if (_loggedWorkspaceFailures.Add(summary))
+        if (_state.LoggedFailures.Add(summary))
         {
             Log.Debug("Workspace load diagnostic: {Diagnostic}", summary);
         }
@@ -497,12 +477,12 @@ internal sealed partial class WorkspaceManager : IDisposable
     /// </summary>
     private void ReplayPendingTextEdits()
     {
-        if (_pendingTextEdits.Count == 0 || _solution is null)
+        if (_state.PendingTextEdits.Value.Count == 0 || _state.Solution.Value is null)
         {
             return;
         }
 
-        foreach (var (filePath, newText) in _pendingTextEdits)
+        foreach (var (filePath, newText) in _state.PendingTextEdits.Value)
         {
             if (IsProjectedDocument(filePath))
             {
@@ -510,17 +490,21 @@ internal sealed partial class WorkspaceManager : IDisposable
                 continue;
             }
 
-            var document = SolutionPaths.FindDocument(_solution, filePath);
+            var document = SolutionPaths.FindDocument(
+                _state.Paths,
+                _state.Solution.Value,
+                filePath
+            );
             if (document is not null)
             {
-                _solution = TargetFrameworks.WithTextInEveryContext(
-                    _solution,
+                _state.Solution.Value = TargetFrameworks.WithTextInEveryContext(
+                    _state.Solution.Value,
                     document,
                     SourceText.From(newText)
                 );
             }
         }
-        _pendingTextEdits.Clear();
+        _state.PendingTextEdits.Clear();
     }
 
     /// <summary>

@@ -20,6 +20,7 @@ use serde_json::Value;
 use tokio::runtime::Runtime;
 use tracing::{error, info, warn};
 
+use crate::host_state::Host;
 use crate::nuget::edit::{self, CompileEdit, CompilePosition, EditOutcome};
 use crate::nuget::handlers::EDITOR_UNAVAILABLE;
 use crate::sidecar::manager::SidecarManager;
@@ -65,6 +66,7 @@ pub fn edit_for(method: &str) -> Option<CompileEdit> {
 /// Handle a compile-item request: the C# sidecar edits the project through the
 /// `MSBuild` DOM; a removed source file itself is the editor's to keep or delete.
 pub fn handle(
+    host: &Host,
     req: Request,
     runtime: &Runtime,
     csharp: Option<&Arc<SidecarManager>>,
@@ -80,17 +82,23 @@ pub fn handle(
     );
     let response = match csharp {
         None => unavailable_response(),
-        Some(sidecar) => respond(&req.method, &params.project_path, &params.include, || {
-            edit::compile_item_edit(
-                sidecar,
-                runtime,
-                kind,
-                &params.project_path,
-                &params.include,
-                params.anchor_include.as_deref().unwrap_or(""),
-                CompilePosition::parse(params.position.as_deref()),
-            )
-        }),
+        Some(sidecar) => respond(
+            host,
+            &req.method,
+            &params.project_path,
+            &params.include,
+            || {
+                edit::compile_item_edit(
+                    sidecar,
+                    runtime,
+                    kind,
+                    &params.project_path,
+                    &params.include,
+                    params.anchor_include.as_deref().unwrap_or(""),
+                    CompilePosition::parse(params.position.as_deref()),
+                )
+            },
+        ),
     };
     Ok(serde_json::to_value(response)?)
 }
@@ -98,14 +106,15 @@ pub fn handle(
 /// Reload the compilers that own `project` now, not when the platform watcher
 /// notices the write: on Windows it can miss the host's own edit, and the new
 /// file stays unowned. [SE-ADD-FILE] [DIAG-LSP-REFRESH]
-fn announce_written(project: &str) {
-    if let Err(error) = crate::pull_diagnostics::monitor::written(&[project]) {
+fn announce_written(host: &Host, project: &str) {
+    if let Err(error) = crate::pull_diagnostics::monitor::written(host, &[project]) {
         warn!(project, error = %error, "edited project could not be announced for reload");
     }
 }
 
 /// Time `run`, log its outcome as `operation`, and shape the response.
 fn respond(
+    host: &Host,
     operation: &str,
     project: &str,
     include: &str,
@@ -123,7 +132,7 @@ fn respond(
                 "compile item edit complete"
             );
             if outcome.modified {
-                announce_written(project);
+                announce_written(host, project);
             }
             CompileItemResponse {
                 success: true,

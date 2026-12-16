@@ -21,6 +21,7 @@ import {
   type LaunchProfile,
 } from './launch-profiles';
 import { err, ok, type Result } from './result';
+import type { App } from './app.js';
 
 /** Shown when nothing about the active document names something to launch. */
 export const NO_TARGET_MESSAGE =
@@ -117,12 +118,13 @@ export function folderFor(file: string | undefined): vscode.WorkspaceFolder | un
 
 /** MSBuild properties for each candidate, dropping any that fail to evaluate. */
 async function evaluateAll(
+  app: App,
   candidates: readonly string[],
 ): Promise<{ projectFile: string; properties: ProjectProperties }[]> {
   const evaluated = await Promise.all(
     candidates.map(async (projectFile) => ({
       projectFile,
-      result: await resolveTargetPath(projectFile, (candidate) => fs.existsSync(candidate)),
+      result: await resolveTargetPath(app, projectFile, (candidate) => fs.existsSync(candidate)),
     })),
   );
   const usable: { projectFile: string; properties: ProjectProperties }[] = [];
@@ -214,11 +216,12 @@ async function projectTarget(
 
 /** Resolve a project target from a set of candidate project files. */
 async function fromCandidates(
+  app: App,
   candidates: readonly string[],
   options: ResolveOptions,
 ): Promise<Result<LaunchTarget>> {
   if (candidates.length === 0) return err(NO_TARGET_MESSAGE);
-  const runnable = runnableOnly(await evaluateAll(candidates));
+  const runnable = runnableOnly(await evaluateAll(app, candidates));
   if (runnable.length === 0) return err(NO_TARGET_MESSAGE);
 
   const only = runnable.length === 1 ? runnable[0] : undefined;
@@ -256,21 +259,22 @@ async function projectlessTarget(
  * active document's own cone; then, with no editor, the workspace folder itself.
  */
 export async function resolveLaunchTarget(
+  app: App,
   file: string | undefined,
   folder: vscode.WorkspaceFolder | undefined,
   options: ResolveOptions = {},
 ): Promise<Result<LaunchTarget>> {
   if (options.projectFile !== undefined) {
-    return await fromCandidates([options.projectFile], options);
+    return await fromCandidates(app, [options.projectFile], options);
   }
   const root = folder?.uri.fsPath;
   if (file === undefined) {
     if (root === undefined) return err(NO_TARGET_MESSAGE);
-    return await fromCandidates(candidatesAt(walkCone(root, root)), options);
+    return await fromCandidates(app, candidatesAt(walkCone(root, root)), options);
   }
   if (root === undefined) return err(NO_TARGET_MESSAGE);
 
   const kind = classifyDocument(file, root);
   if (kind !== 'projectOwned') return await projectlessTarget(kind, file, options);
-  return await fromCandidates(candidatesAt(walkCone(directoryOf(file), root)), options);
+  return await fromCandidates(app, candidatesAt(walkCone(directoryOf(file), root)), options);
 }

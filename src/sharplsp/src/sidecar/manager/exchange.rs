@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use lspkit::sidecar::cancellation::{Reply, RequestCancelled};
 use lspkit_server::CancellationToken;
+use tokio::process::Child;
 use tracing::{debug, error, warn};
 
 use super::{INITIAL_BACKOFF, SidecarManager};
@@ -122,6 +123,21 @@ impl SidecarManager {
         }
         debug!(sidecar = %self.name, method, id, bytes = response.payload.len(), "Sidecar response");
         Ok(response.payload)
+    }
+
+    /// Drop the connection of a compiler that has already exited, so this request
+    /// connects to a new one instead of failing on the dead one's pipe. The idle
+    /// health ping would find the exit only seconds later.
+    /// Implements [SIDECAR-RECOVERY-EXITED].
+    pub(super) async fn discard_exited(&self, connection: &mut Option<FramedTransport>) {
+        if connection.is_none() {
+            return;
+        }
+        let polled = self.child.lock().await.as_mut().map(Child::try_wait);
+        if let Some(Ok(Some(status))) = polled {
+            warn!(sidecar = %self.name, %status, "Compiler exited; connecting to a new one");
+            self.disconnect(connection).await;
+        }
     }
 
     /// A failed replay or timed-out exchange cannot leave a usable empty session.

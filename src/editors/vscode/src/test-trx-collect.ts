@@ -37,7 +37,7 @@ export function collectReport(
 }
 
 /** Severity order, so a data-driven test is judged by its WORST row. */
-const OUTCOME_SEVERITY: Record<TestOutcome, number> = {
+const OUTCOME_SEVERITY: Readonly<Record<TestOutcome, number>> = {
   passed: 0,
   skipped: 1,
   notRun: 2,

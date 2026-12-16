@@ -13,6 +13,7 @@ import * as deps from './dependencies.js';
 import * as log from './log.js';
 import { type ExplorerNode } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 // ── Wire types (match the Rust host responses) ────────────────────
 
@@ -66,6 +67,7 @@ export function collectProjectPaths(node: ExplorerNode | undefined): string[] {
 
 /** Detect and remove unused direct package references for a node. */
 export async function removeUnusedPackages(
+  app: App,
   node: ExplorerNode | undefined,
   lsp: LanguageClient | undefined,
   refresh: () => Promise<void>,
@@ -80,7 +82,7 @@ export async function removeUnusedPackages(
     return;
   }
 
-  const findings = await detectUnusedForProjects(lsp, projects);
+  const findings = await detectUnusedForProjects(app, lsp, projects);
   const total = findings.reduce((sum, finding) => sum + finding.unused.length, 0);
   if (total === 0) {
     void vscode.window.showInformationMessage('No unused packages found.');
@@ -88,17 +90,18 @@ export async function removeUnusedPackages(
   }
 
   if (!(await confirmRemoval(findings, total))) return;
-  await applyRemoval(findings, refresh);
+  await applyRemoval(app, findings, refresh);
 }
 
 /** Query each project for unused packages, keeping only non-empty findings. */
 async function detectUnusedForProjects(
+  app: App,
   lsp: LanguageClient,
   projects: string[],
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
   for (const projectPath of projects) {
-    const response = await detectUnused(lsp, projectPath);
+    const response = await detectUnused(app, lsp, projectPath);
     if (response !== undefined && response.unused.length > 0) {
       findings.push({ projectPath, unused: response.unused });
     }
@@ -108,14 +111,15 @@ async function detectUnusedForProjects(
 
 /** Send the `sharplsp/nuget/unused` request for a single project. */
 async function detectUnused(
+  app: App,
   lsp: LanguageClient,
   projectPath: string,
 ): Promise<UnusedResponse | undefined> {
   try {
-    log.info(`nuget/unused: ${projectPath}`);
+    log.info(app, `nuget/unused: ${projectPath}`);
     return await lsp.sendRequest<UnusedResponse>('sharplsp/nuget/unused', { projectPath });
   } catch (err: unknown) {
-    log.error(`nuget/unused failed for ${projectPath}: ${getErrorMessage(err)}`);
+    log.error(app, `nuget/unused failed for ${projectPath}: ${getErrorMessage(err)}`);
     return undefined;
   }
 }
@@ -134,12 +138,16 @@ async function confirmRemoval(findings: Finding[], total: number): Promise<boole
 }
 
 /** Remove every found package via the canonical removal path, then refresh. */
-async function applyRemoval(findings: Finding[], refresh: () => Promise<void>): Promise<void> {
+async function applyRemoval(
+  app: App,
+  findings: Finding[],
+  refresh: () => Promise<void>,
+): Promise<void> {
   let removed = 0;
   const errors: string[] = [];
   for (const finding of findings) {
     for (const pkg of finding.unused) {
-      const error = await deps.removeNuGetPackage(finding.projectPath, pkg.id);
+      const error = await deps.removeNuGetPackage(app, finding.projectPath, pkg.id);
       if (error === undefined) removed++;
       else errors.push(`${pkg.id}: ${error}`);
     }
@@ -158,6 +166,7 @@ async function applyRemoval(findings: Finding[], refresh: () => Promise<void>): 
 
 /** Scan for shared packages, confirm, then hoist them into Directory.Build.props. */
 export async function consolidatePackages(
+  app: App,
   node: ExplorerNode | undefined,
   lsp: LanguageClient | undefined,
   refresh: () => Promise<void>,
@@ -172,7 +181,7 @@ export async function consolidatePackages(
     return;
   }
 
-  const preview = await requestConsolidate(lsp, solutionPath, true);
+  const preview = await requestConsolidate(app, lsp, solutionPath, true);
   if (preview === undefined) return;
   if (preview.moved.length === 0) {
     void vscode.window.showInformationMessage(preview.message);
@@ -181,7 +190,7 @@ export async function consolidatePackages(
 
   if (!(await confirmConsolidation(preview.moved))) return;
 
-  const result = await requestConsolidate(lsp, solutionPath, false);
+  const result = await requestConsolidate(app, lsp, solutionPath, false);
   if (result === undefined) return;
   await refresh();
   void vscode.window.showInformationMessage(result.message);
@@ -189,12 +198,13 @@ export async function consolidatePackages(
 
 /** Send the `sharplsp/nuget/consolidate` request (scan or apply). */
 async function requestConsolidate(
+  app: App,
   lsp: LanguageClient,
   solutionPath: string,
   dryRun: boolean,
 ): Promise<ConsolidateResponse | undefined> {
   try {
-    log.info(`nuget/consolidate: ${solutionPath} (dryRun=${String(dryRun)})`);
+    log.info(app, `nuget/consolidate: ${solutionPath} (dryRun=${String(dryRun)})`);
     return await lsp.sendRequest<ConsolidateResponse>('sharplsp/nuget/consolidate', {
       solutionPath,
       dryRun,

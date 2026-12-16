@@ -35,18 +35,34 @@ let rec private describeType (entity: FSharpEntity) : DecompiledSymbol =
         |> Option.map describeType
     DecompiledSymbol(DecompiledSymbolKind.NamedType, plainName entity.CompiledName, ownerName entity |> Option.toObj, Array.empty, containing |> Option.toObj)
 
-let private primitiveCSharpNames =
-    lazy
-        ("System.Void:void;Microsoft.FSharp.Core.unit:void;System.Boolean:bool;System.Byte:byte;System.SByte:sbyte;System.Char:char;System.Decimal:decimal;System.Double:double;System.Single:float;System.Int32:int;System.UInt32:uint;System.Int64:long;System.UInt64:ulong;System.Object:object;System.Int16:short;System.UInt16:ushort;System.String:string;System.IntPtr:nint;System.UIntPtr:nuint"
-            .Split(';')
-         |> Array.map (fun pair -> let kv = pair.Split(':') in kv[0], kv[1])
-         |> Map.ofArray)
-
 let private primitiveCSharpName (fullName: string) =
-    Map.tryFind fullName primitiveCSharpNames.Value
+    match fullName with
+    | "System.Void"
+    | "Microsoft.FSharp.Core.unit" -> Some "void"
+    | "System.Boolean" -> Some "bool"
+    | "System.Byte" -> Some "byte"
+    | "System.SByte" -> Some "sbyte"
+    | "System.Char" -> Some "char"
+    | "System.Decimal" -> Some "decimal"
+    | "System.Double" -> Some "double"
+    | "System.Single" -> Some "float"
+    | "System.Int32" -> Some "int"
+    | "System.UInt32" -> Some "uint"
+    | "System.Int64" -> Some "long"
+    | "System.UInt64" -> Some "ulong"
+    | "System.Object" -> Some "object"
+    | "System.Int16" -> Some "short"
+    | "System.UInt16" -> Some "ushort"
+    | "System.String" -> Some "string"
+    | "System.IntPtr" -> Some "nint"
+    | "System.UIntPtr" -> Some "nuint"
+    | _ -> None
 
 /// Format an FCS type into the minimally-qualified C# syntax written by ICSharpCode.Decompiler.
-let rec private formatCSharpType (ty: FSharpType) : string =
+/// An F# abbreviation is read as the type it names first: F#'s `float` is C#'s `double`, and
+/// `int64` is no C# type at all.
+let rec private formatCSharpType (abbreviated: FSharpType) : string =
+    let ty = abbreviated.StripAbbreviations()
     if ty.IsGenericParameter then ty.GenericParameter.Name
     elif ty.IsTupleType then
         let parts = ty.GenericArguments |> Seq.map formatCSharpType |> String.concat ", "

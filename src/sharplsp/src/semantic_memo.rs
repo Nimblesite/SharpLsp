@@ -13,12 +13,13 @@
 //! only. A memo for any request belongs in `lspkit-server`.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Result;
 use salsa::Setter;
 use serde_json::Value;
+
+use crate::signal::Signal;
 
 /// Questions kept before the database is replaced, so hovering across a large
 /// file cannot grow the input table for the host's whole life.
@@ -208,16 +209,16 @@ impl State {
 /// The memo of one connection.
 pub struct Memo {
     /// The database; one question is answered at a time.
-    state: Mutex<State>,
+    state: Signal<State>,
     /// Bumped without waiting for the database; applied by the next question.
-    generation: AtomicU64,
+    generation: Signal<u64>,
 }
 
 impl Default for Memo {
     fn default() -> Self {
         Self {
-            state: Mutex::new(State::new(1)),
-            generation: AtomicU64::new(1),
+            state: Signal::new(State::new(1)),
+            generation: Signal::new(1),
         }
     }
 }
@@ -225,21 +226,19 @@ impl Default for Memo {
 impl Memo {
     /// Every memoized answer is stale: an input outside its question changed.
     pub fn invalidate(&self) {
-        let _previous = self.generation.fetch_add(1, Ordering::AcqRel);
+        let _generation = self.generation.advance();
     }
 
     /// The generation an answer is computed under.
     pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Acquire)
+        self.generation.get()
     }
 
     /// Drop every input and answer. Salsa inputs cannot be deleted one by one,
     /// so the database is replaced. [REFERENCES-SALSA]
     pub fn release(&self) {
         self.invalidate();
-        let replacement = State::new(self.generation());
-        let previous = std::mem::replace(&mut *self.state(), replacement);
-        drop(previous);
+        drop(self.state.set(State::new(self.generation())));
     }
 
     /// Answer `key` at the document's `version`, running `ask` only when the
@@ -248,33 +247,20 @@ impl Memo {
     /// # Errors
     /// The round trip's own failure, which is never memoized.
     pub fn answer(&self, key: &Key, version: i32, ask: Ask) -> Result<(Value, bool)> {
-        let mut state = self.state();
-        if state.questions.len() >= QUESTION_LIMIT {
-            *state = State::new(self.generation());
-        }
-        let generation = self.generation();
-        state.answer(key, version, generation, ask)
+        self.state.update(|state| {
+            let generation = self.generation();
+            if state.questions.len() >= QUESTION_LIMIT {
+                *state = State::new(generation);
+            }
+            state.answer(key, version, generation, ask)
+        })
     }
 
     /// How many questions the memo holds answers or inputs for.
     #[cfg(test)]
     pub fn held(&self) -> usize {
-        self.state().questions.len()
+        self.state.read(|state| state.questions.len())
     }
-
-    /// The database; a poisoned lock still holds a consistent database, since
-    /// a query that panicked recorded no answer.
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// The connection's memo.
-static MEMO: OnceLock<Memo> = OnceLock::new();
-
-/// The connection's memo, created on first use.
-pub fn memo() -> &'static Memo {
-    MEMO.get_or_init(Memo::default)
 }
 
 /// Whether an answer is empty: `null` or `[]`. An empty answer means "the

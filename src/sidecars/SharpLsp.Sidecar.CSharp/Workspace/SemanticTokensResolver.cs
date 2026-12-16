@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Classification;
 using Microsoft.CodeAnalysis.Text;
@@ -26,7 +27,7 @@ internal static class SemanticTokensResolver
     internal const int DecoratorType = 22;
 
     // LSP semantic token types — index into this array is the token type ID.
-    private static readonly string[] TokenTypes =
+    internal static readonly ImmutableArray<string> TokenTypes =
     [
         "namespace", // 0
         "type", // 1
@@ -55,12 +56,6 @@ internal static class SemanticTokensResolver
         // (`if`, `for`, `return`) is not a plain keyword, and Visual Studio paints it apart.
         "controlKeyword", // 23
     ];
-
-    /// <summary>Get the token type legend (registered in server capabilities).</summary>
-    public static string[] GetTokenTypes()
-    {
-        return TokenTypes;
-    }
 
     /// <summary>Get the token modifier legend.</summary>
     public static string[] GetTokenModifiers()

@@ -24,6 +24,7 @@ import {
 import { removeDirRecursive, sleep } from './test-helpers';
 import { evaluateProject } from '../../msbuild';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 const FIXTURES = [
   {
@@ -51,6 +52,7 @@ const FIXTURES = [
 ] as const;
 
 suite('Test Explorer — build completion refresh', () => {
+  const app = testApp();
   for (const runner of ['VSTest', 'MTP', 'MTP opt-in'] as const) {
     for (const fixture of FIXTURES) {
       test(`${runner} ${fixture.language}: extension build populates an unopened tree, external rebuild replaces it`, async function () {
@@ -103,7 +105,7 @@ suite('Test Explorer — build completion refresh', () => {
             1,
             'no duplicate tests',
           );
-          const output = await evaluateProject(joinPath(root, fixture.project));
+          const output = await evaluateProject(app, joinPath(root, fixture.project));
           assert.ok(output.ok, 'MSBuild locates the actual output');
           const modified = fs.statSync(output.value.targetPath).mtimeMs;
           await sleep(1_500);

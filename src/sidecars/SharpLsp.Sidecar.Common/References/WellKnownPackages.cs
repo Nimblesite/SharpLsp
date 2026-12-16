@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 
 namespace SharpLsp.Sidecar.Common.References;
@@ -23,15 +24,15 @@ public static class WellKnownPackages
 {
     private const string Resource = "SharpLsp.WellKnownPackages.json";
 
-    private static readonly Lazy<IReadOnlyList<WellKnownType>> Types = new(Load);
+    private static readonly ImmutableArray<WellKnownType> Types = Load();
 
     /// <summary>Every well-known type named <paramref name="name"/>, in table order.</summary>
     public static IReadOnlyList<WellKnownType> Named(string name)
     {
-        return [.. Types.Value.Where(type => type.Name == name)];
+        return [.. Types.Where(type => type.Name == name)];
     }
 
-    private static IReadOnlyList<WellKnownType> Load()
+    private static ImmutableArray<WellKnownType> Load()
     {
         using var stream = typeof(WellKnownPackages).Assembly.GetManifestResourceStream(Resource)
             ?? throw new InvalidOperationException($"{Resource} is not embedded");

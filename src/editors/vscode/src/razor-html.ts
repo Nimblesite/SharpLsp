@@ -19,6 +19,7 @@ import { State, type LanguageClient, type Middleware } from 'vscode-languageclie
 import * as log from './log.js';
 import { embeddedUri } from './paths.js';
 import { isRecord } from './utils.js';
+import type { App } from './app.js';
 
 /** Razor's language ids: VS Code's built-in `razor`, and the C# extension's own. */
 export const RAZOR_LANGUAGES: readonly string[] = ['razor', 'aspnetcorerazor'];
@@ -37,7 +38,10 @@ export type ProjectionSource = (uri: string, position?: Position) => Promise<str
  * answers null; one that fails is logged and treated the same, so the server's own
  * completion and hover answers still reach the editor.
  */
-export function serverProjection(client: () => LanguageClient | undefined): ProjectionSource {
+export function serverProjection(
+  app: App,
+  client: () => LanguageClient | undefined,
+): ProjectionSource {
   return async (uri, position) => {
     const running = client();
     if (running?.state !== State.Running) return undefined;
@@ -49,6 +53,7 @@ export function serverProjection(client: () => LanguageClient | undefined): Proj
       return isRecord(answer) && typeof answer.text === 'string' ? answer.text : undefined;
     } catch (error) {
       log.warn(
+        app,
         JSON.stringify({ event: 'razor_html_projection_failed', uri, errorKind: typeof error }),
       );
       return undefined;

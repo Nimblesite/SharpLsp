@@ -7,8 +7,8 @@
 import { State, type LanguageClient } from 'vscode-languageclient/node';
 import * as log from './log.js';
 import { directoryOf, isWithin, normalizePath, samePath } from './paths';
-import { Signal } from './signals.js';
 import { getErrorMessage } from './utils.js';
+import type { App } from './app.js';
 
 // ── LSP response types ──────────────────────────────────────────
 
@@ -68,66 +68,52 @@ export interface ProjectSymbolsUpdate {
   readonly projectKeys: readonly string[] | undefined;
 }
 
-/** Per-project lazy symbol cache keyed by normalized project path ([VSCODE-REACTIVITY-STATE]). */
-export const projectSymbols = new Signal<Map<string, ProjectSymbolsEntry>>(new Map());
-
-/** Granular change signal so expanding one project rebuilds only that project node. */
-export const projectSymbolsView = new Signal<ProjectSymbolsUpdate>({ projectKeys: undefined });
-
-/** Monotonic revision triggered after debounced source or solution/project file changes. */
-export const refreshRevision = new Signal<number>(0);
-
-interface ProjectRequest {
+export interface ProjectRequest {
   readonly token: symbol;
   task?: Promise<void>;
 }
 
-const projectRequests = new Signal<Map<string, ProjectRequest>>(new Map());
-const refreshDebounceTimer = new Signal<ReturnType<typeof setTimeout> | undefined>(undefined);
-const pendingChangedDocuments = new Signal<Set<string>>(new Set());
-const pendingStructuralRefresh = new Signal<boolean>(false);
-
 /** Schedule a debounced structural refresh (`.sln`/`.slnx`/`.csproj`/`.fsproj` change). */
-export function scheduleWorkspaceRefresh(delayMs: number): void {
-  pendingStructuralRefresh.value = true;
-  armRefreshTimer(delayMs);
+export function scheduleWorkspaceRefresh(app: App, delayMs: number): void {
+  app.pendingStructuralRefresh.value = true;
+  armRefreshTimer(app, delayMs);
 }
 
 /** Schedule a debounced single-project symbol refresh for an edited source document. */
-export function scheduleDocumentRefresh(filePath: string, delayMs: number): void {
-  pendingChangedDocuments.peek().add(filePath);
-  armRefreshTimer(delayMs);
+export function scheduleDocumentRefresh(app: App, filePath: string, delayMs: number): void {
+  app.pendingChangedDocuments.peek().add(filePath);
+  armRefreshTimer(app, delayMs);
 }
 
 /** Consume and reset the pending debounced refresh batch. */
-export function takePendingRefresh(): {
+export function takePendingRefresh(app: App): {
   readonly structural: boolean;
   readonly docs: readonly string[];
 } {
-  const structural = pendingStructuralRefresh.peek();
-  const docs = [...pendingChangedDocuments.peek()];
-  pendingStructuralRefresh.value = false;
-  pendingChangedDocuments.peek().clear();
+  const structural = app.pendingStructuralRefresh.peek();
+  const docs = [...app.pendingChangedDocuments.peek()];
+  app.pendingStructuralRefresh.value = false;
+  app.pendingChangedDocuments.peek().clear();
   return { structural, docs };
 }
 
 /** Cancel any pending debounced refresh timer and discard queued document paths. */
-export function clearRefreshQueue(): void {
-  const timer = refreshDebounceTimer.peek();
+export function clearRefreshQueue(app: App): void {
+  const timer = app.refreshDebounceTimer.peek();
   if (timer !== undefined) {
     clearTimeout(timer);
-    refreshDebounceTimer.value = undefined;
+    app.refreshDebounceTimer.value = undefined;
   }
-  pendingChangedDocuments.peek().clear();
-  pendingStructuralRefresh.value = false;
+  app.pendingChangedDocuments.peek().clear();
+  app.pendingStructuralRefresh.value = false;
 }
 
-function armRefreshTimer(delayMs: number): void {
-  const timer = refreshDebounceTimer.peek();
+function armRefreshTimer(app: App, delayMs: number): void {
+  const timer = app.refreshDebounceTimer.peek();
   if (timer !== undefined) clearTimeout(timer);
-  refreshDebounceTimer.value = setTimeout(() => {
-    refreshDebounceTimer.value = undefined;
-    refreshRevision.value = refreshRevision.peek() + 1;
+  app.refreshDebounceTimer.value = setTimeout(() => {
+    app.refreshDebounceTimer.value = undefined;
+    app.refreshRevision.value = app.refreshRevision.peek() + 1;
   }, delayMs);
 }
 
@@ -137,10 +123,10 @@ export interface FetchProjectSymbolsOptions {
 }
 
 /** Clear all per-project symbols and invalidate any in-flight replies (e.g. solution switch). */
-export function resetProjectSymbols(): void {
-  projectRequests.value = new Map();
-  projectSymbols.value = new Map();
-  projectSymbolsView.value = { projectKeys: undefined };
+export function resetProjectSymbols(app: App): void {
+  app.projectRequests.value = new Map();
+  app.projectSymbols.value = new Map();
+  app.projectSymbolsView.value = { projectKeys: undefined };
 }
 
 /**
@@ -148,8 +134,8 @@ export function resetProjectSymbols(): void {
  * drops removed projects, seeds non-empty inline symbols (non-lazy callers/mocks),
  * and returns previously-loaded lazy project paths that should be re-fetched on refresh.
  */
-export function seedProjectSymbols(projects: readonly ProjectNode[]): readonly string[] {
-  const previous = projectSymbols.peek();
+export function seedProjectSymbols(app: App, projects: readonly ProjectNode[]): readonly string[] {
+  const previous = app.projectSymbols.peek();
   const next = new Map<string, ProjectSymbolsEntry>();
   const validKeys = new Set<string>();
   const toRefresh: string[] = [];
@@ -165,8 +151,8 @@ export function seedProjectSymbols(projects: readonly ProjectNode[]): readonly s
     next.set(key, prior);
     if (prior.kind === 'loaded') toRefresh.push(project.path);
   }
-  pruneRemovedRequests(validKeys);
-  projectSymbols.value = next;
+  pruneRemovedRequests(app, validKeys);
+  app.projectSymbols.value = next;
   return toRefresh;
 }
 
@@ -175,11 +161,12 @@ export function seedProjectSymbols(projects: readonly ProjectNode[]): readonly s
  * with inline symbols on `response` (handles non-lazy servers or direct test seeds).
  */
 export function needsProjectSymbolsLoad(
+  app: App,
   projectPath: string,
   response: WorkspaceSymbolsResponse,
 ): boolean {
   const key = normalizePath(projectPath);
-  if (projectSymbols.peek().has(key)) return false;
+  if (app.projectSymbols.peek().has(key)) return false;
   const project = response.projects.find((candidate) => samePath(candidate.path, projectPath));
   return project?.symbols.length === 0;
 }
@@ -189,6 +176,7 @@ export function needsProjectSymbolsLoad(
  * expands and dropping late replies if the active solution switched or a newer request ran.
  */
 export async function fetchProjectSymbols(
+  app: App,
   lsp: LanguageClient | undefined,
   solution: string | undefined,
   activeSolution: () => string | undefined,
@@ -201,7 +189,7 @@ export async function fetchProjectSymbols(
   const key = normalizePath(projectPath);
   const keepExisting = options?.keepExisting === true;
   if (!keepExisting) {
-    const existing = projectRequests.peek().get(key)?.task;
+    const existing = app.projectRequests.peek().get(key)?.task;
     if (existing !== undefined) {
       await existing;
       return;
@@ -209,10 +197,11 @@ export async function fetchProjectSymbols(
   }
   const token = Symbol();
   const record: ProjectRequest = { token };
-  projectRequests.peek().set(key, record);
-  if (!keepExisting) setProjectEntry(key, { kind: 'loading' });
+  app.projectRequests.peek().set(key, record);
+  if (!keepExisting) setProjectEntry(app, key, { kind: 'loading' });
   try {
     const task = runProjectSymbolsRequest(
+      app,
       lsp,
       solution,
       activeSolution,
@@ -221,10 +210,10 @@ export async function fetchProjectSymbols(
       token,
       keepExisting,
     );
-    if (projectRequests.peek().get(key) === record) record.task = task;
+    if (app.projectRequests.peek().get(key) === record) record.task = task;
     await task;
   } finally {
-    const requests = projectRequests.peek();
+    const requests = app.projectRequests.peek();
     if (requests.get(key) === record) requests.delete(key);
   }
 }
@@ -236,10 +225,11 @@ export async function fetchProjectSymbols(
  * during an initial expand supersede the in-flight request — pi13 #5).
  */
 export function owningLoadedProjects(
+  app: App,
   docPaths: readonly string[],
   projects: readonly ProjectNode[],
 ): readonly string[] {
-  const loaded = projectSymbols.peek();
+  const loaded = app.projectSymbols.peek();
   const matched = new Set<string>();
   for (const docPath of docPaths) {
     const owner = findLoadedOwnerForDocument(docPath, projects, loaded);
@@ -275,6 +265,7 @@ function findLoadedOwnerForDocument(
 
 /** Re-fetch only the already-loaded projects after a workspace refresh. */
 export async function refreshLoadedProjectSymbols(
+  app: App,
   lsp: LanguageClient | undefined,
   solution: string | undefined,
   activeSolution: () => string | undefined,
@@ -283,7 +274,9 @@ export async function refreshLoadedProjectSymbols(
   if (projectPaths.length === 0) return;
   await Promise.all(
     projectPaths.map(async (projectPath) => {
-      await fetchProjectSymbols(lsp, solution, activeSolution, projectPath, { keepExisting: true });
+      await fetchProjectSymbols(app, lsp, solution, activeSolution, projectPath, {
+        keepExisting: true,
+      });
     }),
   );
 }
@@ -291,6 +284,7 @@ export async function refreshLoadedProjectSymbols(
 // ── Internal helpers ────────────────────────────────────────────
 
 async function runProjectSymbolsRequest(
+  app: App,
   lsp: LanguageClient,
   solution: string,
   activeSolution: () => string | undefined,
@@ -304,22 +298,23 @@ async function runProjectSymbolsRequest(
       solution,
       project: projectPath,
     });
-    if (!isCurrentRequest(solution, activeSolution, key, token)) {
-      log.traceInfo(`Discarding stale projectSymbols response for ${projectPath}`);
+    if (!isCurrentRequest(app, solution, activeSolution, key, token)) {
+      log.traceInfo(app, `Discarding stale projectSymbols response for ${projectPath}`);
       return;
     }
-    setProjectEntry(key, { kind: 'loaded', symbols: node.symbols });
+    setProjectEntry(app, key, { kind: 'loaded', symbols: node.symbols });
   } catch (err: unknown) {
-    if (!isCurrentRequest(solution, activeSolution, key, token)) return;
+    if (!isCurrentRequest(app, solution, activeSolution, key, token)) return;
     const message = getErrorMessage(err);
-    log.info(`Failed to load project symbols for ${projectPath}: ${message}`);
-    if (!keepExisting || projectSymbols.peek().get(key)?.kind !== 'loaded') {
-      setProjectEntry(key, { kind: 'error', message });
+    log.info(app, `Failed to load project symbols for ${projectPath}: ${message}`);
+    if (!keepExisting || app.projectSymbols.peek().get(key)?.kind !== 'loaded') {
+      setProjectEntry(app, key, { kind: 'error', message });
     }
   }
 }
 
 function isCurrentRequest(
+  app: App,
   solution: string,
   activeSolution: () => string | undefined,
   key: string,
@@ -327,19 +322,19 @@ function isCurrentRequest(
 ): boolean {
   const active = activeSolution();
   return (
-    projectRequests.peek().get(key)?.token === token &&
+    app.projectRequests.peek().get(key)?.token === token &&
     active !== undefined &&
     samePath(active, solution)
   );
 }
 
-function setProjectEntry(key: string, entry: ProjectSymbolsEntry): void {
-  projectSymbols.peek().set(key, entry);
-  projectSymbolsView.value = { projectKeys: [key] };
+function setProjectEntry(app: App, key: string, entry: ProjectSymbolsEntry): void {
+  app.projectSymbols.peek().set(key, entry);
+  app.projectSymbolsView.value = { projectKeys: [key] };
 }
 
-function pruneRemovedRequests(validKeys: ReadonlySet<string>): void {
-  const requests = projectRequests.peek();
+function pruneRemovedRequests(app: App, validKeys: ReadonlySet<string>): void {
+  const requests = app.projectRequests.peek();
   for (const key of requests.keys()) {
     if (!validKeys.has(key)) requests.delete(key);
   }

@@ -33,6 +33,7 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 
 - **No SharpLsp code is "legacy".** Code not matching the specs is deleted, never copied; move files, don't duplicate
 - **Screens are 100% reactive**; extensions manage state with Signals
+- ⛔️ **Global state is ILLEGAL** [SHARPLSP-ARCHITECTURE-STATE]: no mutable or lazily filled static, module variable, thread-local or ambient. Every piece of state is a signal in the tier's ONE root (`HostState`, `App`, `SidecarState`), built by the entry point and passed down. Caches are state. CI fails on a new global; *never* serialise tests or add an allowance to get past it
 - 📏 Area rules live in [`.agents/rules/`](.agents/rules/) (Rust, .NET sidecars, VS Code, website, logging, Deslop, docs) — every agent reads the ones for the files it touches
 - ♻️ **Zero duplication.** Run Deslop ([`.agents/rules/duplication.md`](.agents/rules/duplication.md)) before adding code and after editing
 - 💰 **Minimize GitHub Actions spend**

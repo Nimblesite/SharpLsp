@@ -10,6 +10,7 @@ import { writeSpawnableAdapter } from './run-debug-fixtures';
 import { installUiStubs, type UiStubs } from './ui-stubs';
 import { closeAllEditors, comparablePath, removeDirRecursive } from './test-helpers';
 import { DEBUG_SESSION_MS, SETTINGS_WRITE_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Spec: [DEBUG-ADAPTER-NETCOREDBG], [DEBUG-ARCHITECTURE-NETCOREDBG].
@@ -42,7 +43,8 @@ function writeFakeAdapter(target: string): string {
 }
 
 suite('Debug Adapter E2E — netcoredbg resolution via the adapter factory', () => {
-  const factory = new SharpLspDebugAdapterFactory();
+  const app = testApp();
+  const factory = new SharpLspDebugAdapterFactory(app);
 
   let tmpDir: string;
   let stubs: UiStubs;
@@ -214,7 +216,7 @@ suite('Debug Adapter E2E — netcoredbg resolution via the adapter factory', () 
     // A VSIX-bundled copy appears too; the setting still wins.
     const extensionPath = path.join(tmpDir, 'ext');
     const bundled = writeFakeAdapter(bundledPath(extensionPath));
-    const bundledFactory = new SharpLspDebugAdapterFactory(extensionPath);
+    const bundledFactory = new SharpLspDebugAdapterFactory(app, extensionPath);
     assert.strictEqual(
       routerOf(bundledFactory, session).adapterPath,
       primary,

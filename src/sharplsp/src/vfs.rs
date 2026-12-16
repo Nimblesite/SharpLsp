@@ -6,6 +6,7 @@ use lsp_types::Uri;
 use crate::paths::{canonical_native_path, canonical_path, native_paths_equal};
 
 /// Stores the current content of all open documents.
+#[derive(Default)]
 pub struct Vfs {
     /// Concurrent map of open document URIs to their state.
     documents: DashMap<Uri, DocumentState>,
@@ -33,13 +34,6 @@ pub struct DocumentState {
 }
 
 impl Vfs {
-    /// Create an empty VFS.
-    pub fn new() -> Self {
-        Self {
-            documents: DashMap::new(),
-        }
-    }
-
     /// Open a document (textDocument/didOpen).
     pub fn open(&self, uri: Uri, version: i32, text: String) {
         let canonical_path = canonical_native_path(&uri);
@@ -157,6 +151,7 @@ fn document_denotes_path(uri: &Uri, doc: &DocumentState, path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::host_state::Host;
 
     use super::*;
 
@@ -182,8 +177,8 @@ mod tests {
     fn get_content_for_path_folds_case_beyond_ascii_like_ntfs() {
         let tmp = tempfile::tempdir().unwrap();
         let opened = tmp.path().join("Ärger").join("Übersicht.cs");
-        let vfs = Vfs::new();
-        open_path(&vfs, &opened, "class InBuffer {}".to_string());
+        let vfs = &host.vfs;
+        open_path(vfs, &opened, "class InBuffer {}".to_string());
 
         let respelled = tmp.path().join("ärger").join("ÜBERSICHT.cs");
         assert_eq!(
@@ -202,6 +197,7 @@ mod tests {
 
     #[test]
     fn get_content_for_path_canonical_resolves_indirect_spellings() {
+        let host = &Host::default();
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("sub");
         std::fs::create_dir_all(&dir).unwrap();
@@ -209,8 +205,8 @@ mod tests {
         std::fs::write(&file, "class OnDisk {}").unwrap();
         let canonical = std::fs::canonicalize(&file).unwrap();
 
-        let vfs = Vfs::new();
-        open_path(&vfs, &canonical, "buffer text".to_string());
+        let vfs = &host.vfs;
+        open_path(vfs, &canonical, "buffer text".to_string());
 
         let indirect = dir.join("..").join("sub").join("Program.cs");
         let found = vfs.get_content_for_path_canonical(&indirect.to_string_lossy());
@@ -237,6 +233,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn read_live_or_disk_finds_a_buffer_opened_under_an_aliased_path() {
+        let host = &Host::default();
         let tmp = tempfile::tempdir().unwrap();
         let real_dir = tmp.path().join("real");
         std::fs::create_dir_all(&real_dir).unwrap();
@@ -247,9 +244,9 @@ mod tests {
         std::os::unix::fs::symlink(&real_dir, &alias_dir).unwrap();
 
         // The editor opened the document through the alias …
-        let vfs = Vfs::new();
+        let vfs = &host.vfs;
         open_path(
-            &vfs,
+            vfs,
             &alias_dir.join("Program.cs"),
             "class InBuffer {}".to_string(),
         );

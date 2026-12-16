@@ -39,7 +39,7 @@ export interface ConeResult {
   readonly stoppedAt: ConeStop;
 }
 
-const SOLUTION_EXTENSIONS = ['.sln', '.slnx'];
+const SOLUTION_EXTENSIONS = ['.sln', '.slnx'] as const;
 
 /** Files in `dir`, or an empty list when it cannot be read. */
 function entriesOf(dir: string): string[] {
@@ -199,7 +199,7 @@ export interface ProjectEntry {
 }
 
 /** Output roots a build can land in, most likely first. */
-const OUTPUT_ROOTS = ['bin', 'artifacts'];
+const OUTPUT_ROOTS = ['bin', 'artifacts'] as const;
 
 /** Every file under `dir`, depth-first, bounded so a huge tree cannot stall. */
 function walkFiles(dir: string, budget: number): string[] {

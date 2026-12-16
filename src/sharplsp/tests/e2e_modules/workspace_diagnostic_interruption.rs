@@ -20,7 +20,7 @@ fn cancelling_a_partial_workspace_pull_does_not_block_hover_or_publish_stale_edi
     assert_rpc_ok(&initialized, "initialize cancellable real mixed solution");
     let mut traffic = Vec::new();
     workspace_diagnostic_session::warm_clean_documents(&workspace, &mut client, &mut traffic);
-    let scan_id = next_id();
+    let scan_id = client.next_id();
     client.send(
         &json!({"jsonrpc":"2.0","id":scan_id,"method":"workspace/diagnostic",
         "params":{"previousResultIds":[],"partialResultToken":"cancelled-scan"}}),

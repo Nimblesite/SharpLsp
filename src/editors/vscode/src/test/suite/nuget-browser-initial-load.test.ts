@@ -9,8 +9,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { NuGetBrowserPanel } from '../../nuget-browser.js';
-import { projectDependencies } from '../../project-deps-store.js';
-import { clear, symbolsState } from '../../state.js';
+
+import { clear } from '../../state.js';
 import {
   fakeContextWithStore,
   JSON_PROJECT_XML,
@@ -21,6 +21,7 @@ import {
 } from './nuget-browser-kit';
 import { removeDirRecursive } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
+import { testApp } from './app-kit.js';
 
 const NO_CLIENT_TOAST = 'LSP client not available';
 
@@ -36,33 +37,36 @@ function assertUnresolvedPanel(panel: NuGetBrowserPanel, when: string): void {
 }
 
 suite('NuGet browser — initial load outcome', () => {
-  teardown(resetPanelSingleton);
+  const app = testApp();
+  teardown(() => {
+    resetPanelSingleton(app);
+  });
 
   test('the panel keeps shared dependencies tracked until its last owner closes', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sharplsp-nuget-owner-'));
     const project = scratchCsproj(root, 'Shared', JSON_PROJECT_XML);
-    const panel = openFreshPanel(project, 'Shared', () => undefined);
+    const panel = openFreshPanel(app, project, 'Shared', () => undefined);
     try {
       assert.strictEqual(await panel.waitForInitialLoad(), 'unresolved');
-      const snapshot = projectDependencies.peek().get(project);
+      const snapshot = app.projectDependencies.peek().get(project);
       assert.strictEqual(snapshot?.nugetPackages[0]?.version, '13.0.3');
-      symbolsState.value = {
+      app.symbolsState.value = {
         kind: 'loaded',
         response: {
           projects: [{ name: 'Shared', path: project, symbols: [] }],
         },
       };
-      assert.strictEqual(projectDependencies.peek().get(project), snapshot);
-      clear();
-      assert.strictEqual(projectDependencies.peek().get(project), snapshot);
+      assert.strictEqual(app.projectDependencies.peek().get(project), snapshot);
+      clear(app);
+      assert.strictEqual(app.projectDependencies.peek().get(project), snapshot);
       panel.dispose();
       assert.ok(
-        !projectDependencies.peek().has(project),
+        !app.projectDependencies.peek().has(project),
         'closing the final owner releases the project',
       );
     } finally {
-      clear();
-      resetPanelSingleton();
+      clear(app);
+      resetPanelSingleton(app);
       removeDirRecursive(root);
     }
   });
@@ -71,7 +75,7 @@ suite('NuGet browser — initial load outcome', () => {
     this.timeout(LSP_RESPONSE_MS);
 
     // Interaction 1 — open with no client: the load is unresolved and says why.
-    const panel = openFreshPanel(VIRTUAL_PROJECT, 'NoClient', () => undefined);
+    const panel = openFreshPanel(app, VIRTUAL_PROJECT, 'NoClient', () => undefined);
     assert.strictEqual(
       await panel.waitForInitialLoad(),
       'unresolved',
@@ -81,6 +85,7 @@ suite('NuGet browser — initial load outcome', () => {
 
     // Interaction 2 — reopening reuses the panel; its outcome does not change.
     const reopened = NuGetBrowserPanel.open(
+      app,
       fakeContextWithStore(),
       VIRTUAL_PROJECT,
       'NoClient',
@@ -91,7 +96,7 @@ suite('NuGet browser — initial load outcome', () => {
     assertUnresolvedPanel(reopened, 'after reopening');
 
     // Interaction 3 — a fresh panel after dispose runs its own load, unresolved again.
-    const fresh = openFreshPanel(VIRTUAL_PROJECT, 'NoClientAgain', () => undefined);
+    const fresh = openFreshPanel(app, VIRTUAL_PROJECT, 'NoClientAgain', () => undefined);
     assert.notStrictEqual(fresh, panel, 'a disposed panel is replaced by a new one');
     assert.strictEqual(
       await fresh.waitForInitialLoad(),

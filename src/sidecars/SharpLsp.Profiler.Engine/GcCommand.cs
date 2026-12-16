@@ -19,12 +19,12 @@ internal static class GcCommand
     private const ClrTraceEventParser.Keywords Keywords =
         ClrTraceEventParser.Keywords.GC | ClrTraceEventParser.Keywords.GCHeapCollect;
 
-    public static int Run(int pid)
+    public static int Run(Emit emit, int pid)
     {
         var (client, failure) = Errors.Connect(pid);
         if (client is null)
         {
-            Emit.Message(failure);
+            emit.Message(failure);
             return 1;
         }
         EventPipeProvider[] providers =
@@ -33,19 +33,19 @@ internal static class GcCommand
         ];
         using var session = client.StartEventPipeSession(providers, requestRundown: false);
         using var source = new EventPipeEventSource(session.EventStream);
-        using var watch = new GcWatch();
+        using var watch = new GcWatch(emit);
         watch.Attach(source);
         // A stream that ended took the target with it: that is a failure, not an
         // unobserved collection ([PROF-DOTNET-GC]).
         if (
-            SessionRun.Until(session, source, watch, Deadline) == SessionEnd.StreamEnded
+            SessionRun.Until(emit, session, source, watch, Deadline) == SessionEnd.StreamEnded
             && !watch.Collected
         )
         {
             throw SessionRun.Unobserved(SessionEnd.StreamEnded, "the collection");
         }
         var generations = watch.Generations();
-        Emit.Message(new GcDone("gc", watch.Collected, generations.Sum(), generations));
+        emit.Message(new GcDone("gc", watch.Collected, generations.Sum(), generations));
         return 0;
     }
 }

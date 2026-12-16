@@ -62,9 +62,7 @@ fn non_symbol_positions_are_rejected_in_under_a_millisecond_on_a_large_file() {
     let source = large_source();
     assert!(source.lines().count() > 20_000, "a file worth measuring");
     let uri: Uri = "file:///bench/Large.cs".parse().unwrap();
-    let tree = TsParsers::new()
-        .parse(LangId::CSharp, &source, None)
-        .unwrap();
+    let tree = TsParsers::new().parse(LangId::CSharp, &source).unwrap();
     assert!(
         !tree.root_node().has_error(),
         "the benchmark file parses clean"
@@ -141,7 +139,7 @@ fn comments_and_every_string_shape_are_rejected_and_names_never_are() {
             text
         });
         let uri: Uri = format!("file:///shapes/{name}").parse().unwrap();
-        let tree = TsParsers::new().parse(language, &source, None).unwrap();
+        let tree = TsParsers::new().parse(language, &source).unwrap();
         assert!(
             !tree.root_node().has_error(),
             "{name} parses clean:\n{source}"
@@ -155,4 +153,42 @@ fn comments_and_every_string_shape_are_rejected_and_names_never_are() {
             );
         }
     }
+}
+
+/// What tells two parses apart: clones of one tree share their nodes below the root.
+fn first_child(tree: &Tree) -> usize {
+    tree.root_node().child(0).map(|node| node.id()).unwrap()
+}
+
+/// [SHARPLSP-ARCHITECTURE-SYNTAX-BRANCHES]: an open document is parsed once per text,
+/// and every request answers from that tree, its conditionals included.
+#[test]
+fn requests_answer_from_the_tree_the_last_change_parsed() {
+    let host = &Host::default();
+    let uri: Uri = "file:///app/Order.cs".parse().unwrap();
+    let source = "class Order\n{\n#if NET\n    int a;\n#else\n    int b;\n#endif\n}\n";
+    let parsers = TsParsers::new();
+    host.vfs.open(uri.clone(), 1, source.to_owned());
+    let tree = parsers.parse(LangId::CSharp, source).unwrap();
+    let stored = first_child(&tree);
+    let trees = Trees::from_iter([(uri.clone(), tree)]);
+
+    for _ in 0..3 {
+        let (text, served) = parsed(host, &uri, &parsers, &trees).unwrap().unwrap();
+        assert_eq!(text, source);
+        assert_eq!(first_child(&served), stored, "the tree is the stored one");
+        assert!(!served.root_node().to_sexp().contains("preproc_else"));
+    }
+    let (_, fresh) = parsed(host, &uri, &parsers, &Trees::new())
+        .unwrap()
+        .unwrap();
+    assert_ne!(first_child(&fresh), stored, "an unseen document is parsed");
+    assert_eq!(
+        fresh.root_node().to_sexp(),
+        parsers
+            .parse(LangId::CSharp, source)
+            .unwrap()
+            .root_node()
+            .to_sexp()
+    );
 }

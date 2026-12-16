@@ -417,6 +417,7 @@ fn push_file_replace(
 mod tests {
     use super::*;
     use crate::code_actions::rules_generated::find_association;
+    use crate::host_state::Host;
 
     #[test]
     fn enforces_ide0007_and_disables_ide0008_across_editorconfig_and_props() {
@@ -425,7 +426,7 @@ mod tests {
         let edit = build_enforcement_edit(
             &Anchor {
                 dir: tmp.path(),
-                vfs: &Vfs::new(),
+                vfs: &Vfs::default(),
             },
             &assoc,
             None,
@@ -468,7 +469,7 @@ mod tests {
         let edit = build_enforcement_edit(
             &Anchor {
                 dir: tmp.path(),
-                vfs: &Vfs::new(),
+                vfs: &Vfs::default(),
             },
             &assoc,
             None,
@@ -503,7 +504,7 @@ mod tests {
             let edit = build_enforcement_edit(
                 &Anchor {
                     dir: tmp.path(),
-                    vfs: &Vfs::new(),
+                    vfs: &Vfs::default(),
                 },
                 &assoc,
                 None,
@@ -526,11 +527,12 @@ mod tests {
     /// shorter file on disk (#644).
     #[test]
     fn an_open_config_files_unsaved_edits_survive_enforcement() {
+        let host = &Host::default();
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join(".editorconfig");
         std::fs::write(&file, "root = true\n").unwrap();
         let buffer = "root = true\n\n[*.cs]\n# typed, not saved\nindent_size = 2\n";
-        let vfs = Vfs::new();
+        let vfs = &host.vfs;
         let uri = url::Url::from_file_path(&file)
             .unwrap()
             .to_string()
@@ -541,7 +543,7 @@ mod tests {
         let edit = build_enforcement_edit(
             &Anchor {
                 dir: tmp.path(),
-                vfs: &vfs,
+                vfs,
             },
             &assoc,
             None,
@@ -593,7 +595,7 @@ mod tests {
         let edit = build_enforcement_edit(
             &Anchor {
                 dir: tmp.path(),
-                vfs: &Vfs::new(),
+                vfs: &Vfs::default(),
             },
             &assoc,
             Some(&cfg),

@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type * as vscode from 'vscode';
 import { State } from 'vscode-languageclient/node';
-import { createDocumentSync } from '../../activation-state.js';
+import { App } from '../../app.js';
 import { DOCUMENT_SELECTOR } from '../../client.js';
 import { createOpenSync, type OpenSync } from '../../open-sync.js';
 import { delay } from '../../utils.js';
@@ -42,7 +42,7 @@ function hooksOf(sync: OpenSync): Hooks {
 
 /** A hold over a running server, its hooks, and an empty wire log. */
 function runningSync(): { sync: OpenSync; hooks: Hooks; wire: string[] } {
-  const sync = createOpenSync(DOCUMENT_SELECTOR, createDocumentSync());
+  const sync = createOpenSync(DOCUMENT_SELECTOR, new App().openDocumentSync);
   sync.observe(State.Running);
   return { sync, hooks: hooksOf(sync), wire: [] };
 }

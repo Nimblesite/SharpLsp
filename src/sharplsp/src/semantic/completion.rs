@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 
+use crate::host_state::Host;
 use crate::paths::uri_to_path;
 use crate::postfix_completion::get_postfix_completions;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::LangId;
 use crate::utils::{Caller, SidecarTextEdit, map_text_edit, map_text_edits, request_sidecar};
-use crate::vfs::Vfs;
 use anyhow::Result;
 use lsp_server::Request;
 use lsp_types::{
@@ -18,15 +18,15 @@ use lsp_types::{
 
 /// Handle `textDocument/completion` via the .NET sidecar + postfix templates.
 pub fn handle_completion(
+    host: &Host,
     req: Request,
     caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
-    vfs: &Vfs,
 ) -> Result<serde_json::Value> {
     let params: CompletionParams = serde_json::from_value(req.params)?;
     let uri = &params.text_document_position.text_document.uri;
     let position = params.text_document_position.position;
-    let mut items = postfix_items(vfs, uri, position.line, position.character);
+    let mut items = postfix_items(host, uri, position.line, position.character);
     if let Some(sidecar) = sidecar {
         let request = SidecarCompletionReq {
             file_path: uri_to_path(uri.as_str())?,
@@ -42,11 +42,11 @@ pub fn handle_completion(
 }
 
 /// Postfix template completions computed from the open document's text.
-fn postfix_items(vfs: &Vfs, uri: &Uri, line: u32, character: u32) -> Vec<CompletionItem> {
-    let Some(source) = vfs.get_content(uri) else {
+fn postfix_items(host: &Host, uri: &Uri, line: u32, character: u32) -> Vec<CompletionItem> {
+    let Some(source) = host.vfs.get_content(uri) else {
         return Vec::new();
     };
-    LangId::from_uri(uri)
+    LangId::from_uri(uri, &host.templates)
         .map_or_default(|lang| get_postfix_completions(&source, line, character, lang))
 }
 

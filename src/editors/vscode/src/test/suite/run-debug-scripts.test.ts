@@ -16,7 +16,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { findEntryProject, findProjectFile } from '../../debug.js';
-import { dotnetPath } from '../../state.js';
+
 import { runExecutable, runTask } from '../../launch-run.js';
 import type { FileBasedTarget, ScriptTarget } from '../../launch-resolver.js';
 import { binaryNameOf, exeName, exeSuffixFor } from '../../platform.js';
@@ -57,6 +57,7 @@ import {
   withoutGlobalTools,
   type Probe,
 } from './run-debug-refusals';
+import { testApp } from './app-kit.js';
 
 function assertOtherPath(actual: string, expected: string, why: string): void {
   assert.notStrictEqual(comparablePath(actual), comparablePath(expected), why);
@@ -162,6 +163,7 @@ async function expectScriptRun(
 }
 
 suite('Run and debug: script targets [DEBUG-FEATURES-LAUNCH-SCRIPT]', () => {
+  const app = testApp();
   let scriptDir = '';
   let appDir = '';
   let neighbourDir = '';
@@ -415,21 +417,24 @@ suite('Run and debug: script targets [DEBUG-FEATURES-LAUNCH-SCRIPT]', () => {
   // branch only Windows CI can reach is a branch only Windows CI can catch.
   test('a script run task names the dotnet CLI whatever SDK path was resolved', () => {
     const fsx: ScriptTarget = { kind: 'script', runner: 'fsi', file: fsxFile, cwd: scriptDir };
-    const app: FileBasedTarget = { kind: 'fileBasedApp', file: fileBasedApp, cwd: appDir };
-    const previous = dotnetPath.peek();
+    const appProject: FileBasedTarget = { kind: 'fileBasedApp', file: fileBasedApp, cwd: appDir };
+    const previous = app.dotnetPath.peek();
     try {
       for (const sdk of RESOLVED_SDKS) {
-        dotnetPath.value = sdk;
-        for (const target of [fsx, app]) {
+        app.dotnetPath.value = sdk;
+        for (const target of [fsx, appProject]) {
           const why = `${target.kind} under '${sdk}'`;
-          assert.strictEqual(runExecutable(target), sdk, `${why}: runs the resolved SDK`);
-          const execution = processExecutionOf(runTask(target, vscode.TaskScope.Workspace), why);
+          assert.strictEqual(runExecutable(app, target), sdk, `${why}: runs the resolved SDK`);
+          const execution = processExecutionOf(
+            runTask(app, target, vscode.TaskScope.Workspace),
+            why,
+          );
           assert.strictEqual(execution.process, sdk, `${why}: the task carries that same CLI`);
           assert.strictEqual(binaryNameOf(execution.process), 'dotnet', `${why}: it IS dotnet`);
         }
       }
     } finally {
-      dotnetPath.value = previous;
+      app.dotnetPath.value = previous;
     }
     // Not vacuous: the CLI must be named by its OWN name, never by a path that
     // merely ends in it, and never by the third-party .csx runner.

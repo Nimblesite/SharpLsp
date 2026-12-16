@@ -18,6 +18,7 @@ import * as path from 'node:path';
 import { parseCoberturaXml } from '../../test-coverage.js';
 import { samePath } from '../../paths.js';
 import { removeDirRecursive } from './test-helpers';
+import { testApp } from './app-kit.js';
 
 /** One class with one covered line, exactly as a collector writes it. */
 function cobertura(source: string, filename: string): string {
@@ -38,6 +39,7 @@ function cobertura(source: string, filename: string): string {
 }
 
 suite('Cobertura reader — [TEST-COVERAGE]', () => {
+  const app = testApp();
   test('a relative <class filename> resolves against <sources> to the real source file', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-cov-parser-'));
     try {
@@ -51,7 +53,7 @@ suite('Cobertura reader — [TEST-COVERAGE]', () => {
       const report = path.join(root, 'coverage.cobertura.xml');
       fs.writeFileSync(report, cobertura(base, 'Value.cs'), 'utf8');
 
-      const files = parseCoberturaXml(report);
+      const files = parseCoberturaXml(app, report);
 
       assert.equal(files.length, 1, 'the report yields one FileCoverage');
       assert.ok(

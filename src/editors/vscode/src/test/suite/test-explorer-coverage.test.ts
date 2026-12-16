@@ -105,6 +105,8 @@ import {
 import { DOTNET_CLI_MS } from './test-timeouts';
 import { useWarmFixture } from './test-explorer-harness';
 import { buildsLogged, resetBuildCounter, writeBuildCounter } from './dotnet-project-kit';
+import type { App } from '../../app.js';
+import { testApp } from './app-kit.js';
 
 /** The two test projects, so "one report per test project" has a number. */
 const TEST_PROJECTS = 2;
@@ -137,14 +139,16 @@ function executedLines(details: readonly vscode.FileCoverageDetail[]): number[] 
 }
 
 /** The `FileCoverage` a report carries for the library, if any. */
-function libraryCoverageIn(report: string): vscode.FileCoverage | undefined {
-  return parseCoberturaXml(report).find((file) => path.basename(file.uri.fsPath) === LIBRARY_FILE);
+function libraryCoverageIn(app: App, report: string): vscode.FileCoverage | undefined {
+  return parseCoberturaXml(app, report).find(
+    (file) => path.basename(file.uri.fsPath) === LIBRARY_FILE,
+  );
 }
 
 /** The library lines a single report says were executed. */
-function libraryLinesIn(report: string): number[] {
-  const file = libraryCoverageIn(report);
-  return file === undefined ? [] : executedLines(loadDetailedCoverage(file));
+function libraryLinesIn(app: App, report: string): number[] {
+  const file = libraryCoverageIn(app, report);
+  return file === undefined ? [] : executedLines(loadDetailedCoverage(app, file));
 }
 
 /** The merged view's entry for the fixture library, asserted present under `why`. */
@@ -155,13 +159,14 @@ function mergedLibraryIn(files: readonly vscode.FileCoverage[], why: string): vs
 }
 
 /** The file names a Cobertura report covers, asserted free of the test sources. */
-function libraryFilesIn(report: string): string[] {
-  const files = parseCoberturaXml(report).map((file) => path.basename(file.uri.fsPath));
+function libraryFilesIn(app: App, report: string): string[] {
+  const files = parseCoberturaXml(app, report).map((file) => path.basename(file.uri.fsPath));
   assertContainsNone(files, [CS_TESTS_FILE, FS_TESTS_FILE], 'files');
   return files;
 }
 
 suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
+  const app = testApp();
   let api: SharpLspExtensionApi;
   let slnPath: string;
   let coverageDir: string;
@@ -177,7 +182,8 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
   });
 
   /** Library lines executed, per every report now in the results directory. */
-  const reportedLines = (): number[] => findCoberturaFiles(coverageDir).flatMap(libraryLinesIn);
+  const reportedLines = (): number[] =>
+    findCoberturaFiles(coverageDir).flatMap((report) => libraryLinesIn(app, report));
 
   /** {@link reportedLines}, each line once. */
   const coveredLines = (): number[] => [...new Set(reportedLines())];
@@ -387,7 +393,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // disagree about WHICH lines ran. That disagreement is the whole point of
     // the fixture: without it, reading one report is indistinguishable from
     // reading both.
-    const perReport = reports.map((report) => libraryLinesIn(report));
+    const perReport = reports.map((report) => libraryLinesIn(app, report));
     for (const [index, lines] of perReport.entries()) {
       assert.ok(
         lines.length > 0,
@@ -423,7 +429,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // Interaction 4 — parsing every report yields FileCoverage entries for the
     // library from each, and every entry is a real, absolute source path with a
     // coherent summary.
-    const files = reports.flatMap((report) => parseCoberturaXml(report));
+    const files = reports.flatMap((report) => parseCoberturaXml(app, report));
     assert.ok(files.length >= TEST_PROJECTS, `at least one entry per report: got ${files.length}`);
     assert.strictEqual(
       files.filter((file) => path.basename(file.uri.fsPath) === LIBRARY_FILE).length,
@@ -452,8 +458,8 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     assert.strictEqual(bothReports.length, TEST_PROJECTS, 'two reports to compare');
     const [firstReport, secondReport] = bothReports;
     assert.ok(firstReport && secondReport, 'both reports are on disk');
-    const firstLines = libraryLinesIn(firstReport);
-    const secondLines = libraryLinesIn(secondReport);
+    const firstLines = libraryLinesIn(app, firstReport);
+    const secondLines = libraryLinesIn(app, secondReport);
     assert.notDeepStrictEqual(
       firstLines,
       secondLines,
@@ -481,14 +487,15 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     assert.strictEqual(everyReport.length, TEST_PROJECTS, 'both reports are visible to the reader');
     assert.ok(firstOnly, 'and a first one exists to be wrongly taken alone');
     assert.ok(everyReport.includes(firstOnly), 'the first is one of them');
-    const mergedEvery = mergeCoberturaReports(everyReport);
+    const mergedEvery = mergeCoberturaReports(app, everyReport);
     const mergedLibrary = mergedLibraryIn(mergedEvery, 'the merge carries the library');
     assert.ok(
-      executedLines(loadDetailedCoverage(mergedLibrary)).length > libraryLinesIn(firstOnly).length,
+      executedLines(loadDetailedCoverage(app, mergedLibrary)).length >
+        libraryLinesIn(app, firstOnly).length,
       'and merging every report covers strictly MORE than the first report alone',
     );
     assert.ok(
-      libraryLinesIn(firstOnly).length >= 1,
+      libraryLinesIn(app, firstOnly).length >= 1,
       'while the first report on its own is not empty either - it is merely incomplete',
     );
   });
@@ -511,7 +518,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // Interaction 2 — every file named across BOTH reports is the library's,
     // and the two test sources that drove the run appear in neither.
     const named = reports.flatMap((report) =>
-      parseCoberturaXml(report).map((file) => path.basename(file.uri.fsPath)),
+      parseCoberturaXml(app, report).map((file) => path.basename(file.uri.fsPath)),
     );
     assert.ok(named.length > 0, 'the run measured something, so exclusion is observable');
     assertSameSet(
@@ -530,7 +537,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // lines really were measured, by both projects, so "no test assembly" is a
     // statement about WHAT was covered rather than about nothing being covered.
     for (const [index, report] of reports.entries()) {
-      const file = libraryCoverageIn(report);
+      const file = libraryCoverageIn(app, report);
       assert.ok(file, `report ${index + 1} must carry ${LIBRARY_FILE}`);
       assert.strictEqual(
         path.basename(file.uri.fsPath),
@@ -538,7 +545,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
         'and it is the library file the fixture wrote',
       );
       assert.ok(
-        executedLines(loadDetailedCoverage(file)).length > 0,
+        executedLines(loadDetailedCoverage(app, file)).length > 0,
         `report ${index + 1} must report executed library lines, not an empty report`,
       );
     }
@@ -546,14 +553,14 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // library present, in EVERY report. `coverlet.collector` leaves the test
     // assembly out by default and only reports assemblies the run LOADED.
     for (const report of findCoberturaFiles(coverageDir)) {
-      const files = libraryFilesIn(report);
+      const files = libraryFilesIn(app, report);
       assert.ok(
         files.includes(LIBRARY_FILE),
         `${report} must report the library the tests exercise`,
       );
     }
     assert.ok(
-      mergeCoberturaReports(findCoberturaFiles(coverageDir))
+      mergeCoberturaReports(app, findCoberturaFiles(coverageDir))
         .map((file) => path.basename(file.uri.fsPath))
         .includes(LIBRARY_FILE),
       'and the merged view carries the library too',
@@ -563,11 +570,11 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // percentage the user reads is diluted by the tests themselves
     // ([TEST-COVERAGE] claim 4).
     for (const report of findCoberturaFiles(coverageDir)) {
-      const files = libraryFilesIn(report);
+      const files = libraryFilesIn(app, report);
       assert.ok(files.length >= 1, 'while still reporting something');
     }
     assert.ok(
-      mergeCoberturaReports(findCoberturaFiles(coverageDir)).every(
+      mergeCoberturaReports(app, findCoberturaFiles(coverageDir)).every(
         (file) => path.basename(file.uri.fsPath) !== CS_TESTS_FILE,
       ),
       'and the merged view carries no test assembly either',
@@ -592,7 +599,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // Interaction 2 — merged as the run attaches them: ONE entry per source
     // file, not one per report. Two entries for a file cannot both be right
     // about it, and only one of them can own the stashed detail.
-    const merged = mergeCoberturaReports(reports);
+    const merged = mergeCoberturaReports(app, reports);
     const library = merged.filter((file) => path.basename(file.uri.fsPath) === LIBRARY_FILE);
     assert.strictEqual(
       library.length,
@@ -607,7 +614,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // reachable only from the C# project and `Multiply` only from the F# one,
     // so a merge that let one report win paints a just-executed function as
     // dead code — a wrong RED gutter, not merely a missing one.
-    const executed = executedLines(loadDetailedCoverage(file));
+    const executed = executedLines(loadDetailedCoverage(app, file));
     for (const name of [COVERED_BY_CSHARP, COVERED_BY_FSHARP]) {
       assert.ok(
         executed.includes(declarationLine(name)),
@@ -625,7 +632,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // merged totals afterwards would compare one report's detail against the
     // merged count and pass only while both reports happen to instrument an
     // identical line set.
-    const mergedDetail = loadDetailedCoverage(file).length;
+    const mergedDetail = loadDetailedCoverage(app, file).length;
     assert.strictEqual(
       file.statementCoverage.covered,
       executed.length,
@@ -638,7 +645,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     );
 
     // Interaction 5 — the merge is strictly better than either report alone.
-    const perReport = reports.map((report) => libraryLinesIn(report));
+    const perReport = reports.map((report) => libraryLinesIn(app, report));
     for (const [index, alone] of perReport.entries()) {
       assert.ok(
         alone.every((line) => executed.includes(line)),
@@ -660,14 +667,14 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     );
     // Interaction 4 - the merge must be a UNION of details, not a last-wins
     // pick. Every line either report called must survive into the merged view.
-    const mergedReports = mergeCoberturaReports(findCoberturaFiles(coverageDir));
+    const mergedReports = mergeCoberturaReports(app, findCoberturaFiles(coverageDir));
     const mergedLibrary = mergedReports.find(
       (file) => path.basename(file.uri.fsPath) === LIBRARY_FILE,
     );
     assert.ok(mergedLibrary, 'the merged view carries the library');
-    const mergedLines = executedLines(loadDetailedCoverage(mergedLibrary));
+    const mergedLines = executedLines(loadDetailedCoverage(app, mergedLibrary));
     for (const report of findCoberturaFiles(coverageDir)) {
-      for (const line of libraryLinesIn(report)) {
+      for (const line of libraryLinesIn(app, report)) {
         assert.ok(
           mergedLines.includes(line),
           `line ${String(line)} was executed according to ${report}, so it must survive the merge`,
@@ -686,14 +693,16 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // Interaction 5 - the merge is a UNION over line hits, so it can only grow:
     // no line either report called may be missing from it, and no line neither
     // called may appear in it ([TEST-COVERAGE] claim 3).
-    const perReportLines = findCoberturaFiles(coverageDir).map((report) => libraryLinesIn(report));
+    const perReportLines = findCoberturaFiles(coverageDir).map((report) =>
+      libraryLinesIn(app, report),
+    );
     const unionOfReports = [...new Set(perReportLines.flat())].sort((a, b) => a - b);
-    const mergedFile = mergeCoberturaReports(findCoberturaFiles(coverageDir)).find(
+    const mergedFile = mergeCoberturaReports(app, findCoberturaFiles(coverageDir)).find(
       (file) => path.basename(file.uri.fsPath) === LIBRARY_FILE,
     );
     assert.ok(mergedFile, 'the merged view carries the library');
     assert.deepStrictEqual(
-      executedLines(loadDetailedCoverage(mergedFile)),
+      executedLines(loadDetailedCoverage(app, mergedFile)),
       unionOfReports,
       'the merged detail is exactly the union of the per-report details',
     );
@@ -712,7 +721,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
 
     // Interaction 1 — run coverage over the whole tree, then merge every report.
     const reports = await coverEvery(ALL_COVERAGE_TESTS, 'both reports are available to merge');
-    const covered = [...new Set(reports.flatMap((report) => libraryLinesIn(report)))];
+    const covered = [...new Set(reports.flatMap((report) => libraryLinesIn(app, report)))];
 
     // Interaction 2 — the two functions the tests DID call are covered. `Add` is
     // reachable only from the C# project and `Multiply` only from the F# one, so
@@ -740,9 +749,9 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // PARTIAL. A 100% report would mean the collector instrumented nothing and
     // counted only what ran.
     for (const report of reports) {
-      const file = libraryCoverageIn(report);
+      const file = libraryCoverageIn(app, report);
       assert.ok(file, `${report} must carry a ${LIBRARY_FILE} entry`);
-      const details = loadDetailedCoverage(file);
+      const details = loadDetailedCoverage(app, file);
       assert.strictEqual(
         details.length,
         file.statementCoverage.total,
@@ -781,7 +790,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     assert.ok(everyLine.size >= 2, 'at least the two called functions are reported executed'); // Interaction 4 - a covered line is a CALLED function, and the negative half
     // is what makes it a measurement: a function no test calls must not appear as
     // executed, or the report is a list of every line in the file.
-    const calledLines = libraryLinesIn(findCoberturaFiles(coverageDir)[0] ?? '');
+    const calledLines = libraryLinesIn(app, findCoberturaFiles(coverageDir)[0] ?? '');
     const unionLines = coveredLines();
     assertNeverCovered(
       unionLines,
@@ -882,7 +891,10 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
 
     // Interaction 4 — and the fresh reports still describe a real run.
     for (const report of findCoberturaFiles(coverageDir)) {
-      assert.ok(libraryLinesIn(report).length > 0, `${report} describes the run that just ran`);
+      assert.ok(
+        libraryLinesIn(app, report).length > 0,
+        `${report} describes the run that just ran`,
+      );
     }
     // Interaction 4 - the emptying must be total. A sentinel the test planted,
     // a fake run-id folder, and the previous run's own reports must all be gone
@@ -1119,14 +1131,14 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
         `${report} is valid Cobertura XML even with nothing to report`,
       );
       assert.doesNotThrow(
-        () => parseCoberturaXml(report),
+        () => parseCoberturaXml(app, report),
         `parsing ${report} must not throw on an empty <packages/>`,
       );
     }
 
     // Interaction 3 — and not one library line is claimed as executed.
     for (const report of reports) {
-      const file = libraryCoverageIn(report);
+      const file = libraryCoverageIn(app, report);
       if (file === undefined) continue;
       assert.strictEqual(
         file.statementCoverage.covered,
@@ -1135,7 +1147,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
           `as executed; ${report} claims ${file.statementCoverage.covered}`,
       );
       assert.deepStrictEqual(
-        libraryLinesIn(report),
+        libraryLinesIn(app, report),
         [],
         'and the per-line detail must agree with that summary',
       );
@@ -1150,20 +1162,20 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     // take the reporting step down with it.
     for (const report of findCoberturaFiles(coverageDir)) {
       assert.doesNotThrow(
-        () => parseCoberturaXml(report),
+        () => parseCoberturaXml(app, report),
         `${report} must parse, however little it covers`,
       );
       assert.ok(
-        Array.isArray(parseCoberturaXml(report)),
+        Array.isArray(parseCoberturaXml(app, report)),
         `${report} yields a list of FileCoverage entries, empty or not`,
       );
     }
     assert.doesNotThrow(
-      () => mergeCoberturaReports(findCoberturaFiles(coverageDir)),
+      () => mergeCoberturaReports(app, findCoberturaFiles(coverageDir)),
       'and merging them must not throw either',
     );
     assert.ok(
-      Array.isArray(mergeCoberturaReports(findCoberturaFiles(coverageDir))),
+      Array.isArray(mergeCoberturaReports(app, findCoberturaFiles(coverageDir))),
       'the merge always answers with a list',
     );
     // Interaction 4 - "nothing covered" is not "nothing reported". The collector
@@ -1172,9 +1184,9 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
     const isolatedReports = findCoberturaFiles(coverageDir);
     assert.ok(isolatedReports.length >= 1, 'a report was still written');
     for (const report of isolatedReports) {
-      assert.doesNotThrow(() => parseCoberturaXml(report), 'and it parses without throwing');
+      assert.doesNotThrow(() => parseCoberturaXml(app, report), 'and it parses without throwing');
       assert.ok(
-        !libraryLinesIn(report).includes(declarationLine(COVERED_BY_CSHARP)),
+        !libraryLinesIn(app, report).includes(declarationLine(COVERED_BY_CSHARP)),
         'with the C#-covered function unexecuted',
       );
     }
@@ -1422,12 +1434,13 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
       'both selected tests actually passed',
     );
     assert.strictEqual(
-      findCoberturaFiles(coverageDir).filter((report) => libraryLinesIn(report).length > 0).length,
+      findCoberturaFiles(coverageDir).filter((report) => libraryLinesIn(app, report).length > 0)
+        .length,
       1,
       'and exactly one report carries executed lines: the project whose root was run',
     );
     assert.ok(
-      mergeCoberturaReports(findCoberturaFiles(coverageDir)).length >= 1,
+      mergeCoberturaReports(app, findCoberturaFiles(coverageDir)).length >= 1,
       'the merge over one report is still a view of the library',
     );
     assert.ok(
@@ -1609,7 +1622,7 @@ suite('Test Explorer e2e — the Coverage profile [TEST-COVERAGE]', () => {
       stamps: 'unrewritten',
     });
     for (const report of snapshot.reports) {
-      assert.ok(libraryLinesIn(report).length > 0, `${report} still describes a real run`);
+      assert.ok(libraryLinesIn(app, report).length > 0, `${report} still describes a real run`);
     }
     // Interaction 4 - the Debug profile is a diagnostic, not a measurement. It
     // must leave the results directory exactly as the previous run left it.

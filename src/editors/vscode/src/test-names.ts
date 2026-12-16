@@ -17,7 +17,7 @@
 const BOM = '﻿';
 
 /** Hex digits: an adapter's appended unique ID and MSBuild's `%XX` both need them. */
-export const HEX_DIGITS = new Set('0123456789abcdefABCDEF'.split(''));
+export const HEX_DIGITS: ReadonlySet<string> = new Set('0123456789abcdefABCDEF'.split(''));
 
 /** What an adapter puts between the name and the unique ID it appends. */
 const UNIQUE_ID_OPENER = ' (';
