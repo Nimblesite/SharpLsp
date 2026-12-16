@@ -59,7 +59,10 @@ let private primitiveCSharpName (fullName: string) =
     | _ -> None
 
 /// Format an FCS type into the minimally-qualified C# syntax written by ICSharpCode.Decompiler.
-let rec private formatCSharpType (ty: FSharpType) : string =
+/// An F# abbreviation is read as the type it names first: F#'s `float` is C#'s `double`, and
+/// `int64` is no C# type at all.
+let rec private formatCSharpType (abbreviated: FSharpType) : string =
+    let ty = abbreviated.StripAbbreviations()
     if ty.IsGenericParameter then ty.GenericParameter.Name
     elif ty.IsTupleType then
         let parts = ty.GenericArguments |> Seq.map formatCSharpType |> String.concat ", "

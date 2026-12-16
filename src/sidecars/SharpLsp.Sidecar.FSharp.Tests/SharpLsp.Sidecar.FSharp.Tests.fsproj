@@ -68,6 +68,7 @@
     <Compile Include="FSharpFixAllTests.fs" />
     <Compile Include="FSharpFixAllIpcTests.fs" />
     <Compile Include="FSharpTypeProviderNavigationTests.fs" />
+    <Compile Include="FSharpCompiledNameTests.fs" />
   </ItemGroup>
 
   <ItemGroup>
