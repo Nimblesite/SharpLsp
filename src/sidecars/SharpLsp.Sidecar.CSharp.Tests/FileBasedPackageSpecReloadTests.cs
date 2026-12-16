@@ -26,7 +26,12 @@ public sealed partial class FileBasedPackageSpecEndToEndTests
         var app = _fixture.Write("Debounced.cs", PackageApp("13.0.1", 1));
         _ = PrepareRestoreRoot(app);
         var json = new HoverProbe(app, 2, 20, "Newtonsoft.Json.JsonConvert");
-        using var manager = new WorkspaceManager { DirectiveReloadDebounce = Debounce };
+        var clock = new ManualClock();
+        using var manager = new WorkspaceManager
+        {
+            DirectiveReloadDebounce = Debounce,
+            Clock = clock,
+        };
         AssertSucceeded(await ProjectlessWorkspaceFixture.OpenAsync(manager, app));
         _ = await WaitHoverAsync(manager, json);
         await AwaitStatusAsync(manager, "loaded");
@@ -39,7 +44,7 @@ public sealed partial class FileBasedPackageSpecEndToEndTests
                 await manager.UpdateDocumentTextAsync(app, PackageApp("13.0.1", value))
             );
         }
-        await Task.Delay(Debounce * 2);
+        clock.Advance(Debounce * 2);
         Assert.Equal(1, manager.PackageRestores);
         _ = await WaitHoverAsync(manager, json);
         Assert.Equal("loaded", manager.Status);
@@ -48,9 +53,11 @@ public sealed partial class FileBasedPackageSpecEndToEndTests
         //    of the version left standing, and none of the half-typed ones.
         foreach (var typed in new[] { "13.0.", "13.0", "13.0.", "13.0.2", "13.0.", "13.0.3" })
         {
+            clock.Advance(Debounce / 2);
             AssertSucceeded(await manager.UpdateDocumentTextAsync(app, PackageApp(typed, 4)));
         }
         Assert.Equal(1, manager.PackageRestores);
+        clock.Advance(Debounce);
         _ = await WaitHoverAsync(manager, json);
         await AwaitStatusAsync(manager, "loaded");
         Assert.Equal(2, manager.PackageRestores);
@@ -60,6 +67,8 @@ public sealed partial class FileBasedPackageSpecEndToEndTests
 
         // 3. A directive edit after the window has closed is its own reload.
         AssertSucceeded(await manager.UpdateDocumentTextAsync(app, PackageApp("13.0.1", 4)));
+        Assert.Equal(2, manager.PackageRestores);
+        clock.Advance(Debounce);
         _ = await WaitHoverAsync(manager, json);
         await AwaitStatusAsync(manager, "loaded");
         Assert.Equal(3, manager.PackageRestores);

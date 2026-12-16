@@ -20,6 +20,9 @@ internal sealed partial class WorkspaceManager
         set => _state.DirectiveReloadDebounce.Value = value;
     }
 
+    /// <summary>Times the debounce window. [SCRIPT-RELOAD]</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     /// <summary>File-based package restores begun since this workspace was created.</summary>
     internal long PackageRestores => _state.PackageRestores.Value;
 }
