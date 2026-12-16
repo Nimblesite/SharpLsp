@@ -156,7 +156,8 @@ async function assertDebugged(
     const sessions = logSessions();
     try {
       const record = await press(api, observer, [id], vscode.TestRunProfileKind.Debug);
-      assert.equal(record.verdicts.get(id), 'passed', `${id} passes under the debugger`);
+      const why = `${id} passes under the debugger; told: ${record.reasons.get(id) ?? 'nothing'}`;
+      assert.equal(record.verdicts.get(id), 'passed', why);
       assert.deepEqual(testsShown(record), [id], 'the debugged test alone is shown output');
       assertTerminalText(record);
       const { pid, attached } = debuggeeOf(record, fixture);

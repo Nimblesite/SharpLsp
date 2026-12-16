@@ -25,6 +25,8 @@ export interface RunRecord {
   readonly output: Map<string, string>;
   readonly chunks: string[];
   readonly verdicts: Map<string, string>;
+  /** What each failed or errored test was told, by test id: why it did not pass. */
+  readonly reasons: Map<string, string>;
   /**
    * Settles when the profile ENDS the run. A Debug handler returns once its
    * session is armed, long before the run it created reports anything.
@@ -35,13 +37,26 @@ export interface RunRecord {
 /** The key of output appended with NO test: the run's own output. */
 export const RUN_OUTPUT = '<run>';
 
+/** The text of what a run told one test. */
+function reasonOf(message: vscode.TestMessage | readonly vscode.TestMessage[]): string {
+  return [message]
+    .flat()
+    .map((each) => (typeof each.message === 'string' ? each.message : each.message.value))
+    .join('\n');
+}
+
 /** The verdict half of {@link recordingRun}: each call noted, then forwarded. */
 function verdictsOf(
   run: vscode.TestRun,
   record: RunRecord,
 ): Pick<vscode.TestRun, 'passed' | 'failed' | 'errored' | 'skipped'> {
-  const note = (test: vscode.TestItem, verdict: string): void => {
+  const note = (
+    test: vscode.TestItem,
+    verdict: string,
+    message?: vscode.TestMessage | readonly vscode.TestMessage[],
+  ): void => {
     record.verdicts.set(test.id, verdict);
+    if (message !== undefined) record.reasons.set(test.id, reasonOf(message));
   };
   return {
     passed: (test, ms) => {
@@ -49,11 +64,11 @@ function verdictsOf(
       run.passed(test, ms);
     },
     failed: (test, message, ms) => {
-      note(test, 'failed');
+      note(test, 'failed', message);
       run.failed(test, message, ms);
     },
     errored: (test, message, ms) => {
-      note(test, 'errored');
+      note(test, 'errored', message);
       run.errored(test, message, ms);
     },
     skipped: (test) => {
@@ -113,7 +128,13 @@ export function observeRuns(controller: vscode.TestController): RunObserver {
     const ended = new Promise<void>((resolve) => {
       onEnd = resolve;
     });
-    const record: RunRecord = { output: new Map(), chunks: [], verdicts: new Map(), ended };
+    const record: RunRecord = {
+      output: new Map(),
+      chunks: [],
+      verdicts: new Map(),
+      reasons: new Map(),
+      ended,
+    };
     runs.push(record);
     return recordingRun(original(request, name, persist), record, onEnd);
   };

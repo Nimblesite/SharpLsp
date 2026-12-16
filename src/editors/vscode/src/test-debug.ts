@@ -28,6 +28,7 @@ import { asksToStop } from './dap-shutdown';
 import { error, info, warn } from './log';
 import type { TestRunOptions, TestRunOutcome } from './test-execution';
 import { DebugRunSessions, pidOf } from './test-debug-sessions';
+import { DebugRunTerminal } from './test-debug-terminal';
 import { TestHostWatcher } from './test-host-announce';
 import { filterBatches } from './test-filter';
 import { runTarget } from './test-targets';
@@ -98,68 +99,6 @@ export function testHostAttachConfig(pid: number, label: string): vscode.DebugCo
 }
 
 /**
- * A read-only pseudoterminal mirroring the debug run's output.
- *
- * VS Code only delivers pseudoterminal writes after `open`, so early output is
- * buffered. The USER closing the terminal cancels the run; the run ending
- * closes the terminal.
- */
-class DebugRunTerminal implements vscode.Pseudoterminal {
-  private readonly writeEmitter = new vscode.EventEmitter<string>();
-  private readonly closeEmitter = new vscode.EventEmitter<void>();
-  public readonly onDidWrite = this.writeEmitter.event;
-  public readonly onDidClose = this.closeEmitter.event;
-  private buffered = '';
-  private opened = false;
-  private ended = false;
-
-  constructor(
-    private readonly app: App,
-    private readonly onUserClose: () => void,
-  ) {}
-
-  public open(): void {
-    this.opened = true;
-    if (this.buffered.length > 0) {
-      this.writeEmitter.fire(this.buffered);
-      this.buffered = '';
-    }
-    // A run that ended before VS Code opened the terminal fired its close into
-    // the void: VS Code only listens once it has opened the pty. Close now, or
-    // the terminal outlives its run as a ghost beside the next one.
-    if (this.ended) this.closeEmitter.fire();
-  }
-
-  /** VS Code's notice that the USER disposed the terminal. */
-  public close(): void {
-    if (this.ended) return;
-    // Closing the terminal is a STOP gesture: it aborts the `dotnet test` tree
-    // and with it the host being debugged. Said out loud, because the symptom
-    // otherwise is a debug session that dies seconds after it attached with
-    // nothing anywhere explaining why.
-    info(this.app, 'Test debug: the run terminal was closed; aborting the run');
-    this.onUserClose();
-  }
-
-  /** Mirror one output chunk, normalised to the CRLF terminals require. */
-  public write(chunk: string): void {
-    const text = chunk.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n');
-    if (!this.opened) {
-      this.buffered += text;
-      return;
-    }
-    this.writeEmitter.fire(text);
-  }
-
-  /** The run is over; close the terminal window. */
-  public end(): void {
-    if (this.ended) return;
-    this.ended = true;
-    if (this.opened) this.closeEmitter.fire();
-  }
-}
-
-/**
  * Debug `tests`: one `dotnet test` under VSTEST_HOST_DEBUG, attached to each
  * waiting host. Resolves once the first attach attempt settles OR the run
  * ends without ever producing a waiting host (a build failure), whichever
@@ -185,7 +124,7 @@ class DebugRunFlow {
   private readonly sessions: DebugRunSessions;
   /** Every process this run STARTED; a test host announced by none of them is a child. */
   private readonly startedPids = new Set<number>();
-  /** Controllers detached on purpose: their `disconnect` is no Stop. */
+  /** Sessions this flow ended on purpose: their `disconnect` is no Stop. */
   private readonly releasedPids = new Set<number>();
   private readonly stopObserver = vscode.debug.registerDebugAdapterTrackerFactory(DEBUG_TYPE, {
     createDebugAdapterTracker: (session) => this.trackStop(session),
@@ -200,19 +139,17 @@ class DebugRunFlow {
   private window: vscode.Terminal | undefined;
   private finished = false;
   private readonly watcher = new TestHostWatcher((pid) => {
-    this.queueHost(pid);
+    this.queue(async () => {
+      await this.handleHost(pid);
+    });
   });
 
-  /** Queue one announcement; an unexpected error logs and ends the run. */
-  private queueHost(pid: number): void {
-    this.announcements = this.announcements
-      .then(async (): Promise<void> => {
-        await this.handleHost(pid);
-      })
-      .catch((cause: unknown): void => {
-        error(this.app, `Test debug: handling a waiting host failed: ${String(cause)}`);
-        this.stop.abort();
-      });
+  /** Take one step after every earlier one; an unexpected error logs and ends the run. */
+  private queue(step: () => Promise<void>): void {
+    this.announcements = this.announcements.then(step).catch((cause: unknown): void => {
+      error(this.app, `Test debug: following the run's hosts failed: ${String(cause)}`);
+      this.stop.abort();
+    });
   }
 
   constructor(
@@ -310,6 +247,9 @@ class DebugRunFlow {
         },
         onStart: (pid) => {
           this.startedPids.add(pid);
+          this.queue(async () => {
+            await this.endExited();
+          });
         },
       },
       ...(target === undefined ? {} : { target }),
@@ -381,27 +321,37 @@ class DebugRunFlow {
     if (this.startedPids.has(pid)) return;
     for (const [owner, session] of this.sessions.entries()) {
       if (!this.startedPids.has(owner)) continue;
-      this.releasedPids.add(owner);
-      this.sessions.handOver(owner);
       info(
         this.app,
         `Test debug: releasing controller pid ${String(owner)} for test host pid ${String(pid)}`,
       );
-      await this.detachController(owner, session);
+      await this.release(owner, async () => {
+        await session.customRequest('disconnect', { [TEST_HOST_RELEASE_FLAG]: true });
+      });
     }
   }
 
-  /** Release one controller for real — its session TERMINATED, never a mere request reply — before any host is attached ([TEST-MTP-DEBUG]). */
-  private async detachController(owner: number, session: vscode.DebugSession): Promise<void> {
-    // Registered BEFORE the disconnect: the terminate event can beat the request.
-    const ended = this.sessions.whenEnded(owner);
+  /** A run's invocations follow one another, so a new one means every host of the last has
+   * exited: end each session still to notice, before the next host is attached. */
+  private async endExited(): Promise<void> {
+    for (const [pid, session] of this.sessions.entries()) {
+      info(this.app, `Test debug: ending the session on pid ${String(pid)}; its run has exited`);
+      await this.release(pid, async () => {
+        await vscode.debug.stopDebugging(session);
+      });
+    }
+  }
+
+  /** End one session on purpose and for real — TERMINATED, never a mere request reply — before any host is attached ([TEST-MTP-DEBUG]). */
+  private async release(pid: number, end: () => Promise<void>): Promise<void> {
+    this.releasedPids.add(pid);
+    this.sessions.handOver(pid);
+    // Registered BEFORE the request: the terminate event can beat its reply.
+    const ended = this.sessions.whenEnded(pid);
     try {
-      await session.customRequest('disconnect', { [TEST_HOST_RELEASE_FLAG]: true });
+      await end();
     } catch (cause) {
-      warn(
-        this.app,
-        `Test debug: releasing controller pid ${String(owner)} failed: ${String(cause)}`,
-      );
+      warn(this.app, `Test debug: releasing pid ${String(pid)} failed: ${String(cause)}`);
       this.stop.abort();
       return;
     }
