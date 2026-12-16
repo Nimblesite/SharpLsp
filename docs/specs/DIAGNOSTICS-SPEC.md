@@ -279,7 +279,7 @@ Refresh triggers (sidecar → host IPC notification `diagnostics/refresh` carryi
 - `WorkspaceChangeKind.ProjectAdded`, `ProjectReloaded`, `ProjectRemoved`, `SolutionAdded`, `SolutionChanged`, `SolutionReloaded`
 - NuGet restore completion
 - Source generator output updated (`Compilation.WithReferences` / generator-driver state change)
-- `.editorconfig` and `fsharplint.json` changes, including inherited configuration above the selected solution
+- `.editorconfig`, `.globalconfig` and `fsharplint.json` changes, including inherited configuration above the selected solution
 - Analyzer reference added/removed
 
 Native subscriptions follow the selected solution and compiler-owned source/project directories. Ancestor directories are watched without recursion for inherited analyzer/build configuration only, NuGet configuration included. Creating, modifying or deleting inherited configuration refreshes closed-file findings; unrelated ancestor sources and sibling projects do not enter this input scope. A directory changing from an ancestor subscription to a compiler root must receive a recursive subscription.

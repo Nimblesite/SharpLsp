@@ -89,6 +89,7 @@ pub mod full_stack;
 pub mod full_stack_features;
 pub mod full_stack_hierarchy;
 pub mod full_stack_semantic;
+pub mod globalconfig_refresh;
 pub mod hot_reload;
 pub mod hover;
 pub mod idle_logging;

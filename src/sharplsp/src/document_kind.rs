@@ -40,8 +40,8 @@ impl Engine {
     /// its language's engine when `path` belongs to C# or F# (including
     /// configured template files and `fsharplint.json`), else Roslyn for
     /// shared build/policy inputs (`.sln`, `.slnx`, `.props`, `.targets`,
-    /// `.editorconfig`, `global.json`, `nuget.config`, `project.assets.json`,
-    /// `sharplsp.toml`), and `None` for files no compiler reads (#670).
+    /// `.editorconfig`, `.globalconfig`, `global.json`, `nuget.config`,
+    /// `project.assets.json`, `sharplsp.toml`), and `None` for files no compiler reads (#670).
     /// Implements [SIDECAR-LANGUAGE-GATE] and [DIAG-CATEGORIES-COMPILER].
     pub(crate) fn of_diagnostic_input(path: &Path, templates: &Templates) -> Option<Self> {
         Self::of_file(path, templates).or_else(|| {

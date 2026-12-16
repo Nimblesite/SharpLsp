@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{has_extension, has_file_name};
+use super::{has_extension, has_file_name, inherited::INHERITED};
 
 /// Source and project diagnostics owned by the F# engine. [DIAG-CATEGORIES-COMPILER]
 pub fn is_fsharp_diagnostic_input(path: impl AsRef<Path>) -> bool {
@@ -15,16 +15,10 @@ pub fn diagnostic_requires_reload(path: &str) -> bool {
     has_extension(
         path,
         &["csproj", "fsproj", "sln", "slnx", "props", "targets"],
-    ) || [
-        ".editorconfig",
-        "fsharplint.json",
-        "project.assets.json",
-        "global.json",
-        // A restore input ([DIAG-RESTORE]); file names compare case-folded.
-        "nuget.config",
-    ]
-    .into_iter()
-    .any(|name| has_file_name(path, name))
+    ) || INHERITED
+        .into_iter()
+        .chain(["project.assets.json"])
+        .any(|name| has_file_name(path, name))
 }
 
 /// Native inputs relevant to compiler errors or analyzer policy.
