@@ -6,6 +6,7 @@
 module SharpLsp.Sidecar.FSharp.FSharpCompilerCall
 
 open System
+open System.Collections.Generic
 open System.Threading
 open FSharp.Compiler.CodeAnalysis
 open Serilog
@@ -14,14 +15,22 @@ open Serilog
 /// so one held for longer was kept by the call that was cancelled.
 let private heldByAnother = TimeSpan.FromSeconds 2.0
 
-/// `options` and every project it reads in memory: a check of it takes each one's lock.
-let rec private withReferences (options: FSharpProjectOptions) : FSharpProjectOptions list =
-    options
-    :: (options.ReferencedProjects
-        |> Seq.collect (function
-            | FSharpReferencedProject.FSharpReference(_, referenced) -> withReferences referenced
-            | _ -> [])
-        |> List.ofSeq)
+/// `options` and every project build it reads in memory, each once however many projects
+/// share it: a check of it takes each one's lock. A build is known by the assembly it writes,
+/// so two frameworks of one project are two builds.
+let internal withReferences (options: FSharpProjectOptions) : FSharpProjectOptions list =
+    let seen = HashSet<string>(StringComparer.Ordinal)
+
+    let rec walk (found: FSharpProjectOptions list) (current: FSharpProjectOptions) =
+        current.ReferencedProjects
+        |> Array.fold
+            (fun found reference ->
+                match reference with
+                | FSharpReferencedProject.FSharpReference(assembly, referenced) when seen.Add assembly -> walk found referenced
+                | _ -> found)
+            (current :: found)
+
+    walk [] options
 
 /// Free `lock` when a cancelled call kept it. Taking it first proves no call holds it, and
 /// releases what was taken; failing to take it in time releases what was kept.
@@ -32,7 +41,7 @@ let private giveBack (project: string) (lock: SemaphoreSlim) =
         lock.Release() |> ignore
 
 let private freeLocks (checker: FSharpChecker) (options: FSharpProjectOptions) =
-    for project in withReferences options |> List.distinctBy _.ProjectFileName do
+    for project in withReferences options do
         FSharpWorkspaceRuntime.builderLock checker project |> Option.iter (giveBack project.ProjectFileName)
 
 /// Run `computation`, a check `checker` makes of `options`, until `ct` cancels it.

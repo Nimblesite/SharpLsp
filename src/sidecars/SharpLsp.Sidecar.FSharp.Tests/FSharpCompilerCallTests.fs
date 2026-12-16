@@ -7,6 +7,7 @@ open System
 open System.Threading
 open System.Threading.Tasks
 open Xunit
+open FSharp.Compiler.CodeAnalysis
 open SharpLsp.Sidecar.FSharp
 open SharpLsp.Sidecar.FSharp.Tests.FSharpCoverageTests
 
@@ -68,6 +69,33 @@ let ``a lock another check still holds is left to it`` () = task {
         Assert.True(held.Wait 0, "the lock is free again, once")
         Assert.Equal(0, held.CurrentCount)
         held.Release() |> ignore
+    finally
+        cleanup dir
+}
+
+/// Thirty layers of two projects, each reading both below it, is a billion paths and sixty
+/// builds: each is visited once, and each framework of one project is a build of its own.
+[<Fact>]
+let ``shared projects are visited once and each framework of a project on its own`` () = task {
+    let! state, dir, path, _ = checkedProject ()
+    try
+        let bare = { (FSharpWorkspace.optionsFor state path).Value with ReferencedProjects = [||] }
+        let reads layer (below: FSharpProjectOptions list) =
+            below
+            |> List.mapi (fun index options ->
+                FSharpReferencedProject.FSharpReference($"/out/net{index}/Layer{layer}.dll", options))
+            |> Array.ofList
+        let layerOver below layer =
+            [ for _ in 1 .. 2 ->
+                { bare with ProjectFileName = $"/src/Layer{layer}.fsproj"; ReferencedProjects = reads (layer - 1) below } ]
+        let top = [ 1 .. 30 ] |> List.fold layerOver [ bare; bare ]
+        let root = { bare with ProjectFileName = "/src/Root.fsproj"; ReferencedProjects = reads 30 top }
+
+        let visited = FSharpCompilerCall.withReferences root
+        Assert.Equal(63, visited.Length)
+        Assert.Equal(2, visited |> List.filter (fun options -> options.ProjectFileName = "/src/Layer7.fsproj") |> List.length)
+        Assert.Single(visited |> List.filter (fun options -> options.ProjectFileName = "/src/Root.fsproj")) |> ignore
+        Assert.Single(FSharpCompilerCall.withReferences bare) |> ignore
     finally
         cleanup dir
 }
