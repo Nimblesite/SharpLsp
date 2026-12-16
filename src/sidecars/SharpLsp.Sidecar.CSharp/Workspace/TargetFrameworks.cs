@@ -33,7 +33,11 @@ internal static class TargetFrameworks
     }
 
     /// <summary>The per-framework projects built from <paramref name="project"/>'s file, in load order.</summary>
-    internal static IEnumerable<Project> ContextsOf(PathIdentity paths, Solution solution, Project project)
+    internal static IEnumerable<Project> ContextsOf(
+        PathIdentity paths,
+        Solution solution,
+        Project project
+    )
     {
         return solution.Projects.Where(candidate =>
             FrameworkOf(candidate) is not null

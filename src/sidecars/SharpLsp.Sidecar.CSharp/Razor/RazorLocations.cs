@@ -90,9 +90,7 @@ internal static class RazorLocations
                 .GetSourceGeneratedDocumentsAsync(ct)
                 .ConfigureAwait(false);
             if (
-                generated.FirstOrDefault(document =>
-                    paths.AreEqual(document.FilePath, path)
-                ) is
+                generated.FirstOrDefault(document => paths.AreEqual(document.FilePath, path)) is
                 { } found
             )
             {
