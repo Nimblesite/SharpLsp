@@ -97,10 +97,8 @@ interface TaskNode {
   readonly method: string | undefined;
   /** The qualified prefix in front of the method (`Ns.Type`). */
   readonly prefix: string;
-  /** The continuation's runtime type, or undefined while unhooked or unreadable. */
-  readonly contType: string | undefined;
-  /** The expression that reads the continuation, extended field by field per hop. */
-  readonly contPath: string;
+  /** What awaits it: 'null' while nothing does, undefined when the read was refused. */
+  readonly continuation: Carried | 'null' | undefined;
   used: boolean;
 }
 
@@ -119,6 +117,8 @@ export interface AsyncChain {
   readonly frames: AwaitingFrame[];
   /** True when the chain ended at a sink (a blocked waiter, not a cut). */
   readonly complete: boolean;
+  /** True when a refused read cut the chain, so walking it again can extend it. */
+  readonly refused: boolean;
 }
 
 /** Evaluate one watch expression, or undefined when the adapter refuses. */
@@ -136,6 +136,19 @@ async function evaluate(
     type: typeof body.type === 'string' ? body.type : '',
     ref: Number(body.variablesReference ?? 0),
   };
+}
+
+/**
+ * Evaluate one continuation field, once more when the adapter refuses it. A read
+ * that stalls is refused after netcoredbg's 5 s timeout, during which the debuggee's
+ * other threads ran and released the lock it stalled on: the second read answers.
+ */
+async function evaluateField(
+  host: ChainHost,
+  frameId: number,
+  path: string,
+): Promise<Evaluated | undefined> {
+  return (await evaluate(host, frameId, path)) ?? (await evaluate(host, frameId, path));
 }
 
 /** A rendered string field of one variables entry, or ''. */
@@ -224,16 +237,15 @@ async function readSlot(
   if (value === undefined || value.result === 'null') return undefined;
   const machine = await evaluate(host, frameId, `${entry}.value.StateMachine`);
   if (machine === undefined) return undefined;
-  const contPath = `${entry}.value.m_continuationObject`;
-  return nodeFrom(key.result, machine, await evaluate(host, frameId, contPath), contPath);
+  const continuation = await readCarried(host, frameId, `${entry}.value.m_continuationObject`);
+  return nodeFrom(key.result, machine, continuation);
 }
 
 /** Assemble one node from its evaluated state machine and continuation. */
 function nodeFrom(
   id: string,
   machine: Evaluated,
-  cont: Evaluated | undefined,
-  contPath: string,
+  continuation: TaskNode['continuation'],
 ): TaskNode {
   const smType = machine.type !== '' ? machine.type : unbrace(machine.result);
   const { method, prefix } = parseMachineType(smType);
@@ -243,8 +255,7 @@ function nodeFrom(
     smRef: machine.ref,
     method,
     prefix,
-    contType: cont === undefined || cont.result === 'null' ? undefined : unbrace(cont.result),
-    contPath,
+    continuation,
     used: false,
   };
 }
@@ -324,16 +335,17 @@ function frameOf(method: string, prefix: string, localsRef: number): AwaitingFra
   return { name, method, localsRef };
 }
 
-/** Follow one continuation edge; 'sink' ends the chain, undefined cuts it. */
+/** Follow one continuation edge; 'sink' ends the chain, 'cut' and undefined (refused) cut it. */
 async function nextHop(
   host: ChainHost,
   frameId: number,
   nodes: readonly TaskNode[],
   current: TaskNode,
-): Promise<TaskNode | AwaitingFrame | 'sink' | undefined> {
-  if (current.contType === undefined) return undefined;
-  const carried = { path: current.contPath, type: current.contType };
-  const lead = await awaitingMachine(host, frameId, carried, current.id, MAX_CARRIER_HOPS);
+): Promise<TaskNode | AwaitingFrame | 'sink' | 'cut' | undefined> {
+  const { continuation } = current;
+  if (continuation === 'null') return 'cut';
+  if (continuation === undefined) return undefined;
+  const lead = await awaitingMachine(host, frameId, continuation, current.id, MAX_CARRIER_HOPS);
   if (lead === undefined || lead === 'sink') return lead;
   const node = nodes.find((candidate) => !candidate.used && candidate.id === lead.id);
   if (node !== undefined) return node;
@@ -365,7 +377,7 @@ async function awaitingMachine(
 ): Promise<Lead> {
   const machine = boxStateMachineType(carried.type);
   if (machine !== undefined) {
-    const task = await evaluate(host, frameId, `${carried.path}.m_taskId`);
+    const task = await evaluateField(host, frameId, `${carried.path}.m_taskId`);
     if (task === undefined) return undefined;
     return task.result === from ? 'sink' : { machine, id: task.result };
   }
@@ -403,7 +415,7 @@ async function readCarried(
   frameId: number,
   path: string,
 ): Promise<Carried | 'null' | undefined> {
-  const read = await evaluate(host, frameId, path);
+  const read = await evaluateField(host, frameId, path);
   if (read === undefined) return undefined;
   return read.result === 'null' ? 'null' : { path, type: unbrace(read.result) };
 }
@@ -452,14 +464,15 @@ async function followChain(
   let current = start;
   for (let hop = 0; hop < MAX_HOPS; hop += 1) {
     const next = await nextHop(host, frameId, nodes, current);
-    if (next === undefined) return { frames, complete: false };
-    if (next === 'sink') return { frames, complete: true };
-    if (!isNode(next)) return { frames: [...frames, next], complete: true };
+    if (next === undefined) return { frames, complete: false, refused: true };
+    if (next === 'cut') return { frames, complete: false, refused: false };
+    if (next === 'sink') return { frames, complete: true, refused: false };
+    if (!isNode(next)) return { frames: [...frames, next], complete: true, refused: false };
     next.used = true;
     if (next.method !== undefined) frames.push(frameOf(next.method, next.prefix, next.smRef));
     current = next;
   }
-  return { frames, complete: true };
+  return { frames, complete: true, refused: false };
 }
 
 /** Distinguish a registry node from a name-only frame. */
