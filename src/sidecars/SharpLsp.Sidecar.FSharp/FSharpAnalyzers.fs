@@ -136,9 +136,11 @@ let deadCodeDiagnostics
 
 /// Compare two paths for identity, tolerant of casing, relative segments and
 /// Windows extended-length (`\\?\`) prefixes. Delegates to the shared sidecar
-/// helper so C# and F# agree on path identity. [GitHub #110]
-let samePath (a: string) (b: string) =
-    SharpLsp.Sidecar.Common.NativePaths.AreEqual(a, b)
+/// helper so C# and F# agree on path identity, and comparing one path with many
+/// resolves each folder once. [GitHub #110]
+let samePath (a: string) : string -> bool =
+    let paths = SharpLsp.Sidecar.Common.NativePaths.Comparer
+    fun b -> paths.AreEqual(a, b)
 
 /// Dead-code diagnostics scoped to a single file. The analysis itself is
 /// project-wide, but `workspace/diagnostics` is pulled per file, so only the
@@ -148,8 +150,9 @@ let deadCodeDiagnosticsForFile
     (allUses: FSharpSymbolUse[])
     (filePath: string)
     : DiagnosticResult list =
+    let inFile = samePath filePath
     deadCodeDiagnostics config allUses
-    |> List.filter (fun d -> samePath d.FilePath filePath)
+    |> List.filter (fun d -> inFile d.FilePath)
 
 /// The analyzers the host configured, or none when it switched them off.
 /// [DIAG-CATEGORIES-ANALYZER]

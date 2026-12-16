@@ -27,7 +27,7 @@ let current (state: FSharpWorkspaceState) (filePath: string) : Result<TargetFram
 
 let private isPrimary (state: FSharpWorkspaceState) (entry: FSharpProjectEntry) =
     state.ProjectOptions.Value
-    |> Option.exists (fun primary -> NativePaths.AreEqual(primary.ProjectFileName, entry.Path))
+    |> Option.exists (fun primary -> state.Paths.AreEqual(primary.ProjectFileName, entry.Path))
 
 /// Answer from `framework`'s options from now on; the primary project also
 /// becomes the workspace's options for project-wide queries.

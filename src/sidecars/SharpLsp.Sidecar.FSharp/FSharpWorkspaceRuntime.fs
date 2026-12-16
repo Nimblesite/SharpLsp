@@ -44,12 +44,13 @@ let alreadyRead (reads: Signal<ImmutableDictionary<string, string>>) filePath te
     | true, seen -> seen = fingerprint text
     | _ -> false
 
-/// The spelling `options` compile `filePath` under, when they compile it.
-let tryProjectSourcePath (options: FSharpProjectOptions) (filePath: string) : string option =
-    options.SourceFiles |> Array.tryFind (fun sourceFile -> NativePaths.AreEqual(sourceFile, filePath))
+/// The spelling `options` compile `filePath` under, when they compile it. Every request asks,
+/// so the root's `paths` answer: they remember each source between requests.
+let tryProjectSourcePath (paths: PathIdentity) (options: FSharpProjectOptions) (filePath: string) : string option =
+    options.SourceFiles |> Array.tryFind (fun sourceFile -> paths.AreEqual(sourceFile, filePath))
 
-let projectSourcePath (options: FSharpProjectOptions) (filePath: string) : string =
-    tryProjectSourcePath options filePath
+let projectSourcePath (paths: PathIdentity) (options: FSharpProjectOptions) (filePath: string) : string =
+    tryProjectSourcePath paths options filePath
     |> Option.defaultValue (NativePaths.NormalizeFullPath filePath)
 
 /// How many project builders the checker keeps. FCS's default of three suits an editor

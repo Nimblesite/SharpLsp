@@ -50,8 +50,9 @@ internal static class MoveTypeOutBlockers
 
     private static string? FileExists(MoveTypeOutTarget target)
     {
+        var paths = NativePaths.Comparer;
         var taken = target.Document.Project.Documents.Any(document =>
-            NativePaths.AreEqual(document.FilePath, target.FilePath)
+            paths.AreEqual(document.FilePath, target.FilePath)
         );
         return taken ? $"{target.FileName} already exists beside {target.Document.Name}" : null;
     }

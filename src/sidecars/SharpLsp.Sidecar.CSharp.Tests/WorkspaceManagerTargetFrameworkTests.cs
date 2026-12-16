@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Xml.Linq;
+using Microsoft.CodeAnalysis;
 using SharpLsp.Sidecar.Common;
 using SharpLsp.Sidecar.CSharp.Workspace;
 
@@ -351,6 +352,42 @@ public sealed class WorkspaceManagerTargetFrameworkTests : IDisposable
         );
         var character = lines[line].IndexOf(identifier, StringComparison.Ordinal) + 1;
         return AssertOk(await manager.GetHoverAsync(_probe, line, character))?.Contents;
+    }
+
+    /// <summary>
+    /// Every query asks, project by project, which framework answers. The root's path identity
+    /// matches the project files, so the next question asks it, never the disk about each
+    /// project again. [SHARPLSP-ARCHITECTURE-PATHS] [SHARPLSP-ARCHITECTURE-STATE]
+    /// </summary>
+    [Fact]
+    public void Choosing_the_active_framework_is_remembered_by_the_root()
+    {
+        var other = WriteProject("Other", "<TargetFrameworks>net48;net10.0</TargetFrameworks>");
+        using var workspace = new AdhocWorkspace();
+        var solution = new[] { _project, other }
+            .SelectMany(file => Declared.Select(framework => Context(file, framework)))
+            .Aggregate(workspace.CurrentSolution, (current, info) => current.AddProject(info));
+        var state = new CSharpState();
+        Assert.False(state.Paths.Remembers(_project));
+
+        var active = solution.Projects.Where(p => TargetFrameworks.IsActive(solution, p, state));
+
+        Assert.Equal(["Probe(net48)", "Other(net48)"], active.Select(project => project.Name));
+        Assert.True(state.Paths.Remembers(_project));
+        Assert.True(state.Paths.Remembers(other));
+    }
+
+    private static ProjectInfo Context(string file, string framework)
+    {
+        var name = $"{NativePaths.StemOf(file)}({framework})";
+        return ProjectInfo.Create(
+            ProjectId.CreateNewId(),
+            VersionStamp.Default,
+            name,
+            name,
+            LanguageNames.CSharp,
+            filePath: file
+        );
     }
 
     private string WriteProject(string name, string frameworks)

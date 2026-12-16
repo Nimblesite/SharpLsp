@@ -34,10 +34,10 @@ let private scriptInput (state: FSharpWorkspace.FSharpWorkspaceState) filePath =
     | _ -> None
 
 /// Changed source membership needs another metadata pull, including removals.
-let private scopeChanged previous (current: FSharpProjectOptions) =
+let private scopeChanged (paths: PathIdentity) previous (current: FSharpProjectOptions) =
     previous |> Option.exists (fun (old: FSharpProjectOptions) ->
         old.SourceFiles.Length <> current.SourceFiles.Length
-        || Array.exists2 (fun left right -> not (NativePaths.AreEqual(left, right))) old.SourceFiles current.SourceFiles)
+        || Array.exists2 (fun left right -> not (paths.AreEqual(left, right))) old.SourceFiles current.SourceFiles)
 
 /// Re-resolve directives from current editor text; retain no diagnostic arrays.
 /// [HOVER-FSHARP-OVERLAY]
@@ -46,7 +46,7 @@ let private scriptOptions (state: FSharpWorkspace.FSharpWorkspaceState) (root, p
         let! options, diagnostics, sourceLength, pending = FSharpProjectLoading.scriptOptionsFromEditor state.Scripts state.Overlays root ct
         Serilog.Log.Debug("Script compiler inputs resolved: {SourceLength}, {DiagnosticCount}, {SourceFileCount}, {PackagesPending}",
             sourceLength, diagnostics.Length, options.SourceFiles.Length, pending)
-        let changed = persist && scopeChanged previous options
+        let changed = persist && scopeChanged state.Paths previous options
         if persist then state.ProjectOptions.Value <- Some options
         return options, diagnostics, changed, pending
     }
@@ -63,51 +63,51 @@ let refreshInputs state filePath ct =
     }
 
 /// Findings from loaded sources keep their owner; global setup errors use the root.
-let private ownedBy filePath root options (diagnostic: FSharpDiagnostic) =
-    NativePaths.AreEqual(diagnostic.FileName, filePath)
-    || (NativePaths.AreEqual(filePath, root) && FSharpProjectDiagnostics.belongsToProject options diagnostic)
+let private ownedBy (paths: PathIdentity) filePath root options (diagnostic: FSharpDiagnostic) =
+    paths.AreEqual(diagnostic.FileName, filePath)
+    || (paths.AreEqual(filePath, root) && FSharpProjectDiagnostics.belongsToProject paths options diagnostic)
 
 /// Preserve distinct compiler findings at their actual owning source.
-let private ownedFindings filePath root options (raw: FSharpDiagnostic array) =
-    let owned = raw |> Array.filter (ownedBy filePath root options)
+let private ownedFindings (paths: PathIdentity) filePath root options (raw: FSharpDiagnostic array) =
+    let owned = raw |> Array.filter (ownedBy paths filePath root options)
                     |> Array.distinctBy FSharpProjectDiagnostics.diagnosticIdentity
     Serilog.Log.Debug("Script compiler findings mapped: {RawCount}, {OwnedCount}, {RootRequested}",
-        raw.Length, owned.Length, NativePaths.AreEqual(filePath, root))
+        raw.Length, owned.Length, paths.AreEqual(filePath, root))
     owned
 
 /// Preserve distinct findings from the compiler's option, parse and check streams.
-let private scriptFindings filePath root options setup (parsed: FSharpParseFileResults) checkedFile =
+let private scriptFindings paths filePath root options setup (parsed: FSharpParseFileResults) checkedFile =
     let checkedDiagnostics = checkedFile |> Option.map (fun (_, check: FSharpCheckFileResults, _) -> check.Diagnostics) |> Option.defaultValue [||]
     Array.concat [ Array.ofList setup; parsed.Diagnostics; checkedDiagnostics ]
-    |> ownedFindings filePath root options
+    |> ownedFindings paths filePath root options
 
 /// Compiler input failures must be resolved before semantic analysis is trustworthy.
 let private isError (diagnostic: FSharpDiagnostic) =
     diagnostic.Severity = FSharpDiagnosticSeverity.Error
 
 /// Use the same raw compiler check as existing semantic queries.
-let private checkedSnapshot state filePath root (options, setup, changed, pending) ct =
+let private checkedSnapshot (state: FSharpWorkspace.FSharpWorkspaceState) filePath root (options, setup, changed, pending) ct =
     task {
         let! parsed, answer, source = FSharpWorkspace.parseAndCheckOnceWithCancellation state filePath options ct
         let checkedFile = match answer with FSharpCheckFileAnswer.Succeeded check -> Some(parsed, check, source) | FSharpCheckFileAnswer.Aborted -> None
-        let diagnostics = scriptFindings filePath root options setup parsed checkedFile
+        let diagnostics = scriptFindings state.Paths filePath root options setup parsed checkedFile
         let failed = diagnostics |> Array.exists isError
         return if checkedFile.IsNone && not failed then Error "The script compiler check did not complete."
                else Ok { Diagnostics = diagnostics; CheckedFile = checkedFile; ScopeChanged = changed; PackagesPending = pending }
     }
 
 /// Report actual reference-resolution failures without cascading compiler guesses.
-let private scriptSnapshot state filePath ((root, _, _) as input) ct =
+let private scriptSnapshot (state: FSharpWorkspace.FSharpWorkspaceState) filePath ((root, _, _) as input) ct =
     task {
         let! ((options, setup, changed, pending) as resolved) = scriptOptions state input ct
         if setup |> List.exists isError then
-            return Ok { Diagnostics = ownedFindings filePath root options (Array.ofList setup)
+            return Ok { Diagnostics = ownedFindings state.Paths filePath root options (Array.ofList setup)
                         CheckedFile = None; ScopeChanged = changed; PackagesPending = pending }
         else return! checkedSnapshot state filePath root resolved ct
     }
 
 /// [DIAG-TRUTH-GUARANTEES]: an unavailable check never becomes a clean snapshot.
-let private projectSnapshot state filePath ct =
+let private projectSnapshot (state: FSharpWorkspace.FSharpWorkspaceState) filePath ct =
     task {
         let failure = FSharpWorkspace.optionsFor state filePath |> Option.bind (FSharpDiagnosticInputs.failure state)
         match failure with
@@ -116,7 +116,7 @@ let private projectSnapshot state filePath ct =
             match! FSharpWorkspace.checkFileWithParseWithCancellation state filePath ct with
             | None -> return Error "The F# compiler check did not complete."
             | Some(parsed, check, source) ->
-                return Ok { Diagnostics = check.Diagnostics |> Array.filter (fun diagnostic -> NativePaths.AreEqual(diagnostic.FileName, filePath))
+                return Ok { Diagnostics = check.Diagnostics |> Array.filter (fun diagnostic -> state.Paths.AreEqual(diagnostic.FileName, filePath))
                             CheckedFile = Some(parsed, check, source); ScopeChanged = false; PackagesPending = false }
     }
 
@@ -150,7 +150,7 @@ let private projectAnalyzers context filePath ct =
 let private checkedFindings context filePath data ct =
     task {
         let compiler = data.Diagnostics |> Array.map (fun diagnostic ->
-            FSharpProjectDiagnostics.compilerDiagnostic filePath (not (NativePaths.AreEqual(diagnostic.FileName, filePath))) diagnostic)
+            FSharpProjectDiagnostics.compilerDiagnostic filePath (not (context.Workspace.Paths.AreEqual(diagnostic.FileName, filePath))) diagnostic)
         let! local = Async.StartAsTask(fileAnalyzers context data.CheckedFile, cancellationToken = ct)
         let! project = if data.CheckedFile.IsSome then projectAnalyzers context filePath ct else Task.FromResult([])
         let! lint =

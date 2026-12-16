@@ -31,6 +31,7 @@ internal sealed partial class WorkspaceManager
     )
     {
         var results = new List<DiagnosticResult>();
+        var paths = NativePaths.Comparer;
         foreach (var diag in diagnostics)
         {
             // A diagnostic belongs to the file its location maps to: a projection's hidden
@@ -38,7 +39,7 @@ internal sealed partial class WorkspaceManager
             var span = diag.Location.GetMappedLineSpan();
             if (
                 !span.IsValid
-                || !NativePaths.AreEqual(span.Path, filePath)
+                || !paths.AreEqual(span.Path, filePath)
                 || MayServeMarkup(diag, filePath)
             )
             {

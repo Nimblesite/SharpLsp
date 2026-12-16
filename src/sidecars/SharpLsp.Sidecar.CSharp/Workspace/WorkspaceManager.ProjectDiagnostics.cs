@@ -19,9 +19,9 @@ internal sealed partial class WorkspaceManager
     {
         try
         {
-            var project = _state.Solution.Value?.Projects.FirstOrDefault(project =>
-                project.FilePath is { } file && NativePaths.AreEqual(file, projectPath)
-            );
+            var project = _state.Solution.Value is { } solution
+                ? SolutionPaths.FindProject(_state.Paths, solution, projectPath)
+                : null;
             var compilation = project is null
                 ? null
                 : await project.GetCompilationAsync(ct).ConfigureAwait(false);

@@ -285,7 +285,7 @@ internal sealed partial class WorkspaceManager
         return next;
     }
 
-    private static bool IsOrphanedClosureDocument(
+    private bool IsOrphanedClosureDocument(
         string path,
         string editedPath,
         HashSet<string> closurePaths
@@ -293,7 +293,7 @@ internal sealed partial class WorkspaceManager
     {
         return !NativePaths.SameName(path, GlobalUsingsFileName)
             && !closurePaths.Contains(path)
-            && !NativePaths.Comparer.Equals(path, editedPath);
+            && !_state.Paths.Equals(path, editedPath);
     }
 
     /// <summary>

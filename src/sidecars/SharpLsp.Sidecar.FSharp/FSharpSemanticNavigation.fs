@@ -90,14 +90,14 @@ let getHover docs (checkFile: string -> Task<ParsedFile option>) filePath line c
             return None
     }
 
-let isSymbolInProject (options: FSharpProjectOptions option) (symbol: FSharpSymbol) =
+let isSymbolInProject (paths: PathIdentity) (options: FSharpProjectOptions option) (symbol: FSharpSymbol) =
     match symbol.DeclarationLocation, options with
     | Some range, Some projectOptions when range.FileName <> "" ->
         let target = NativePaths.NormalizeFullPath range.FileName
 
         let inSourceFiles =
             projectOptions.SourceFiles
-            |> Array.exists (fun file -> NativePaths.AreEqual(file, target))
+            |> Array.exists (fun file -> paths.AreEqual(file, target))
 
         let isSource =
             (NativePaths.HasExtension(target, ".fs") || NativePaths.HasExtension(target, ".fsi"))

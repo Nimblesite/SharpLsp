@@ -91,7 +91,7 @@ internal static class RazorLocations
                 .ConfigureAwait(false);
             if (
                 generated.FirstOrDefault(document =>
-                    NativePaths.AreEqual(document.FilePath, path)
+                    paths.AreEqual(document.FilePath, path)
                 ) is
                 { } found
             )

@@ -33,11 +33,11 @@ internal static class TargetFrameworks
     }
 
     /// <summary>The per-framework projects built from <paramref name="project"/>'s file, in load order.</summary>
-    internal static IEnumerable<Project> ContextsOf(Solution solution, Project project)
+    internal static IEnumerable<Project> ContextsOf(PathIdentity paths, Solution solution, Project project)
     {
         return solution.Projects.Where(candidate =>
             FrameworkOf(candidate) is not null
-            && NativePaths.AreEqual(candidate.FilePath, project.FilePath)
+            && paths.AreEqual(candidate.FilePath, project.FilePath)
         );
     }
 
@@ -48,7 +48,7 @@ internal static class TargetFrameworks
             project.FilePath is not null
             && state.ActiveFrameworks.Value.TryGetValue(project.FilePath, out var framework)
             ? framework
-            : ContextsOf(solution, project).Select(FrameworkOf).FirstOrDefault();
+            : ContextsOf(state.Paths, solution, project).Select(FrameworkOf).FirstOrDefault();
     }
 
     /// <summary>True for a single-target project, or the active framework's project.</summary>

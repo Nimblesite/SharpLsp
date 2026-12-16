@@ -78,8 +78,9 @@ internal static class RoslynProjectBatch
         var infos = await loader
             .LoadProjectInfoAsync(wrapper, ProjectMap.Create(solution), cancellationToken: ct)
             .ConfigureAwait(false);
+        var paths = NativePaths.Comparer;
         var actual = infos
-            .Where(info => !NativePaths.AreEqual(info.FilePath, wrapper))
+            .Where(info => !paths.AreEqual(info.FilePath, wrapper))
             .ToImmutableArray();
         var loaded = actual
             .Select(info => info.FilePath)

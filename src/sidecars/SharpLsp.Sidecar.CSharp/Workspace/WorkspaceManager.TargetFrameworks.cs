@@ -28,7 +28,7 @@ internal sealed partial class WorkspaceManager
         }
 
         var available = TargetFrameworks
-            .ContextsOf(_state.Solution.Value, document.Project)
+            .ContextsOf(_state.Paths, _state.Solution.Value, document.Project)
             .Select(TargetFrameworks.FrameworkOf)
             .OfType<string>()
             .ToList();

@@ -127,7 +127,7 @@ let create () = FSharpWorkspaceState()
 /// The project that compiles `filePath`, if any loaded project does.
 let internal projectOf (state: FSharpWorkspaceState) (filePath: string) =
     state.Projects.Value.Values
-    |> Seq.tryFind (fun entry -> (FSharpWorkspaceRuntime.tryProjectSourcePath entry.Options filePath).IsSome)
+    |> Seq.tryFind (fun entry -> (FSharpWorkspaceRuntime.tryProjectSourcePath state.Paths entry.Options filePath).IsSome)
 
 /// The value `table` holds for `key`, if any.
 let private valueAt (table: Signal<ImmutableDictionary<string, 'T>>) (key: string) =
@@ -169,7 +169,7 @@ let private referencedAssemblies (state: FSharpWorkspaceState) (options: FSharpP
 let internal wired (state: FSharpWorkspaceState) (options: FSharpProjectOptions) =
     let current = lookup state.Projects >> Option.map _.Options
     let referencesOf = lookup state.References >> Option.defaultValue []
-    FSharpProjectGraph.wireGraph (referencedAssemblies state) current referencesOf (referencedBuilds state) options
+    FSharpProjectGraph.wireGraph state.Paths (referencedAssemblies state) current referencesOf (referencedBuilds state) options
 
 let private readsFromDll (entry: FSharpDesignTime.FSharpProjectEntry) (reference: FSharpDesignTime.ResolvedReference) (reason: string) =
     Log.Warning("F# project {Path} reads {Reference} from its DLL: {Reason}", entry.Path, reference.Project, reason)
@@ -203,7 +203,7 @@ let rec internal prepareReferencedBuilds
 /// authoritative for the primary project; else the owning project's; else the workspace's.
 let internal optionsFor (state: FSharpWorkspaceState) (filePath: string) =
     let compiles (options: FSharpProjectOptions) =
-        (FSharpWorkspaceRuntime.tryProjectSourcePath options filePath).IsSome
+        (FSharpWorkspaceRuntime.tryProjectSourcePath state.Paths options filePath).IsSome
 
     let own =
         match state.ProjectOptions.Value with
@@ -217,7 +217,7 @@ let internal optionsFor (state: FSharpWorkspaceState) (filePath: string) =
 let private otherProjectOptions (state: FSharpWorkspaceState) =
     let isWorkspaces (options: FSharpProjectOptions) =
         state.ProjectOptions.Value
-        |> Option.exists (fun own -> NativePaths.AreEqual(own.ProjectFileName, options.ProjectFileName))
+        |> Option.exists (fun own -> state.Paths.AreEqual(own.ProjectFileName, options.ProjectFileName))
 
     state.Projects.Value.Values |> Seq.map _.Options |> Seq.filter (isWorkspaces >> not) |> List.ofSeq
 
@@ -239,12 +239,12 @@ let internal allSourceFiles (state: FSharpWorkspaceState) : string array =
 
 /// True when `options` read `project` in memory, directly or through another project.
 [<TailCall>]
-let rec private readsInMemory (project: string) (options: FSharpProjectOptions) =
+let rec private readsInMemory (paths: PathIdentity) (project: string) (options: FSharpProjectOptions) =
     options.ReferencedProjects
     |> Array.exists (function
         | FSharpReferencedProject.FSharpReference(_, referenced) ->
-            NativePaths.AreEqual(referenced.ProjectFileName, project)
-            || readsInMemory project referenced
+            paths.AreEqual(referenced.ProjectFileName, project)
+            || readsInMemory paths project referenced
         | _ -> false)
 
 /// The projects a project-wide query anchored on `filePath` spans: the project that
@@ -259,8 +259,8 @@ let internal queryScope (state: FSharpWorkspaceState) (filePath: string) : FShar
     | None -> []
     | Some own ->
         let reads (options: FSharpProjectOptions) =
-            not (NativePaths.AreEqual(options.ProjectFileName, own.ProjectFileName))
-            && readsInMemory own.ProjectFileName options
+            not (state.Paths.AreEqual(options.ProjectFileName, own.ProjectFileName))
+            && readsInMemory state.Paths own.ProjectFileName options
 
         own :: (state.Projects.Value.Values |> Seq.map (fun entry -> wired state entry.Options) |> Seq.filter reads |> List.ofSeq)
 
@@ -293,7 +293,7 @@ let private buildsCompiling (state: FSharpWorkspaceState) (filePath: string) =
 /// built it on the request pump first, which stalled every request behind it (#678).
 let private invalidate (state: FSharpWorkspaceState) normalizedPath =
     for options in buildsCompiling state normalizedPath do
-        match FSharpWorkspaceRuntime.tryProjectSourcePath options normalizedPath with
+        match FSharpWorkspaceRuntime.tryProjectSourcePath state.Paths options normalizedPath with
         | Some projectPath when FSharpWorkspaceRuntime.holdsBuilder state.Checker options <> Some false ->
             FSharpWorkspaceRuntime.notifyFileChanged state.Checker projectPath options
         | _ -> ()
@@ -341,7 +341,7 @@ let internal readSourceWithCancellation (state: FSharpWorkspaceState) (filePath:
 /// Resolve a request path to the spelling held in project options.
 let internal projectFilePath (state: FSharpWorkspaceState) (filePath: string) : string =
     match optionsFor state filePath with
-    | Some options -> FSharpWorkspaceRuntime.projectSourcePath options filePath
+    | Some options -> FSharpWorkspaceRuntime.projectSourcePath state.Paths options filePath
     | None -> NativePaths.NormalizeFullPath filePath
 
 /// The one raw per-file FCS check; version deliberately remains the literal 0.
@@ -372,7 +372,7 @@ let private interpretAnswer
 /// checks in its own context, with or without a workspace. [SCRIPT-DETECT] (GitHub #497)
 let internal isLooseScript (state: FSharpWorkspaceState) (filePath: string) =
     FSharpProjectLoading.isScriptPath filePath
-    && not (optionsFor state filePath |> Option.exists (fun options -> (FSharpWorkspaceRuntime.tryProjectSourcePath options filePath).IsSome))
+    && not (optionsFor state filePath |> Option.exists (fun options -> (FSharpWorkspaceRuntime.tryProjectSourcePath state.Paths options filePath).IsSome))
 
 /// Check a loose script under the options its own directives resolve. [SCRIPT-FSX-OPTIONS]
 let private checkLooseScript (state: FSharpWorkspaceState) (filePath: string) ct =
@@ -516,7 +516,7 @@ let internal checkAllWithCancellation (state: FSharpWorkspaceState) (projects: F
     }
 
 let internal isSymbolInProject (state: FSharpWorkspaceState) (symbol: FSharpSymbol) =
-    FSharpSemanticNavigation.isSymbolInProject state.ProjectOptions.Value symbol
+    FSharpSemanticNavigation.isSymbolInProject state.Paths state.ProjectOptions.Value symbol
 
 let private mapLocation (location: FSharpSemanticNavigation.NavigationLocation) =
     { FilePath = location.FilePath

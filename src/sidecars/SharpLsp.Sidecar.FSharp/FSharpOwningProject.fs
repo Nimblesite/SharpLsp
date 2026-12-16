@@ -22,7 +22,7 @@ let private projectsIn (directory: string) =
 let private compiles (state: FSharpWorkspaceState) (filePath: string) (project: string) =
     task {
         match! compileSources state project CancellationToken.None with
-        | Ok sources -> return sources |> Array.exists (fun source -> NativePaths.AreEqual(source, filePath))
+        | Ok sources -> return sources |> Array.exists (fun source -> state.Paths.AreEqual(source, filePath))
         | Error reason ->
             Log.Debug("F# project {Project} compile items unavailable: {Reason}", project, reason)
             return false

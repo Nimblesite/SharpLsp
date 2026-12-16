@@ -31,9 +31,10 @@ internal sealed class RazorSpanMap(ImmutableArray<RazorMapping> mappings)
         string razorPath
     )
     {
+        var paths = NativePaths.Comparer;
         return new([
             .. tree.GetLineMappings()
-                .Where(mapping => Targets(mapping, razorPath))
+                .Where(mapping => Targets(paths, mapping, razorPath))
                 .SelectMany(mapping => MeasureAll(mapping, generated, razor))
                 .OrderBy(mapping => mapping.RazorStart),
         ]);
@@ -142,11 +143,11 @@ internal sealed class RazorSpanMap(ImmutableArray<RazorMapping> mappings)
         return null;
     }
 
-    private static bool Targets(LineMapping mapping, string razorPath)
+    private static bool Targets(PathIdentity paths, LineMapping mapping, string razorPath)
     {
         return !mapping.IsHidden
             && mapping.MappedSpan.HasMappedPath
-            && NativePaths.AreEqual(mapping.MappedSpan.Path, razorPath);
+            && paths.AreEqual(mapping.MappedSpan.Path, razorPath);
     }
 
     private static IEnumerable<RazorMapping> MeasureAll(

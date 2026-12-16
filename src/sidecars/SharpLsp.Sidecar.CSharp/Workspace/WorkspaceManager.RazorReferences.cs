@@ -210,10 +210,10 @@ internal sealed partial class WorkspaceManager
         return found;
     }
 
-    private static bool Searched(TextDocument document, string? onlyFile)
+    private bool Searched(TextDocument document, string? onlyFile)
     {
         return NativePaths.IsRazor(document.FilePath)
-            && (onlyFile is null || NativePaths.AreEqual(onlyFile, document.FilePath));
+            && (onlyFile is null || _state.Paths.AreEqual(onlyFile, document.FilePath));
     }
 
     private static LocationResult TagLocation(string path, SourceText text, TextSpan span)

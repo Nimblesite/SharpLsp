@@ -62,9 +62,10 @@ internal sealed record RazorEngineSettings(
 
     private static string? TargetPath(TextDocument razor)
     {
+        var paths = NativePaths.Comparer;
         var options = razor.Project.AnalyzerOptions;
         var additional = options.AdditionalFiles.FirstOrDefault(file =>
-            NativePaths.AreEqual(file.Path, razor.FilePath)
+            paths.AreEqual(file.Path, razor.FilePath)
         );
         return
             additional is not null

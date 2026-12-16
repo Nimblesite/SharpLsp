@@ -31,7 +31,7 @@ internal sealed partial class WorkspaceManager
                 : OwningProject(filePath);
         if (
             owner is null
-            || _state.Solution.Value!.Projects.Any(p => NativePaths.AreEqual(p.FilePath, owner))
+            || _state.Solution.Value!.Projects.Any(p => _state.Paths.AreEqual(p.FilePath, owner))
         )
         {
             return VoidResult.Failure($"Document not found: {filePath}");

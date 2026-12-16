@@ -29,6 +29,8 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="SharpLsp.Sidecar.Common.Tests" />
+        <InternalsVisibleTo Include="SharpLsp.Sidecar.CSharp.Tests" />
+        <InternalsVisibleTo Include="SharpLsp.Sidecar.FSharp.Tests" />
     </ItemGroup>
 
     <ItemGroup>

@@ -148,9 +148,11 @@ let private generated (arguments: CSharpCommandLineArguments) (compilation: CSha
 /// compilation, a file the disk has from that file, and a file it lacks — an unbuilt
 /// project no build here covers — is left for the compiler to report.
 let rec private metadataReferences (build: CSharpBuild) : MetadataReference list =
+    let paths = NativePaths.Comparer
+
     build.Arguments.MetadataReferences
     |> Seq.choose (fun (reference: CommandLineReference) ->
-        match build.References |> List.tryFind (fun inner -> NativePaths.AreEqual(inner.Reference, reference.Reference)) with
+        match build.References |> List.tryFind (fun inner -> paths.AreEqual(inner.Reference, reference.Reference)) with
         | Some inner ->
             let properties = reference.Properties
             Some((compilationOf inner).ToMetadataReference(properties.Aliases, properties.EmbedInteropTypes) :> MetadataReference)
@@ -276,8 +278,10 @@ let private docId (symbol: FSharpSymbol) =
 
 /// The build FCS read `symbol` from, when a C# project compiled here declares it.
 let private buildOf (builds: CSharpBuilds) (symbol: FSharpSymbol) =
+    let paths = NativePaths.Comparer
+
     symbol.Assembly.FileName
-    |> Option.bind (fun file -> builds.Value.Values |> Seq.tryFind (fun build -> NativePaths.AreEqual(build.Reference, file)))
+    |> Option.bind (fun file -> builds.Value.Values |> Seq.tryFind (fun build -> paths.AreEqual(build.Reference, file)))
 
 /// Whether a C# project of the workspace, compiled here, declares `symbol`.
 let declares (builds: CSharpBuilds) (symbol: FSharpSymbol) = (buildOf builds symbol).IsSome

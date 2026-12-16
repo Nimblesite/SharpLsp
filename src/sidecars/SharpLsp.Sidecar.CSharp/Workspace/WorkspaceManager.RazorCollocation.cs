@@ -18,7 +18,7 @@ internal sealed partial class WorkspaceManager
     /// The items the collocated stylesheet adds at a caret inside a <c>class</c> value; none
     /// elsewhere or when the file has no stylesheet. [RAZOR-COLLOCATION-CSS]
     /// </summary>
-    private static async Task<List<CompletionItem>> CollocatedClassCompletionsAsync(
+    private async Task<List<CompletionItem>> CollocatedClassCompletionsAsync(
         TextDocument? razor,
         RazorMarkup markup,
         int offset,
@@ -74,14 +74,14 @@ internal sealed partial class WorkspaceManager
     /// when it lists one, else read from disk: an editor never sends a stylesheet as a document
     /// ([RAZOR-COLLOCATION-CSS]).
     /// </summary>
-    private static async Task<RazorStylesheet?> CollocatedStylesheetAsync(
+    private async Task<RazorStylesheet?> CollocatedStylesheetAsync(
         TextDocument razor,
         CancellationToken ct
     )
     {
         var path = NativePaths.StylesheetOf(razor.FilePath ?? "");
         var buffered = razor.Project.AdditionalDocuments.FirstOrDefault(document =>
-            NativePaths.AreEqual(document.FilePath, path)
+            _state.Paths.AreEqual(document.FilePath, path)
         );
         var text = buffered is null
             ? await ReadCollocatedTextAsync(path, ct).ConfigureAwait(false)

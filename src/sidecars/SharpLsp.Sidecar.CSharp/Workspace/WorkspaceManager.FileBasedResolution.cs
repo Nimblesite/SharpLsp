@@ -62,7 +62,7 @@ internal sealed partial class WorkspaceManager
     {
         var project = _state.Solution.Value?.Projects.FirstOrDefault(candidate =>
             candidate.FilePath is not null
-            && NativePaths.Comparer.Equals(NormalizeRootPath(candidate.FilePath), rootPath)
+            && _state.Paths.Equals(NormalizeRootPath(candidate.FilePath), rootPath)
         );
         if (project is null)
         {

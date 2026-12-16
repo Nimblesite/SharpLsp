@@ -48,19 +48,19 @@ let private checkedErrors state (filePath: string) (source: string) (ct: Cancell
     }
 
 /// The file that declares `symbol`, when the rename edits it.
-let private declaringFile (symbol: FSharpSymbol) (edits: RawEdit list) =
+let private declaringFile (paths: PathIdentity) (symbol: FSharpSymbol) (edits: RawEdit list) =
     symbol.DeclarationLocation
     |> Option.map _.FileName
-    |> Option.filter (fun file -> edits |> List.exists (fun edit -> NativePaths.AreEqual(edit.FilePath, file)))
+    |> Option.filter (fun file -> edits |> List.exists (fun edit -> paths.AreEqual(edit.FilePath, file)))
 
 /// The compiler error the rename's `edits` would introduce in the file declaring `symbol`.
-let introducedError state (symbol: FSharpSymbol) (edits: RawEdit list) (ct: CancellationToken) =
+let introducedError (state: FSharpWorkspace.FSharpWorkspaceState) (symbol: FSharpSymbol) (edits: RawEdit list) (ct: CancellationToken) =
     task {
-        match declaringFile symbol edits with
+        match declaringFile state.Paths symbol edits with
         | None -> return None
         | Some file ->
             let! source = FSharpWorkspace.readSourceWithCancellation state file ct
-            let own = edits |> List.filter (fun edit -> NativePaths.AreEqual(edit.FilePath, file))
+            let own = edits |> List.filter (fun edit -> state.Paths.AreEqual(edit.FilePath, file))
             let! before = checkedErrors state file source ct
             let! after = checkedErrors state file (applyEdits source own) ct
 
