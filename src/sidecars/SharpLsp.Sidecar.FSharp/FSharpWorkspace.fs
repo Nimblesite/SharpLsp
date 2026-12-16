@@ -352,7 +352,7 @@ let internal parseAndCheckOnceWithCancellation (state: FSharpWorkspaceState) fil
         ct.ThrowIfCancellationRequested()
 
         let! parseResults, checkAnswer =
-            Async.StartAsTask(state.Checker.ParseAndCheckFileInProject(filePath, 0, SourceText.ofString source, options), cancellationToken = ct)
+            FSharpCompilerCall.run state.Checker options (state.Checker.ParseAndCheckFileInProject(filePath, 0, SourceText.ofString source, options)) ct
 
         return parseResults, checkAnswer, source
     }
@@ -405,21 +405,16 @@ let internal checkFileWithSource state filePath source (ct: CancellationToken) =
         if isLooseScript state filePath then
             let! options, _ = FSharpProjectLoading.scriptOptions state.Scripts filePath source ct
             let! parseResults, checkAnswer =
-                Async.StartAsTask(state.Checker.ParseAndCheckFileInProject(filePath, 0, SourceText.ofString source, options), cancellationToken = ct)
+                FSharpCompilerCall.run state.Checker options (state.Checker.ParseAndCheckFileInProject(filePath, 0, SourceText.ofString source, options)) ct
             return interpretAnswer parseResults checkAnswer source
         elif not state.IsLoaded.Value then
             return None
         else
             let projectPath = projectFilePath state filePath
+            let options = (optionsFor state projectPath).Value
 
             let! parseResults, checkAnswer =
-                Async.StartAsTask(
-                    state.Checker.ParseAndCheckFileInProject(
-                        projectPath,
-                        0,
-                        SourceText.ofString source,
-                        (optionsFor state projectPath).Value
-                    ), cancellationToken = ct)
+                FSharpCompilerCall.run state.Checker options (state.Checker.ParseAndCheckFileInProject(projectPath, 0, SourceText.ofString source, options)) ct
 
             return interpretAnswer parseResults checkAnswer source
     }
@@ -509,7 +504,7 @@ let internal checkAllWithCancellation (state: FSharpWorkspaceState) (projects: F
 
         if state.IsLoaded.Value then
             for (options: FSharpProjectOptions) in projects do
-                let! checkedProject = Async.StartAsTask(state.Checker.ParseAndCheckProject options, cancellationToken = ct)
+                let! checkedProject = FSharpCompilerCall.run state.Checker options (state.Checker.ParseAndCheckProject options) ct
                 results.Add checkedProject
 
         return List.ofSeq results

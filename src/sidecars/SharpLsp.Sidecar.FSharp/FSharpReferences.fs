@@ -197,9 +197,11 @@ let private findReaderRanges
                 for target in symbols do
                     ct.ThrowIfCancellationRequested()
                     let! ranges =
-                        Async.StartAsTask(
-                            state.Checker.FindBackgroundReferencesInFile(sourceFile, reader, target, canInvalidateProject = false),
-                            cancellationToken = ct)
+                        FSharpCompilerCall.run
+                            state.Checker
+                            reader
+                            (state.Checker.FindBackgroundReferencesInFile(sourceFile, reader, target, canInvalidateProject = false))
+                            ct
 
                     for range in ranges do
                         if range.FileName <> "" then

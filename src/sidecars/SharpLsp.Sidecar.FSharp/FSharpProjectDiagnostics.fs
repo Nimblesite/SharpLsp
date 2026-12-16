@@ -52,9 +52,7 @@ let private configurationDiagnostics (state: FSharpWorkspace.FSharpWorkspaceStat
         match options.SourceFiles |> Array.tryHead with
         | None -> return [||]
         | Some source ->
-            let! _, check = Async.StartAsTask(
-                state.Checker.GetBackgroundCheckResultsForFileInProject(source, options),
-                cancellationToken = ct)
+            let! _, check = FSharpCompilerCall.run state.Checker options (state.Checker.GetBackgroundCheckResultsForFileInProject(source, options)) ct
             return check.Diagnostics |> Array.filter (belongsToProject state.Paths options)
     }
 
@@ -79,7 +77,7 @@ let private canonicalReferences (options: FSharp.Compiler.CodeAnalysis.FSharpPro
 let private checkProject (state: FSharpWorkspace.FSharpWorkspaceState) options ct =
     task {
         let _, optionDiagnostics = state.Checker.GetParsingOptionsFromProjectOptions options
-        let! project = Async.StartAsTask(state.Checker.ParseAndCheckProject options, cancellationToken = ct)
+        let! project = FSharpCompilerCall.run state.Checker options (state.Checker.ParseAndCheckProject options) ct
         let! configuration = configurationDiagnostics state options ct
         return Array.concat [ Array.ofList optionDiagnostics; project.Diagnostics; configuration ]
                |> Array.distinctBy diagnosticIdentity

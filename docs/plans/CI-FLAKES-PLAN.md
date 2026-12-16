@@ -19,6 +19,7 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 
 ## Fixed in v0.41.1
 
+- [x] **F# tests time out one after another: rename, folding, selection, workspace symbols** (Linux, 16 December, `097edbb8`). A product fault that v0.40.2 has too: a cancelled check could leave the compiler service holding its project lock, and every F# request waited until the host restarted the compiler after 120 s. A cancelled check now gives the lock back ([DIAG-ANALYSIS-CANCELLATION-LOCK]). #735.
 - [x] **Profiler, "the profiler tells the truth about four sustained F# workloads"** (Windows, 15 December, `37d938b9`): a workload sampled at 44.1% measured 25.1%. Shares counted sampling ticks, and a busy machine ticks slower. They now count time. #477.
 - [x] **First request after a compiler crash fails with `Broken pipe`** (Linux, 14 December, `a5bc5a1c`, and 8 December, `1b301c3c`). A product fault that v0.40.2 has too: only the idle ping, five seconds apart or more, noticed that a compiler had exited. Each request now checks first and connects to a new compiler ([SIDECAR-RECOVERY-EXITED]). Pinned by `the_first_request_after_a_crash_is_answered_by_a_new_compiler`.
 - [x] **Debugging: a stop leaves a live session, and the tests after it cascade** (Windows and Linux, 15 December, `ea660b92`). A stop sent before VS Code had focused the stopped thread was lost. Fixed in `b60b89c0`.

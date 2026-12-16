@@ -92,22 +92,55 @@ let private valueOf (value: objnull) : obj option =
     | null -> None
     | value -> Some value
 
-/// Whether `checker` holds a built incremental builder for `options`, read without building
+/// The node `checker` keeps for the incremental builder of `options`, read without building
 /// one: the checker's NotifyFileChanged first gets or BUILDS the builder (#678). None when the
-/// checker's internals cannot be read.
-let holdsBuilder (checker: FSharpChecker) (options: FSharpProjectOptions) : bool option =
-    let field = typeof<FSharpChecker>.GetField("backgroundCompiler", internalMember)
-    let compiler = field |> Option.ofObj |> Option.bind (fun field -> valueOf (field.GetValue checker))
-    let lookup (compiler: obj) =
+/// checker's internals cannot be read, Some None when it keeps none.
+let private builderNode (checker: FSharpChecker) (options: FSharpProjectOptions) : obj option option =
+    typeof<FSharpChecker>.GetField("backgroundCompiler", internalMember)
+    |> Option.ofObj
+    |> Option.bind (fun field -> valueOf (field.GetValue checker))
+    |> Option.bind (fun compiler ->
         compiler.GetType().GetMethod("tryGetBuilderNode", internalMember)
         |> Option.ofObj
-        |> Option.map (fun lookup -> valueOf (lookup.Invoke(compiler, [| box options |])))
-    let built (node: obj) =
-        node.GetType().GetProperty("Value")
-        |> Option.ofObj
-        |> Option.bind (fun value -> valueOf (value.GetValue node))
-        |> Option.bind (fun graph -> graph.GetType().GetProperty("HasValue", internalMember) |> Option.ofObj |> Option.map (fun has -> has.GetValue graph))
+        |> Option.map (fun lookup -> valueOf (lookup.Invoke(compiler, [| box options |]))))
+
+/// What the non-public or public property `name` of `target` holds.
+let private propertyOf (name: string) (target: obj) : obj option =
+    target.GetType().GetProperty(name, internalMember ||| BindingFlags.Public)
+    |> Option.ofObj
+    |> Option.bind (fun property -> valueOf (property.GetValue target))
+
+/// Whether `checker` holds a built incremental builder for `options`. None when the
+/// checker's internals cannot be read.
+let holdsBuilder (checker: FSharpChecker) (options: FSharpProjectOptions) : bool option =
+    let built node =
+        node
+        |> propertyOf "Value"
+        |> Option.bind (propertyOf "HasValue")
         |> Option.bind (fun has -> match has with :? bool as has -> Some has | _ -> None)
-    compiler
-    |> Option.bind lookup
+    builderNode checker options
     |> Option.bind (fun node -> match node with None -> Some false | Some node -> built node)
+
+/// The lock the builder of `options` takes to advance its state, when `checker` holds a
+/// built one. [DIAG-ANALYSIS-CANCELLATION-LOCK]
+let internal builderLock (checker: FSharpChecker) (options: FSharpProjectOptions) : SemaphoreSlim option =
+    let lockOf (builder: obj) =
+        builder.GetType().GetField("semaphore", internalMember)
+        |> Option.ofObj
+        |> Option.bind (fun field -> valueOf (field.GetValue builder))
+        |> Option.bind (fun held -> match held with :? SemaphoreSlim as held -> Some held | _ -> None)
+    let peeked (graph: obj) =
+        graph.GetType().GetMethod("TryPeekValue", internalMember)
+        |> Option.ofObj
+        |> Option.bind (fun peek -> valueOf (peek.Invoke(graph, [||])))
+    if holdsBuilder checker options = Some true then
+        builderNode checker options
+        |> Option.flatten
+        |> Option.bind (propertyOf "Value")
+        |> Option.bind peeked
+        |> Option.bind (propertyOf "Value")
+        |> Option.bind (propertyOf "Item1")
+        |> Option.bind (propertyOf "Value")
+        |> Option.bind lockOf
+    else
+        None
