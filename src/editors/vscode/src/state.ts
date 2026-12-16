@@ -247,7 +247,7 @@ export function clear(app: App): void {
   clearLoadProgress(app);
 }
 
-/** Refresh workspace symbols from the LSP server. */
+/** Refresh workspace symbols from the LSP server; settles once the newest fetch has. */
 export async function refresh(app: App): Promise<void> {
   const generation = nextFetchGeneration(app);
   const lsp = app.client.value;
@@ -256,7 +256,15 @@ export async function refresh(app: App): Promise<void> {
     app.symbolsState.value = { kind: 'empty' };
     return;
   }
-  await fetchWithRetry(app, lsp, solution, generation);
+  app.newestFetch.value = fetchWithRetry(app, lsp, solution, generation);
+  await newestFetchSettled(app);
+}
+
+/** An overtaken fetch shows nothing, so its caller waits for the one that overtook it. */
+async function newestFetchSettled(app: App): Promise<void> {
+  const fetch = app.newestFetch.peek();
+  await fetch;
+  if (fetch !== app.newestFetch.peek()) await newestFetchSettled(app);
 }
 
 /** Refresh only owning loaded project(s) for source edits, or lazy list on structural change. */

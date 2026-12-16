@@ -99,6 +99,9 @@ export class App {
   /** Monotonic generation guarding async `workspaceSymbols` fetches ([VSCODE-REACTIVITY-STATE]). */
   public readonly fetchGeneration = new Signal<number>(0);
 
+  /** The newest `workspaceSymbols` fetch; a superseded one ends with it ([SE-LOADING-FEEDBACK]). */
+  public readonly newestFetch = new Signal<Promise<void> | undefined>(undefined);
+
   /** Discovered solutions shown as tree rows when the picker is dismissed ([SE-SOLUTION]). */
   public readonly solutionChoices = new Signal<readonly SolutionSelection[]>([]);
 
