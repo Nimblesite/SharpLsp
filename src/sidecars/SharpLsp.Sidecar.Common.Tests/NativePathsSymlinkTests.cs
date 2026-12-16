@@ -37,6 +37,42 @@ public sealed class NativePathsSymlinkTests : IDisposable
         Assert.False(identity.AreEqual(actual, NativePaths.Join(alias, "Other.cs")));
     }
 
+    /// <summary>
+    /// A link's target can itself lie beneath a link: macOS spells its temporary folder
+    /// through <c>/var</c>, a link to <c>/private/var</c>. Following only the last link left
+    /// two identities for one project, so adopting it rewrote the user's build (#517).
+    /// </summary>
+    [Theory]
+    [InlineData("App.cs")]
+    [InlineData("obj/project.assets.json")]
+    public void A_link_whose_target_lies_beneath_another_link_has_one_identity(string relative)
+    {
+        var nested = NativePaths.Join(physical, "Lone");
+        _ = Directory.CreateDirectory(nested);
+        File.WriteAllText(NativePaths.Join(nested, "App.cs"), "");
+        var folder = NativePaths.Join(root, "folder-link");
+        _ = Directory.CreateSymbolicLink(folder, NativePaths.Join(alias, "Lone"));
+        var actual = NativePaths.Join(nested, relative);
+
+        Assert.Equal(actual, identity.WithLinksResolved(NativePaths.Join(folder, relative)));
+        Assert.True(identity.AreEqual(NativePaths.Join(folder, relative), actual));
+        Assert.True(
+            identity.AreEqual(
+                NativePaths.Join(folder, relative),
+                NativePaths.Join(alias, "Lone", relative)
+            )
+        );
+
+        var file = NativePaths.Join(root, "file-link.cs");
+        _ = File.CreateSymbolicLink(file, NativePaths.Join(alias, "Lone", "App.cs"));
+        Assert.Equal(NativePaths.Join(nested, "App.cs"), identity.WithLinksResolved(file));
+
+        // A target beneath its own link resolves nowhere: it ends, and equals nothing else.
+        var loop = NativePaths.Join(root, "loop");
+        _ = Directory.CreateSymbolicLink(loop, NativePaths.Join(loop, "inside"));
+        Assert.False(identity.AreEqual(loop, actual));
+    }
+
     [Fact]
     public void RetargetedFileLinksUseTheirCurrentIdentity()
     {
