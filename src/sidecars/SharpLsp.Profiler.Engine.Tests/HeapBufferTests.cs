@@ -162,6 +162,46 @@ public sealed class HeapBufferTests
     }
 
     [Theory]
+    // Dropped events always mean another capture, whatever ended the wait.
+    [InlineData(nameof(SessionEnd.Watched), 1L, true, true)]
+    [InlineData(nameof(SessionEnd.Abandoned), 13901L, false, true)]
+    [InlineData(nameof(SessionEnd.DeadlinePassed), 2L, false, true)]
+    // A silent walk that dropped nothing may only have been starved of time.
+    [InlineData(nameof(SessionEnd.Abandoned), 0L, false, true)]
+    // Its end arrived while the session was stopping: the heap is whole.
+    [InlineData(nameof(SessionEnd.Abandoned), 0L, true, false)]
+    [InlineData(nameof(SessionEnd.Watched), 0L, true, false)]
+    // A full deadline or a closed stream is a failure another buffer cannot help.
+    [InlineData(nameof(SessionEnd.DeadlinePassed), 0L, false, false)]
+    [InlineData(nameof(SessionEnd.StreamEnded), 0L, false, false)]
+    public void AnAbandonedOrLossyCaptureIsWorthRepeating(
+        string end,
+        long lost,
+        bool collected,
+        bool expected
+    )
+    {
+        var ended = Enum.Parse<SessionEnd>(end);
+
+        Assert.Equal(expected, HeapCapture.WorthRepeating(ended, lost, collected));
+        Assert.True(HeapCapture.WorthRepeating(ended, lost + 1, collected));
+        Assert.False(HeapCapture.WorthRepeating(SessionEnd.Watched, 0, collected));
+    }
+
+    [Fact]
+    public void ARefusalAtTheCeilingBlamesTheBufferOnlyWhenEventsWereDropped()
+    {
+        var full = HeapCapture.Refused(171, 1024);
+        var silent = HeapCapture.Refused(0, 1024);
+
+        _ = Assert.IsType<InvalidOperationException>(full);
+        Assert.Equal(HeapCapture.TooLarge(171, 1024), full.Message);
+        _ = Assert.IsType<TimeoutException>(silent);
+        Assert.Contains("the heap snapshot collection", silent.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("too large", silent.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     // Silent for longer than the quiet period: the end of the walk was dropped.
     [InlineData(1_000L, 6_001L, 5, true)]
     [InlineData(1_000L, 60_000L, 5, true)]

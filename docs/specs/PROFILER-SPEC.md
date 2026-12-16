@@ -76,8 +76,8 @@ Every platform VSIX ships the framework-dependent engine (`lsp-profiler-dotnet-e
 A heap snapshot is the whole live heap or nothing ([PROF-DOTNET-HEAP-CAPTURE]). The runtime reports every object in one burst during the collection, and events its EventPipe buffer cannot hold are dropped. A graph missing them misreports what is live, so it is never kept.
 
 - **First buffer.** The target's own working set, never below 1024 MB. `--buffer-mb` overrides it.
-- **Growth.** A capture that dropped events is abandoned as soon as the loss is seen, and repeated with twice the buffer. The end of the collection may be among the dropped events, so a heap walk that began and then reported nothing for 5 seconds is abandoned too, never waited on until the 90 second deadline.
-- **Ceiling.** Half the machine's memory, between 1024 MB and 16 GB. `--max-buffer-mb` overrides it. Only a capture that still drops events at the ceiling fails, naming the dropped events and the buffer that filled.
+- **Growth.** A capture that dropped events is abandoned as soon as the loss is seen, and repeated with twice the buffer. The end of the collection may be among the dropped events, so a heap walk that began and then reported nothing for 5 seconds is abandoned and repeated too, never waited on until the 90 second deadline. That silence may also mean a busy machine starved the target, so it alone never fails a snapshot that a repeat can finish.
+- **Ceiling.** Half the machine's memory, between 1024 MB and 16 GB. `--max-buffer-mb` overrides it. Only a capture that still drops events at the ceiling, or falls silent there, fails: the first names the dropped events and the buffer that filled, the second says the collection did not complete.
 - **One collection.** Only the objects of the collection the engine watches are counted: the runtime walks the heap in every full collection while a snapshot session is open, so the tail of an earlier walk never adds its objects a second time.
 
 A fixed 1024 MB buffer refused any heap past about fourteen million objects, so a long-running language server could not be snapshotted and the dashboard stayed empty.
