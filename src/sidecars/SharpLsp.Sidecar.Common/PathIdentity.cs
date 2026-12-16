@@ -210,8 +210,20 @@ public sealed class PathIdentity : StringComparer
         var directory = attributes.HasFlag(FileAttributes.Directory);
         entry = directory ? new DirectoryInfo(current) : entry;
         return entry.ResolveLinkTarget(returnFinalTarget: true) is { } target
-            ? (new(NativePaths.StripVerbatim(target.FullName), !target.Exists), !directory)
+            ? (Target(NativePaths.StripVerbatim(target.FullName), target.Exists), !directory)
             : (new(current, Missing: false), false);
+    }
+
+    /// <summary>
+    /// A link's final <paramref name="target"/> under its own resolved parent, which can lie
+    /// beneath another link (#517). A missing one is left as spelled: a link to a path beneath
+    /// itself reads as missing, and following its parents would never end.
+    /// </summary>
+    private Resolved Target(string target, bool exists)
+    {
+        return exists && Path.GetDirectoryName(target) is { } parent
+            ? new(Path.Combine(Resolve(parent).Path, Path.GetFileName(target)), Missing: false)
+            : new(target, !exists);
     }
 
     /// <summary>Memoize an absolute path; a relative one depends on the working directory.</summary>

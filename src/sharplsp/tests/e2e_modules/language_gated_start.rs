@@ -14,10 +14,10 @@ const FSHARP: &str = "SHARPLSP_FSHARP_SIDECAR_PATH";
 const SETTLE: Duration = Duration::from_secs(5);
 
 pub(super) const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"#;
-const FSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Library.fs" /></ItemGroup></Project>"#;
+pub(super) const FSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Library.fs" /></ItemGroup></Project>"#;
 pub(super) const CS_LIB: &str =
     "namespace Gate;\npublic static class Library { public static int Value => 42; }\n";
-const FS_LIB: &str = "module Gate\nlet value = 42\n";
+pub(super) const FS_LIB: &str = "module Gate\nlet value = 42\n";
 const SLN: &str = r#"<Solution><Project Path="App/App.csproj" /></Solution>"#;
 const FS_SLN: &str = r#"<Solution><Project Path="Lib/Lib.fsproj" /></Solution>"#;
 const SCRIPT: &str = "let add a b = a + b\nprintfn \"%d\" (add 1 2)\n";

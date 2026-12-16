@@ -61,11 +61,8 @@
       ]
     },
     "diagnostics-sdk": {
-      "description": "Diagnostic truth against the real SDK, split from fsharp when that job outgrew its suite budget on Windows ([DIST-CI-WIN-VSIX]): F# lint discovery, failures and inherited configuration; the restore gate over imported inputs and timestamp-preserving project edits; package fallback, unavailable SDK contexts, F# script references and compiler ownership. Every suite restores and builds real projects, which is what makes them slow.",
+      "description": "Diagnostic truth against the real SDK, split from fsharp when that job outgrew its suite budget on Windows, with its F# lint suites in diagnostics-lint ([DIST-CI-WIN-VSIX]): the restore gate over imported inputs and timestamp-preserving project edits; package fallback, unavailable SDK contexts, F# script references and compiler ownership. Every suite restores and builds real projects, which is what makes them slow.",
       "files": [
-        "diagnostic-lint-e2e.test.js",
-        "diagnostic-lint-failures-e2e.test.js",
-        "diagnostic-lint-ancestor-e2e.test.js",
         "diagnostic-fallback-e2e.test.js",
         "diagnostic-imported-restore-e2e.test.js",
         "diagnostic-package-snapshot-e2e.test.js",
@@ -74,9 +71,19 @@
         "diagnostic-ownership-e2e.test.js"
       ]
     },
+    "diagnostics-lint": {
+      "description": "F# lint discovery, failures and inherited configuration against the real SDK, split from diagnostics-sdk when that was the slowest job ([DIST-CI-WIN-VSIX]).",
+      "files": [
+        "diagnostic-lint-e2e.test.js",
+        "diagnostic-lint-failures-e2e.test.js",
+        "diagnostic-lint-ancestor-e2e.test.js"
+      ]
+    },
     "razor": {
       "description": "Razor and Blazor over the real Razor fixture solution, built once per job ([RAZOR-EDITORS], [RAZOR-TESTING]): Razor documents activate the extension and sync, unsaved edits included; the C# sidecar answers the C# inside them at Razor positions, references landing in the Razor file and never in generated code; and markup gets the built-in HTML service's completion and hover over the server's HTML projection ([RAZOR-FEATURES-HTML]).",
-      "files": ["razor-lsp.test.js"]
+      "files": [
+        "razor-lsp.test.js"
+      ]
     },
     "debug": {
       "description": "Getting a program to START, and nothing about what happens once it has: the F5 / no-launch.json resolve contract, launchSettings.json + <app>.run.json profile parsing, the netcoredbg adapter factory, manifest conformance for the debugger, breakpoint, task-definition, command and menu contributions, the [SCRIPT-CONE] launch-target walk with MSBuild output resolution, and the F5 / Ctrl+F5 / sharplsp.runProgram gestures over real projects, C# file-based apps and .fsx scripts. Also the Blazor WebAssembly launch ([DEBUG-FEATURES-LAUNCH-BLAZOR-WASM]), which starts `dotnet run`, hands the DevServer's debug proxy to js-debug and dies with that browser session.",
@@ -345,7 +352,10 @@
     "netfx-testexplorer": {
       "windowsOnly": true,
       "description": ".NET Framework in the Test Explorer, Windows only ([NETFX-SCOPE]): C# and F# test projects multi-targeting net462/net472/net48 beside the installed .NET runtimes, through VSTest and Microsoft.Testing.Platform. Framework tags and root descriptions, per-framework failure messages, `Run on <tfm>` profiles, framework-exclusive tests, .NET Framework MTP modules executed directly, and the debug refusal ([NETFX-TEST], [NETFX-DEBUG]).",
-      "files": ["test-explorer-netfx.test.js", "test-explorer-mtp-netfx.test.js"]
+      "files": [
+        "test-explorer-netfx.test.js",
+        "test-explorer-mtp-netfx.test.js"
+      ]
     },
     "netfx-language": {
       "windowsOnly": true,
@@ -361,12 +371,17 @@
     "realrepo-netfx": {
       "windowsOnly": true,
       "description": "Real C# .NET Framework repositories at pinned commits, Windows only ([NETFX-CORPUS]): CsvHelper and NLog, each targeting several .NET Framework and .NET Standard versions: load, LSP inside .NET Framework code, the active framework, and Test Explorer discovery and runs across every framework they target.",
-      "files": ["real-repo-netfx-csharp.test.js", "real-repo-netfx-nlog.test.js"]
+      "files": [
+        "real-repo-netfx-csharp.test.js",
+        "real-repo-netfx-nlog.test.js"
+      ]
     },
     "realrepo-netfx-fsharp": {
       "windowsOnly": true,
       "description": "GitReader at a pinned commit, Windows only ([NETFX-CORPUS]): its F# library and its F# and C# tests across .NET Framework, .NET Standard and .NET. Its own job: sharing one with CsvHelper and NLog ran the three repositories into the whole-run ceiling.",
-      "files": ["real-repo-netfx-fsharp.test.js"]
+      "files": [
+        "real-repo-netfx-fsharp.test.js"
+      ]
     }
   },
   "excluded": {

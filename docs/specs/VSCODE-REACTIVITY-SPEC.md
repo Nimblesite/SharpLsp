@@ -48,6 +48,7 @@ The extension maintains these **global signals** (module-level exports). Every U
 | `loadPhase` | [state.ts](../../src/editors/vscode/src/state.ts) | Client solution-load pipeline phase (`idle \| discovering \| loading`) ([SE-LOADING-FEEDBACK]) |
 | `selectionGeneration` | [state.ts](../../src/editors/vscode/src/state.ts) | Monotonic generation guarding solution selection (`pickAndLoad` / `load`) |
 | `fetchGeneration` | [state.ts](../../src/editors/vscode/src/state.ts) | Monotonic generation guarding async `workspaceSymbols` fetches against stale writes |
+| `newestFetch` | [app.ts](../../src/editors/vscode/src/app.ts) | The newest `workspaceSymbols` fetch, which every overtaken refresh waits for ([SE-LOADING-FEEDBACK]) |
 | `solutionChoices` | [state.ts](../../src/editors/vscode/src/state.ts) | Discovered solutions rendered as tree choices when the picker is dismissed |
 | `loadProgress` | [state.ts](../../src/editors/vscode/src/state.ts) | Live per-language and per-project background load progress from `sharplsp/loadProgress` ([PERF-PROGRESSIVE-LOAD]) |
 | `loadProgressView` | [state.ts](../../src/editors/vscode/src/state.ts) | Centrally coalesced load-progress updates with dirty project keys for O(changed) explorer icon refreshes |

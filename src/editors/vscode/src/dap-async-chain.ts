@@ -346,7 +346,7 @@ async function nextHop(
   if (continuation === 'null') return 'cut';
   if (continuation === undefined) return undefined;
   const lead = await awaitingMachine(host, frameId, continuation, current.id, MAX_CARRIER_HOPS);
-  if (lead === undefined || lead === 'sink') return lead;
+  if (lead === undefined || lead === 'sink' || lead === 'cut') return lead;
   const node = nodes.find((candidate) => !candidate.used && candidate.id === lead.id);
   if (node !== undefined) return node;
   const { method, prefix } = parseMachineType(lead.machine);
@@ -361,11 +361,12 @@ interface Carried {
 
 /**
  * Where a continuation leads: the state machine of the box that awaits, 'sink'
- * for a continuation that carries no box - a blocked waiter - or undefined when
- * a hop was REFUSED: a cut, which the caller still stitches from the physical
- * stacks rather than presenting as the end of the chain.
+ * for a continuation that carries no box - a blocked waiter - 'cut' past the hop
+ * budget, or undefined when a hop was REFUSED. The caller stitches both cuts from
+ * the physical stacks rather than presenting them as the end of the chain, and
+ * only a refusal can answer differently when walked again.
  */
-type Lead = { readonly machine: string; readonly id: string } | 'sink' | undefined;
+type Lead = { readonly machine: string; readonly id: string } | 'sink' | 'cut' | undefined;
 
 /** Cross carriers one FIELD at a time to the box a continuation leads to. */
 async function awaitingMachine(
@@ -386,8 +387,8 @@ async function awaitingMachine(
   }
   const field = CARRIER_FIELDS.get(carried.type);
   if (field === undefined) return 'sink';
-  const next =
-    budget > 0 ? await readCarried(host, frameId, `${carried.path}.${field}`) : undefined;
+  if (budget <= 0) return 'cut';
+  const next = await readCarried(host, frameId, `${carried.path}.${field}`);
   if (next === undefined || next === 'null') return next === 'null' ? 'sink' : undefined;
   return await awaitingMachine(host, frameId, next, from, budget - 1);
 }

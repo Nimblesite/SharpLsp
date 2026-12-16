@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use lsp_server::Request;
 use lsp_types::request::{
     CodeActionRequest, Completion, InlayHintRequest, Request as _, SemanticTokensFullDeltaRequest,
@@ -14,10 +14,12 @@ use serde_json::Value;
 use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::Caller;
-use crate::{code_actions, inlay_hints, nuget, razor, semantic, semantic_tokens, signature_help};
+use crate::{
+    code_actions, hierarchy, inlay_hints, nuget, razor, semantic, semantic_tokens, signature_help,
+};
 
 /// Compiler-dependent editor queries that can wait while input keeps flowing.
-pub(crate) const METHODS: [&str; 7] = [
+const METHODS: [&str; 7] = [
     CodeActionRequest::METHOD,
     Completion::METHOD,
     InlayHintRequest::METHOD,
@@ -27,9 +29,9 @@ pub(crate) const METHODS: [&str; 7] = [
     SignatureHelpRequest::METHOD,
 ];
 
-/// Whether the shared background dispatcher owns this editor query.
-pub(crate) fn handles(method: &str) -> bool {
-    METHODS.contains(&method)
+/// Every request the shared background dispatcher owns besides hover and navigation.
+pub(crate) fn methods() -> impl Iterator<Item = &'static str> {
+    METHODS.into_iter().chain(hierarchy::METHODS)
 }
 
 /// Run a query on the same cancellable compiler lane as hover and navigation.
@@ -49,7 +51,7 @@ pub(super) fn answer(
             semantic_tokens::handle_delta(req, caller, sidecar)
         }
         SignatureHelpRequest::METHOD => signature_help::handle(req, caller, sidecar),
-        _ => bail!("Unknown background editor query {}", req.method),
+        _ => hierarchy::answer(req, caller, sidecar),
     }
 }
 

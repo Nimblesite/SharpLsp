@@ -236,6 +236,16 @@ impl<'a> Session<'a> {
         )
     }
 
+    /// A hierarchy names its document in `item` once expanded, in `textDocument` before.
+    pub fn begin_hierarchy(&mut self, method: &str) -> i32 {
+        let (uri, at) = (self.fixture.uri(), json!({"line":2,"character":5}));
+        let name = json!({"start":at,"end":at});
+        self.begin_params(
+            method,
+            json!({"textDocument":{"uri":uri},"position":at,"item":{"name":"value","kind":12,"uri":uri,"range":name,"selectionRange":name}}),
+        )
+    }
+
     /// Workspace analysis uses the actual protocol schema and default solution-wide scope.
     pub fn begin_workspace(&mut self) -> i32 {
         self.begin_params("workspace/diagnostic", json!({"previousResultIds":[]}))
@@ -344,7 +354,7 @@ impl<'a> Session<'a> {
     }
 
     /// An interrupted request answers with its JSON-RPC error code and no result payload.
-    fn assert_error(&mut self, id: i32, code: i32) {
+    pub fn assert_error(&mut self, id: i32, code: i32) {
         let response = self.response(id);
         assert_eq!(response["error"]["code"], code);
         assert!(response.get("result").is_none());

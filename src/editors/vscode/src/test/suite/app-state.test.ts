@@ -1,8 +1,17 @@
 // Implements [SHARPLSP-ARCHITECTURE-STATE]: one root of signals, sharing nothing.
 import * as assert from 'node:assert/strict';
+import { State, type LanguageClient } from 'vscode-languageclient/node';
 import { App } from '../../app.js';
 import { effect, Signal } from '../../signals.js';
-import { ServerState, clear, cycleSortOrder, SortOrder } from '../../state.js';
+import {
+  ServerState,
+  clear,
+  cycleSortOrder,
+  loadSolution,
+  refresh,
+  SortOrder,
+  type WorkspaceSymbolsResponse,
+} from '../../state.js';
 import { addNuGetLoading, setNuGetToast } from '../../nuget-browser/store.js';
 import { record } from '../../tutorial/progress.js';
 import { ALL_STEPS } from '../../tutorial/steps.js';
@@ -12,6 +21,30 @@ import { LSP_RESPONSE_MS } from './test-timeouts';
 /** Every field of `app`, by name. */
 function fields(app: App): readonly (readonly [string, unknown])[] {
   return Object.entries(app);
+}
+
+/** A server that answers each explorer request only when the test says so. */
+function heldServer(app: App): ((project: string) => void)[] {
+  const replies: ((project: string) => void)[] = [];
+  app.client.value = {
+    state: State.Running,
+    sendRequest: async () =>
+      await new Promise<WorkspaceSymbolsResponse>((resolve) => {
+        replies.push((name) => {
+          const projects = [{ name, path: `/work/${name}.csproj`, symbols: [] }];
+          resolve({ projects, solutionFolders: [] });
+        });
+      }),
+  } as unknown as LanguageClient;
+  return replies;
+}
+
+/** Answer the held request at `index`, then let everything it wakes run. */
+async function answer(replies: ((project: string) => void)[], index: number): Promise<void> {
+  const reply = replies[index];
+  assert.ok(reply, `request ${String(index)} was sent`);
+  reply(`Reply${String(index)}`);
+  await new Promise((resolve) => setImmediate(resolve));
 }
 
 suite('The root of extension state', () => {
@@ -91,6 +124,40 @@ suite('The root of extension state', () => {
     rows.value = new Set();
     rows.notify();
     assert.deepStrictEqual([reported.length, rendered.length], [2, 3], 'disposed readers are done');
+  });
+
+  // [SE-LOADING-FEEDBACK]: a load is over when the explorer has its projects.
+  test('a load overtaken by refreshes ends with the newest answer, not before it', async () => {
+    const replies = heldServer(app);
+    let ended = false;
+    const load = loadSolution(app, '/work/All.slnx').then(() => {
+      ended = true;
+    });
+    const refreshes = [refresh(app), refresh(app)];
+    assert.strictEqual(replies.length, 3, 'each refresh asks again');
+
+    await answer(replies, 0);
+    assert.strictEqual(ended, false, 'the overtaken answer does not end the load');
+    assert.strictEqual(app.symbolsState.peek().kind, 'empty', 'and is not shown');
+    assert.strictEqual(app.loadPhase.peek().kind, 'loading', 'so progress stays visible');
+    await answer(replies, 1);
+    assert.strictEqual(ended, false, 'nor does the second');
+    await answer(replies, 2);
+    await Promise.all([load, ...refreshes]);
+    const shown = app.symbolsState.peek();
+    assert.ok(shown.kind === 'loaded', 'the projects are there when the load ends');
+    assert.deepStrictEqual(
+      shown.response.projects.map(({ name }) => name),
+      ['Reply2'],
+    );
+    assert.strictEqual(app.loadPhase.peek().kind, 'idle');
+
+    const closed = loadSolution(app, '/work/Other.slnx');
+    clear(app);
+    await answer(replies, 3);
+    await closed;
+    assert.strictEqual(app.symbolsState.peek().kind, 'empty', 'a closed solution stays closed');
+    assert.strictEqual(app.loadPhase.peek().kind, 'idle', 'and leaves no progress behind');
   });
 
   test('the running extension answers from a root of its own', async function () {

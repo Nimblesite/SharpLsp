@@ -193,4 +193,32 @@ suite('DAP router — async stack reconstruction retries', () => {
     await adapter.answers(2);
     assert.equal(adapter.walks(), walked, 'an unhooked continuation is an answer, not a refusal');
   });
+
+  test('a continuation wrapped deeper than the hop budget settles without a second walk', async () => {
+    const heap = new Map(AWAITED_HEAP);
+    let path = `${LEAF_TASK}.m_continuationObject`;
+    for (let hop = 0; hop < 6; hop += 1) {
+      heap.set(path, '{System.Action}');
+      heap.set(
+        `${path}._target`,
+        '{System.Runtime.CompilerServices.AsyncMethodBuilderCore.ContinuationWrapper}',
+      );
+      path = `${path}._target._continuation`;
+    }
+    heap.set(path, '{System.Action}');
+    const adapter = new HeapAdapter(heap);
+    const delivery = await pausedInLeaf(app, adapter);
+    delivery.deliver(stackResponse(), { threadId: 1 });
+    await adapter.answers(1);
+    const walked = adapter.walks();
+    assert.ok(walked > 0, 'the heap was walked');
+    assert.deepEqual(adapter.methods(), LOGICAL.slice(0, 1), 'only the paused frame');
+    delivery.deliver(stackResponse(), { threadId: 1 });
+    await adapter.answers(2);
+    assert.equal(
+      adapter.walks(),
+      walked,
+      'walking again reaches the same budget: nothing to retry',
+    );
+  });
 });

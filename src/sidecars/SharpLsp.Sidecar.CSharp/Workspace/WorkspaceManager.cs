@@ -100,7 +100,8 @@ internal sealed partial class WorkspaceManager : IDisposable
             // Normalize at the boundary so every downstream consumer sees the
             // normal form. [GitHub #110]
             var normalized = NativePaths.NormalizeFullPath(path);
-            return await OpenCoreAsync(normalized, ct).ConfigureAwait(false);
+            var target = await OpenTargetAsync(normalized, ct).ConfigureAwait(false);
+            return await OpenCoreAsync(target, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

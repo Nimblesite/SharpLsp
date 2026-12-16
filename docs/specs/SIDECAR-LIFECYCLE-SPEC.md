@@ -116,7 +116,7 @@ A compiler process exists only for a workspace that holds its language (GitHub #
 - **Solution beside no code:** a solution whose projects sit outside its folder (`build/All.sln` listing `../src/…`) finds no code there. The host then walks the workspace root instead; if that finds no code either, both compilers open the solution. A configured or picked solution is never left unloaded.
 - **Picked solution:** `sharplsp/loadSolution` (the editor's solution pick) applies the same rules to the picked solution and opens only the compilers it needs. A compiler already holding a workspace also reopens on the pick, so the previous solution's documents and diagnostics leave it.
 - **Lazy open:** that compiler still starts on its language's first `didOpen` ([SCRIPT-ROUTE-LAZY]).
-- **Routing:** an F# source reaches only FCS. A C# source, and every other compiler input (project, `.props`, `.targets`, `.editorconfig`, `global.json`), reaches only Roslyn, which owns project-file and package diagnostics. A file that is no compiler's input (Markdown, Rust, plain JSON) reaches neither.
+- **Routing:** an F# source reaches only FCS. A C# source, and every other compiler input (project, `.props`, `.targets`, `.editorconfig`, `.globalconfig`, `global.json`), reaches only Roslyn, which owns project-file and package diagnostics. A file that is no compiler's input (Markdown, Rust, plain JSON) reaches neither.
 - **Never spawned by asking:** a compiler nothing was opened in is never asked anything that would start it. Diagnostic enumeration treats it as having no documents, and cross-language navigation does not fall back to it.
 
 ### Spawn Contract `[SIDECAR-STARTUP-SPAWN]`

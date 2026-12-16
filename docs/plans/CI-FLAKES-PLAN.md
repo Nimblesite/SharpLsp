@@ -34,6 +34,7 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 
 ## Fixed after v0.41.1
 
+- [x] **"real host serves 120-project lazy workspaceSymbols": the tree has no root** (Windows, 16 December, `5b6d1e57`). A product fault that v0.41.1 has too: a refresh delayed from the previous suite overtook the load 4 ms after it began, and the load then ended with nothing loaded. A load now ends with the newest answer ([SE-LOADING-FEEDBACK]). #739.
 - [x] **Leak guard, PowerShell times out reading the process table** (Windows, 15 December, `f3e4a71f`). The guard started a PowerShell on every poll. It now asks only whether the listed processes still run, and reads the table again once they have ended ([DIST-CI-VSIX-LEAKS]).
 - [x] **F# compiler over 4 GB in the diagnostics suites** (Linux, 16 December, `fd9684a9`). A product fault that v0.40.2 has too: FCS kept every replaced build that had a compiler error, 45 MB a solution switch ([SIDECAR-PROCESS-MEMORY]). #737.
 - [x] **Async call stack shows only `LeafAsync`** (Windows, 16 December, `fd9684a9`). A product fault: one read of the awaiting caller stalled for 5.5 s, the debugger refused it, and SharpLsp took the refusal for "no caller" and cached it. It now reads again and never caches a refusal ([DEBUG-FEATURES-STACK-ASYNC]). #519 is the same symptom for F#.
@@ -47,18 +48,21 @@ These failed for a reason in their own commit, and the next commit passed: the `
 
 The slowest job sets the length of a run, about 32 minutes on 16 December (`a3bbf6e2`). Build started at 5.5 minutes and tests at 13.
 
-| Job | Minutes | What was done |
-| --- | --- | --- |
-| Windows `realrepo-netfx-fsharp` | 19 | 10 of them were the hang fixed above (#705) |
-| Windows `workspace` | 16.5 | SDK and NuGet suites (about 7 minutes) moved to `sdk-nuget` |
-| Rust shards | 13–16 | Six shards instead of four |
-| Windows `debug-tests` | 16 | Session and protocol suites moved to `debug-sessions` |
-| Windows `profiler` | 15.6 | Memory suites (about 5 minutes) moved to `profiler-memory` |
-| C# sidecar tests | 14 | Split into two halves by measured time |
-| Linux build, first run of a pull request | 16 (7 with caches) | `main` now seeds the caches a new pull request starts from |
-| Formal verification | 5 | Over 3 were dependency downloads, now cached; every build waits for this job |
+"After" is the first run with the changes (`305fe2b1`, 16 December), where every job passed first time.
 
-- [ ] Measure these again on the first run that has them.
+| Job | Minutes | After | What was done |
+| --- | --- | --- | --- |
+| Windows `realrepo-netfx-fsharp` | 19 | 10 | 10 of them were the hang fixed above (#705) |
+| Windows `workspace` | 16.5 | 7 | SDK and NuGet suites (about 7 minutes) moved to `sdk-nuget` |
+| Rust shards | 13–16 | 10–13.5 | Six shards instead of four |
+| Windows `debug-tests` | 16 | 11 | Session and protocol suites moved to `debug-sessions` |
+| Windows `profiler` | 15.6 | 10 | Memory suites (about 5 minutes) moved to `profiler-memory` |
+| C# sidecar tests | 14 | 10.5 and 6 | Split into two halves by measured time |
+| Linux build, first run of a pull request | 16 (7 with caches) | 7 | `main` now seeds the caches a new pull request starts from |
+| Formal verification | 5 | 4 | Over 3 were dependency downloads, now cached; every build waits for this job |
+
+- [x] Measure these again on the first run that has them.
+- [x] Windows `diagnostics-sdk` was then the slowest job, at 14.7 minutes. Its lint suites (over 5 minutes) moved to `diagnostics-lint`.
 - [x] The Gradle cache took 7.1 GB of the repository's 10 GB and evicted the others. It now holds downloads only ([DIST-CI-BUILD-CACHE]).
 
 Measured cuts are tracked in #693.

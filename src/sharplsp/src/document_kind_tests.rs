@@ -187,6 +187,7 @@ fn engine_routing_classifies_fsharp_csharp_shared_and_non_dotnet_inputs() {
         "Directory.Build.props",
         "Directory.Build.targets",
         ".editorconfig",
+        ".globalconfig",
         "App.sln",
         "App.slnx",
         "global.json",

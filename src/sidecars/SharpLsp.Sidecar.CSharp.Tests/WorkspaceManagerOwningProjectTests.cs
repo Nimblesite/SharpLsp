@@ -304,7 +304,6 @@ public sealed class WorkspaceManagerOwningProjectTests : IDisposable
         }
     }
 
-    /// <summary>A manager on the Home project, which never compiles Guard.cs.</summary>
     /// <summary>
     /// In a folder with no C# project, a file a restored project above it owns compiles as
     /// that project (#470), while a file that declares itself a file-based app (<c>#:</c>
@@ -362,6 +361,77 @@ public sealed class WorkspaceManagerOwningProjectTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// With no C# workspace, the host opens the first <c>.cs</c> document by its own path. One
+    /// a restored project owns opens that project, so its unopened neighbours compile too and
+    /// a later project's source loads beside it (#470). One that declares itself a file-based
+    /// app, or whose project was never restored, opens alone. [SCRIPT-CONE] [DIAG-RESTORE]
+    /// </summary>
+    [Fact]
+    public async Task Opening_a_source_file_first_loads_the_project_that_owns_it()
+    {
+        var wrong = Write(
+            "Home/Closed.cs",
+            "namespace Home;\n\npublic static class Closed\n{\n"
+                + "    public static int Answer => \"wrong\";\n}\n"
+        );
+        Build(_lone);
+        var tool = Write(
+            "Home/Tool.cs",
+            "#:property LangVersion=preview\nvar local = 2;\nSystem.Console.WriteLine(local);\n"
+        );
+
+        // Interaction 1 — the owned file opens its project: its closed neighbour reports.
+        using (var manager = new WorkspaceManager())
+        {
+            AssertOk(await manager.OpenAsync(_homeSource));
+            var closed = +await manager.GetDiagnosticsAsync(wrong);
+            Assert.NotNull(closed);
+            Assert.Contains(closed, IsWrongType);
+            var greeter = await HoverWithinAsync(manager, _homeSource, 3, 20);
+            Assert.Contains("Says hello.", greeter?.Contents ?? "", StringComparison.Ordinal);
+
+            // Interaction 2 — a second project's source loads beside the first.
+            AssertOk(
+                await manager.UpdateDocumentTextAsync(_guard, await File.ReadAllTextAsync(_guard))
+            );
+            var guard = await HoverWithinAsync(manager, _guard, 5, 23);
+            Assert.Contains("AgainstNull", guard?.Contents ?? "", StringComparison.Ordinal);
+            Assert.Contains(+await manager.GetDiagnosticsAsync(wrong) ?? [], IsWrongType);
+        }
+
+        // Interaction 3 — a file-based app in the same folder stays one.
+        using (var manager = new WorkspaceManager())
+        {
+            AssertOk(await manager.OpenAsync(tool));
+            var local = await HoverWithinAsync(manager, tool, 1, 5);
+            Assert.Contains("int", local?.Contents ?? "", StringComparison.Ordinal);
+            Assert.True((await manager.GetDiagnosticsAsync(wrong)).IsError, "no project loaded");
+        }
+
+        // Interaction 4 — a project never restored is left untouched, and the file still answers.
+        Directory.Delete(NativePaths.Join(NativePaths.DirectoryOf(_lone), "obj"), true);
+        using (var manager = new WorkspaceManager())
+        {
+            AssertOk(await manager.OpenAsync(_guard));
+            var guard = await HoverWithinAsync(manager, _guard, 5, 23);
+            Assert.Contains("AgainstNull", guard?.Contents ?? "", StringComparison.Ordinal);
+            var obj = NativePaths.Join(NativePaths.DirectoryOf(_lone), "obj");
+            Assert.False(Directory.Exists(obj), "opening the file restored nothing");
+        }
+    }
+
+    private static bool IsWrongType(DiagnosticResult item)
+    {
+        return item.Code == "CS0029";
+    }
+
+    private static void AssertOk(Outcome.Result<Outcome.Unit, string> result)
+    {
+        Assert.False(result.IsError, result.Match(_ => "ok", err => err));
+    }
+
+    /// <summary>A manager on the Home project, which never compiles Guard.cs.</summary>
     private async Task<WorkspaceManager> OpenHomeAsync()
     {
         var manager = new WorkspaceManager();

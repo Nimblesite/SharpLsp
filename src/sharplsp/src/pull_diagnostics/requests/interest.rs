@@ -43,7 +43,7 @@ fn document_input(request: &Request) -> Option<(Uri, Option<String>)> {
         // A position request is superseded by its document's changes only,
         // never by another position: clients ask about several at once.
         method if crate::semantic::requests::handles_background(method) => {
-            document_uri(&request.params).map(|uri| (uri, None))
+            crate::dispatch::extract_document_uri(request).map(|uri| (uri, None))
         }
         _ => None,
     }
@@ -67,7 +67,7 @@ pub(super) fn changed(host: &Host, cancellation: &CancellationHandle, notificati
     for method in compiler_backed
         .into_iter()
         .chain(crate::semantic::requests::METHODS)
-        .chain(crate::semantic::requests::editor::METHODS)
+        .chain(crate::semantic::requests::editor::methods())
     {
         cancellation.supersede(method, &key);
     }

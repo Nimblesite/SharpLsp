@@ -57,6 +57,38 @@ fn changed_fsharp_document_supersedes_held_rename_before_source_release() {
     session.finish(pending);
 }
 
+/// Call and type hierarchies leave the input loop free: a cancel, or an edit of their
+/// document, ends them while the compiler still reads source (#562).
+#[test]
+fn cancelled_or_edited_fsharp_hierarchy_replies_before_held_source_is_released() {
+    let fixture = fixture::Fixture::fsharp();
+    let _original = first_fsharp_report(&fixture);
+    let barrier = held::Barrier::new(&fixture);
+    let mut session = session::Session::new(&fixture);
+    let compiler = session.compiler();
+    let held = session.begin_hierarchy("callHierarchy/incomingCalls");
+    barrier.wait(compiler);
+    session.cancel_pending(held);
+    for method in [
+        "textDocument/prepareCallHierarchy",
+        "callHierarchy/outgoingCalls",
+        "textDocument/prepareTypeHierarchy",
+        "typeHierarchy/supertypes",
+        "typeHierarchy/subtypes",
+    ] {
+        let pending = session.begin_hierarchy(method);
+        session.cancel_pending(pending);
+        assert!(barrier.is_held(), "{method} waited for obsolete source I/O");
+    }
+    let edited = session.begin_hierarchy("typeHierarchy/subtypes");
+    session.notify_change(3, fixture::CLEAN_FS);
+    session.assert_error(edited, -32801);
+    assert!(barrier.is_held(), "an edit waited for source I/O");
+    session.assert_compiler(compiler);
+    barrier.release();
+    session.finish(held);
+}
+
 #[test]
 fn fresh_pull_supersedes_held_fsharp_work_without_client_cancellation() {
     run_fsharp("textDocument/diagnostic", fresh_fsharp_while_held);

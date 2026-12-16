@@ -49,13 +49,15 @@ pub fn diagnostic_input_in_scope(path: &Path, recursive: bool) -> bool {
 }
 
 /// Configuration a project inherits from the directories above it.
-const INHERITED: [&str; 7] = [
+pub(super) const INHERITED: [&str; 8] = [
     ".editorconfig",
+    ".globalconfig",
     "fsharplint.json",
     "global.json",
     "Directory.Build.props",
     "Directory.Build.targets",
     "Directory.Packages.props",
+    // A restore input ([DIAG-RESTORE]); file names compare case-folded.
     "nuget.config",
 ];
 
@@ -154,6 +156,7 @@ mod tests {
         for name in [
             "fsharplint.json",
             ".editorconfig",
+            ".globalconfig",
             "Directory.Build.props",
             "global.json",
         ] {

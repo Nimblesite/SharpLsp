@@ -70,11 +70,7 @@ internal sealed partial class WorkspaceManager
         CancellationToken ct
     )
     {
-        var owner =
-            NativePaths.HasExtension(filePath, ".cs") && !DeclaresFileBasedApp(text)
-                ? OwningProject(filePath)
-                : null;
-        return owner switch
+        return OwnerOf(filePath, text) switch
         {
             null => null,
             // Opened on a file-based app, the workspace keeps it: the source stays outside,
@@ -82,9 +78,37 @@ internal sealed partial class WorkspaceManager
             _ when !_state.IsProjectlessDirectory.Value => new VoidResult.Ok<Unit, string>(
                 Unit.Value
             ),
-            _ when !Restored(owner) => VoidResult.Failure(NeverRestored(filePath, owner)),
-            _ => await OpenCoreAsync(owner, ct).ConfigureAwait(false),
+            { } owner when !Restored(owner) => VoidResult.Failure(NeverRestored(filePath, owner)),
+            { } owner => await OpenCoreAsync(owner, ct).ConfigureAwait(false),
         };
+    }
+
+    /// <summary>
+    /// What opening <paramref name="path"/> loads. With no C# workspace the host opens the
+    /// first document by its own path, and a source a restored project owns opens that
+    /// project: as a file-based app it compiled alone, its neighbours never reported and
+    /// later projects never loaded (#470). Every other path is opened as it is.
+    /// [SCRIPT-CONE] [SHARPLSP-ARCHITECTURE-PROJECTS-CSHARP-OWNING]
+    /// </summary>
+    private static async Task<string> OpenTargetAsync(string path, CancellationToken ct)
+    {
+        return
+            NativePaths.HasExtension(path, ".cs")
+            && File.Exists(path)
+            && OwnerOf(path, await File.ReadAllTextAsync(path, ct).ConfigureAwait(false))
+                is { } owner
+            && Restored(owner)
+            ? owner
+            : path;
+    }
+
+    /// <summary>The project that compiles <paramref name="filePath"/>: none for a file that
+    /// declares itself a file-based app.</summary>
+    private static string? OwnerOf(string filePath, string text)
+    {
+        return NativePaths.HasExtension(filePath, ".cs") && !DeclaresFileBasedApp(text)
+            ? OwningProject(filePath)
+            : null;
     }
 
     /// <summary>
