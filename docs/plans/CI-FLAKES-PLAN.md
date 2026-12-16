@@ -37,6 +37,7 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 - [x] **Leak guard, PowerShell times out reading the process table** (Windows, 15 December, `f3e4a71f`). The guard started a PowerShell on every poll. It now asks only whether the listed processes still run, and reads the table again once they have ended ([DIST-CI-VSIX-LEAKS]).
 - [x] **F# compiler over 4 GB in the diagnostics suites** (Linux, 16 December, `fd9684a9`). A product fault that v0.40.2 has too: FCS kept every replaced build that had a compiler error, 45 MB a solution switch ([SIDECAR-PROCESS-MEMORY]). #737.
 - [x] **Async call stack shows only `LeafAsync`** (Windows, 16 December, `fd9684a9`). A product fault: one read of the awaiting caller stalled for 5.5 s, the debugger refused it, and SharpLsp took the refusal for "no caller" and cached it. It now reads again and never caches a refusal ([DEBUG-FEATURES-STACK-ASYNC]). #519 is the same symptom for F#.
+- [x] **A half-typed package version is restored in the debounce test** (local, under load, 17 December). The test raced a 400 ms window against the machine; it now moves the clock itself ([SCRIPT-RELOAD]).
 
 ## Not flakes
 
@@ -53,9 +54,11 @@ The slowest job sets the length of a run, about 32 minutes on 16 December (`a3bb
 | Rust shards | 13–16 | Six shards instead of four |
 | Windows `debug-tests` | 16 | Session and protocol suites moved to `debug-sessions` |
 | Windows `profiler` | 15.6 | Memory suites (about 5 minutes) moved to `profiler-memory` |
+| C# sidecar tests | 14 | Split into two halves by measured time |
+| Linux build, first run of a pull request | 16 (7 with caches) | `main` now seeds the caches a new pull request starts from |
 | Formal verification | 5 | Over 3 were dependency downloads, now cached; every build waits for this job |
 
 - [ ] Measure these again on the first run that has them.
-- [ ] The Gradle cache takes 7.5 GB of the repository's 11.2 GB, and both Rider jobs spend over a minute and a half restoring it. Cache the downloads and not what Gradle unpacks from them.
+- [x] The Gradle cache took 7.1 GB of the repository's 10 GB and evicted the others. It now holds downloads only ([DIST-CI-BUILD-CACHE]).
 
 Measured cuts are tracked in #693.

@@ -1090,12 +1090,12 @@ Stable toolchain. Cross-compilation targets must be added via `dtolnay/rust-tool
 
 ### [DIST-CI-DOTNET-SHARDS] .NET Test Shards
 
-The sidecar suite runs as two jobs split by test project (`make _test-dotnet-shard DOTNET_TEST_PROJECTS="<projects>"`): `csharp` runs the C# assembly alone, and `fsharp-common` runs the F#, Common and profiler-engine assemblies one after another. Side by side on the 4-core runner the three big assemblies fought for cores and the C# one took 20m32s, the slowest leg of the pipeline.
+The sidecar suite runs as three jobs (`make _test-dotnet-shard DOTNET_TEST_PROJECTS="<projects>" DOTNET_HALF=<half>`). `csharp-razor` and `csharp-rest` each run half of the C# assembly, split by measured time: in one job it took 14 minutes, the slowest test job of the pipeline. `fsharp-common` runs the F#, Common and profiler-engine assemblies one after another, because side by side the big assemblies fight for the runner's 4 cores.
 
 Invariants:
 
-- **Every project in exactly one shard.** The shards together list every test project in `SharpLsp.Sidecars.sln`; none is filtered or run twice.
-- **One gate, over the union.** A shard uploads its Cobertura reports (`coverage-dotnet-<shard>`) and gates nothing. The `.NET` job of `ci-coverage.yml` downloads both and runs `make _gate-dotnet-coverage`: the same `merge-cobertura.cs` merge and `check-coverage.mjs` ratchet per sidecar project that a single run applies.
+- **Every test in exactly one shard.** The shards together list every test project in `SharpLsp.Sidecars.sln`, and the filter of one C# half is the negation of the other's, so a new test class always lands in one.
+- **One gate, over the union.** A shard uploads its Cobertura reports (`coverage-dotnet-<shard>`) and gates nothing. The `.NET` job of `ci-coverage.yml` downloads them all and runs `make _gate-dotnet-coverage`: the same `merge-cobertura.cs` merge and `check-coverage.mjs` ratchet per sidecar project that a single run applies.
 - **Local runs stay unsharded.** `make test` / `make _test-dotnet` test the whole solution in one invocation and gate inline.
 
 ### [DIST-CI-RUST-SHARDS] Rust Test Shards
@@ -1317,7 +1317,7 @@ hide one project behind another.
    lands through the reviewed PR diff, never a bot commit ([DIST-CI-LAYOUT]).
 4. **Where each number comes from.** `sharplsp` (Rust) is the union of the shard
    tracefiles ([DIST-CI-RUST-SHARDS]); each sidecar project is its merged
-   Cobertura report over both test shards ([DIST-CI-DOTNET-SHARDS]) (`src/build/coverage/merge-cobertura.cs`, with the exclusions of
+   Cobertura report over every test shard ([DIST-CI-DOTNET-SHARDS]) (`src/build/coverage/merge-cobertura.cs`, with the exclusions of
    `src/build/coverage/coverlet.runsettings`); `vscode-extension` is the union of
    every VS Code shard on both platforms ([DIST-CI-VSIX-COVERAGE]);
    `sharplsp-zed` and `sharplsp-rider` come from their own legs
