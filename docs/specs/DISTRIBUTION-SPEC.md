@@ -1257,6 +1257,14 @@ Every shard runs against a VS Code test host of about 340MB. GitHub caches are r
 - `.github/actions/vscode-test-host-key` is the one definition of the key: the runner OS and the current stable release. If the release feed is unreachable the key is `unresolved`, no shard fails on it, the OS prefix still restores an earlier host, and nothing is saved under that key.
 - `.vscode-test.mjs` raises Node's per-address connection attempt from 250ms to 10s. At 250ms a slow first address and a refused second one fail the host download with `AggregateError [ETIMEDOUT]` before any test runs.
 
+### [DIST-CI-BUILD-CACHE] Build Caches
+
+Caches are ref-scoped, so a new pull request can restore only what `main` saved. With nothing on `main`, its first run took 15.7 minutes to build for Linux instead of 7, and every test waits for that build.
+
+- `seed-build-caches.yml` runs `ci-build.yml` itself on `main`, so the keys are the ones a pull request looks up. It runs only when a push changes an input of those keys: a lockfile, a project file, the toolchain or the build workflow.
+- `.github/actions/cargo-sources` is the one definition of the sources-only Cargo cache. The formal-verification job reads it: downloading the dependencies takes over three minutes, most of it one grammar repository's history, and the proofs take 18 seconds.
+- The Gradle cache holds downloads only (`modules-2`), never what Gradle unpacks from them. The unpacked Rider SDK made the entry 7.1 GB of the repository's 10 GB quota, which evicted the other caches.
+
 ### [DIST-CI-VSIX-SHARDS-TIMEOUTS] Test Timeout Tiers
 
 Every wait in the suite is a poll for the STATE the next step needs, never a count of events and never a fixed sleep, and every poll takes its budget from one tier in `src/editors/vscode/src/test/suite/test-timeouts.ts`. A test that needs longer names the slow process it waits on, in a comment, at the site.

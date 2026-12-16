@@ -35,6 +35,8 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 ## Fixed after v0.41.1
 
 - [x] **Leak guard, PowerShell times out reading the process table** (Windows, 15 December, `f3e4a71f`). The guard started a PowerShell on every poll. It now asks only whether the listed processes still run, and reads the table again once they have ended ([DIST-CI-VSIX-LEAKS]).
+- [x] **F# compiler over 4 GB in the diagnostics suites** (Linux, 16 December, `fd9684a9`). A product fault that v0.40.2 has too: FCS kept every replaced build that had a compiler error, 45 MB a solution switch ([SIDECAR-PROCESS-MEMORY]). #737.
+- [x] **Async call stack shows only `LeafAsync`** (Windows, 16 December, `fd9684a9`). A product fault: one read of the awaiting caller stalled for 5.5 s, the debugger refused it, and SharpLsp took the refusal for "no caller" and cached it. It now reads again and never caches a refusal ([DEBUG-FEATURES-STACK-ASYNC]). #519 is the same symptom for F#.
 
 ## Not flakes
 
