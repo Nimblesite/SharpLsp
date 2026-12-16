@@ -88,7 +88,7 @@ RUST_TEST_LOG     ?= info
 # partitions (`_test-rust-shard`); SHARD_COUNT is the total number of slices.
 # Count deals the tests out in turn, so the slices hold equal numbers of them;
 # hash left one slice at 17.5 minutes beside another at 11.8.
-SHARD_COUNT       ?= 4
+SHARD_COUNT       ?= 6
 PLAYWRIGHT_DEPS_FLAG = $(if $(filter windows,$(DETECTED_OS)),,--with-deps)
 RUST_PARTITION = count:$(SHARD)/$(SHARD_COUNT)
 

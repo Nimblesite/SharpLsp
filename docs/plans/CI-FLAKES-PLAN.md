@@ -9,7 +9,6 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 - [ ] **Profiler, "Run & Profile CPU to start profiling" stays `idle` for 60 s** (Windows and Linux, 14 December, `a5bc5a1c`). The launch window can expire before the poll starts. Tracked in #690.
 - [ ] **Compiler Problems never appear within 15 s** (Windows, 14 December, `230df29f` and 8 December, `74ae2ad3`): "preserved timestamps cannot hide changed restore inputs", the first diagnostic report in the `lsp` chunk, and "editing during real analyzer work cancels it". Same symptom as #686; cause unknown.
 - [ ] **Test Explorer, "the Cobertura reader survives empty, multi-class and malformed reports"** (Windows, 15 December, `3c103cb6`): a parser test with a 1 s budget timed out. It shares the extension host's event loop with every other suite, so another suite's stall is billed to it. Fix: run the pure parser tests under Node's test runner.
-- [ ] **Leak guard, PowerShell times out reading the process table** (Windows, 15 December, `f3e4a71f`). The call no longer blocks the extension host since `ea660b92`, but the guard still starts PowerShell on every poll. Fix: one query per wind-down.
 - [ ] **"live complexity thresholds 10 → 2 → 10 apply in the same compiler process", 120 s timeout** (Windows, once, 14 December, `1c131139`). Cause unknown.
 - [ ] **"project node: adds .fs before the last Compile item", no hover in 90 s** (Windows and Linux in one run, 14 December, `230df29f`). Cause unknown.
 - [ ] **"'Extract local function' must RESOLVE to an edit or a command"** (Windows, once, 8 December, `aaee16ca`). Cause unknown.
@@ -33,19 +32,28 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 - [x] **F# XML documentation cache empty right after a lookup** (Linux, 15 December, `9b5a90b2`). The cache was one static shared by every test, so another test's clear emptied it. Each workspace now owns its cache.
 - [x] **Rider plugin: Maven Central answers 429** (Linux, 14 December, `b904b877`). The build leg now fetches the coverage agent with the rest of the cached dependencies (`85b82199`).
 
+## Fixed after v0.41.1
+
+- [x] **Leak guard, PowerShell times out reading the process table** (Windows, 15 December, `f3e4a71f`). The guard started a PowerShell on every poll. It now asks only whether the listed processes still run, and reads the table again once they have ended ([DIST-CI-VSIX-LEAKS]).
+
 ## Not flakes
 
 These failed for a reason in their own commit, and the next commit passed: the `global.json` move (`e6f7d326`), the solution-load regression (`1b301c3c`), unfinished work in `9b5a90b2`, the `openArtifact` command list (`3c103cb6`), and lint, format or coverage gates.
 
 ## Slowest jobs
 
-| Job | Minutes |
-| --- | --- |
-| Windows `realrepo-netfx-fsharp` | 8–19 |
-| Rust shard 3/4 | 12–19 |
-| Windows `debug-tests` | 12–17 |
-| .NET C# sidecar | 9–17 |
-| Windows `profiler` | 11–15 |
-| Linux build | 6–15 |
+The slowest job sets the length of a run, about 32 minutes on 16 December (`a3bbf6e2`). Build started at 5.5 minutes and tests at 13.
+
+| Job | Minutes | What was done |
+| --- | --- | --- |
+| Windows `realrepo-netfx-fsharp` | 19 | 10 of them were the hang fixed above (#705) |
+| Windows `workspace` | 16.5 | SDK and NuGet suites (about 7 minutes) moved to `sdk-nuget` |
+| Rust shards | 13–16 | Six shards instead of four |
+| Windows `debug-tests` | 16 | Session and protocol suites moved to `debug-sessions` |
+| Windows `profiler` | 15.6 | Memory suites (about 5 minutes) moved to `profiler-memory` |
+| Formal verification | 5 | Over 3 were dependency downloads, now cached; every build waits for this job |
+
+- [ ] Measure these again on the first run that has them.
+- [ ] The Gradle cache takes 7.5 GB of the repository's 11.2 GB, and both Rider jobs spend over a minute and a half restoring it. Cache the downloads and not what Gradle unpacks from them.
 
 Measured cuts are tracked in #693.

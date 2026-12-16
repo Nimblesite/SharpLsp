@@ -9,8 +9,9 @@ import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { TEST_DEBUG_TERMINAL_NAME, debugSelectedTests, type TestDebugHost } from '../../test-debug';
 import type { DotnetHooks } from '../../dotnet-process';
+import { isProcessAlive } from '../../attach-target.js';
 import { liveApp } from './app-kit';
-import { isAlive, killSpawned, startAliveOutside } from './debug-attach-kit';
+import { killSpawned, startAliveOutside } from './debug-attach-kit';
 import { useDebuggee } from './debug-suite-kit';
 import { assertNoTerminalLeft } from './debug-test-kit';
 import { DebugSessionRecorder, liveActiveSession } from './run-debug-kit';
@@ -110,7 +111,7 @@ suite('Test debug — an aborted run ends its debug session', () => {
         eq(liveActiveSession(), undefined, 'nothing is left in the debug toolbar');
         assert.ok(!output().includes('done wait'), 'and did not wait for its host to run out');
         const alive = await pollUntilResult(
-          async () => isAlive(pid),
+          async () => isProcessAlive(pid),
           (running) => !running,
           SETTLE_MS,
         );

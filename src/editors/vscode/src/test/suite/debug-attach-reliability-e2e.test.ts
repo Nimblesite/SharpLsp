@@ -11,13 +11,8 @@
 // Implements the "Attach reliability" P1 row of [DEBUG-FEATURES-LAUNCH].
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import {
-  attachConfig,
-  isAlive,
-  killSpawned,
-  pauseAttached,
-  startAliveOutside,
-} from './debug-attach-kit';
+import { attachConfig, killSpawned, pauseAttached, startAliveOutside } from './debug-attach-kit';
+import { isProcessAlive } from '../../attach-target.js';
 import type { DapRecorder } from './debug-dap-kit';
 import { CMD_STOP, assertStopReason } from './debug-drive-kit';
 import type { DebugFixture } from './debug-fixture-programs';
@@ -66,7 +61,7 @@ async function attachOnce(attempt: Attempt): Promise<string | undefined> {
   }
   await vscode.commands.executeCommand(CMD_STOP);
   await stopDebuggee();
-  assert.ok(isAlive(running.pid), 'stopping an attach detaches; the process keeps running');
+  assert.ok(isProcessAlive(running.pid), 'stopping an attach detaches; the process keeps running');
   process.kill(running.pid);
   return failure;
 }

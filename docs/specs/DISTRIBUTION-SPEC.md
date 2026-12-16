@@ -1100,7 +1100,7 @@ Invariants:
 
 ### [DIST-CI-RUST-SHARDS] Rust Test Shards
 
-The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (4) nextest **count partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition count:<n>/<count>`), run as the `test-rust` job matrix. Count deals the tests out in turn, so every shard holds the same number of them: measured on one run, hash partitions spanned 11.8 to 17.5 minutes of tests and count partitions 13.6 to 15.2.
+The Rust e2e suite runs single-threaded (`RUST_TEST_THREADS=1` — tests spawn real Roslyn/FCS sidecars), so its wall time scales with test count, not runner cores. CI therefore splits it into `SHARD_COUNT` (6) nextest **count partitions** (`make _test-rust-shard SHARD=<n>`, i.e. `--partition count:<n>/<count>`), run as the `test-rust` job matrix. Count deals the tests out in turn, so every shard holds the same number of them: measured on one run of four shards, hash partitions spanned 11.8 to 17.5 minutes of tests and count partitions 13.6 to 15.2.
 
 Invariants:
 
@@ -1286,7 +1286,7 @@ The invariant: a poll's budget plus the work that precedes it MUST sit strictly 
 
 Every suite of the extension ends with the same assertions, added by the runner (`src/editors/vscode/src/test/suite/leak-guard.ts`), so no suite can forget them:
 
-- **Processes.** The extension host runs at most one language server and one sidecar per language, and no debug adapter. Work a suite ended gets `PROCESS_START_MS` to wind down, counted from the first reading of the process table. That reading is asynchronous, so a cold runner's first PowerShell never freezes the extension host.
+- **Processes.** The extension host runs at most one language server and one sidecar per language, and no debug adapter. Work a suite ended gets `PROCESS_START_MS` to wind down, counted from the first reading of the process table. Waiting only asks whether the listed processes still run; the table is read again once they have ended, so a slow wind-down never starts a PowerShell per poll. A reading is asynchronous, so a cold runner's first PowerShell never freezes the extension host.
 - **Resident memory.** Each of those processes is under its cap.
 - **The root.** `App` holds no debug session router, Blazor launch, host process or project symbol request for work that ended.
 - **The heap.** After a forced collection the extension host holds no more than a fixed amount above what it held before the suite, and above what it held after the chunk's first suite.

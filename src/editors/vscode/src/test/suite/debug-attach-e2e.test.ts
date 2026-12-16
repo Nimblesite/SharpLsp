@@ -14,7 +14,6 @@ import * as vscode from 'vscode';
 import {
   attachConfig,
   attachStackUnwalkable,
-  isAlive,
   killSpawned,
   pauseAttached,
   startAliveOutside,
@@ -98,7 +97,7 @@ suite('Debug attach — taking control of a process that is already running', ()
     await stopDebuggee();
     await sleep(QUIET_MS);
     assert.ok(
-      isAlive(running.pid),
+      isProcessAlive(running.pid),
       'stopping an ATTACH session detaches; it must not kill a process the user did not start. ' +
         'Killing it is data loss on any long-running service the user attached to',
     );
@@ -169,7 +168,7 @@ suite('Debug attach — taking control of a process that is already running', ()
     const frame = mustHave(walk[0], 'walk[0]');
     assert.ok(frame.id > 0, 'and must produce an inspectable frame');
     assert.ok(
-      isAlive(running.pid),
+      isProcessAlive(running.pid),
       'the process the name resolved to must be the one still running',
     );
     await stopDebuggee();
@@ -185,7 +184,7 @@ suite('Debug attach — taking control of a process that is already running', ()
     async ({ folder, stubs, sessions }) => {
       // Interaction 1 — find a pid that is definitely not a process.
       const ghost = 2_147_483_646;
-      assert.ok(!isAlive(ghost), 'the ghost pid must not name a live process');
+      assert.ok(!isProcessAlive(ghost), 'the ghost pid must not name a live process');
       deepEq(stubs.log.errorMessages, [], 'nothing has been reported yet');
 
       // Interaction 2 — attempt the attach.
@@ -230,7 +229,7 @@ suite('Debug attach — taking control of a process that is already running', ()
       // the resolver: the very next attach attempt has to be evaluated on its own
       // merits, or one typo ends the debugging session for good.
       const secondGhost = ghost - 1;
-      assert.ok(!isAlive(secondGhost), 'the second ghost pid is also dead');
+      assert.ok(!isProcessAlive(secondGhost), 'the second ghost pid is also dead');
       await refusedLaunch(
         folder,
         attachConfig({ processId: secondGhost }),

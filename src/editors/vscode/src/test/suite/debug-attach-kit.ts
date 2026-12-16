@@ -4,6 +4,7 @@
 import * as assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type * as vscode from 'vscode';
+import { isProcessAlive } from '../../attach-target.js';
 import { MODE, type DebugFixture } from './debug-fixture-programs';
 import { stackFrames } from './debug-drive-kit';
 import { DEBUG_TYPE_ID } from './run-debug-kit';
@@ -59,18 +60,8 @@ export async function startAliveOutside(
   why: string,
 ): Promise<RunningDebuggee> {
   const running = await startOutsideDebugger(fixture.dll, fixture.dir);
-  assert.ok(isAlive(running.pid), why);
+  assert.ok(isProcessAlive(running.pid), why);
   return running;
-}
-
-/** True while the process is still alive — signal 0 probes without signalling. */
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -157,7 +148,7 @@ export async function killSpawned(): Promise<void> {
   }
   for (const pid of killed) {
     await pollUntilResult(
-      async () => isAlive(pid),
+      async () => isProcessAlive(pid),
       (alive) => !alive,
       SETTLE_MS,
       50,

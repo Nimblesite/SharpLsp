@@ -129,16 +129,21 @@
       ]
     },
     "debug-tests": {
-      "description": "The session and the protocol around it, and the hardest consumer of both. The DAP 1.71.0 handshake and the whole [DEBUG-PROTOCOL-CAPABILITIES] table in both directions, stopAtEntry, args/env/cwd, run-without-debugging, restart, pause and stop, debuggee output routing, and two simultaneous sessions multiplexed by session id — then debugging a TEST through the Test Explorer Debug profile, which re-attaches to successive test hosts inside one session. Grouped because a test-debugging failure is a session-lifecycle failure. Implements [DEBUG-FEATURES-TESTS].",
+      "description": "Debugging a TEST through the Test Explorer Debug profile, which re-attaches to successive test hosts inside one session: one test, a class, namespace or assembly, C# and F#, VSTest, Expecto and Microsoft.Testing.Platform. Implements [DEBUG-FEATURES-TESTS].",
       "files": [
         "debug-test-fsharp-e2e.test.js",
         "debug-test-expecto-e2e.test.js",
         "debug-test-debugging-e2e.test.js",
         "debug-test-decorated-e2e.test.js",
+        "debug-test-groups-e2e.test.js",
+        "debug-test-mtp-e2e.test.js"
+      ]
+    },
+    "debug-sessions": {
+      "description": "The life of a debug session and the protocol around it, split from debug-tests when that job outgrew its budget on Windows ([DIST-CI-WIN-VSIX]): the DAP 1.71.0 handshake and the whole [DEBUG-PROTOCOL-CAPABILITIES] table in both directions, stopAtEntry, args/env/cwd, run-without-debugging, restart, pause and stop, debuggee output routing, two sessions at once, and stopping or aborting a test run while it is being debugged.",
+      "files": [
         "debug-test-stop-e2e.test.js",
         "debug-test-abort-e2e.test.js",
-        "debug-test-groups-e2e.test.js",
-        "debug-test-mtp-e2e.test.js",
         "debug-protocol-capabilities-e2e.test.js",
         "debug-session-lifecycle-e2e.test.js",
         "dap-shutdown-wedge.test.js",
@@ -233,7 +238,7 @@
       ]
     },
     "workspace": {
-      "description": "The IDE surface that is not a language service: activation, configuration, bundled binary/sidecar resolution, client lifecycle and restart, and the cross-cutting command workflows; the Solution Explorer tree with its build action — revealed terminal and progress notification ([SE-ACTIONS-BUILD]) — and its reactive sort/state signals, tooltips, reveal, full context-menu surface and project-dependency watcher; scaffolding and the NuGet surface down to real .csproj dependency edits plus FSI and build-output filtering.",
+      "description": "The IDE surface that is not a language service: activation, configuration, bundled binary/sidecar resolution, client lifecycle and restart, and the cross-cutting command workflows; the Solution Explorer tree with its build action — revealed terminal and progress notification ([SE-ACTIONS-BUILD]) — and its reactive sort/state signals, tooltips, reveal, full context-menu surface and project-dependency watcher; scaffolding, FSI and build-output filtering.",
       "files": [
         "00-vsix-dev-binary-staging.test.js",
         "bundled-binary.test.js",
@@ -242,12 +247,6 @@
         "app-state.test.js",
         "localization-parity.test.js",
         "lifecycle-e2e.test.js",
-        "sdk-host-kit.test.js",
-        "sdk-pin.test.js",
-        "sdk-pin-prerelease.test.js",
-        "sdk-resolved-host.test.js",
-        "sdk-sidecar-host.test.js",
-        "sdk-runtime-floor.test.js",
         "coverage-extension-workflows.test.js",
         "solution-explorer.test.js",
         "solution-explorer-build.test.js",
@@ -271,19 +270,68 @@
         "scaffolding.test.js",
         "scaffolding-e2e.test.js",
         "scaffolding-solution-add-e2e.test.js",
-        "nuget-browser.test.js",
-        "nuget-browser-initial-load.test.js",
-        "nuget-deps-e2e.test.js",
-        "nuget-update-e2e.test.js",
-        "nuget-vulnerability-e2e.test.js",
         "fsi-build-output-e2e.test.js",
         "utils.test.js",
         "test-runner-selection.test.js"
       ]
     },
+    "sdk-nuget": {
+      "description": "Which .NET SDK SharpLsp runs on, and the packages a project uses: SDK pins, prerelease pins, the runtime floor and the host each sidecar starts under; then the NuGet browser, updates and vulnerable packages down to real .csproj and .fsproj edits. Split from workspace when that job outgrew its budget on Windows ([DIST-CI-WIN-VSIX]): these suites restore real projects and start real SDKs.",
+      "files": [
+        "sdk-host-kit.test.js",
+        "sdk-pin.test.js",
+        "sdk-pin-prerelease.test.js",
+        "sdk-resolved-host.test.js",
+        "sdk-sidecar-host.test.js",
+        "sdk-runtime-floor.test.js",
+        "nuget-browser.test.js",
+        "nuget-browser-initial-load.test.js",
+        "nuget-deps-e2e.test.js",
+        "nuget-update-e2e.test.js",
+        "nuget-vulnerability-e2e.test.js"
+      ]
+    },
     "profiler": {
       "description": "The shared lsp-profiler mounted in SharpLsp ([PROFILER-SHARED-LIBRARY-VSCODE]), end to end over the real LSP and the bundled .NET engine against live ProfileTarget / ProfileLeakTarget processes and lspkit's F# HotLeakAppFs (heat map, memory track, union-case names and module-value roots on F# code): command registration and advertisement, generated manifest contributions, settings, wire error codes, the processes panel (rows, sort, group, filter, kill, copy, reveal), CPU sessions (one-click attach, live status, stop, snapshot, presets, results panel, heat map, artifacts, concurrency, a target that dies mid-session), memory sessions (snapshot, diff and leak scoring, retention graph, objects, induced GC, dashboard, decorations, autopilot, every refusal path), and Basilisk's profiler suites ported onto SharpLsp: the processes panel, decorations, webviews, entry points, reactive chrome, the profile server, and the debug-launched flows (Run & Profile CPU, Run & Track Memory, the autopilot, introspection of a paused debuggee) against a .NET debuggee built in the workspace. Its own job because every suite attaches the engine to real processes.",
-      "files": ["profiler*.test.js", "memory-*.test.js"]
+      "files": [
+        "profiler-commands.test.js",
+        "profiler-cpu-e2e.test.js",
+        "profiler-cpu-launch-e2e.test.js",
+        "profiler-cpu-sessions.test.js",
+        "profiler-decorations.test.js",
+        "profiler-entrypoints.test.js",
+        "profiler-fsharp-corner-e2e.test.js",
+        "profiler-fsharp-cpu-e2e.test.js",
+        "profiler-fsharp-e2e.test.js",
+        "profiler-fsharp-soak-cpu-e2e.test.js",
+        "profiler-fsharp-soak-e2e.test.js",
+        "profiler-lsp-cpu-e2e.test.js",
+        "profiler-lsp-protocol-e2e.test.js",
+        "profiler-panel-reactive.test.js",
+        "profiler-process-explorer.test.js",
+        "profiler-process-reactive-store.test.js",
+        "profiler-processes.test.js",
+        "profiler-profile-server.test.js",
+        "profiler-ux.test.js",
+        "profiler-webviews.test.js",
+        "profiler.test.js"
+      ]
+    },
+    "profiler-memory": {
+      "description": "The memory half of the profiler, split from profiler when that job outgrew its budget on Windows ([DIST-CI-WIN-VSIX]): snapshots, diff and leak scoring, the retention graph, objects, induced GC, the autopilot, introspection of a paused debuggee, and the memory of SharpLsp's own host and sidecars, all against real processes.",
+      "files": [
+        "memory-autopilot-e2e.test.js",
+        "memory-discoverability.test.js",
+        "memory-e2e.test.js",
+        "memory-flows.test.js",
+        "memory-introspection-e2e.test.js",
+        "memory-launch-e2e.test.js",
+        "profiler-fsharp-memory-e2e.test.js",
+        "profiler-fsharp-retention-e2e.test.js",
+        "profiler-lsp-memory-e2e.test.js",
+        "profiler-memory-integration.test.js",
+        "profiler-sidecar-memory-e2e.test.js"
+      ]
     },
     "realrepo": {
       "linuxOnly": true,
