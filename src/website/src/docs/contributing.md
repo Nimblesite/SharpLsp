@@ -51,7 +51,7 @@ Run commands from the repository root.
 ```sh
 # Rust host
 cargo build
-cargo clippy --all-targets --all-features
+cargo clippy --all-targets
 cargo test
 
 # .NET sidecars

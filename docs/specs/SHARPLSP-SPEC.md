@@ -91,6 +91,16 @@ Unix socket relocation uses UTF-8 byte length and a 103-byte ceiling, fitting ma
 
 Code implementing this section cites `[SHARPLSP-ARCHITECTURE-PATHS]`.
 
+### [SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS] No feature flags
+
+Feature flags are illegal in every tier. Nothing decides at build or run time whether code exists: no cargo `[features]`, `optional = true` dependency, `#[cfg(feature = …)]` or `--features`/`--all-features`; no `features = [...]` on an lspkit dependency; no `#if` build symbol in the sidecars; no setting that hides unfinished code. Every module is compiled in and always on, and unfinished code is finished or deleted.
+
+Configuration is allowed. Settings and `sharplsp.toml` keys change how shipped code behaves, for example which verifiers run or a timeout, never whether the code ships.
+
+### [SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES] No new packages
+
+SharpLsp and lspkit publish no new packages. New functionality becomes a module of a crate or npm package that already ships: lspkit's verification engine is `lspkit_server::verify` and its UI is the `verify` export of `@nimblesite/lsp-profiler-ui` (lspkit's spec states the same rule as `CRATE-LAYOUT-NO-NEW-PACKAGES`). SharpLsp depends only on lspkit's existing crates, `lspkit`, `lspkit-server` and `lsp-profiler`, and its one npm package.
+
 ### [SHARPLSP-ARCHITECTURE-STATE] State
 
 No tier has global state. Every piece of mutable state is a signal in ONE root object per tier. The entry point builds the root and passes it down; code reaches state only through the root it was handed.

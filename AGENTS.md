@@ -34,6 +34,7 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 - **No SharpLsp code is "legacy".** Code not matching the specs is deleted, never copied; move files, don't duplicate
 - **Screens are 100% reactive**; extensions manage state with Signals
 - ⛔️ **Global state is ILLEGAL** [SHARPLSP-ARCHITECTURE-STATE]: no mutable or lazily filled static, module variable, thread-local or ambient. Every piece of state is a signal in the tier's ONE root (`HostState`, `App`, `SidecarState`), built by the entry point and passed down. Caches are state. CI fails on a new global; *never* serialise tests or add an allowance to get past it
+- ⛔️ **Feature flags are ILLEGAL** [SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS]: no cargo `[features]`, `optional = true` dependency, `#[cfg(feature = …)]`, `--features`/`--all-features`, `#if` build symbol, or runtime toggle that decides whether code exists. Every module is compiled in and always on; unfinished code is finished or deleted. **Configuration is fine** 👍: settings and `sharplsp.toml` keys change how code behaves, never whether it ships
 - 📏 Area rules live in [`.agents/rules/`](.agents/rules/) (Rust, .NET sidecars, VS Code, website, logging, Deslop, docs) — every agent reads the ones for the files it touches
 - ♻️ **Zero duplication.** Run Deslop ([`.agents/rules/duplication.md`](.agents/rules/duplication.md)) before adding code and after editing
 - 💰 **Minimize GitHub Actions spend**
@@ -89,7 +90,7 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 - **Tier 2 — C# Sidecar (Roslyn)**: long-running .NET process, MSBuildWorkspace, full Roslyn API (completions, diagnostics, refactorings, formatting)
 - **Tier 3 — F# Sidecar (FCS)**: long-running .NET process, FSharpChecker, Fantomas, FSharpLint
 
-**lspkit** (language-agnostic toolkit, owns the profiler core and UI) comes only as published crates/npm packages — *never* a submodule, path dependency, downloaded release asset or vendored source. The .NET profiler adapter and engine are SharpLsp's own (`profiler::dotnet`, `SharpLsp.Profiler.Engine`) ([PROFILER-SHARED-LIBRARY]). Release lspkit first, then bump here; file its bugs in [lspkit issues](https://github.com/Nimblesite/lspkit/issues)
+**lspkit** (language-agnostic toolkit, owns the profiler core and UI) comes only as published crates/npm packages — *never* a submodule, path dependency, downloaded release asset or vendored source. The .NET profiler adapter and engine are SharpLsp's own (`profiler::dotnet`, `SharpLsp.Profiler.Engine`) ([PROFILER-SHARED-LIBRARY]). 🛑 lspkit adds **no new packages** ([SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES]): new functionality is a module of an existing crate or npm package — the verification engine is `lspkit_server::verify`, its UI is `@nimblesite/lsp-profiler-ui`'s `verify` export. Release lspkit first, then bump here; file its bugs in [lspkit issues](https://github.com/Nimblesite/lspkit/issues)
 
 IPC: MessagePack over named pipes (Windows) / Unix domain sockets (Linux, macOS), 4-byte LE length-prefix framing, <500us round-trip overhead.
 

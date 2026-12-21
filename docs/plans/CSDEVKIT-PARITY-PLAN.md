@@ -220,11 +220,7 @@ These are the features users hit within the first 5 minutes. Without them, Sharp
   - [x] All remaining Roslyn built-in refactorings (expose full set)
   - [x] F# code fixes via FCS
 
-- [x] **P1.2: Formatting** (code exists but intentionally disabled — prefer CSharpier/Fantomas)
-  - [x] Implement `textDocument/formatting` via Roslyn Formatter (C#) — behind `#[cfg(feature = "formatting")]`
-  - [x] Implement `textDocument/formatting` via Fantomas (F#) — behind `#[cfg(feature = "formatting")]`
-  - [x] Implement `textDocument/rangeFormatting` — behind `#[cfg(feature = "formatting")]`
-  - [x] Implement `textDocument/onTypeFormatting` — behind `#[cfg(feature = "formatting")]`
+- [x] **P1.2: Formatting** — not advertised; formatting is left to CSharpier and Fantomas, and no code hides behind a feature flag ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
   - [x] ~~EditorConfig full integration for formatting rules~~ and ~~format-on-save~~ — dropped:
         [SHARPLSP-FEATURES-FORMATTING] leaves formatting to CSharpier and Fantomas, whose own
         extensions read `.editorconfig` and own `editor.formatOnSave`

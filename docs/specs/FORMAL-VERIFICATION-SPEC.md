@@ -6,7 +6,7 @@
 
 ## Overview `[VERIFY-OVERVIEW]`
 
-SharpLsp brings multi-provider formal verification to **F# and C#** projects in every editor by mounting `lspkit`'s verifier-neutral `lsp-verify` engine and `@nimblesite/lsp-verify-ui` package (the exact same boundary as `lsp-profiler`, [PROFILER-SHARED-LIBRARY]) and adding SharpLsp's **.NET-specific code bridges and IDE integrations**.
+SharpLsp brings multi-provider formal verification to **F# and C#** projects in every editor by mounting `lspkit`'s verifier-neutral `lspkit_server::verify` engine and `@nimblesite/lsp-profiler-ui` (`verify` export) package (the exact same boundary as `lsp-profiler`, [PROFILER-SHARED-LIBRARY]) and adding SharpLsp's **.NET-specific code bridges and IDE integrations**.
 
 **F# comes first.** Every flow, wizard default, starter scaffold, generated-test integration, and E2E suite treats F# as a primary language alongside C#.
 
@@ -15,7 +15,7 @@ SharpLsp brings multi-provider formal verification to **F# and C#** projects in 
 1. **Muro (`v0.28.23`):** `muro check --json` diagnostics with multi-party protocol `relatedInformation`, plus generated **F#** (`--backend fsharp-test`) and **C#** (`--backend csharp-test`) xUnit tests in Test Explorer with Go to Proof Definition back to `<file>:<line> <def>`, and `--backend lean` kernel cross-check.
 2. **Lean 4 (batch check + soundness audit):** Batch checking via `lean --json` / `lake build` plus `sorry`/`admit`/custom-axiom auditing. No home-grown infoview in v1.
 3. **.NET Code Bridges (SharpLsp-owned):** **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`), **LeanCIL** (`verified.json` over compiled F# + C# `.dll` assemblies), and **Sizzle** (C#-only `[Rule]`/`[Requires]`/`[Ensures]`/`[Example]` contracts proved via LeanCIL with `SZ2001`/`SZ2002` counterexamples).
-4. **Standard LSP first:** Every editor receives diagnostics, CodeLens, and code actions over standard LSP; VS Code additionally mounts `@nimblesite/lsp-verify-ui` (Proof Explorer, reactive badges, gutter icons, status bar) plus SharpLsp's Solution Explorer proof folders, Test Explorer linkage, and guided setup wizard.
+4. **Standard LSP first:** Every editor receives diagnostics, CodeLens, and code actions over standard LSP; VS Code additionally mounts `@nimblesite/lsp-profiler-ui` (`verify` export) (Proof Explorer, reactive badges, gutter icons, status bar) plus SharpLsp's Solution Explorer proof folders, Test Explorer linkage, and guided setup wizard.
 
 ---
 
@@ -27,8 +27,8 @@ Formal verification tools for .NET fall into distinct roles. Every v1 tool claim
 
 | Verifier / Tool | Role | Ownership | Source & Manifests | Verified CLI / Artifacts | F# & C# Support |
 |---|---|---|---|---|---|
-| **Muro** (`v0.28.23`, [release](https://github.com/murolang/muro/releases/tag/v0.28.23), [Hex](https://hex.pm/packages/muro)) | Standalone spec/run/evidence + protocol language | `lspkit` (`lsp-verify`) | `.muro`, `muro.toml` | `muro check --json [--fuel N]` (`muro.check/v1`, [check-json.md](https://github.com/murolang/muro/blob/v0.28.23/manual/check-json.md)), `muro emit --backend fsharp-test` ([fsharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/fsharp-test.md)), `--backend csharp-test` ([csharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/csharp-test.md)), `--backend lean` ([lean.md](https://github.com/murolang/muro/blob/v0.28.23/manual/lean.md)) | **F# and C#** (emits xUnit tests for both, with `DisplayName = "<file>:<line> <def>"`, plus Lean 4 kernel files). Model proofs are labeled *model only, not linked to .NET code* unless linked by a bridge. |
-| **Lean 4** (`lean`, `lake`) | Standalone dependently typed theorem prover (batch check + soundness audit) | `lspkit` (`lsp-verify`) | `.lean`, `lakefile.toml` / `lakefile.lean` | `lean --json`, `lake build`, `sorry`/`admit`/custom `axiom` soundness audit | Proves standalone models & state machines (e.g. SharpLsp's `src/proofs/*.lean`); pairs with **LeanTesting** and **LeanCIL** to bind proofs to .NET code. Model-only proofs are explicitly labeled as not linked to .NET code. |
+| **Muro** (`v0.28.23`, [release](https://github.com/murolang/muro/releases/tag/v0.28.23), [Hex](https://hex.pm/packages/muro)) | Standalone spec/run/evidence + protocol language | `lspkit` (`lspkit_server::verify`) | `.muro`, `muro.toml` | `muro check --json [--fuel N]` (`muro.check/v1`, [check-json.md](https://github.com/murolang/muro/blob/v0.28.23/manual/check-json.md)), `muro emit --backend fsharp-test` ([fsharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/fsharp-test.md)), `--backend csharp-test` ([csharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/csharp-test.md)), `--backend lean` ([lean.md](https://github.com/murolang/muro/blob/v0.28.23/manual/lean.md)) | **F# and C#** (emits xUnit tests for both, with `DisplayName = "<file>:<line> <def>"`, plus Lean 4 kernel files). Model proofs are labeled *model only, not linked to .NET code* unless linked by a bridge. |
+| **Lean 4** (`lean`, `lake`) | Standalone dependently typed theorem prover (batch check + soundness audit) | `lspkit` (`lspkit_server::verify`) | `.lean`, `lakefile.toml` / `lakefile.lean` | `lean --json`, `lake build`, `sorry`/`admit`/custom `axiom` soundness audit | Proves standalone models & state machines (e.g. SharpLsp's `src/proofs/*.lean`); pairs with **LeanTesting** and **LeanCIL** to bind proofs to .NET code. Model-only proofs are explicitly labeled as not linked to .NET code. |
 | **LeanTesting** ([wieslawsoltes/LeanTesting](https://github.com/wieslawsoltes/LeanTesting)) | **Code-Bridge & Differential Conformance Provider** (not a separate proof language) | SharpLsp (.NET bridge) | `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, `[LeanLaw]` / `[LeanVectors]` / `[VerifiesLaw]` | Reads manifests directly in Rust; surfaces method proof coverage, `LT0001`–`LT0004` drift diagnostics, and xUnit conformance/oracle tests | **F# and C#**: links compiled .NET methods to Lean 4 theorems, tracks proof coverage over all methods in the denominator, and opens linked conformance tests in Test Explorer. |
 | **LeanCIL** ([NethermindEth/LeanCIL](https://github.com/NethermindEth/LeanCIL)) | Compiled-CIL binary verifier (Lean 4 over `.dll` IL bytecode) | SharpLsp (.NET bridge) | Compiled `.dll` + `.lean` proofs + `verified.json` | Reads `verified.json` and runs `leancil` verification over compiled Release assemblies (proofs, no SMT counterexamples) | **F# and C#** (operates on compiled .NET CIL bytecode, so F# and C# methods are verified identically). |
 | **Sizzle** ([simon-ai-labs/sizzle](https://github.com/simon-ai-labs/sizzle), pilot `0.1.0-pilot.1`) | Inline C# contract attributes proved against compiled `net11.0` Release `.dll` via LeanCIL | SharpLsp (.NET bridge) | `.cs` (`[Rule]`, `[Requires]`, `[Ensures]`, `[Example]` via `Sizzle.Contracts` / `Sizzle.Sdk`), `proofs/*.lean` | `dotnet build -c Release -p:SizzleVerifyOnBuild=true`, `sizzle verify / check / catalog / emit-lean / doctor / inspect`; build diagnostics `SZ2001`/`SZ2002` (refuted with concrete DLL counterexample), `SZ3001` (unproved/drifted), `SZ40xx` | **C#-only** (`net11.0` Release). Displays concrete counterexample witnesses only when Sizzle supplies `SZ2001`/`SZ2002`. |
@@ -40,7 +40,7 @@ Formal verification tools for .NET fall into distinct roles. Every v1 tool claim
 1. **Muro** writes self-contained `.muro` specifications, executable `run` definitions, explicit proofs, and session/choreography protocols, and emits F#/C# xUnit tests (`--backend fsharp-test` / `--backend csharp-test`) or Lean 4 files. Model proofs in `.muro` or standalone `.lean` files carry **no link** to compiled .NET code and MUST be labeled *"model only, not linked to .NET code"*; passing generated tests NEVER increase formal proof counts.
 2. **LeanTesting** keeps hand-written .NET implementations and a **Lean 4** proof suite synchronized via `laws-manifest.json`, `[LeanLaw]` anchor diagnostics (`LT0001`–`LT0004`), method-level coverage baselines (`method_inventory.json`), and xUnit vector/oracle differential tests (`[LeanVectors]`, `[VerifiesLaw]`).
 
-In SharpLsp, LeanTesting, LeanCIL, and Sizzle all plug behind `lsp-verify`'s `VerifierBackend` trait by advertising `code_bridge = true`, lighting up the exact same coverage summary, drift diagnostics, and CodeLens jumps between compiled F#/C# methods and their formal proofs.
+In SharpLsp, LeanTesting, LeanCIL, and Sizzle all plug behind `lspkit_server::verify`'s `VerifierBackend` trait by advertising `code_bridge = true`, lighting up the exact same coverage summary, drift diagnostics, and CodeLens jumps between compiled F#/C# methods and their formal proofs.
 
 ---
 
@@ -50,7 +50,7 @@ A change that violates one of these invariants is wrong, regardless of what else
 
 ### Verifier-Neutral Core and UI `[VERIFY-INVARIANTS-NEUTRAL]`
 
-Nothing in `lsp-verify`'s wire model, `VerificationService`, or `@nimblesite/lsp-verify-ui` branches on a hardcoded verifier ID to unlock UI chrome. Every action, icon, and empty state derives strictly from `VerifierCapabilities` and structured wire data ([LSP-VERIFY-INVARIANTS]).
+Nothing in `lspkit_server::verify`'s wire model, `VerificationService`, or `@nimblesite/lsp-profiler-ui` (`verify` export) branches on a hardcoded verifier ID to unlock UI chrome. Every action, icon, and empty state derives strictly from `VerifierCapabilities` and structured wire data ([LSP-VERIFY-INVARIANTS]).
 
 ### Soundness-First Verdict and Freshness `[VERIFY-INVARIANTS-SOUNDNESS]`
 
@@ -61,15 +61,15 @@ Nothing in `lsp-verify`'s wire model, `VerificationService`, or `@nimblesite/lsp
 
 ### Rust Owns Computation; UI Renders and Forwards `[VERIFY-INVARIANTS-RUST-OWNERSHIP]`
 
-Tool discovery, process execution, cancellation, timeouts, JSON/manifest parsing, verdict classification, aggregation, coverage math, and LSP projections live in Rust (`lsp-verify` + SharpLsp's .NET bridge adapters). The VS Code extension renders reactive Signals and forwards `workspace/executeCommand` requests.
+Tool discovery, process execution, cancellation, timeouts, JSON/manifest parsing, verdict classification, aggregation, coverage math, and LSP projections live in Rust (`lspkit_server::verify` + SharpLsp's .NET bridge adapters). The VS Code extension renders reactive Signals and forwards `workspace/executeCommand` requests.
 
 ### One Root of Signals Per Tier `[VERIFY-INVARIANTS-STATE]`
 
-All mutable verification state lives in `HostState` (`src/sharplsp/src/host_state.rs`) on the Rust host and in `App` (`src/editors/vscode/src/app.ts`) / `VerifyStore` (`@nimblesite/lsp-verify-ui`) in VS Code ([SHARPLSP-ARCHITECTURE-STATE]). Module-level mutable state is forbidden.
+All mutable verification state lives in `HostState` (`src/sharplsp/src/host_state.rs`) on the Rust host and in `App` (`src/editors/vscode/src/app.ts`) / `VerifyStore` (`@nimblesite/lsp-profiler-ui` (`verify` export)) in VS Code ([SHARPLSP-ARCHITECTURE-STATE]). Module-level mutable state is forbidden.
 
 ### Centralized Path Handling `[VERIFY-INVARIANTS-PATHS]`
 
-All path resolution, normalization, comparison, extension checks, and URI conversions go strictly through `lspkit::path` (in `lsp-verify`), `src/sharplsp/src/paths.rs`, and `src/editors/vscode/src/paths.ts` ([SHARPLSP-ARCHITECTURE-PATHS]).
+All path resolution, normalization, comparison, extension checks, and URI conversions go strictly through `lspkit::path` (in `lspkit_server::verify`), `src/sharplsp/src/paths.rs`, and `src/editors/vscode/src/paths.ts` ([SHARPLSP-ARCHITECTURE-PATHS]).
 
 ### Zero-Footprint Default `[VERIFY-INVARIANTS-FOOTPRINT]`
 
@@ -81,7 +81,7 @@ Every verifier child runs with a bounded timeout, explicit process termination o
 
 ### Upstream `lspkit` Boundary `[VERIFY-INVARIANTS-LSPKIT]`
 
-`lspkit` owns the verifier-neutral core (`crates/lsp-verify` + `packages/lsp-verify-ui` + `docs/models/verify.td` + `proofs/VerificationState.lean`), published to crates.io and npm FIRST. SharpLsp depends on published `lsp-verify` and `@nimblesite/lsp-verify-ui` only — never path dependencies, submodules, or duplicated core models — and keeps exclusively the .NET bridges (`LeanTesting`, `LeanCIL`, `Sizzle`), Solution Explorer, Test Explorer, F#/C# CodeLens, Add Formal Verification wizard, and `.muro` language support.
+`lspkit` owns the verifier-neutral core (`crates/lspkit-server/src/verify` + `packages/lsp-profiler-ui/src/verify` + `docs/models/verify.td` + `proofs/VerificationState.lean`), published to crates.io and npm FIRST. SharpLsp depends on published `lspkit_server::verify` and `@nimblesite/lsp-profiler-ui` (`verify` export) only — never path dependencies, submodules, or duplicated core models. Neither ships as its own package: lspkit adds no new crates or npm names ([SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES]) and no feature flags ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS]). SharpLsp keeps exclusively the .NET bridges (`LeanTesting`, `LeanCIL`, `Sizzle`), Solution Explorer, Test Explorer, F#/C# CodeLens, Add Formal Verification wizard, and `.muro` language support.
 
 ---
 
@@ -90,7 +90,7 @@ Every verifier child runs with a bounded timeout, explicit process termination o
 ```mermaid
 flowchart LR
     subgraph EDITOR["VS Code Extension"]
-        VUI["@nimblesite/lsp-verify-ui<br/>Proof Explorer · Badges · Gutter · Status Bar"]
+        VUI["@nimblesite/lsp-profiler-ui verify<br/>Proof Explorer · Badges · Gutter · Status Bar"]
         SE["SharpLsp Solution Explorer<br/>proof folders &amp; live badges"]
         TE["SharpLsp Test Explorer<br/>Muro F#/C# tests + Go to Proof"]
         WIZ["SharpLsp Setup Wizard<br/>F# first · tool detection"]
@@ -98,8 +98,8 @@ flowchart LR
 
     subgraph HOST["Tier 1 — SharpLsp Rust Host"]
         VH["VerifyHost<br/>executeCommand · cancellation · config"]
-        SVC["lsp_verify::VerificationService<br/>(published crate from lspkit)"]
-        subgraph CORE["Built-in lsp-verify Adapters"]
+        SVC["lspkit_server::verify::VerificationService<br/>(published crate from lspkit)"]
+        subgraph CORE["Built-in lspkit_server::verify Adapters"]
             MURO["MuroAdapter (v0.28.23)"]
             LEAN["LeanAdapter (batch + audit)"]
         end
@@ -132,7 +132,7 @@ flowchart LR
 
 ## Wire Model & Status Semantics `[VERIFY-MODEL]`
 
-The single source of truth for all verification wire types is `lspkit`'s `docs/models/verify.td` and `docs/models/verify-methods.json` ([LSP-VERIFY-WIRE]). SharpLsp imports the generated Rust types from the published `lsp-verify` crate and the generated TypeScript types from `@nimblesite/lsp-verify-ui` (zero duplicated wire models in SharpLsp).
+The single source of truth for all verification wire types is `lspkit`'s `docs/models/verify.td` and `docs/models/verify-methods.json` ([LSP-VERIFY-WIRE]). SharpLsp imports the generated Rust types from the published `lspkit_server::verify` crate and the generated TypeScript types from `@nimblesite/lsp-profiler-ui` (`verify` export) (zero duplicated wire models in SharpLsp).
 
 ### Verdict and Freshness Model `[VERIFY-MODEL-STATUS]`
 
@@ -145,7 +145,7 @@ Verdict and lifecycle freshness are **two independent types** everywhere (Lean p
 
 ### Command Catalogue `[VERIFY-MODEL-COMMANDS]`
 
-All commands are exposed via `lsp-verify` under the `sharplsp.lspVerify.*` prefix ([LSP-VERIFY-WIRE-METHODS]):
+All commands are exposed via `lspkit_server::verify` under the `sharplsp.lspVerify.*` prefix ([LSP-VERIFY-WIRE-METHODS]):
 
 | Command ID | Params | Result | Purpose |
 |---|---|---|---|
@@ -157,7 +157,7 @@ All commands are exposed via `lsp-verify` under the `sharplsp.lspVerify.*` prefi
 
 ### Error Codes `[VERIFY-MODEL-ERRORS]`
 
-Uses `lsp-verify`'s canonical error codes ([LSP-VERIFY-ERRORS]): `-32010` (`OTHER`), `-32011` (`VERIFIER_NOT_FOUND`), `-32012` (`TOOL_MISSING`), `-32013` (`CAPABILITY_UNSUPPORTED`), `-32014` (`TIMEOUT`), `-32015` (`UNTRUSTED_WORKSPACE`), `-32602` (`INVALID_PARAMS`), `-32800` (`REQUEST_CANCELLED`).
+Uses `lspkit_server::verify`'s canonical error codes ([LSP-VERIFY-ERRORS]): `-32010` (`OTHER`), `-32011` (`VERIFIER_NOT_FOUND`), `-32012` (`TOOL_MISSING`), `-32013` (`CAPABILITY_UNSUPPORTED`), `-32014` (`TIMEOUT`), `-32015` (`UNTRUSTED_WORKSPACE`), `-32602` (`INVALID_PARAMS`), `-32800` (`REQUEST_CANCELLED`).
 
 ---
 
@@ -195,18 +195,18 @@ sizzle = ""
 
 ## Verifier Adapters `[VERIFY-ADAPTERS]`
 
-### Muro Adapter (via `lsp-verify`, pinned `v0.28.23`) `[VERIFY-ADAPTERS-MURO]`
+### Muro Adapter (via `lspkit_server::verify`, pinned `v0.28.23`) `[VERIFY-ADAPTERS-MURO]`
 
-Provided by `lspkit`'s `lsp-verify` crate ([LSP-VERIFY-ADAPTER-MURO]), verified against **Muro `v0.28.23`** ([GitHub release](https://github.com/murolang/muro/releases/tag/v0.28.23), [Hex](https://hex.pm/packages/muro)):
+Provided by `lspkit-server`'s `verify` module ([LSP-VERIFY-ADAPTER-MURO]), verified against **Muro `v0.28.23`** ([GitHub release](https://github.com/murolang/muro/releases/tag/v0.28.23), [Hex](https://hex.pm/packages/muro)):
 
 - Runs `muro check --json [--fuel N] <file.muro>` with `MURO_NO_UPDATE_CHECK=1`, parsing schema `muro.check/v1` ([manual/check-json.md](https://github.com/murolang/muro/blob/v0.28.23/manual/check-json.md)).
 - Maps `meet` divergence and `choreography` branch `parties` (`{name, side, range}`) to LSP diagnostic `relatedInformation`.
 - Runs `muro emit <file.muro> --backend fsharp-test [--impl Module]` ([manual/fsharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/fsharp-test.md)) for F# projects (first-class!) and `--backend csharp-test [--impl Type]` ([manual/csharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/csharp-test.md)) for C# projects, indexing `DisplayName = "<file>:<line> <def>"` for Test Explorer Go to Proof Definition.
 - Supports `muro emit <file.muro> --backend lean` ([manual/lean.md](https://github.com/murolang/muro/blob/v0.28.23/manual/lean.md)) for Lean 4 kernel double-checking.
 
-### Lean 4 Batch Adapter (via `lsp-verify`) `[VERIFY-ADAPTERS-LEAN]`
+### Lean 4 Batch Adapter (via `lspkit_server::verify`) `[VERIFY-ADAPTERS-LEAN]`
 
-Provided by `lspkit`'s `lsp-verify` crate ([LSP-VERIFY-ADAPTER-LEAN]): runs `lean --json` / `lake build` and enforces a strict soundness audit rejecting `sorry`, `admit`, and custom `axiom` declarations (`Verdict::Unknown { reason: Hole | AxiomDependency }`, never `Proved`). No home-grown infoview in v1.
+Provided by `lspkit-server`'s `verify` module ([LSP-VERIFY-ADAPTER-LEAN]): runs `lean --json` / `lake build` and enforces a strict soundness audit rejecting `sorry`, `admit`, and custom `axiom` declarations (`Verdict::Unknown { reason: Hole | AxiomDependency }`, never `Proved`). No home-grown infoview in v1.
 
 ### LeanTesting Bridge Adapter (SharpLsp-owned) `[VERIFY-ADAPTERS-LEANTESTING]`
 
@@ -231,11 +231,11 @@ Provided by `lspkit`'s `lsp-verify` crate ([LSP-VERIFY-ADAPTER-LEAN]): runs `lea
 
 ## VS Code & Editor UI `[VERIFY-UI]`
 
-Every VS Code UI surface projects reactive Signals from `App` and `@nimblesite/lsp-verify-ui`'s `VerifyStore` ([VSCODE-REACTIVITY-STATE]).
+Every VS Code UI surface projects reactive Signals from `App` and `@nimblesite/lsp-profiler-ui`'s `verify` export's `VerifyStore` ([VSCODE-REACTIVITY-STATE]).
 
 ### Proof Explorer Sidebar View `[VERIFY-UI-EXPLORER]`
 
-Mounted from `@nimblesite/lsp-verify-ui` under `sharplsp-explorer` (`sharplsp.verify.explorer`):
+Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export) under `sharplsp-explorer` (`sharplsp.verify.explorer`):
 
 - Hierarchical tree: **Verifier** → **File / Project** → **Obligation**, clearly separating compiled .NET code proofs from *"model only, not linked to .NET code"* proofs.
 - Verdict + freshness glyphs: `✓` only when `Verdict::Proved` AND `Freshness::Current`; `✗` for `Failed`; `⏱` for `Unknown(OutOfFuel | Timeout)` (still counted as Unknown); `?` for other `Unknown`; `⟳` for `Running`; dimmed stale state for `Stale`.
@@ -244,7 +244,7 @@ Mounted from `@nimblesite/lsp-verify-ui` under `sharplsp-explorer` (`sharplsp.ve
 ### Solution Explorer Badges & Proof Files `[VERIFY-UI-SOLUTION-EXPLORER]`
 
 - Proof files (`.muro`, `.lean`, `leantesting.json`, `verified.json`) beside a `.fsproj` or `.csproj` appear under a `Proofs` node inside their project in Solution Explorer.
-- Reactive `FileDecorationProvider` from `@nimblesite/lsp-verify-ui` paints live proof badges on proof files and bridged F#/C# files (immediately retiring `✓` on edit when freshness becomes `Stale`).
+- Reactive `FileDecorationProvider` from `@nimblesite/lsp-profiler-ui` (`verify` export) paints live proof badges on proof files and bridged F#/C# files (immediately retiring `✓` on edit when freshness becomes `Stale`).
 
 ### In-Editor Decorations & CodeLens `[VERIFY-UI-DECORATIONS]`
 
@@ -272,7 +272,7 @@ Registers the `muro` language ID (`.muro`), language configuration (`--` comment
 
 ### Status Bar Indicator `[VERIFY-UI-STATUS]`
 
-Mounted from `@nimblesite/lsp-verify-ui`: displays live verification totals (`Proved` / `Failed` / `Unknown`, counting only `Freshness::Current` proofs in `Proved`), hidden when no verifier is active in the workspace.
+Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export): displays live verification totals (`Proved` / `Failed` / `Unknown`, counting only `Freshness::Current` proofs in `Proved`), hidden when no verifier is active in the workspace.
 
 ### Deferred: Multi-Tab Proof Workbench `[VERIFY-UI-WORKBENCH]`
 
@@ -292,7 +292,7 @@ The following providers and interactive IDE features are evaluated and explicitl
 
 ## Formal Verification of the Verification Engine `[VERIFY-PROOFS]`
 
-1. **Verifier-neutral state machine (`lspkit/proofs/VerificationState.lean`, `[LSP-VERIFY-PROOFS]`):** Formally proves soundness of `classifyObligation` (32 inputs), commutative/associative `aggregateVerdicts` and `aggregateFreshness`, `isEffectiveProved`, `applyResult` generation monotonicity, and `markStaleOnEdit`. Emits `docs/models/verification-state-conformance.json` checked exhaustively by `crates/lsp-verify`'s Rust CI test (failing CI on any drift between Lean and Rust).
+1. **Verifier-neutral state machine (`lspkit/proofs/VerificationState.lean`, `[LSP-VERIFY-PROOFS]`):** Formally proves soundness of `classifyObligation` (32 inputs), commutative/associative `aggregateVerdicts` and `aggregateFreshness`, `isEffectiveProved`, `applyResult` generation monotonicity, and `markStaleOnEdit`. Emits `docs/models/verification-state-conformance.json` checked exhaustively by `crates/lspkit-server/src/verify`'s Rust CI test (failing CI on any drift between Lean and Rust).
 2. **.NET code-bridge invariants ([src/proofs/VerificationState.lean](../../src/proofs/VerificationState.lean)):** Built by `lake build --wfail` in `make _proofs-lean`, so a `sorry` (only a warning to plain `lean`) fails CI; then [src/proofs/AxiomAudit.lean](../../src/proofs/AxiomAudit.lean) fails CI when any declaration of any `src/proofs` model rests on an axiom beyond `propext`, `Classical.choice` and `Quot.sound` (`sorryAx` included), or when a model file is not imported by the audit. It proves:
    - `stale_never_effectively_proved` and `running_never_effectively_proved`;
    - `model_only_never_increases_method_coverage` and `adding_model_only_preserves_method_count`;
@@ -304,7 +304,7 @@ The following providers and interactive IDE features are evaluated and explicitl
 
 ## Testing `[VERIFY-TESTING]`
 
-- **Lean 4 proofs & conformance:** `make _proofs-lean` compiles `src/proofs/VerificationState.lean` with zero warnings; `lspkit` CI verifies `crates/lsp-verify` against the Lean-emitted 32-row + 220-multiset conformance table.
+- **Lean 4 proofs & conformance:** `make _proofs-lean` compiles `src/proofs/VerificationState.lean` with zero warnings; `lspkit` CI verifies `crates/lspkit-server/src/verify` against the Lean-emitted 32-row + 220-multiset conformance table.
 - **SharpLsp Rust .NET bridge & host tests:**
   - Real **LeanTesting** manifest (`laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`) coverage and `LT0002` drift tests on F# and C# fixtures.
   - Real **LeanCIL** `verified.json` mapping onto compiled F# and C# methods.

@@ -52,7 +52,7 @@ flowchart LR
 ```sh
 # Rust 宿主
 cargo build
-cargo clippy --all-targets --all-features
+cargo clippy --all-targets
 cargo test
 
 # .NET sidecar
