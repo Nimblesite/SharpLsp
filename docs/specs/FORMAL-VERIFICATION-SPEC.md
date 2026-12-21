@@ -293,7 +293,7 @@ The following providers and interactive IDE features are evaluated and explicitl
 ## Formal Verification of the Verification Engine `[VERIFY-PROOFS]`
 
 1. **Verifier-neutral state machine (`lspkit/proofs/VerificationState.lean`, `[LSP-VERIFY-PROOFS]`):** Formally proves soundness of `classifyObligation` (32 inputs), commutative/associative `aggregateVerdicts` and `aggregateFreshness`, `isEffectiveProved`, `applyResult` generation monotonicity, and `markStaleOnEdit`. Emits `docs/models/verification-state-conformance.json` checked exhaustively by `crates/lsp-verify`'s Rust CI test (failing CI on any drift between Lean and Rust).
-2. **.NET code-bridge invariants ([src/proofs/VerificationState.lean](../../src/proofs/VerificationState.lean)):** Checked by `lean -DwarningAsError=true` in `make _proofs-lean`, so a `sorry` (only a warning to plain `lean`) fails CI; the file declares no `axiom`. It proves:
+2. **.NET code-bridge invariants ([src/proofs/VerificationState.lean](../../src/proofs/VerificationState.lean)):** Built by `lake build --wfail` in `make _proofs-lean`, so a `sorry` (only a warning to plain `lean`) fails CI; then [src/proofs/AxiomAudit.lean](../../src/proofs/AxiomAudit.lean) fails CI when any declaration of any `src/proofs` model rests on an axiom beyond `propext`, `Classical.choice` and `Quot.sound` (`sorryAx` included), or when a model file is not imported by the audit. It proves:
    - `stale_never_effectively_proved` and `running_never_effectively_proved`;
    - `model_only_never_increases_method_coverage` and `adding_model_only_preserves_method_count`;
    - `generated_test_never_increases_method_coverage` and `adding_generated_test_preserves_method_count`;

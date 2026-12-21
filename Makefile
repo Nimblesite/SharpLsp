@@ -888,7 +888,8 @@ _test-website:
 
 ## _proofs: Formal verification — Kani proves sharplsp-load-state's load
 ## bookkeeping, Lean checks the models in src/proofs ([PERF-PROGRESSIVE-LOAD]).
-## warningAsError: plain `lean` exits 0 on `sorry`, which is only a warning.
+## `--wfail`: plain `lean` exits 0 on `sorry`, which is only a warning. AxiomAudit
+## then fails on any non-standard axiom (sorryAx included) or unimported model.
 KANI_VERSION = 0.68.0
 _proofs: _proofs-kani _proofs-lean
 
@@ -897,7 +898,7 @@ _proofs-kani:
 	cargo kani -p sharplsp-load-state --output-format=terse
 
 _proofs-lean:
-	@set -e; cd src/proofs; for proof in *.lean; do echo "==> lean src/proofs/$$proof"; lean -DwarningAsError=true "$$proof"; done
+	cd src/proofs && lake build --wfail && lake env lean AxiomAudit.lean
 	(cd src/proofs && lean --run VerificationState.lean) | diff -u docs/models/dotnet-verification-coverage-conformance.json -
 
 lint: build _lint-rust _lint-zed _lint-vsix _lint-dotnet
