@@ -12,9 +12,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::support::{call, engine, memory_count_exceed, service, Fixture};
+use super::support::{Fixture, call, engine, memory_count_exceed, service};
 use lsp_profiler::wire::methods;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const FIXTURE: &str = "HotLeakApp";
 const FIXTURE_TYPE: &str = "HotLeakApp.LeakedPayload";
@@ -276,9 +276,11 @@ async fn an_idle_fsharp_heap_overflowing_small_buffers_grows_without_stalling() 
     assert!(grown.buffers.len() >= 2, "must grow: {:?}", grown.buffers);
     assert_eq!(grown.buffers[0], 1);
     assert!(grown.buffers.windows(2).all(|pair| pair[1] == pair[0] * 2));
-    assert!(grown.lost[..grown.lost.len() - 1]
-        .iter()
-        .all(|lost| *lost > 0));
+    assert!(
+        grown.lost[..grown.lost.len() - 1]
+            .iter()
+            .all(|lost| *lost > 0)
+    );
     let count = type_count(&grown.last, FSHARP_TYPE);
     assert!(count >= IDLE_FSHARP_PAYLOADS, "got {count} payloads");
     assert!(

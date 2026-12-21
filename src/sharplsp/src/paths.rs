@@ -305,9 +305,15 @@ pub fn directory_of(path: impl AsRef<Path>) -> Option<PathBuf> {
 
 /// The first existing file `relative` names under `start` or one of its
 /// ancestors, nearest first: how a label written relative to some project or
-/// working directory is found from a file beneath it. [SHARPLSP-ARCHITECTURE-PATHS]
+/// working directory is found from a file beneath it. Only plain relative
+/// names count: an absolute, prefixed or `..` path never escapes those folders.
+/// [SHARPLSP-ARCHITECTURE-PATHS]
 pub fn find_upward(start: &Path, relative: &str) -> Option<PathBuf> {
-    start
+    let plain = Path::new(relative)
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    plain
+        .then_some(start)?
         .ancestors()
         .map(|directory| directory.join(relative))
         .find(|candidate| candidate.is_file())

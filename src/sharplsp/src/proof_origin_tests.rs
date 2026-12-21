@@ -140,6 +140,33 @@ fn missing_book_has_no_origin() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A label is a path below the test's folders: an absolute path or a `..` climb that
+/// names a real book elsewhere on disk navigates nowhere, while a subfolder still does.
+#[test]
+fn labels_never_escape_the_test_folders() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let outside = dir.path().join("elsewhere/secret.muro");
+    write(&outside, "def leak : run Nat := 0\n")?;
+    let absolute = outside.to_string_lossy().replace('\\', "/");
+    let tests = dir.path().join("Ledger/Tests/escapeTests.cs");
+    let fact = |label: &str| {
+        format!(
+            "public class T\n{{\n    [Xunit.Fact(DisplayName = \"{label}:1 leak\")]\n    public void t() {{ }}\n}}\n"
+        )
+    };
+    write(&tests, &fact(&absolute))?;
+    assert_eq!(origin(&tests, 2)?, None, "an absolute label is refused");
+    write(&tests, &fact("../../elsewhere/secret.muro"))?;
+    assert_eq!(origin(&tests, 2)?, None, "a parent climb is refused");
+    write(&tests, &fact("elsewhere/secret.muro"))?;
+    assert_eq!(
+        origin(&tests, 2)?.map(|o| o.uri),
+        Some(native_path_to_uri(&outside)?),
+        "a plain subfolder label found from an ancestor still resolves"
+    );
+    Ok(())
+}
+
 /// Every malformed label is rejected; spaces in the book's path survive.
 #[test]
 fn labels_parse_strictly() {
