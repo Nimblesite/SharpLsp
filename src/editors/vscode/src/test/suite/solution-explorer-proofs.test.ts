@@ -10,12 +10,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { activeExplorerProvider, type ExplorerProvider } from './explorer-kit';
 import { useLspTestSuite } from './lsp-suite-kit';
-import {
-  mustHave,
-  pollUntilResult,
-  requireWorkspaceRoot,
-  writeFileWithDirs,
-} from './test-helpers';
+import { mustHave, pollUntilResult, requireWorkspaceRoot, writeFileWithDirs } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
 

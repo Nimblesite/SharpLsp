@@ -56,7 +56,10 @@ function writeSolution(parent: string): Layout {
   );
   writeFileWithDirs(path.join(root, 'App', 'Probe.cs'), PROBE);
   const projects = ['App/App.csproj', 'Lib/Lib.csproj'].map((p) => `  <Project Path="${p}" />`);
-  writeFileWithDirs(path.join(root, 'refs.slnx'), ['<Solution>', ...projects, '</Solution>', ''].join('\n'));
+  writeFileWithDirs(
+    path.join(root, 'refs.slnx'),
+    ['<Solution>', ...projects, '</Solution>', ''].join('\n'),
+  );
   return { root, app, lib, probe: vscode.Uri.file(path.join(root, 'App', 'Probe.cs')) };
 }
 
