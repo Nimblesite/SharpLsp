@@ -15,6 +15,7 @@ import SidecarProtocol
 import SolutionSelection
 import TestDiscoveryBackoff
 import VerificationState
+import VerifyUiState
 import WatcherRescan
 
 /-!
