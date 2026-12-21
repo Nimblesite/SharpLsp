@@ -20,8 +20,6 @@ This page is for contributors. VS Code users should normally install the Marketp
 - Node.js 24
 - Git
 
-Some profiler tests also require the `dotnet-trace`, `dotnet-counters`, and `dotnet-dump` global tools.
-
 ## Dev Container
 
 The included dev container supplies the Rust, .NET, Node, and test tooling used by the project. Open the repository in VS Code and choose **Dev Containers: Reopen in Container**.

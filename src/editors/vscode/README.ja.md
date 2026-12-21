@@ -37,7 +37,7 @@ F# にはさらに **F# Interactive**、`.fsi` シグネチャファイル生成
 | | |
 | --- | --- |
 | 🐞 **デバッグ** | F5、ブレークポイント、ステップ実行、ホットリロード。MIT ライセンスの netcoredbg デバッガーを同梱。 |
-| 🔥 **プロファイル** | SpeedScope での CPU トレース、ライブカウンター、メモリダンプ、ヒープ差分、リーク検出、保持グラフ。 |
+| 🔥 **プロファイル** | CPU フレームグラフとエディターのホットスポット、メモリスナップショット、ヒープ差分、リーク検出、保持グラフ。 |
 | 🧪 **テスト** | xUnit・NUnit・MSTest・Expecto・FsCheck のテストエクスプローラーと CodeLens。VSTest と MTP、C# と F# の両方。 |
 | 📦 **NuGet** | パッケージの検索、インストール、更新、削除、統合。ターミナル不要。 |
 
@@ -55,13 +55,7 @@ F# にはさらに **F# Interactive**、`.fsi` シグネチャファイル生成
 2. `.sln`、`.slnx`、`.csproj`、`.fsproj` を含むフォルダーを開く。
 3. コードを書く。
 
-拡張機能には言語サーバー、2 つの .NET サイドカー、デバッガーが同梱されています。**.NET 10 SDK** がなければ Microsoft の .NET Install Tool で取得します。プロファイラーは標準の .NET 診断ツールを使います。最初に一度だけインストールしてください：
-
-```bash
-dotnet tool install -g dotnet-trace
-dotnet tool install -g dotnet-counters
-dotnet tool install -g dotnet-dump
-```
+拡張機能には言語サーバー、2 つの .NET サイドカー、デバッガー、プロファイラーエンジンが同梱されています。**.NET 10 SDK** がなければ Microsoft の .NET Install Tool で取得します。プロファイラーは .NET EventPipe を直接使うため、グローバル診断ツールのインストールは不要です。
 
 ワークスペースの `sharplsp.toml` ですべて調整できます。詳しくは[設定ガイド](https://sharplsp.dev/ja/docs/configuration/)を参照してください。
 

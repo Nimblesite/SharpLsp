@@ -37,7 +37,7 @@ F# 还额外提供 **F# Interactive**、`.fsi` 签名文件生成和管道类型
 | | |
 | --- | --- |
 | 🐞 **调试** | F5、断点、单步执行和热重载。内置 MIT 许可的 netcoredbg 调试器。 |
-| 🔥 **性能分析** | 在 SpeedScope 中查看 CPU 跟踪，实时计数器、内存转储、堆差异、泄漏检测和保留关系图。 |
+| 🔥 **性能分析** | CPU 火焰图与编辑器热点行、内存快照、堆差异、泄漏检测和保留关系图。 |
 | 🧪 **测试** | 支持 xUnit、NUnit、MSTest、Expecto 和 FsCheck 的测试资源管理器与 CodeLens——VSTest 和 MTP，C# 和 F# 皆可。 |
 | 📦 **NuGet** | 浏览、安装、更新、移除和合并包。无需终端。 |
 
@@ -55,13 +55,7 @@ F# 还额外提供 **F# Interactive**、`.fsi` 签名文件生成和管道类型
 2. 打开包含 `.sln`、`.slnx`、`.csproj` 或 `.fsproj` 的文件夹。
 3. 开始写代码。
 
-扩展内置语言服务器、两个 .NET 边车进程和调试器；如果没有 **.NET 10 SDK**，会通过 Microsoft 的 .NET Install Tool 自动获取。性能分析器使用标准的 .NET 诊断工具，只需安装一次：
-
-```bash
-dotnet tool install -g dotnet-trace
-dotnet tool install -g dotnet-counters
-dotnet tool install -g dotnet-dump
-```
+扩展内置语言服务器、两个 .NET 边车进程、调试器和性能分析引擎；如果没有 **.NET 10 SDK**，会通过 Microsoft 的 .NET Install Tool 自动获取。性能分析器直接使用 .NET EventPipe，无需安装全局诊断工具。
 
 在工作区中使用 `sharplsp.toml` 调整一切——参见[配置指南](https://sharplsp.dev/zh/docs/configuration/)。
 

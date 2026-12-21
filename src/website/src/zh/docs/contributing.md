@@ -21,8 +21,6 @@ eleventyNavigation:
 - Node.js 24
 - Git
 
-部分性能分析器测试还需要全局工具 `dotnet-trace`、`dotnet-counters` 和 `dotnet-dump`。
-
 ## 开发容器
 
 随附的开发容器提供项目使用的 Rust、.NET、Node 和测试工具。在 VS Code 中打开代码库，然后选择 **Dev Containers: Reopen in Container**。

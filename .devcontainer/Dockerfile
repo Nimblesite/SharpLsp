@@ -14,12 +14,6 @@ ENV PATH="${DOTNET_ROOT}:${PATH}"
 # GitHub Actions local runner (keep version in sync with .github/workflows/ci.yml)
 RUN curl -fsSL https://raw.githubusercontent.com/nektos/act/master/install.sh | bash -s -- -b /usr/local/bin
 
-# .NET diagnostic tools for profiler integration
-RUN dotnet tool install -g dotnet-trace \
-    && dotnet tool install -g dotnet-counters \
-    && dotnet tool install -g dotnet-dump
-ENV PATH="${PATH}:/root/.dotnet/tools"
-
 # Rust: the pinned toolchain only (rust-toolchain.toml), every other one removed
 ARG RUST_VERSION=1.100.1
 RUN rustup toolchain install "${RUST_VERSION}" --profile minimal -c clippy,llvm-tools-preview,rustfmt \

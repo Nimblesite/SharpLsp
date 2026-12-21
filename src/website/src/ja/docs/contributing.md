@@ -21,8 +21,6 @@ eleventyNavigation:
 - Node.js 24
 - Git
 
-一部のプロファイラーテストには、グローバルツールの `dotnet-trace`、`dotnet-counters`、`dotnet-dump` も必要です。
-
 ## Dev Container
 
 同梱の dev container には、プロジェクトで使用する Rust、.NET、Node、テストツールが用意されています。VS Code でリポジトリを開き、**Dev Containers: Reopen in Container** を選択します。
