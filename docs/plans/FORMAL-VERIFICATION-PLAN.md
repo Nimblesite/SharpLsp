@@ -4,6 +4,16 @@
 
 ---
 
+## Phase 0 — BLOCKING: apply mediation rulings `[VERIFY-PLAN-RULINGS]`
+
+No Rust or TypeScript beyond the wire model lands until every item here is ticked. See [RULINGS.md](../designs/verification/RULINGS.md).
+
+- [ ] R1: write `LSP-VERIFY-SPEC.md` in lspkit; build `crates/lsp-verify` + `packages/lsp-verify-ui` there first; SharpLsp keeps only .NET bridges (delete Phase 4 "extract later")
+- [ ] R2: cut v1 to Muro + Lean batch check + LeanTesting/LeanCIL/Sizzle bridges; move Rocq/Dafny/F\*/frontier/query/trace/webview tabs to a deferred section
+- [ ] R3: fix tool facts (CsVerify is ATS-based; LeanCIL and Sizzle are separate, Sizzle is C#-only; cite or delete unverified `muro` flags; pin a real Muro version)
+- [ ] R4: replace the 6-value `VerificationStatus` in `verify.td`, the spec and `VerificationState.lean` with `Verdict = Proved | Failed | Unknown(reason)` (OutOfFuel/Timeout are reasons) plus a separate `Freshness = Current | Running | Stale`; Codex's designs already follow this
+- [ ] R5: Rust conformance test checks `classify_obligation` and aggregation against a table emitted by Lean, failing CI on drift
+
 ## Phase 1 — Formal State Proof & TypeDiagram Wire Model `[VERIFY-PLAN-MODEL]`
 
 - [x] Prove soundness aggregation, failure dominance, generation monotonicity, and edit-frontier retraction in `src/proofs/VerificationState.lean` and register it in `src/proofs/lakefile.toml` ([VERIFY-PROOFS])
