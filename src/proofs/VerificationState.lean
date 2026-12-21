@@ -133,4 +133,82 @@ theorem adding_generated_test_preserves_method_count (v : Verdict) (f : Freshnes
       provedMethodCount items := by
   simp [provedMethodCount, countsTowardMethodCoverage]
 
+-- ── R5 Conformance Table Emitter ─────────────────────────────────────────────
+
+private def allUnknownReasons : List UnknownReason :=
+  [ .missingEvidence
+  , .hole
+  , .axiomDependency
+  , .outOfFuel
+  , .timeout
+  , .unsupported
+  , .toolError
+  ]
+
+private def allVerdicts : List Verdict :=
+  [.proved, .failed] ++ allUnknownReasons.map Verdict.unknown
+
+private def allFreshness : List Freshness :=
+  [.current, .running, .stale]
+
+private def allOrigins : List EvidenceOrigin :=
+  [ .bridgedMethod false true
+  , .bridgedMethod true true
+  , .bridgedMethod false false
+  , .bridgedMethod true false
+  , .modelOnly
+  , .generatedTest
+  ]
+
+private def reasonToJson : UnknownReason → String
+  | .missingEvidence => "{\"kind\":\"MissingEvidence\"}"
+  | .hole => "{\"kind\":\"Hole\"}"
+  | .axiomDependency => "{\"kind\":\"AxiomDependency\"}"
+  | .outOfFuel => "{\"kind\":\"OutOfFuel\"}"
+  | .timeout => "{\"kind\":\"Timeout\"}"
+  | .unsupported => "{\"kind\":\"Unsupported\"}"
+  | .toolError => "{\"kind\":\"ToolError\"}"
+
+private def verdictToJson : Verdict → String
+  | .proved => "{\"kind\":\"Proved\"}"
+  | .failed => "{\"kind\":\"Failed\"}"
+  | .unknown r => "{\"kind\":\"Unknown\",\"reason\":" ++ reasonToJson r ++ "}"
+
+private def freshnessToJson : Freshness → String
+  | .current => "{\"kind\":\"Current\"}"
+  | .running => "{\"kind\":\"Running\"}"
+  | .stale => "{\"kind\":\"Stale\"}"
+
+private def boolToJson : Bool → String
+  | false => "false"
+  | true => "true"
+
+private def originToJson : EvidenceOrigin → String
+  | .bridgedMethod drifted revMatch =>
+    "{\"kind\":\"BridgedMethod\",\"drifted\":" ++ boolToJson drifted
+      ++ ",\"revision_matches\":" ++ boolToJson revMatch ++ "}"
+  | .modelOnly => "{\"kind\":\"ModelOnly\"}"
+  | .generatedTest => "{\"kind\":\"GeneratedTest\"}"
+
+private def coverageRows : List String :=
+  allVerdicts.flatMap fun v =>
+    allFreshness.flatMap fun f =>
+      allOrigins.map fun o =>
+        let counts := countsTowardMethodCoverage { verdict := v, freshness := f, origin := o }
+        "    {\"verdict\":" ++ verdictToJson v
+          ++ ",\"freshness\":" ++ freshnessToJson f
+          ++ ",\"origin\":" ++ originToJson o
+          ++ ",\"counts_toward_method_coverage\":" ++ boolToJson counts ++ "}"
+
+/-- Emit the canonical R5 conformance table checked in CI (`make _proofs-lean`). -/
+def emitConformanceJson : String :=
+  "{\n"
+    ++ "  \"counts_toward_method_coverage\": [\n"
+    ++ String.intercalate ",\n" coverageRows ++ "\n"
+    ++ "  ]\n"
+    ++ "}\n"
+
 end SharpLsp.VerificationState
+
+def main : IO Unit :=
+  IO.print SharpLsp.VerificationState.emitConformanceJson

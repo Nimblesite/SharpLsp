@@ -897,6 +897,7 @@ _proofs-kani:
 
 _proofs-lean:
 	@set -e; cd src/proofs; for proof in *.lean; do echo "==> lean src/proofs/$$proof"; lean "$$proof"; done
+	(cd src/proofs && lean --run VerificationState.lean) | diff -u docs/models/dotnet-verification-coverage-conformance.json -
 
 lint: build _lint-rust _lint-zed _lint-vsix _lint-dotnet
 	@echo "==> All lints passed."
