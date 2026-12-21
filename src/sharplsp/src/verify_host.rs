@@ -14,6 +14,7 @@ use lspkit_server::verify::commands::command_names as verify_command_names;
 use lspkit_server::verify::wire::{VerificationWorkspaceReport, VerifyFileParams, methods};
 use lspkit_server::verify::{VerificationService, VerifyConfig, VerifyError, VerifyEvents};
 use serde_json::Value;
+use tokio::sync::OnceCell;
 use tracing::{info, warn};
 
 use crate::command_host::{self, Call, CommandError, InFlight};
@@ -68,6 +69,9 @@ pub struct VerifyHost {
     in_flight: InFlight,
     /// `[verify].verify_on_save`.
     verify_on_save: bool,
+    /// Verifiers that generate tests: fixed for the engine's lifetime, read once
+    /// because every capability read runs each installed tool.
+    generators: Arc<OnceCell<Vec<String>>>,
 }
 
 impl VerifyHost {
@@ -87,6 +91,7 @@ impl VerifyHost {
             service,
             in_flight: InFlight::default(),
             verify_on_save: config.verify_on_save,
+            generators: Arc::default(),
         };
         host.configure(config, trusted);
         info!(
@@ -145,7 +150,7 @@ impl VerifyHost {
     /// the engine holds a report for; C# and F# files, bridged or not, stay with the
     /// compilers' own lenses and actions, and every other request with the server.
     pub fn answer_document(
-        &self,
+        &mut self,
         req: &Request,
         runtime: &tokio::runtime::Runtime,
         sender: &crossbeam_channel::Sender<Message>,
@@ -160,23 +165,21 @@ impl VerifyHost {
         else {
             return false;
         };
-        let (id, sender) = (req.id.clone(), sender.clone());
         if lens {
-            let lenses = lsp::code_lenses(&report);
-            command_host::send(&sender, Response::new_ok(id, lenses), "verify");
+            let lenses = Response::new_ok(req.id.clone(), lsp::code_lenses(&report));
+            command_host::send(sender, lenses, "verify");
             return true;
         }
-        let service = Arc::clone(&self.service);
-        drop(runtime.spawn(async move {
-            let generates = service
-                .capabilities()
-                .await
-                .verifiers
-                .iter()
-                .any(|v| v.id == report.verifier_id && v.capabilities.code_generation);
-            let actions = lsp::code_actions(&report, generates);
-            command_host::send(&sender, Response::new_ok(id, actions), "verify");
-        }));
+        let (service, generators) = (Arc::clone(&self.service), Arc::clone(&self.generators));
+        let work = async move {
+            let generators = generators.get_or_init(|| test_generators(&service)).await;
+            Ok(lsp::code_actions(
+                &report,
+                generators.contains(&report.verifier_id),
+            ))
+        };
+        self.in_flight
+            .spawn(&req.id, "verify", work, runtime, sender);
         true
     }
 
@@ -235,6 +238,15 @@ impl VerifyHost {
             }
         }));
     }
+}
+
+/// The IDs of the verifiers that generate tests.
+async fn test_generators(service: &VerificationService) -> Vec<String> {
+    let verifiers = service.capabilities().await.verifiers.into_iter();
+    verifiers
+        .filter(|verifier| verifier.capabilities.code_generation)
+        .map(|verifier| verifier.id)
+        .collect()
 }
 
 /// The engine configuration for `config` under Workspace Trust `trusted`.

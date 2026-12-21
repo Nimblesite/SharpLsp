@@ -5,9 +5,11 @@
 use std::path::Path;
 
 use lsp_server::{Message, Notification};
+use lspkit_server::verify::commands::command_for;
 use lspkit_server::verify::lsp::{file_code_actions, file_code_lenses};
 use lspkit_server::verify::wire::{
-    DiagnosticSeverityKind, SourceLocation, SourceRange, VerificationFileReport, VerifyDiagnostic,
+    DiagnosticSeverityKind, SourceLocation, SourceRange, TargetLanguage, VerificationFileReport,
+    VerifyDiagnostic, methods,
 };
 use serde_json::{Value, json};
 
@@ -39,22 +41,38 @@ pub fn code_lenses(report: &VerificationFileReport) -> Value {
         .collect()
 }
 
-/// Verify the file, plus test generation when its verifier supports it.
+/// Verify the file, plus one test-generation action per .NET language, F# first,
+/// when its verifier supports it; each carries the command's complete params.
 pub fn code_actions(report: &VerificationFileReport, generates: bool) -> Value {
+    let generate = command_for(COMMAND_PREFIX, methods::GENERATE_TESTS);
     file_code_actions(COMMAND_PREFIX, report, generates)
         .into_iter()
-        .map(|action| {
-            json!({
-                "title": action.title,
-                "kind": "source",
-                "command": {
-                    "title": action.title,
-                    "command": action.command,
-                    "arguments": [{ "file_path": action.file_path }],
-                },
+        .flat_map(|action| {
+            let file = &action.file_path;
+            if action.command != generate {
+                let params = json!({ "file_path": file });
+                return vec![code_action(&action.title, &action.command, &params)];
+            }
+            [
+                ("F#", TargetLanguage::FSharp),
+                ("C#", TargetLanguage::CSharp),
+            ]
+            .map(|(name, language)| {
+                let params = json!({ "file_path": file, "target_language": language });
+                code_action(&format!("Generate {name} tests"), &generate, &params)
             })
+            .to_vec()
         })
         .collect()
+}
+
+/// One `source` code action running `command` with `params`.
+fn code_action(title: &str, command: &str, params: &Value) -> Value {
+    json!({
+        "title": title,
+        "kind": "source",
+        "command": { "title": title, "command": command, "arguments": [params] },
+    })
 }
 
 /// The `textDocument/publishDiagnostics` that shows `report`'s diagnostics, each

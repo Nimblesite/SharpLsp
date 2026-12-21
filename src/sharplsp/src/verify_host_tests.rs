@@ -10,7 +10,7 @@ use lsp_server::RequestId;
 use serde_json::json;
 
 use super::*;
-use lspkit_server::verify::wire::{Freshness, Verdict};
+use lspkit_server::verify::wire::{Freshness, GenerateTestsParams, TargetLanguage, Verdict};
 
 /// How long a test waits for the engine to answer.
 const WAIT: Duration = Duration::from_secs(20);
@@ -207,8 +207,10 @@ fn refuting_muro(dir: &Path) -> anyhow::Result<PathBuf> {
 fn fake_muro(dir: &Path, report: &str) -> anyhow::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let script = dir.join("fake-muro.sh");
+    let probes = dir.join("probes.log");
+    let log = probes.to_string_lossy();
     let body = format!(
-        "#!/bin/sh\n[ \"$1\" = --version ] && echo 'Muro v0.28.23' && exit 0\nprintf '%s\\n' '{report}'\n"
+        "#!/bin/sh\n[ \"$1\" = --version ] && echo probe >> '{log}' && echo 'Muro v0.28.23' && exit 0\nprintf '%s\\n' '{report}'\n"
     );
     std::fs::write(&script, body)?;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
@@ -218,7 +220,7 @@ fn fake_muro(dir: &Path, report: &str) -> anyhow::Result<PathBuf> {
 /// The proved book's lens shows its badge and re-verifies; its actions start with
 /// Verify file; an unverified file is left to the rest of the server.
 fn lenses_and_actions(
-    host: &VerifyHost,
+    host: &mut VerifyHost,
     book: &Path,
     runtime: &tokio::runtime::Runtime,
     sender: &crossbeam_channel::Sender<Message>,
@@ -229,7 +231,7 @@ fn lenses_and_actions(
         let params = json!({ "textDocument": { "uri": uri }, "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } }, "context": { "diagnostics": [] } });
         Ok(Request::new(RequestId::from(id), method.to_owned(), params))
     };
-    let ask = |id: i32, method: &str| -> anyhow::Result<Value> {
+    let mut ask = |id: i32, method: &str| -> anyhow::Result<Value> {
         anyhow::ensure!(host.answer_document(&lens_request(id, method)?, runtime, sender));
         Ok(response(receiver, id)?.response_result.unwrap_or_default())
     };
@@ -253,7 +255,22 @@ fn lenses_and_actions(
     let titles: Vec<&str> = actions
         .as_array()
         .map_or_default(|all| all.iter().filter_map(|a| a["title"].as_str()).collect());
-    anyhow::ensure!(titles.first() == Some(&"Verify file"), "{actions}");
+    anyhow::ensure!(
+        titles == ["Verify file", "Generate F# tests", "Generate C# tests"],
+        "{actions}"
+    );
+    for (index, language) in [(1, TargetLanguage::FSharp), (2, TargetLanguage::CSharp)] {
+        let arguments = actions[index]["command"]["arguments"][0].clone();
+        let params: GenerateTestsParams = serde_json::from_value(arguments)?;
+        anyhow::ensure!(params.target_language == language, "{params:?}");
+    }
+    let again = ask(24, "textDocument/codeAction")?;
+    anyhow::ensure!(again == actions, "{again}");
+    let probes = std::fs::read_to_string(book.with_file_name("probes.log"))?;
+    anyhow::ensure!(
+        probes.lines().count() == 1,
+        "code actions probe the tool once, not per request: {probes}"
+    );
     let other = book.with_file_name("Other.muro");
     let uri = paths::native_path_to_uri(&other)?;
     let unknown = Request::new(
@@ -316,7 +333,7 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
         "the fake muro proves the book: {saved:?}"
     );
 
-    lenses_and_actions(&host, &book, &runtime, &sender, &receiver)?;
+    lenses_and_actions(&mut host, &book, &runtime, &sender, &receiver)?;
 
     host.observe(
         &document("textDocument/didChange", &book)?,
