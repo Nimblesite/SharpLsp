@@ -236,21 +236,42 @@ lemma clamp_idempotent (lo hi x : Int) :
   sorry
 ";
 
+/// A `LeanTesting` project: `leantesting.json`, its laws manifest, the Clamp Lean
+/// file and the test file `test_name` holding `test_source`.
+fn leantesting_project(
+    root: &Path,
+    test_name: &str,
+    test_source: &str,
+) -> anyhow::Result<(std::path::PathBuf, std::path::PathBuf)> {
+    let lean_file = root.join("lean/LeanTestingExample/Clamp.lean");
+    let tests = root.join("tests").join(test_name);
+    write(&root.join("leantesting.json"), LEANTESTING_JSON)?;
+    write(
+        &root.join("lean/generated/laws-manifest.json"),
+        LAWS_MANIFEST_JSON,
+    )?;
+    write(&lean_file, LEAN_CLAMP_FILE)?;
+    write(&tests, test_source)?;
+    Ok((lean_file, tests))
+}
+
+/// The origin of the Clamp law `name`, declared on zero-based `line`.
+fn clamp_law(lean_file: &Path, line: u32, name: &str) -> anyhow::Result<Option<ProofOrigin>> {
+    Ok(Some(ProofOrigin {
+        uri: native_path_to_uri(lean_file)?,
+        line,
+        definition: format!("LeanTestingExample.Clamp.{name}"),
+    }))
+}
+
 /// F# first: `[<Theory; LeanVectors("clamp"); VerifiesLaw("...")>]` jumps directly to the
 /// Lean theorem line via `leantesting.json` -> `laws-manifest.json`.
 #[test]
 fn fsharp_leantesting_verifies_law_goes_to_lean_theorem() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let lean_file = dir.path().join("lean/LeanTestingExample/Clamp.lean");
-    let tests = dir.path().join("tests/ClampConformance.fs");
-    write(&dir.path().join("leantesting.json"), LEANTESTING_JSON)?;
-    write(
-        &dir.path().join("lean/generated/laws-manifest.json"),
-        LAWS_MANIFEST_JSON,
-    )?;
-    write(&lean_file, LEAN_CLAMP_FILE)?;
-    write(
-        &tests,
+    let (lean_file, tests) = leantesting_project(
+        dir.path(),
+        "ClampConformance.fs",
         "module ClampConformance\nopen Xunit\n\n\
          [<Theory; LeanVectors(\"clamp\"); VerifiesLaw(\"LeanTestingExample.Clamp.clamp_within\")>]\n\
          let clamp_matches_model (v: obj) =\n    Assert.NotNull(v)\n\n\
@@ -261,23 +282,9 @@ fn fsharp_leantesting_verifies_law_goes_to_lean_theorem() -> anyhow::Result<()> 
     )?;
 
     let found = origin(&tests, 4)?;
-    assert_eq!(
-        found,
-        Some(ProofOrigin {
-            uri: native_path_to_uri(&lean_file)?,
-            line: 5,
-            definition: "LeanTestingExample.Clamp.clamp_within".to_owned(),
-        })
-    );
+    assert_eq!(found, clamp_law(&lean_file, 5, "clamp_within")?);
     let via_catalog = origin(&tests, 8)?;
-    assert_eq!(
-        via_catalog,
-        Some(ProofOrigin {
-            uri: native_path_to_uri(&lean_file)?,
-            line: 9,
-            definition: "LeanTestingExample.Clamp.clamp_idempotent".to_owned(),
-        })
-    );
+    assert_eq!(via_catalog, clamp_law(&lean_file, 9, "clamp_idempotent")?);
     assert_eq!(origin(&tests, 12)?, None, "unknown law navigates nowhere");
     Ok(())
 }
@@ -287,16 +294,9 @@ fn fsharp_leantesting_verifies_law_goes_to_lean_theorem() -> anyhow::Result<()> 
 #[test]
 fn csharp_leantesting_verifies_law_and_lean_law_go_to_lean_theorem() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let lean_file = dir.path().join("lean/LeanTestingExample/Clamp.lean");
-    let tests = dir.path().join("tests/ClampConformance.cs");
-    write(&dir.path().join("leantesting.json"), LEANTESTING_JSON)?;
-    write(
-        &dir.path().join("lean/generated/laws-manifest.json"),
-        LAWS_MANIFEST_JSON,
-    )?;
-    write(&lean_file, LEAN_CLAMP_FILE)?;
-    write(
-        &tests,
+    let (lean_file, tests) = leantesting_project(
+        dir.path(),
+        "ClampConformance.cs",
         "public class ClampConformance\n{\n\
              [Theory, LeanVectors(\"clamp\"), VerifiesLaw(\"LeanTestingExample.Clamp.clamp_within\")]\n\
              public void Clamp_matches_the_model(object v) { }\n\n\
@@ -307,19 +307,11 @@ fn csharp_leantesting_verifies_law_and_lean_law_go_to_lean_theorem() -> anyhow::
 
     assert_eq!(
         origin(&tests, 3)?,
-        Some(ProofOrigin {
-            uri: native_path_to_uri(&lean_file)?,
-            line: 5,
-            definition: "LeanTestingExample.Clamp.clamp_within".to_owned(),
-        })
+        clamp_law(&lean_file, 5, "clamp_within")?
     );
     assert_eq!(
         origin(&tests, 6)?,
-        Some(ProofOrigin {
-            uri: native_path_to_uri(&lean_file)?,
-            line: 9,
-            definition: "LeanTestingExample.Clamp.clamp_idempotent".to_owned(),
-        })
+        clamp_law(&lean_file, 9, "clamp_idempotent")?
     );
     Ok(())
 }
