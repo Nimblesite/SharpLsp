@@ -132,16 +132,20 @@ async function runGenerateTests(app: App, host: verify.VerifyHost, target: unkno
     void vscode.window.showInformationMessage('Open or select a .muro book to generate tests.');
     return;
   }
-  const targetLanguage = preferredTargetLanguage(app);
+  const targetLanguage = resolveTargetLanguage(target) ?? preferredTargetLanguage(app);
   const params: verify.Wire.GenerateTestsParams = {
     file_path: filePath,
     target_language: targetLanguage,
   };
   await runSafe(app, 'Generate Tests from Proof', async () => {
     await host.executeCommand('sharplsp.lspVerify.generateTests', params);
-    void vscode.window.showInformationMessage(
-      `Generated ${targetLanguage.kind === 'FSharp' ? 'F#' : 'C#'} xUnit tests from proof.`,
-    );
+    const label =
+      targetLanguage.kind === 'FSharp'
+        ? 'F# xUnit tests'
+        : targetLanguage.kind === 'CSharp'
+          ? 'C# xUnit tests'
+          : 'proof artifacts';
+    void vscode.window.showInformationMessage(`Generated ${label} from proof.`);
   });
 }
 
@@ -219,6 +223,19 @@ function resolveTargetFile(target: unknown): string | undefined {
     return target.file_path;
   }
   return vscode.window.activeTextEditor?.document.uri.fsPath;
+}
+
+/** Read an explicit `target_language` from CodeAction command args without prompting. */
+export function resolveTargetLanguage(target: unknown): verify.Wire.TargetLanguage | undefined {
+  if (typeof target !== 'object' || target === null || !('target_language' in target)) {
+    return undefined;
+  }
+  const lang = target.target_language;
+  if (typeof lang !== 'object' || lang === null || !('kind' in lang)) return undefined;
+  if (lang.kind === 'FSharp' || lang.kind === 'CSharp' || lang.kind === 'Proof') {
+    return { kind: lang.kind };
+  }
+  return undefined;
 }
 
 /** Prefer F# test generation unless the loaded solution contains only C# projects. */
