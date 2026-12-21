@@ -413,6 +413,7 @@ export async function deactivate(): Promise<void> {
   // nobody can reach and a `client` of undefined.
   const running = app.client.peek();
   app.client.value = undefined;
+  app.verifyUi.peek()?.setClient(undefined);
   if (running !== undefined) {
     await running.stop();
   }

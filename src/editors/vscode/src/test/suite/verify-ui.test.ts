@@ -6,7 +6,10 @@
  * Covers [VERIFY-UI-EXPLORER], [VERIFY-UI-DECORATIONS], [VERIFY-UI-STATUS], [VERIFY-TESTING].
  */
 import * as assert from 'node:assert/strict';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { DOCUMENT_SELECTOR } from '../../client.js';
 import {
   CMD_VERIFY_ADD,
   CMD_VERIFY_DETECT_TOOLS,
@@ -15,6 +18,7 @@ import {
   CMD_VERIFY_WORKSPACE,
 } from '../../constants.js';
 import type { SharpLspExtensionApi } from '../../extension.js';
+import { remapVerifyCommand } from '../../verify-host.js';
 import { assertReachableCommand } from './extension-manifest-kit';
 import { EXTENSION_ID } from './test-helpers';
 
@@ -40,8 +44,12 @@ suite('Formal verification UI — Proof Explorer, badges, and commands', () => {
     // Interaction 2: mounted Proof Explorer and FileDecorationProvider react to a workspace report.
     const mounted = api.verify;
     assert.ok(mounted !== undefined, 'activate() mounts verify UI');
-    const fsProof = '/workspace/Ledger.Fs/proofs/Ledger.muro';
-    const csProof = '/workspace/Ledger.Cs/proofs/Clamp.lean';
+    const fsProof = vscode.Uri.file(
+      path.join(os.tmpdir(), 'slsp-verify-ui', 'Ledger.Fs', 'proofs', 'Ledger.muro'),
+    ).fsPath;
+    const csProof = vscode.Uri.file(
+      path.join(os.tmpdir(), 'slsp-verify-ui', 'Ledger.Cs', 'proofs', 'Clamp.lean'),
+    ).fsPath;
     try {
       mounted.ui.store.workspaceReport.value = {
         generation: 1,
@@ -122,6 +130,26 @@ suite('Formal verification UI — Proof Explorer, badges, and commands', () => {
         mounted.ui.decorations.provideFileDecoration(vscode.Uri.file(fsProof)),
         undefined,
       );
+
+      // Interaction 4: proof files sync to the host and CodeLens/CodeAction commands remap cleanly.
+      assert.ok(
+        DOCUMENT_SELECTOR.some(
+          (entry) => entry.pattern?.includes('muro') && entry.pattern.includes('lean'),
+        ),
+        'DOCUMENT_SELECTOR must sync .muro and .lean proof files to the LSP host',
+      );
+      const lensCmd = remapVerifyCommand({
+        title: 'Proved',
+        command: 'sharplsp.lspVerify.verifyFile',
+        arguments: [{ file_path: fsProof }],
+      });
+      assert.strictEqual(lensCmd?.command, CMD_VERIFY_FILE);
+      const genCmd = remapVerifyCommand({
+        title: 'Generate tests from proof',
+        command: 'sharplsp.lspVerify.generateTests',
+        arguments: [{ file_path: fsProof }],
+      });
+      assert.strictEqual(genCmd?.command, CMD_VERIFY_GENERATE_TESTS);
     } finally {
       mounted.ui.store.reset();
     }

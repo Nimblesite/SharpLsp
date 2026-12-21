@@ -5,7 +5,7 @@
  * Implements [VERIFY-UI-EXPLORER], [VERIFY-UI-DECORATIONS], [VERIFY-UI-STATUS].
  */
 import * as vscode from 'vscode';
-import type { LanguageClient } from 'vscode-languageclient/node';
+import { type LanguageClient, type Middleware, State } from 'vscode-languageclient/node';
 import { verify } from '@nimblesite/lsp-profiler-ui';
 import {
   CMD_VERIFY_DETECT_TOOLS,
@@ -33,7 +33,7 @@ export interface SharpLspVerifyUi {
 /** Register Proof Explorer, live badges, gutter icons, status bar, and verify commands. */
 export function registerVerify(app: App, context: vscode.ExtensionContext): SharpLspVerifyUi {
   const listeners = new Set<ReportListener>();
-  let stateSub: vscode.Disposable | undefined;
+  let clientSubs: vscode.Disposable | undefined;
   const host = createVerifyHost(app, listeners);
   const ui = verify.registerVerifyUi(context, host, {
     viewId: VIEW_VERIFY_EXPLORER,
@@ -42,25 +42,30 @@ export function registerVerify(app: App, context: vscode.ExtensionContext): Shar
   registerVerifyCommands(app, context, host, ui);
   context.subscriptions.push({
     dispose: (): void => {
-      stateSub?.dispose();
-      stateSub = undefined;
+      clientSubs?.dispose();
+      clientSubs = undefined;
       listeners.clear();
     },
   });
   return {
     ui,
     setClient(next): void {
-      stateSub?.dispose();
-      stateSub = undefined;
+      clientSubs?.dispose();
+      clientSubs = undefined;
       if (next === undefined) {
         ui.store.reset();
         return;
       }
-      stateSub = next.onNotification(
-        verify.METHODS.STATE_CHANGED,
-        (report: verify.Wire.VerificationWorkspaceReport) => {
-          for (const listener of listeners) listener(report);
-        },
+      clientSubs = vscode.Disposable.from(
+        next.onNotification(
+          verify.METHODS.STATE_CHANGED,
+          (report: verify.Wire.VerificationWorkspaceReport) => {
+            for (const listener of listeners) listener(report);
+          },
+        ),
+        next.onDidChangeState((event) => {
+          if (event.newState === State.Stopped) ui.store.reset();
+        }),
       );
     },
   };
@@ -149,11 +154,69 @@ async function runDetectTools(app: App, host: verify.VerifyHost): Promise<void> 
   });
 }
 
+const VERIFY_COMMAND_MAP: Readonly<Record<string, string>> = {
+  'sharplsp.lspVerify.verifyFile': CMD_VERIFY_FILE,
+  'sharplsp.lspVerify.generateTests': CMD_VERIFY_GENERATE_TESTS,
+};
+
+/**
+ * Remap server-emitted `sharplsp.lspVerify.*` CodeLens/CodeAction commands onto
+ * SharpLsp's contributed VS Code commands (`SharpLspClient` disables the stock
+ * `executeCommand` feature). Implements [VERIFY-ARCHITECTURE-LSP].
+ */
+export function remapVerifyCommand(
+  command: vscode.Command | undefined,
+): vscode.Command | undefined {
+  if (command === undefined) return undefined;
+  const mapped = VERIFY_COMMAND_MAP[command.command];
+  return mapped === undefined ? command : { ...command, command: mapped };
+}
+
+/** Middleware routing server-emitted verify CodeLens & CodeAction clicks to VS Code commands. */
+export function createVerifyCommandMiddleware(): Pick<
+  Middleware,
+  'provideCodeLenses' | 'provideCodeActions'
+> {
+  return {
+    async provideCodeLenses(document, token, next) {
+      const lenses = await next(document, token);
+      return lenses?.map((lens) => {
+        const remapped = remapVerifyCommand(lens.command);
+        return remapped === lens.command ? lens : new vscode.CodeLens(lens.range, remapped);
+      });
+    },
+    async provideCodeActions(document, range, context, token, next) {
+      const actions = await next(document, range, context, token);
+      return actions?.map((item) => remapVerifyAction(item));
+    },
+  };
+}
+
+function remapVerifyAction(
+  item: vscode.Command | vscode.CodeAction,
+): vscode.Command | vscode.CodeAction {
+  if (item instanceof vscode.CodeAction) {
+    const remapped = remapVerifyCommand(item.command);
+    if (remapped !== undefined && remapped !== item.command) item.command = remapped;
+    return item;
+  }
+  return remapVerifyCommand(item) ?? item;
+}
+
 function resolveTargetFile(target: unknown): string | undefined {
   if (typeof target === 'string' && target.trim() !== '') return target;
   if (target instanceof vscode.Uri) return target.fsPath;
   if (target instanceof ExplorerNode && target.resourceUri !== undefined) {
     return target.resourceUri.fsPath;
+  }
+  if (
+    typeof target === 'object' &&
+    target !== null &&
+    'file_path' in target &&
+    typeof target.file_path === 'string' &&
+    target.file_path.trim() !== ''
+  ) {
+    return target.file_path;
   }
   return vscode.window.activeTextEditor?.document.uri.fsPath;
 }

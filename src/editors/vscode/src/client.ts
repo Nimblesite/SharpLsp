@@ -52,6 +52,7 @@ import { wireBuildDiscovery } from './test-builds.js';
 import { type SharpLspStatusBar, ServerState } from './status.js';
 import { dotnetHostEnvironment } from './dotnetRuntime.js';
 import { observeResponses } from './tutorial/detect.js';
+import { createVerifyCommandMiddleware } from './verify-host.js';
 import type { App } from './app.js';
 
 /**
@@ -97,6 +98,10 @@ export const DOCUMENT_SELECTOR: readonly DocumentFilter[] = [
   // Project and props files, whatever language they open as: the host owns their
   // vulnerable-package diagnostics and update fixes ([PKG-VULN-DIAG], #578).
   { scheme: 'file', pattern: '**/*.{csproj,fsproj,props}' },
+  // Formal verification proof files: the host tracks edit staleness, save re-verify,
+  // diagnostics, CodeLens and code actions ([VERIFY-ARCHITECTURE-LSP]).
+  { scheme: 'file', language: 'muro' },
+  { scheme: 'file', pattern: '**/*.{muro,lean}' },
 ];
 
 /** Build the LSP document selector including any configured `#line`-mapped template extensions (#619). */
@@ -208,6 +213,7 @@ export async function start(
       // A failed code action must tell the user it failed, exactly once.
       // [REFACTOR-NEVER-SILENT]
       ...createCodeActionFailureMiddleware(app),
+      ...createVerifyCommandMiddleware(),
       sendRequest: observeResponses(app, openSync.middleware.sendRequest),
     },
   };
@@ -223,7 +229,10 @@ export async function start(
     });
   });
   const loggingSub = workspace.onDidChangeConfiguration((event) => {
-    if (!event.affectsConfiguration(`${CONFIG_SECTION}.${CONFIG_LOGGING_LEVEL}`)) return;
+    const affectsLive =
+      event.affectsConfiguration(`${CONFIG_SECTION}.${CONFIG_LOGGING_LEVEL}`) ||
+      event.affectsConfiguration(`${CONFIG_SECTION}.verify`);
+    if (!affectsLive) return;
     void client.sendNotification('workspace/didChangeConfiguration', {
       settings: { sharplsp: initializationOptions().sharplsp ?? {} },
     });
