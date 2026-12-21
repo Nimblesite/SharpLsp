@@ -162,11 +162,14 @@
         "sharplsp.logging.level": {
           "type": "string",
           "enum": [
+            "quiet",
+            "normal",
+            "verbose",
+            "trace",
             "error",
             "warn",
             "info",
-            "debug",
-            "trace"
+            "debug"
           ],
           "default": "info",
           "markdownDescription": "%setting.logging.level%",

@@ -1,5 +1,6 @@
 using MessagePack;
 using Serilog;
+using Serilog.Core;
 using SharpLsp.Sidecar.Common.Ipc;
 using SharpLsp.Sidecar.Common.Logging;
 using SharpLsp.Sidecar.Common.Messages;
@@ -47,6 +48,7 @@ public abstract partial class SidecarHost : IAsyncDisposable
     private FramedTransport? _transport;
     private ParentProcessWatchdog? _watchdog;
     private IDisposable? _quietCompaction;
+    private IDisposable? _logSubscription;
 
     /// Set by the shutdown handler; the loop acts on it only once the
     /// handler's acknowledgement is flushed ([SIDECAR-SHUTDOWN-ACK]).
@@ -69,6 +71,35 @@ public abstract partial class SidecarHost : IAsyncDisposable
         _state = state;
         _router.Register("ping", HandlePingAsync);
         _router.Register("shutdown", HandleShutdownAsync);
+        _router.Register("logging/configure", HandleConfigureLoggingAsync);
+    }
+
+    /// <summary>
+    /// Drive <paramref name="levelSwitch" /> from this sidecar's reactive
+    /// <see cref="SidecarState.LogLevel" /> so <c>logging/configure</c> updates
+    /// Serilog live without static state (#564). [SIDECAR-OBSERVABILITY]
+    /// </summary>
+    public void AttachLogSwitch(LoggingLevelSwitch levelSwitch)
+    {
+        _logSubscription?.Dispose();
+        levelSwitch.MinimumLevel = _state.LogLevel.Value;
+        _logSubscription = _state.LogLevel.Subscribe(level => levelSwitch.MinimumLevel = level);
+    }
+
+    private Task<ByteResult> HandleConfigureLoggingAsync(byte[] payload, CancellationToken ct)
+    {
+        try
+        {
+            var requested = MessagePackSerializer.Deserialize<string>(payload);
+            var level = SidecarLog.HostLevel(requested);
+            _state.LogLevel.Value = level;
+            var response = MessagePackSerializer.Serialize(level.ToString());
+            return Task.FromResult<ByteResult>(new ByteResult.Ok<byte[], string>(response));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult(ByteResult.Failure(ex.Message));
+        }
     }
 
     /// <summary>Register language-specific handlers.</summary>
@@ -235,6 +266,7 @@ public abstract partial class SidecarHost : IAsyncDisposable
     {
         _watchdog?.Dispose();
         _quietCompaction?.Dispose();
+        _logSubscription?.Dispose();
         await CloseAsync().ConfigureAwait(false);
         await DisposeCoreAsync().ConfigureAwait(false);
         _shutdownCts.Dispose();

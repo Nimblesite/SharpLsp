@@ -258,6 +258,26 @@ pub(crate) async fn configure_diagnostics(
     Ok(())
 }
 
+/// Push a Serilog minimum level name to a running sidecar via `logging/configure`
+/// so `[server] log_level` changes take effect live without restarting (#564).
+/// [SIDECAR-OBSERVABILITY]
+pub(crate) async fn configure_logging(sidecar: &SidecarManager, level: &str) {
+    match rmp_serde::to_vec(&level) {
+        Ok(payload) => match sidecar.request("logging/configure", payload).await {
+            Ok(_) => info!(
+                sidecar = sidecar.name(),
+                level, "Logging level applied live to sidecar"
+            ),
+            Err(err) => warn!(
+                sidecar = sidecar.name(),
+                %err,
+                "logging/configure failed for sidecar"
+            ),
+        },
+        Err(err) => warn!("serialize logging/configure failed: {err:#}"),
+    }
+}
+
 /// Push analyzer flags from `[analyzers]` in `sharplsp.toml` to a sidecar via
 /// `analyzers/configure`. Sidecars that do not register the method ignore it; any
 /// failure is logged and never aborts startup. The flags drive the monorepo

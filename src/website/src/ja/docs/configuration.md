@@ -133,6 +133,7 @@ extensions = [".nwui"]
 | `server.debounce_ms` | 編集の直後、ホバーとナビゲーションの要求はコンパイラーに届く前にこのミリ秒数だけ待機し、次のキー入力で置き換えられた場合はそこで終了します。既定は `150` で、変更は即時反映されます |
 | `diagnostics.refresh_debounce_ms` | 指定したミリ秒の間に発生した診断更新要求をまとめます。既定は `2000` で、変更は即時反映されます |
 | `diagnostics.auto_restore_on_open` | ワークスペースを開く前に、不足または古い SDK アセットとパッケージファイルを復元します。既定は `true` で、変更は次回のワークスペース読み込み時に反映されます |
+| `server.log_level` | 再起動なしで反映されるログモード（`quiet`、`normal`/`info`、`verbose`、`trace`）またはトレースフィルター。C# および F# サイドカーにも同期されます |
 | `analyzers.dead_code` | SharpLsp の C# および F# デッドコードアナライザーを有効にします |
 | `analyzers.monorepo` | 未使用の public シンボルをデッドコードとして扱い、エラーとして報告します |
 | `profiler.max_concurrent_sessions` | 同時に実行できるプロファイラーセッション数を制限します |
@@ -146,11 +147,10 @@ extensions = [".nwui"]
 
 次のフィールドは互換性のために解析および保持されますが、値を変更しても現在は該当する動作が変わりません。
 
-- `server.log_level`
 - すべての `profiler.*` 既定値（`max_concurrent_sessions` を除く）
 - `verify.*`。形式検証の実装中は検証のみ行います（`verifiers` は `muro`、`lean`、`leantesting`、`leancil`、`sizzle` を受け付け、`timeout_secs` と `default_fuel` は正の値が必要）（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）
 
-VS Code のログには `sharplsp.logging.level` を使用します。この値は `RUST_LOG` としてホストへ転送されます。既定のフィルター（`info,salsa=warn,lsp_profiler::process=warn`）ではヘルスチェックの ping、文書ごとのイベント、リクエスト単位のログ、プロファイラーのプロセス一覧ポーリングは `debug`／`warn` に抑えられており、調査時のみ `RUST_LOG=debug` で表示できます。現在、プロファイラーコマンドは各リクエストの既定値を使用し、`.sharplsp/profiles` 以下へ書き込みます。
+VS Code のログでは、`sharplsp.logging.level` が再起動なしで `[server] log_level` をライブ反映します（`quiet`、`normal`/`info`、`verbose`、`trace`、またはトレースレベル）。既定の `normal`/`info`（`info,salsa=warn,lsp_profiler::process=warn`）ではヘルスチェックの ping、文書ごとのイベント、リクエスト単位のログ、プロファイラーのプロセス一覧ポーリングは `debug`／`warn` に抑えられており、調査時は `verbose` でリクエスト単位の IPC とサイドカールーターを、`trace` で Salsa 内部を表示できます。現在、プロファイラーコマンドは各リクエストの既定値を使用し、`.sharplsp/profiles` 以下へ書き込みます。
 
 ## テレメトリのエクスポート
 

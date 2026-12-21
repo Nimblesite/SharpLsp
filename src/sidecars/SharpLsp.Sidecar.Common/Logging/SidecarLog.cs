@@ -1,5 +1,6 @@
 using System.Globalization;
 using Serilog;
+using Serilog.Core;
 using Serilog.Events;
 
 namespace SharpLsp.Sidecar.Common.Logging;
@@ -28,16 +29,20 @@ public static class SidecarLog
     public static string LogDirectory { get; } = NativePaths.Temp("sharplsp-logs");
 
     /// <summary>
-    /// Configures the global <see cref="Log.Logger" />. Only a process entry point calls
-    /// it, so a host made inside another process never takes that process's logger.
+    /// Configures the global <see cref="Log.Logger" /> with a live-updatable level switch.
+    /// Only a process entry point calls it, so a host made inside another process never takes
+    /// that process's logger. Implements [SIDECAR-OBSERVABILITY] (#564).
     /// </summary>
     /// <param name="name">Identifies the sidecar (e.g. "csharp"); names the log file.</param>
-    public static void Initialize(string name)
+    public static LoggingLevelSwitch Initialize(string name)
     {
         _ = Directory.CreateDirectory(LogDirectory);
+        var levelSwitch = new LoggingLevelSwitch(
+            HostLevel(Environment.GetEnvironmentVariable(LevelVariable))
+        );
 
         Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Is(HostLevel(Environment.GetEnvironmentVariable(LevelVariable)))
+            .MinimumLevel.ControlledBy(levelSwitch)
             .WriteTo.File(
                 NativePaths.Resolve(LogDirectory, $"sidecar-{name}.log"),
                 rollingInterval: RollingInterval.Day,
@@ -46,6 +51,7 @@ public static class SidecarLog
                 formatProvider: CultureInfo.InvariantCulture
             )
             .CreateLogger();
+        return levelSwitch;
     }
 
     /// <summary>The variable the Rust host sets to its own level at spawn. [SIDECAR-OBSERVABILITY]</summary>

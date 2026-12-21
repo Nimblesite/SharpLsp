@@ -172,6 +172,9 @@ pub(crate) fn reconfigure(
     services
         .solution
         .settings_changed(host, &services.configuration, compilers, runtime);
+    if services.applied.server.log_level != config.server.log_level {
+        configure_logging(host, &config.server.log_level, compilers, runtime);
+    }
     if changed(&services.applied.analyzers, &config.analyzers) {
         let _previous = host.analyzers.set(config.analyzers.clone());
         configure_analyzers(&config, compilers, runtime);
@@ -191,6 +194,35 @@ pub(crate) fn reconfigure(
     }
     notify_restart_only(&services.applied, &config, client);
     services.applied = config;
+}
+
+/// Apply `[server] log_level` live on the host and push the matching Serilog
+/// minimum level to every running sidecar (#564). [SIDECAR-OBSERVABILITY]
+fn configure_logging(
+    host: &Host,
+    level: &str,
+    compilers: Compilers<'_>,
+    runtime: &tokio::runtime::Runtime,
+) {
+    let reloaded = host.apply_log_level(level);
+    let sidecar_level = host.sidecar_log_level();
+    runtime.block_on(async {
+        for compiler in compilers.into_iter().flatten() {
+            workspace_open::configure_logging(compiler, &sidecar_level).await;
+        }
+    });
+    if reloaded {
+        info!(
+            log_level = level,
+            sidecar_log_level = %sidecar_level,
+            "Logging mode applied live"
+        );
+    } else {
+        warn!(
+            log_level = level,
+            "Host tracing filter rejected invalid log_level directive"
+        );
+    }
 }
 
 /// Push the analyzer settings to every compiler before diagnostics refresh, so
@@ -220,7 +252,10 @@ fn changed<T: Serialize>(previous: &T, current: &T) -> bool {
 /// The settings only read at startup that differ, by name.
 fn restart_only_changes(previous: &SharpLspConfig, current: &SharpLspConfig) -> Vec<&'static str> {
     [
-        ("[server]", changed(&previous.server, &current.server)),
+        (
+            "[server] debounce_ms",
+            previous.server.debounce_ms != current.server.debounce_ms,
+        ),
         (
             "[csharp] enabled",
             previous.csharp.enabled != current.csharp.enabled,

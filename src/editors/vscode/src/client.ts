@@ -27,7 +27,14 @@ import {
   RevealOutputChannelOn,
   type StaticFeature,
 } from 'vscode-languageclient/node';
-import { EXTENSION_ID, EXTENSION_NAME, SERVER_BINARY, SERVER_BINARY_WIN } from './constants.js';
+import {
+  CONFIG_LOGGING_LEVEL,
+  CONFIG_SECTION,
+  EXTENSION_ID,
+  EXTENSION_NAME,
+  SERVER_BINARY,
+  SERVER_BINARY_WIN,
+} from './constants.js';
 
 import { getErrorMessage } from './utils.js';
 import * as config from './config.js';
@@ -166,6 +173,7 @@ export async function start(
       app.solutionPath.peek() ?? resolveInitialSolutionPath(memory),
       config.verifySettings(),
       workspace.isTrusted,
+      config.explicitLoggingLevel(),
     );
 
   const clientOptions: LanguageClientOptions = {
@@ -218,6 +226,12 @@ export async function start(
       settings: trustGrantSettings(initializationOptions()),
     });
   });
+  const loggingSub = workspace.onDidChangeConfiguration((event) => {
+    if (!event.affectsConfiguration(`${CONFIG_SECTION}.${CONFIG_LOGGING_LEVEL}`)) return;
+    void client.sendNotification('workspace/didChangeConfiguration', {
+      settings: { sharplsp: initializationOptions().sharplsp ?? {} },
+    });
+  });
 
   statusBar.setState(ServerState.Starting);
   try {
@@ -226,11 +240,18 @@ export async function start(
     buildDiscovery.dispose();
     loadProgressSub.dispose();
     trustSub.dispose();
+    loggingSub.dispose();
     // A server that never started serves no projections. [RAZOR-FEATURES-HTML]
     razorHtml.provider.dispose();
     throw error;
   }
-  context.subscriptions.push(buildDiscovery, loadProgressSub, trustSub, razorHtml.provider);
+  context.subscriptions.push(
+    buildDiscovery,
+    loadProgressSub,
+    trustSub,
+    loggingSub,
+    razorHtml.provider,
+  );
   return client;
 }
 

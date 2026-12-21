@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using Serilog.Events;
+using SharpLsp.Sidecar.Common.Logging;
 using SharpLsp.Sidecar.Common.Messages;
 using SharpLsp.Sidecar.Common.Solutions;
 
@@ -49,6 +51,10 @@ public class SidecarState
 
     /// <summary>Only explicit workspace loads may restore stale SDK assets. [DIAG-RESTORE]</summary>
     public Signal<bool> AutoRestoreOnOpen { get; } = new(true);
+
+    /// <summary>Live minimum log level updated by the host's <c>logging/configure</c> RPC (#564). [SIDECAR-OBSERVABILITY]</summary>
+    public Signal<LogEventLevel> LogLevel { get; } =
+        new(SidecarLog.HostLevel(Environment.GetEnvironmentVariable(SidecarLog.LevelVariable)));
 
     /// <summary>Announce one project's load step; with nobody observing, it goes nowhere.</summary>
     public void Report(string phase, string project, int done, int total)

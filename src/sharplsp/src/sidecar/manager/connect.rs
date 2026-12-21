@@ -9,7 +9,7 @@ use tokio::io::AsyncBufReadExt;
 use tokio::process::{Child, Command};
 use tracing::{debug, info, warn};
 
-use super::launch::{LOG_LEVEL_VAR, connect_transport, sidecar_log_level};
+use super::launch::{LOG_LEVEL_VAR, connect_transport};
 use super::{CompilerEvent, INITIAL_BACKOFF, MAX_BACKOFF, READY_TIMEOUT, SidecarManager, shutdown};
 use crate::sidecar::transport::FramedTransport;
 
@@ -119,7 +119,7 @@ impl SidecarManager {
         let mut command = Command::new(&self.spawn_command);
         let _ = command
             .args(&self.spawn_args)
-            .env(LOG_LEVEL_VAR, sidecar_log_level())
+            .env(LOG_LEVEL_VAR, self.host.sidecar_log_level())
             .kill_on_drop(true)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::inherit());

@@ -38,9 +38,20 @@ export function serverExtraArgs(): readonly string[] {
   return section().get<string[]>(CONFIG_SERVER_EXTRA_ARGS) ?? [];
 }
 
-/** Logging level forwarded to the server as `RUST_LOG`. */
+/** Logging level or mode (`quiet`, `normal`, `verbose`, `trace`, or tracing level) forwarded to the server (#564). */
 export function loggingLevel(): string {
   return section().get<string>(CONFIG_LOGGING_LEVEL) ?? 'info';
+}
+
+/** Explicitly configured `sharplsp.logging.level` when set by the user or workspace, else `undefined` (#564). */
+export function explicitLoggingLevel(): string | undefined {
+  const inspected = section().inspect<string>(CONFIG_LOGGING_LEVEL);
+  const explicit = [
+    inspected?.globalValue,
+    inspected?.workspaceValue,
+    inspected?.workspaceFolderValue,
+  ].some((value) => value !== undefined);
+  return explicit ? loggingLevel() : undefined;
 }
 
 /**

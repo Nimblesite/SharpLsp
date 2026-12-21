@@ -1,3 +1,4 @@
+using Serilog.Core;
 using Serilog.Events;
 using SharpLsp.Sidecar.Common.Logging;
 
@@ -66,4 +67,32 @@ public sealed class SidecarLogTests
     {
         Assert.Equal("only one line", SidecarLog.CollapseRepeatedLines("only one line"));
     }
+
+    // [SIDECAR-OBSERVABILITY] #564: SidecarState.LogLevel drives a local LoggingLevelSwitch
+    // reactively with zero global state, and disposes cleanly with the host.
+    [Fact]
+    public async Task AttachLogSwitch_updates_minimum_level_live_and_unsubscribes_on_dispose()
+    {
+        var state = new SidecarState();
+        var levelSwitch = new LoggingLevelSwitch(LogEventLevel.Fatal);
+        await using var host = new TestSidecarHost(state);
+
+        host.AttachLogSwitch(levelSwitch);
+        Assert.Equal(state.LogLevel.Value, levelSwitch.MinimumLevel);
+
+        state.LogLevel.Value = LogEventLevel.Debug;
+        Assert.Equal(LogEventLevel.Debug, levelSwitch.MinimumLevel);
+
+        state.LogLevel.Value = LogEventLevel.Warning;
+        Assert.Equal(LogEventLevel.Warning, levelSwitch.MinimumLevel);
+
+        state.LogLevel.Value = LogEventLevel.Verbose;
+        Assert.Equal(LogEventLevel.Verbose, levelSwitch.MinimumLevel);
+
+        await host.DisposeAsync();
+        state.LogLevel.Value = LogEventLevel.Error;
+        Assert.Equal(LogEventLevel.Verbose, levelSwitch.MinimumLevel);
+    }
+
+    private sealed class TestSidecarHost(SidecarState state) : SidecarHost(state);
 }
