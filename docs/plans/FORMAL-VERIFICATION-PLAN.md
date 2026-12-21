@@ -56,7 +56,7 @@ Depends on published `@nimblesite/lsp-verify-ui` package from Phase 1:
 - [x] Register `.muro` language, language-configuration, TextMate grammar (Muro `v0.28.23` `manual/grammar.md`), `sharplsp.verify.*` settings forwarded as the host's `[verify]` layer, restricted workspace-trust settings (`sharplsp.verify.paths.*`), and EN/JA/ZH localization in `package.json` and `package.nls*.json`; E2E in `muro-language.test.ts` ([VERIFY-UI-MURO-LANG], [VERIFY-CONFIG])
 - [ ] Contribute the `sharplsp.verify.*` commands and menus once `@nimblesite/lsp-verify-ui` mounts on `App` (no command without a handler) ([VERIFY-UI-MURO-LANG])
 - [ ] Add VS Code E2E tests on real F# (`.fsproj`) and C# (`.csproj`) + `.muro`/`.lean` solutions, register in `test-chunks.json`, and run Deslop + lints ([VERIFY-TESTING])
-- [ ] Add Formal Verification documentation (Muro, Lean 4, LeanTesting, LeanCIL, Sizzle) to website EN/JA/ZH pages (#717)
+- [x] Add Formal Verification documentation (Muro, Lean 4, LeanTesting, LeanCIL, Sizzle) to website EN/JA/ZH pages (#717)
 
 ---
 

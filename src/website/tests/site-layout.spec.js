@@ -30,6 +30,7 @@ const LOCALIZED_ROUTES = [
   'docs/diagnostics/',
   'docs/editors/',
   'docs/fix-all/',
+  'docs/formal-verification/',
   'docs/fsharp/',
   'docs/go-to-definition/',
   'docs/hover/',
