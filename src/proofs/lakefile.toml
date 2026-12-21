@@ -1,6 +1,6 @@
 name = "sharplsp-proofs"
 version = "0.1.0"
-defaultTargets = ["LoadProgressOrdering", "MemoryBounds", "ProcessGroupOwnership", "RestoreFailureClosure", "SolutionSelection", "ExplorerReadAhead", "TestDiscoveryBackoff", "ProgressiveExplorer", "ProjectWatchOwnership", "WatcherRescan", "SidecarProtocol", "FSharpReaderCache", "VerificationState"]
+defaultTargets = ["LoadProgressOrdering", "MemoryBounds", "ProcessGroupOwnership", "RestoreFailureClosure", "SolutionSelection", "ExplorerReadAhead", "TestDiscoveryBackoff", "ProgressiveExplorer", "ProjectWatchOwnership", "WatcherRescan", "SidecarProtocol", "FSharpReaderCache", "VerificationState", "HeapBufferWalk"]
 
 [[lean_lib]]
 name = "LoadProgressOrdering"
@@ -40,3 +40,6 @@ name = "FSharpReaderCache"
 
 [[lean_lib]]
 name = "VerificationState"
+
+[[lean_lib]]
+name = "HeapBufferWalk"

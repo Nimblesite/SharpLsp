@@ -12,9 +12,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::support::{Fixture, call, engine, memory_count_exceed, service};
+use super::support::{call, engine, memory_count_exceed, service, Fixture};
 use lsp_profiler::wire::methods;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 const FIXTURE: &str = "HotLeakApp";
 const FIXTURE_TYPE: &str = "HotLeakApp.LeakedPayload";
@@ -25,8 +25,8 @@ const FSHARP_TYPE: &str = "HotLeakAppFs.LeakedPayload";
 /// its `Label`) at about 60 event bytes an object, so 20 000 payloads is a
 /// burst of roughly 3.6 MB before the rest of the heap is counted.
 const HEAP_BURST_PAYLOADS: i64 = 20_000;
-/// Idle F# payloads (~150k live objects, ~7-9 MB burst): stays below EventPipe's
-/// 10 MB SequencePoint budget while overflowing 1, 2, and 4 MB buffers (#719).
+/// Idle F# payloads (~150k live objects, ~7-9 MB burst): stays below `EventPipe`'s
+/// 10 MB `SequencePoint` budget while overflowing 1, 2, and 4 MB buffers (#719).
 const IDLE_FSHARP_PAYLOADS: i64 = 30_000;
 /// The least first buffer when none is asked for, and the least a ceiling defaults to.
 const FLOOR_MB: u64 = 1024;
@@ -256,8 +256,8 @@ async fn a_snapshot_that_loses_events_fails_instead_of_misreporting_the_heap() {
     }
 }
 
-/// An idle F# process whose sub-10 MB burst never triggers an EventPipe
-/// SequencePoint must still detect the stalled stream after `Quiet`, double
+/// An idle F# process whose sub-10 MB burst never triggers an `EventPipe`
+/// `SequencePoint` must still detect the stalled stream after `Quiet`, double
 /// the buffer, refuse cleanly at the ceiling, and capture in one shot at the
 /// default buffer without stalling 20-90 s per attempt ([PROFILER-SHARED-LIBRARY-ENGINE-HEAP], #719).
 #[tokio::test(flavor = "multi_thread")]
@@ -276,7 +276,9 @@ async fn an_idle_fsharp_heap_overflowing_small_buffers_grows_without_stalling() 
     assert!(grown.buffers.len() >= 2, "must grow: {:?}", grown.buffers);
     assert_eq!(grown.buffers[0], 1);
     assert!(grown.buffers.windows(2).all(|pair| pair[1] == pair[0] * 2));
-    assert!(grown.lost[..grown.lost.len() - 1].iter().all(|lost| *lost > 0));
+    assert!(grown.lost[..grown.lost.len() - 1]
+        .iter()
+        .all(|lost| *lost > 0));
     let count = type_count(&grown.last, FSHARP_TYPE);
     assert!(count >= IDLE_FSHARP_PAYLOADS, "got {count} payloads");
     assert!(
@@ -299,7 +301,12 @@ async fn an_idle_fsharp_heap_overflowing_small_buffers_grows_without_stalling() 
     let default_start = Instant::now();
     let whole = capture(fixture.pid, &[]);
     let default_elapsed = default_start.elapsed();
-    assert_eq!(whole.code, Some(0), "idle F# default failed: {}", whole.last);
+    assert_eq!(
+        whole.code,
+        Some(0),
+        "idle F# default failed: {}",
+        whole.last
+    );
     assert_eq!(whole.buffers.len(), 1, "one capture: {:?}", whole.buffers);
     assert_eq!(whole.lost, [0]);
     assert_eq!(type_count(&whole.last, FSHARP_TYPE), count);

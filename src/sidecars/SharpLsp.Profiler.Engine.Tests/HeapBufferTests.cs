@@ -238,4 +238,72 @@ public sealed class HeapBufferTests
         Assert.False(walk.Stalled(now, TimeSpan.FromSeconds(5)));
         Assert.False(walk.Stalled(now, TimeSpan.FromDays(1)));
     }
+
+    [Fact]
+    public void SubBlockHeadersNeverArmTheWalkClockWhileFullBlocksArmAndStall()
+    {
+        var walk = new WalkClock();
+        var quiet = TimeSpan.FromSeconds(5);
+
+        walk.RecordBytes(0, 100);
+        walk.RecordBytes(-1, 100);
+        walk.RecordBytes(34, 100);
+        walk.RecordBytes(WalkClock.StreamBlockBytes - 35, 200);
+        Assert.False(walk.Stalled(10_000, quiet));
+
+        // One more byte crosses the 64 KiB EventPipe block threshold and arms the clock.
+        walk.RecordBytes(1, 1_000);
+        Assert.False(walk.Stalled(6_000, quiet));
+        Assert.True(walk.Stalled(6_001, quiet));
+
+        // Sub-block background trickle must not reset the stall deadline.
+        walk.RecordBytes(512, 4_000);
+        Assert.True(walk.Stalled(6_001, quiet));
+
+        // Another full block advances the clock so active streaming never falsely stalls.
+        walk.RecordBytes(WalkClock.StreamBlockBytes, 5_500);
+        Assert.False(walk.Stalled(10_500, quiet));
+        Assert.True(walk.Stalled(10_501, quiet));
+    }
+
+    [Fact]
+    public void WalkStreamForwardsEveryReadOverloadAndDrivesWalkClock()
+    {
+        var payload = new byte[WalkClock.StreamBlockBytes + 64];
+        for (var i = 0; i < payload.Length; i++)
+        {
+            payload[i] = (byte)(i % 251);
+        }
+        using var inner = new MemoryStream(payload);
+        var walk = new WalkClock();
+        var now = 1_000L;
+        using var stream = new WalkStream(inner, walk, () => now);
+        var quiet = TimeSpan.FromSeconds(5);
+
+        Assert.True(stream.CanRead);
+        Assert.False(stream.CanSeek);
+        Assert.False(stream.CanWrite);
+
+        var head = new byte[32];
+        Assert.Equal(32, stream.Read(head, 0, head.Length));
+        Assert.Equal(payload[..32], head);
+        Assert.False(walk.Stalled(20_000, quiet));
+
+        var single = stream.ReadByte();
+        Assert.Equal(payload[32], single);
+        Assert.False(walk.Stalled(20_000, quiet));
+
+        now = 2_000L;
+        var rest = new byte[WalkClock.StreamBlockBytes];
+        Assert.Equal(rest.Length, stream.Read(rest.AsSpan()));
+        Assert.Equal(payload[33..(33 + rest.Length)], rest);
+        Assert.False(walk.Stalled(7_000, quiet));
+        Assert.True(walk.Stalled(7_001, quiet));
+
+        // Drain to EOF and verify ReadByte returns -1 without touching the clock.
+        now = 9_000L;
+        while (stream.ReadByte() >= 0) { }
+        Assert.Equal(-1, stream.ReadByte());
+        Assert.True(walk.Stalled(7_001, quiet));
+    }
 }
