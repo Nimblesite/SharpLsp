@@ -1,49 +1,67 @@
 # Formal Verification Editor & Multi-Verifier Plan `[VERIFY-PLAN]`
 
-**Spec:** [FORMAL-VERIFICATION-SPEC.md](../specs/FORMAL-VERIFICATION-SPEC.md) · **Issues:** #717, [lspkit#82](https://github.com/Nimblesite/lspkit/issues/82)
+**Spec:** [FORMAL-VERIFICATION-SPEC.md](../specs/FORMAL-VERIFICATION-SPEC.md) · **Upstream spec:** `lspkit` `docs/specs/LSP-VERIFY-SPEC.md` · **Rulings:** [RULINGS.md](../designs/verification/RULINGS.md) · **Issues:** #717, [lspkit#82](https://github.com/Nimblesite/lspkit/issues/82)
 
 ---
 
 ## Phase 0 — BLOCKING: apply mediation rulings `[VERIFY-PLAN-RULINGS]`
 
-No Rust or TypeScript beyond the wire model lands until every item here is ticked. See [RULINGS.md](../designs/verification/RULINGS.md).
+No SharpLsp Rust or TypeScript verification code lands until every item here is ticked. See [RULINGS.md](../designs/verification/RULINGS.md).
 
-- [ ] R1: write `LSP-VERIFY-SPEC.md` in lspkit; build `crates/lsp-verify` + `packages/lsp-verify-ui` there first; SharpLsp keeps only .NET bridges (delete Phase 4 "extract later")
-- [ ] R2: cut v1 to Muro + Lean batch check + LeanTesting/LeanCIL/Sizzle bridges; move Rocq/Dafny/F\*/frontier/query/trace/webview tabs to a deferred section
-- [ ] R3: fix tool facts (CsVerify is ATS-based; LeanCIL and Sizzle are separate, Sizzle is C#-only; cite or delete unverified `muro` flags; pin a real Muro version)
-- [ ] R4: replace the 6-value `VerificationStatus` in `verify.td`, the spec and `VerificationState.lean` with `Verdict = Proved | Failed | Unknown(reason)` (OutOfFuel/Timeout are reasons) plus a separate `Freshness = Current | Running | Stale`; Codex's designs already follow this
-- [ ] R5: Rust conformance test checks `classify_obligation` and aggregation against a table emitted by Lean, failing CI on drift
+- [ ] R1: write `LSP-VERIFY-SPEC.md` in lspkit; build `crates/lsp-verify` + `packages/lsp-verify-ui` there first; SharpLsp keeps only .NET bridges (Phase 4 "extract later" deleted)
+- [x] R2: cut v1 to Muro + Lean batch check + LeanTesting/LeanCIL/Sizzle bridges; move Rocq/Dafny/F\*/CsVerify/frontier/query/trace/5-tab webview to the Deferred section
+- [x] R3: fix tool facts (CsVerify is ATS-based C# -> Boogie/Z3; LeanCIL [F#+C#] and Sizzle [C#-only, `SZ2001`/`SZ2002`/`SZ3001`] are separate rows; cite `murolang/muro` `v0.28.23` manual URLs for every Muro flag; pin Muro `v0.28.23`)
+- [x] R4: replace 6-value `VerificationStatus` with `Verdict = Proved | Failed | Unknown { reason }` (`OutOfFuel`/`Timeout` are `UnknownReason`s) plus separate `Freshness = Current | Running | Stale` in `lspkit/docs/models/verify.td`, `lspkit/proofs/VerificationState.lean`, `src/proofs/VerificationState.lean`, and `FORMAL-VERIFICATION-SPEC.md`
+- [ ] R5: Rust conformance test in `lspkit/crates/lsp-verify` checks all 32 `classify_obligation` inputs and aggregation over every status multiset up to size 3 against the Lean-emitted table (`lspkit/docs/models/verification-state-conformance.json`), failing CI on drift
 
-## Phase 1 — Formal State Proof & TypeDiagram Wire Model `[VERIFY-PLAN-MODEL]`
+---
 
-- [x] Prove soundness aggregation, failure dominance, generation monotonicity, and edit-frontier retraction in `src/proofs/VerificationState.lean` and register it in `src/proofs/lakefile.toml` ([VERIFY-PROOFS])
-- [x] Declare the verifier-neutral wire model in `src/models/verify.td` (`VerifierCapabilities`, `VerificationStatus`, `VerificationObligation`, `ProofStateSnapshot`, `FrontierStepParams`, `CounterexampleTrace`, `ProtocolDiagram`, `CodeBridgeLink`, `GeneratedArtifact`, `VerifierQueryResult`, `ScaffoldVerifyParams`, etc.) ([VERIFY-MODEL])
-- [x] Add `src/build/vsix/verify-model.mjs` generating `src/sharplsp/src/verify/model_generated.rs` and `src/editors/vscode/src/verify/model.generated.ts`, and wire `--check` into `src/build/vsix/model-generators.test.mjs` and `Makefile` ([VERIFY-MODEL])
+## Phase 1 — Upstream `lspkit` Core (`crates/lsp-verify` + `packages/lsp-verify-ui`) `[VERIFY-PLAN-LSPKIT]`
 
-## Phase 2 — Rust Multi-Verifier Host & Pluggable Adapters `[VERIFY-PLAN-HOST]`
+Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com/Nimblesite/lspkit/issues/82)):
+
+- [x] Write `lspkit/docs/specs/LSP-VERIFY-SPEC.md`, `lspkit/docs/plans/verify-plan.md`, `lspkit/docs/models/verify.td`, and `lspkit/docs/models/verify-methods.json` ([VERIFY-INVARIANTS-LSPKIT])
+- [x] Prove `Verdict`, `Freshness`, `classifyObligation`, `aggregateVerdicts`, `aggregateFreshness`, `isEffectiveProved`, `applyResult`, and `markStaleOnEdit` in `lspkit/proofs/VerificationState.lean` and emit `lspkit/docs/models/verification-state-conformance.json` ([VERIFY-PROOFS])
+- [x] Prove .NET code-bridge coverage invariants (`model_only_never_increases_method_coverage`, `generated_test_never_increases_method_coverage`, `drifted_bridge_never_counts_proved`, `mismatched_revision_never_counts_proved`) in `src/proofs/VerificationState.lean` ([VERIFY-PROOFS])
+- [ ] Implement `lspkit/crates/lsp-verify`: `VerificationService`, `VerifierBackend`, `commands`, `state` (with R5 Lean conformance test), process-group timeout & cancellation (`-32800`), `lspkit::path`, leak regression tests, plus built-in **Muro (`v0.28.23`)** and **Lean 4** batch adapters
+- [ ] Implement `lspkit/packages/lsp-verify-ui` (TypeScript 7 + `oxlint --type-aware` + `@preact/signals-core`): `VerifyStore`, Proof Explorer TreeView, reactive `FileDecorationProvider` badges, gutter decorations, status bar, and lightweight obligation detail view
+- [ ] Publish `lsp-verify` to crates.io and `@nimblesite/lsp-verify-ui` to npm via `lspkit` release pipeline
+
+---
+
+## Phase 2 — SharpLsp .NET Bridges & Rust Host Mounting `[VERIFY-PLAN-HOST]`
+
+Depends on published `lsp-verify` crate from Phase 1:
 
 - [ ] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) to `src/sharplsp/src/config.rs` with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
-- [ ] Implement `src/sharplsp/src/verify/` core engine: `VerifyHost`, `VerificationService`, `VerifierBackend` trait, soundness aggregator, generation/frontier state in `HostState`, process-group timeout & cancellation (`-32800`), command registry (`sharplsp.lspVerify.*`), and capability block under `experimental.lspVerify` ([VERIFY-ARCHITECTURE], [VERIFY-INVARIANTS])
-- [ ] Implement **Muro** adapter (`muro check --json` `muro.check/v1`, protocol party `relatedInformation`, hole extraction & `muro fill`, `muro trace --json` / `--generate`, `muro emit --backend fsharp-test / csharp-test / lean / mermaid`, `muro run` / `muro mutate`) ([VERIFY-ADAPTERS-MURO])
-- [ ] Implement **Lean 4** adapter (`lean --json`, `lake`, `sorry`/`axiom` soundness audit, cursor goal/tactic snapshot, `#check`/`#eval`/`#print axioms` query runner) ([VERIFY-ADAPTERS-LEAN])
-- [ ] Implement **LeanTesting** code-bridge adapter (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, F#/C# coverage math, drift detection, bidirectional method ↔ theorem links) ([VERIFY-ADAPTERS-LEANTESTING])
-- [ ] Implement **LeanCIL** (`verified.json`, `leancil blockers/verify/new-proof`), **Rocq/Coq** (`coq-lsp`/`vsrocqtop` frontier stepping + queries), **Dafny** (`dafny verify` + counterexample trace parser + C# translate), **F\*** (`fstar.exe --ide` chunk frontier), and **CsVerify** inline contract adapters behind the same `VerifierBackend` trait ([VERIFY-ADAPTERS])
-- [ ] Wire `VerifyHost` into `src/sharplsp/src/main.rs`, `capabilities.rs`, `service_notifications.rs` (cancellation, config reload, edit frontier retraction), `code_lens.rs`, `code_actions.rs`, and `diagnostic_publish.rs` ([VERIFY-ARCHITECTURE-LSP])
-- [ ] Write Rust unit & E2E tests covering real Lean 4 proofs, Muro `muro.check/v1` + F#/C# test source links + trace stepping, LeanTesting manifests, Rocq/Dafny/F*/LeanCIL/CsVerify adapters, cancellation, and config validation ([VERIFY-TESTING])
+- [ ] Mount `lsp_verify::VerificationService` in `HostState` and wire `sharplsp.lspVerify.*` commands, `experimental.lspVerify`, `$/cancelRequest`, `didChange` immediate staleness retirement, diagnostics, CodeLens, and code actions ([VERIFY-ARCHITECTURE-LSP])
+- [ ] Implement SharpLsp **.NET bridge adapters** behind `lsp_verify::VerifierBackend`:
+  - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, F# + C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])
+  - **LeanCIL** (`verified.json`, compiled F# + C# `.dll` method mapping) ([VERIFY-ADAPTERS-LEANCIL])
+  - **Sizzle** (C#-only `[Rule]`/`[Requires]`/`[Ensures]`/`[Example]`, `SZ2001`/`SZ2002` counterexample witnesses, `SZ3001` unproved) ([VERIFY-ADAPTERS-SIZZLE])
+- [ ] Write Rust unit & E2E tests for LeanTesting, LeanCIL, Sizzle, Muro (`v0.28.23` F#/C# test origin parsing), real Lean 4 proofs, cancellation, and config validation ([VERIFY-TESTING])
 
-## Phase 3 — Interactive Proof Workbench & VS Code Editor UI `[VERIFY-PLAN-UI]`
+---
 
-- [ ] Add centralized reactive `Signal` fields on `App` (`src/editors/vscode/src/app.ts`) for verification capabilities, workspace/file reports, active cursor proof state, pinned proof state, pause/diff toggles, frontier lines, query history, counterexamples/traces, and active filters ([VERIFY-INVARIANTS-STATE])
-- [ ] Build the **Interactive Proof Workbench** webview (`src/editors/vscode/src/verify/workbench.ts`, `workbench-html.ts`, `workbench-css.ts`, `workbench-script.ts`) with strict nonce CSP, safe DOM rendering, accessible `tablist`/`tabpanel` + keyboard nav, theme tokens, and all 5 capability-gated tabs (Live Proof State/Infoview with Pin/Pause/Diff/Frontier/Fill-Hole, Obligations & Coverage Matrix, Counterexample & Protocol Trace Stepper, Interactive Query Console, Artifacts & Generated Tests) ([VERIFY-UI-WORKBENCH])
-- [ ] Build the **Proof Explorer** TreeView (`sharplsp.verify.explorer`), **Solution Explorer** proof-file inclusion & reactive `FileDecorationProvider` badges, **Gutter & Checked Frontier Decorations**, **Proof CodeLens** (with Fill Hole, Run Generated Tests, Go to Proof), and **Status Bar** indicator ([VERIFY-UI-EXPLORER], [VERIFY-UI-SOLUTION-EXPLORER], [VERIFY-UI-DECORATIONS], [VERIFY-UI-STATUS])
-- [ ] Build the guided **Add Formal Verification** wizard (`sharplsp.verify.add`, F# first, live tool detection, starter proof + `sharplsp.toml` scaffolding + split view) and **Test Explorer** generated-test → proof-equation Go to Definition linkage ([VERIFY-UI-WIZARD], [VERIFY-UI-TEST-EXPLORER])
-- [ ] Register `.muro` language, language-configuration, TextMate grammar, commands, menus, restricted workspace-trust settings, and full EN/JA/ZH localization in `package.json` and `package.nls*.json` ([VERIFY-UI-MURO-LANG], [VERIFY-CONFIG])
-- [ ] Add VS Code E2E suites (`verify-workbench.test.ts`, `verify-e2e.test.ts`), register them in `src/editors/vscode/test-chunks.json`, and run full verification + Deslop + lints ([VERIFY-TESTING])
+## Phase 3 — SharpLsp VS Code Integration & Docs `[VERIFY-PLAN-UI]`
 
-## Phase 4 — Upstream Extraction to `lspkit` & Website Docs `[VERIFY-PLAN-UPSTREAM]`
+Depends on published `@nimblesite/lsp-verify-ui` package from Phase 1:
 
-- [ ] Extract verifier-neutral core (`src/sharplsp/src/verify/service.rs`, `model`, `backend.rs`, Muro/Lean/Rocq/Dafny/F* CLI adapters) into `Nimblesite/lspkit` `crates/lsp-verify` and publish to crates.io ([lspkit#82](https://github.com/Nimblesite/lspkit/issues/82))
-- [ ] Extract verifier-neutral VS Code workbench & Proof Explorer (`src/editors/vscode/src/verify/`) into `Nimblesite/lspkit` `packages/lsp-verify-ui` and publish to npm ([lspkit#82](https://github.com/Nimblesite/lspkit/issues/82))
-- [ ] Switch SharpLsp onto published `lsp-verify` and `@nimblesite/lsp-verify-ui`, keeping .NET-specific bridges (`LeanTesting`, `LeanCIL`, `CsVerify`, F#/C# Test Explorer & Solution Explorer glue) in SharpLsp ([VERIFY-INVARIANTS-LSPKIT])
-- [ ] Add multi-verifier Formal Verification documentation (with Muro, Lean 4, LeanTesting, LeanCIL, Rocq, Dafny, F*, CsVerify guides) to website EN/JA/ZH pages (#717)
-- [ ] Live persistent LSP proxy bridge to `muro lsp`, `lean --server` RPC (`$/lean/rpc/*` interactive subexpressions), `coq-lsp`, `dafny server`, and `fstar.exe --ide` for sub-100ms incremental interactive editing
+- [ ] Mount `@nimblesite/lsp-verify-ui` on `App` (`src/editors/vscode/src/app.ts`) for Proof Explorer (`sharplsp.verify.explorer`), reactive `FileDecorationProvider` badges, gutter icons, and status bar ([VERIFY-UI-EXPLORER], [VERIFY-UI-DECORATIONS], [VERIFY-UI-STATUS])
+- [ ] Add Solution Explorer `Proofs` folders beside `.fsproj`/`.csproj` projects with live reactive proof badges ([VERIFY-UI-SOLUTION-EXPLORER])
+- [ ] Wire Test Explorer linkage for Muro generated F# (`--backend fsharp-test`) and C# (`--backend csharp-test`) xUnit tests and LeanTesting conformance suites with **Go to Proof Definition** back to `.muro:line` / Lean theorem ([VERIFY-UI-TEST-EXPLORER])
+- [ ] Build the guided **Add Formal Verification** wizard (`sharplsp.verify.add`, F# first, live tool detection, starter proof + `sharplsp.toml` scaffolding) ([VERIFY-UI-WIZARD])
+- [ ] Register `.muro` language, language-configuration, TextMate grammar, commands, menus, restricted workspace-trust settings (`sharplsp.verify.paths.*`), and EN/JA/ZH localization in `package.json` and `package.nls*.json` ([VERIFY-UI-MURO-LANG], [VERIFY-CONFIG])
+- [ ] Add VS Code E2E tests on real F# (`.fsproj`) and C# (`.csproj`) + `.muro`/`.lean` solutions, register in `test-chunks.json`, and run Deslop + lints ([VERIFY-TESTING])
+- [ ] Add Formal Verification documentation (Muro, Lean 4, LeanTesting, LeanCIL, Sizzle) to website EN/JA/ZH pages (#717)
+
+---
+
+## Deferred (Post-v1) `[VERIFY-PLAN-DEFERRED]`
+
+Explicitly outside v1 scope per [RULINGS.md](../designs/verification/RULINGS.md) R2 ([VERIFY-DEFERRED]):
+
+- [ ] Evaluate & integrate **CsVerify** (ATS-based C# -> Boogie/Z3 verifier) as a C#-only bridge adapter
+- [ ] Add **Rocq/Coq** (`coq-lsp`), **Dafny** (`dafny verify` + `dafny translate cs`), and **F\*** (`fstar.exe --ide`) adapters in `lspkit/crates/lsp-verify`
+- [ ] Add interactive prover features in `lspkit`: tactic frontier stepping (`StepForward`/`StepBackward`/`VerifyToCursor`), interactive query console, Muro trace stepper (`muro trace`) and hole synthesis (`muro fill`), and the five-tab Proof Workbench webview ([VERIFY-UI-WORKBENCH])
+- [ ] Persistent LSP/RPC proxy bridge to `muro lsp` and `lean --server` for incremental editing

@@ -9,7 +9,6 @@ for (const generator of [
     "tutorial-model.mjs",
     "code-action-rules-model.mjs",
     "load-progress-model.mjs",
-    "verify-model.mjs",
 ]) {
     test(`${generator} checks the committed model on this platform`, () => {
         const run = spawnSync(
