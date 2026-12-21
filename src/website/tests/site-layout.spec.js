@@ -23,6 +23,7 @@ const LOCALIZED_ROUTES = [
   'docs/',
   'docs/architecture/',
   'docs/blazor/',
+  'docs/commands/',
   'docs/completions/',
   'docs/configuration/',
   'docs/context-menus/',

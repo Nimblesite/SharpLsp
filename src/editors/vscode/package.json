@@ -325,89 +325,6 @@
           "scope": "application",
           "order": 21
         },
-        "sharplsp.profiler.sampleRate": {
-          "type": "number",
-          "default": 100,
-          "description": "Sampling rate in Hz for CPU profiling (1-1000)."
-        },
-        "sharplsp.profiler.includeNative": {
-          "type": "boolean",
-          "default": false,
-          "description": "Include native frames in profile results."
-        },
-        "sharplsp.profiler.lineThreshold": {
-          "type": "number",
-          "default": 1,
-          "description": "Minimum percentage of total samples for a line to appear as a hotspot (0.1-100)."
-        },
-        "sharplsp.profiler.functionThreshold": {
-          "type": "number",
-          "default": 2,
-          "description": "Minimum percentage of total samples for a function to appear as a hotspot (0.1-100)."
-        },
-        "sharplsp.profiler.maxDiagnosticsPerFile": {
-          "type": "number",
-          "default": 20,
-          "description": "Maximum number of profiling diagnostics per file."
-        },
-        "sharplsp.profiler.showInlineHeatMap": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show inline heat map decorations for hot lines after profiling."
-        },
-        "sharplsp.profiler.profileOnLaunch": {
-          "type": "boolean",
-          "default": false,
-          "description": "Automatically start CPU profiling when a debug session launches."
-        },
-        "sharplsp.profiler.processRefreshMs": {
-          "type": "number",
-          "default": 2000,
-          "minimum": 250,
-          "description": "Poll interval (ms) for refreshing the Processes panel while it is visible."
-        },
-        "sharplsp.profiler.preset": {
-          "type": "string",
-          "enum": [
-            "default",
-            "quick",
-            "detailed",
-            "longRunning"
-          ],
-          "enumDescriptions": [
-            "Use the sampleRate / includeNative settings",
-            "Short burst: 10 seconds at 100 Hz, for quick hotspot checks",
-            "Thorough: 60 seconds at 200 Hz, higher-fidelity data",
-            "No time limit at 50 Hz, for long-running servers and batch jobs"
-          ],
-          "default": "default",
-          "description": "Profiling preset that configures sample rate and duration."
-        },
-        "sharplsp.profiler.palette": {
-          "type": "object",
-          "default": {},
-          "additionalProperties": {
-            "type": "string",
-            "pattern": "^#[0-9a-fA-F]{6}$"
-          },
-          "description": "Override profiler colors: critical, hot, warm, memory, memoryHot, memoryWarm, memoryCool, leak, success."
-        },
-        "sharplsp.profiler.autoSnapshotOnPause": {
-          "type": "boolean",
-          "default": true,
-          "description": "Memory autopilot: while memory tracking is active, automatically take and compare a snapshot every time the debugger pauses."
-        },
-        "sharplsp.profiler.autoSnapshot": {
-          "type": "boolean",
-          "default": false,
-          "description": "Memory autopilot: while memory tracking is active, automatically take a memory snapshot every few seconds even when the program never pauses."
-        },
-        "sharplsp.profiler.autoSnapshotInterval": {
-          "type": "number",
-          "default": 30,
-          "minimum": 1,
-          "description": "Seconds between automatic memory snapshots when autoSnapshot is enabled."
-        },
         "sharplsp.verify.verifiers": {
           "type": "array",
           "items": {
@@ -497,6 +414,89 @@
           "markdownDescription": "%setting.verify.paths.sizzle%",
           "scope": "machine-overridable",
           "order": 40
+        },
+        "sharplsp.profiler.sampleRate": {
+          "type": "number",
+          "default": 100,
+          "description": "Sampling rate in Hz for CPU profiling (1-1000)."
+        },
+        "sharplsp.profiler.includeNative": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include native frames in profile results."
+        },
+        "sharplsp.profiler.lineThreshold": {
+          "type": "number",
+          "default": 1,
+          "description": "Minimum percentage of total samples for a line to appear as a hotspot (0.1-100)."
+        },
+        "sharplsp.profiler.functionThreshold": {
+          "type": "number",
+          "default": 2,
+          "description": "Minimum percentage of total samples for a function to appear as a hotspot (0.1-100)."
+        },
+        "sharplsp.profiler.maxDiagnosticsPerFile": {
+          "type": "number",
+          "default": 20,
+          "description": "Maximum number of profiling diagnostics per file."
+        },
+        "sharplsp.profiler.showInlineHeatMap": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inline heat map decorations for hot lines after profiling."
+        },
+        "sharplsp.profiler.profileOnLaunch": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically start CPU profiling when a debug session launches."
+        },
+        "sharplsp.profiler.processRefreshMs": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 250,
+          "description": "Poll interval (ms) for refreshing the Processes panel while it is visible."
+        },
+        "sharplsp.profiler.preset": {
+          "type": "string",
+          "enum": [
+            "default",
+            "quick",
+            "detailed",
+            "longRunning"
+          ],
+          "enumDescriptions": [
+            "Use the sampleRate / includeNative settings",
+            "Short burst: 10 seconds at 100 Hz, for quick hotspot checks",
+            "Thorough: 60 seconds at 200 Hz, higher-fidelity data",
+            "No time limit at 50 Hz, for long-running servers and batch jobs"
+          ],
+          "default": "default",
+          "description": "Profiling preset that configures sample rate and duration."
+        },
+        "sharplsp.profiler.palette": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "description": "Override profiler colors: critical, hot, warm, memory, memoryHot, memoryWarm, memoryCool, leak, success."
+        },
+        "sharplsp.profiler.autoSnapshotOnPause": {
+          "type": "boolean",
+          "default": true,
+          "description": "Memory autopilot: while memory tracking is active, automatically take and compare a snapshot every time the debugger pauses."
+        },
+        "sharplsp.profiler.autoSnapshot": {
+          "type": "boolean",
+          "default": false,
+          "description": "Memory autopilot: while memory tracking is active, automatically take a memory snapshot every few seconds even when the program never pauses."
+        },
+        "sharplsp.profiler.autoSnapshotInterval": {
+          "type": "number",
+          "default": 30,
+          "minimum": 1,
+          "description": "Seconds between automatic memory snapshots when autoSnapshot is enabled."
         }
       }
     },
@@ -1148,6 +1148,18 @@
         "category": "%category%"
       },
       {
+        "command": "sharplsp.test.goToProofDefinition",
+        "title": "%cmd.test.goToProofDefinition%",
+        "category": "%category%",
+        "icon": "$(verified)"
+      },
+      {
+        "command": "sharplsp.verify.add",
+        "title": "%cmd.verify.add%",
+        "category": "%category%",
+        "icon": "$(shield)"
+      },
+      {
         "command": "sharplsp.profiler.profileStart",
         "title": "Start Profiling",
         "category": "SharpLsp",
@@ -1300,18 +1312,6 @@
         "title": "Kill Process",
         "category": "SharpLsp",
         "icon": "$(close)"
-      },
-      {
-        "command": "sharplsp.test.goToProofDefinition",
-        "title": "%cmd.test.goToProofDefinition%",
-        "category": "%category%",
-        "icon": "$(verified)"
-      },
-      {
-        "command": "sharplsp.verify.add",
-        "title": "%cmd.verify.add%",
-        "category": "%category%",
-        "icon": "$(shield)"
       }
     ],
     "menus": {
@@ -1640,6 +1640,10 @@
           "when": "false"
         },
         {
+          "command": "sharplsp.test.goToProofDefinition",
+          "when": "false"
+        },
+        {
           "command": "sharplsp.profiler.profileProcess",
           "when": "false"
         },
@@ -1657,10 +1661,6 @@
         },
         {
           "command": "sharplsp.profiler.killProcess",
-          "when": "false"
-        },
-        {
-          "command": "sharplsp.test.goToProofDefinition",
           "when": "false"
         }
       ],

@@ -20,7 +20,7 @@
         "fix-all/": "fixAll"
       }
     },
-    { "group": "tools", "pages": { "debugging/": "debugging", "context-menus/": "contextMenus", "nuget/": "nuget", "profiler/": "profiler", "fsharp-profiling/": "fsharpProfiling", "memory-leaks/": "memoryLeaks", "formal-verification/": "formalVerification" } },
+    { "group": "tools", "pages": { "debugging/": "debugging", "context-menus/": "contextMenus", "nuget/": "nuget", "profiler/": "profiler", "fsharp-profiling/": "fsharpProfiling", "memory-leaks/": "memoryLeaks", "formal-verification/": "formalVerification", "commands/": "commands" } },
     { "group": "contributors", "secondary": true, "pages": { "architecture/": "architecture", "contributing/": "contributing" } }
   ],
   "footer": [
