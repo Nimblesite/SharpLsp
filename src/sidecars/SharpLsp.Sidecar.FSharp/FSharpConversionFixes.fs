@@ -4,8 +4,8 @@
 /// message. Implements [ANALYZERS-FSAC-CODEFIX-COMPILER].
 module SharpLsp.Sidecar.FSharp.FSharpConversionFixes
 
-// FS0057: TypeMismatchDiagnosticExtendedData, FCS's structured data for FS0001,
-// is still flagged experimental. The only alternative is parsing the message,
+// FS0057: FCS warns that TypeMismatchDiagnosticExtendedData, its structured data
+// for FS0001, may change shape. The only alternative is parsing the message,
 // which FCS localizes. A change to the API breaks this file's build, loudly.
 #nowarn "57"
 

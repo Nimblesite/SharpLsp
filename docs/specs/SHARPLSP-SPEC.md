@@ -1,6 +1,6 @@
 # [SHARPLSP-SPEC] SHARPLSP
 
-> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
 
 **TECHNICAL SPECIFICATION v0.1**
 
@@ -105,6 +105,25 @@ There is no backwards compatibility in SharpLsp. A change replaces the old behav
 ### [SHARPLSP-ARCHITECTURE-NO-LEGACY] Legacy code is illegal
 
 Legacy code is illegal in SharpLsp, and building on it is illegal too. Legacy code is any code that does not match the specs, survives only for backwards compatibility, or is superseded by a newer path. It is deleted on sight. A change that touches legacy code replaces or deletes it first, in the same change, and never adds a feature, fix, test or caller on top of it. Nobody copies, wraps, adapts to or routes around legacy code.
+
+### [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL] Nothing is experimental
+
+"Experimental" is banned as a description of any SharpLsp feature, setting, command or API, and so is every synonym: beta, preview, unstable, work in progress. A feature works, with tests that prove it, or it does not go into the pull request. The ban covers code, UI text, specs, plans, docs, release notes and pull requests.
+
+The one exemption is the LSP protocol's own field name: `ServerCapabilities.experimental` is where the protocol puts capabilities it does not define, and says nothing about their quality.
+
+### [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED] No half-baked features
+
+A feature is finished and proven, or it does not go into the pull request. There are no stubs, buttons that do nothing, settings nothing reads, or gaps left for a follow-up. New features and the UI meet the same bar as the core.
+
+Every workflow of a feature needs all of these before it merges:
+
+| Requirement | What it means |
+|---|---|
+| Assertions | Each step of the workflow asserts all of its visible state: results, UI text, icons, enablement, files on disk, diagnostics and messages sent |
+| Input permutations | Every input and setting is exercised in F# and C#: valid, empty, malformed, missing tool, untrusted workspace, cancelled, stale, repeated, symlinked and non-ASCII paths, on every OS |
+| Formal verification | State machines, ordering, bounds and parsing rules are modelled and proved in `src/proofs`, and tests tie the shipped code to the model. What a view shows for each state is a function, so UI state is proved too |
+| End-to-end UI | Every command, menu, button, prompt, dismissal and error path is driven in a real editor, as a user drives it |
 
 ### [SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES] No new packages
 

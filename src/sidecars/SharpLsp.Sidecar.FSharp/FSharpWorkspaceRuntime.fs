@@ -60,7 +60,7 @@ let projectSourcePath (paths: PathIdentity) (options: FSharpProjectOptions) (fil
 /// [SHARPLSP-ARCHITECTURE-PROJECTS-FSHARP-REFERENCES]
 let private projectCacheSize = 200
 
-// FCS marks document sources and NotifyFileChanged experimental (FS0057). Calling them
+// FCS warns that document sources and NotifyFileChanged may change (FS0057). Calling them
 // directly makes a change to their shape a build error, where reflection made it a crash.
 #nowarn "57"
 
