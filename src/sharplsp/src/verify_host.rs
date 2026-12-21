@@ -40,10 +40,24 @@ impl VerifyEvents for Events {
             return;
         };
         let notice = Notification::new(methods::STATE_CHANGED.to_owned(), params);
-        if self.sender.send(Message::Notification(notice)).is_err() {
+        let published = report
+            .files
+            .iter()
+            .filter(|file| is_proof_file(Path::new(&file.file_path)))
+            .filter_map(|file| lsp::publication(&file.file_path, Some(file)));
+        let sent = std::iter::once(Message::Notification(notice))
+            .chain(published)
+            .all(|message| self.sender.send(message).is_ok());
+        if !sent {
             warn!("verify state change dropped: connection closed");
         }
     }
+}
+
+/// True for a file only the engine reports on; C# and F# files, bridged or not,
+/// keep the compilers' own diagnostics, lenses and actions.
+fn is_proof_file(path: &Path) -> bool {
+    crate::document_kind::Engine::of_language(path).is_none()
 }
 
 /// The mounted engine, its in-flight commands and the save policy.
@@ -141,7 +155,7 @@ impl VerifyHost {
             return false;
         }
         let Some(report) = document_path(&req.params)
-            .filter(|p| crate::document_kind::Engine::of_language(p).is_none())
+            .filter(|p| is_proof_file(p))
             .and_then(|p| self.service.file_report(&p))
         else {
             return false;
@@ -172,16 +186,34 @@ impl VerifyHost {
     }
 
     /// Follow the document lifecycle: an edit retires its results at once, a close
-    /// forgets them, and a save re-verifies when `verify_on_save` is set.
-    pub fn observe(&self, notif: &Notification, runtime: &tokio::runtime::Runtime) {
+    /// forgets them and clears a proof file's diagnostics, and a save re-verifies
+    /// when `verify_on_save` is set.
+    pub fn observe(
+        &self,
+        notif: &Notification,
+        runtime: &tokio::runtime::Runtime,
+        sender: &crossbeam_channel::Sender<Message>,
+    ) {
         let Some(path) = document_path(&notif.params) else {
             return;
         };
         match notif.method.as_str() {
             "textDocument/didChange" => drop(self.service.on_document_changed(&path)),
-            "textDocument/didClose" => self.service.forget_document(&path),
+            "textDocument/didClose" => self.forget(&path, sender),
             "textDocument/didSave" if self.verify_on_save => self.verify_saved(&path, runtime),
             _ => {}
+        }
+    }
+
+    /// Forget a closed file; a proof file the engine reported on loses its diagnostics.
+    fn forget(&self, path: &Path, sender: &crossbeam_channel::Sender<Message>) {
+        let reported = self.service.file_report(path);
+        self.service.forget_document(path);
+        let cleared = reported
+            .filter(|_| is_proof_file(path))
+            .and_then(|report| lsp::publication(&report.file_path, None));
+        if cleared.is_some_and(|message| sender.send(message).is_err()) {
+            warn!("verify diagnostics clear dropped: connection closed");
         }
     }
 

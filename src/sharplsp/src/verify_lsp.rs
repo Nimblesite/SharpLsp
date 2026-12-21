@@ -1,12 +1,18 @@
-//! The engine's language-neutral `CodeLens` and code-action descriptors as LSP
-//! JSON, each lens and action re-running verification through the host's
-//! `sharplsp.lspVerify.*` commands. Implements [VERIFY-ARCHITECTURE-LSP].
+//! The engine's language-neutral `CodeLens`, code-action and diagnostic
+//! descriptors as LSP JSON, each lens and action re-running verification through
+//! the host's `sharplsp.lspVerify.*` commands. Implements [VERIFY-ARCHITECTURE-LSP].
 
+use std::path::Path;
+
+use lsp_server::{Message, Notification};
 use lspkit_server::verify::lsp::{file_code_actions, file_code_lenses};
-use lspkit_server::verify::wire::{SourceRange, VerificationFileReport};
+use lspkit_server::verify::wire::{
+    DiagnosticSeverityKind, SourceLocation, SourceRange, VerificationFileReport, VerifyDiagnostic,
+};
 use serde_json::{Value, json};
 
 use super::COMMAND_PREFIX;
+use crate::paths;
 
 /// An LSP range from the engine's zero-based source range.
 fn range(span: &SourceRange) -> Value {
@@ -49,4 +55,50 @@ pub fn code_actions(report: &VerificationFileReport, generates: bool) -> Value {
             })
         })
         .collect()
+}
+
+/// The `textDocument/publishDiagnostics` that shows `report`'s diagnostics, each
+/// sourced from its verifier; `None` when the path is not a file URI.
+pub fn publication(file_path: &str, report: Option<&VerificationFileReport>) -> Option<Message> {
+    let uri = paths::native_path_to_uri(Path::new(file_path)).ok()?;
+    let diagnostics: Vec<Value> = report.map_or_else(Vec::new, |report| {
+        let source = report.verifier_id.as_str();
+        report
+            .diagnostics
+            .iter()
+            .map(|d| diagnostic(d, source))
+            .collect()
+    });
+    let params = json!({ "uri": uri, "diagnostics": diagnostics });
+    let notice = Notification::new("textDocument/publishDiagnostics".to_owned(), params);
+    Some(Message::Notification(notice))
+}
+
+/// One LSP diagnostic; related locations (both diverging protocol parties, the
+/// linked theorem) become `relatedInformation`.
+fn diagnostic(diagnostic: &VerifyDiagnostic, source: &str) -> Value {
+    let severity = match diagnostic.severity {
+        DiagnosticSeverityKind::Error => 1,
+        DiagnosticSeverityKind::Warning => 2,
+        DiagnosticSeverityKind::Information => 3,
+        DiagnosticSeverityKind::Hint => 4,
+    };
+    let related: Vec<Value> = diagnostic.related.iter().filter_map(related).collect();
+    json!({
+        "range": range(&diagnostic.range),
+        "severity": severity,
+        "code": diagnostic.code,
+        "source": source,
+        "message": diagnostic.message,
+        "relatedInformation": related,
+    })
+}
+
+/// A related location as LSP `DiagnosticRelatedInformation`.
+fn related(location: &SourceLocation) -> Option<Value> {
+    let uri = paths::native_path_to_uri(Path::new(&location.file_path)).ok()?;
+    Some(json!({
+        "location": { "uri": uri, "range": range(&location.range) },
+        "message": location.label.clone().unwrap_or_default(),
+    }))
 }

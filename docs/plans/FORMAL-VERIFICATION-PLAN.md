@@ -37,7 +37,7 @@ Depends on published `lspkit_server::verify` crate from Phase 1:
 
 - [x] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) in `src/sharplsp/src/config_verify.rs` (mounted on `SharpLspConfig`) with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
 - [x] Mount `lspkit_server::verify::VerificationService` on the host's services (`src/sharplsp/src/verify_host.rs`, beside the profiler): `sharplsp.lspVerify.*` commands advertised and routed, `$/cancelRequest`, `didChange` immediate staleness, `didClose` forget, `didSave` re-verify under `verify_on_save`, `lspVerify/stateChanged` pushes, CodeLens and code actions for verified files, and `[verify]` plus Workspace Trust applied at start and live ([VERIFY-ARCHITECTURE-LSP])
-- [ ] Advertise `experimental.lspVerify` and publish verification diagnostics ([VERIFY-ARCHITECTURE-LSP])
+- [x] Publish verification diagnostics for proof files (verifier `source`, protocol parties as `relatedInformation`, cleared on close); discovery through `executeCommandProvider` and `sharplsp.lspVerify.capabilities`, no `initialize`-time tool probe ([VERIFY-ARCHITECTURE-LSP])
 - [ ] Implement SharpLsp **.NET bridge adapters** behind `lspkit_server::verify::VerifierBackend`:
   - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, F# + C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])
   - **LeanCIL** (`verified.json`, compiled F# + C# `.dll` method mapping) ([VERIFY-ADAPTERS-LEANCIL])

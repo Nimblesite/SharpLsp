@@ -122,9 +122,9 @@ flowchart LR
 
 | Need | Standard LSP Mechanism |
 |---|---|
-| Advertise mounted verifiers & capabilities | `InitializeResult.capabilities.experimental.lspVerify` (`VerifyCapabilities`) |
+| Discover verification | `executeCommandProvider.commands` lists every `sharplsp.lspVerify.*` command; live verifiers, availability and versions come from `sharplsp.lspVerify.capabilities` (`VerifyCapabilities`). Availability depends on `[verify]` tool paths and Workspace Trust, which load after `initialize`, so `initialize` advertises no verifier list and probes no tool |
 | Every verification operation | `workspace/executeCommand` with `sharplsp.lspVerify.<action>` and one JSON params object |
-| Proof failures, holes, axiom deps, drift, protocol mismatches | `textDocument/publishDiagnostics` (with `relatedInformation` for protocol parties & linked .NET methods) |
+| Proof failures, holes, axiom deps, drift, protocol mismatches | `textDocument/publishDiagnostics` for proof files on every state push, `source` = verifier ID, cleared on `didClose` (with `relatedInformation` for protocol parties & linked .NET methods); C# and F# files keep the compilers' diagnostics, lenses and actions |
 | Live per-declaration status & jumps | `textDocument/codeLens` (`✓ Proved`, `✗ Failed`, `? Unknown`, `⏱ Out of Fuel`, `↗ Go to Proof`, `▶ Run Generated Tests`) |
 | Quick follow-up actions | `textDocument/codeAction` (`Verify File`, `Generate F#/C# Tests`, `Open Linked Proof`) |
 | Live state push | `lspVerify/stateChanged` notification carrying `VerificationWorkspaceReport` |

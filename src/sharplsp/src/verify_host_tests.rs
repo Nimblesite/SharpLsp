@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use anyhow::Context as _;
+
 use lsp_server::RequestId;
 use serde_json::json;
 
@@ -60,6 +62,14 @@ fn state(
         _ => None,
     })?;
     Ok(serde_json::from_value(params)?)
+}
+
+/// The next `textDocument/publishDiagnostics` params.
+fn published(receiver: &crossbeam_channel::Receiver<Message>) -> anyhow::Result<Value> {
+    next(receiver, |message| match message {
+        Message::Notification(n) if n.method == "textDocument/publishDiagnostics" => Some(n.params),
+        _ => None,
+    })
 }
 
 /// A `[verify]` table with `muro` at `path`.
@@ -177,9 +187,26 @@ fn verify_commands_are_advertised_routed_and_validated() -> anyhow::Result<()> {
 /// A fake `muro` that proves every definition, so the test sees real engine state.
 #[cfg(unix)]
 fn proving_muro(dir: &Path) -> anyhow::Result<PathBuf> {
+    fake_muro(
+        dir,
+        r#"{"schema":"muro.check/v1","version":"0.28.23","files":[{"path":"Book.muro","version":"0.28.23","status":"proved","diagnostics":[],"definitions":[{"name":"ok","kind":"evidence","status":"proved","range":{"start":{"line":1,"column":1},"end":{"line":2,"column":1}},"messages":[],"reason":null,"parties":null}]}]}"#,
+    )
+}
+
+/// A fake `muro` whose protocol `meet` diverges between client and server.
+#[cfg(unix)]
+fn refuting_muro(dir: &Path) -> anyhow::Result<PathBuf> {
+    fake_muro(
+        dir,
+        r#"{"schema":"muro.check/v1","version":"0.28.23","files":[{"path":"Book.muro","version":"0.28.23","status":"failed","diagnostics":[],"definitions":[{"name":"handshake","kind":"meet","status":"failed","range":{"start":{"line":3,"column":1},"end":{"line":4,"column":1}},"messages":[{"severity":"error","text":"sessions diverge","range":{"start":{"line":3,"column":5},"end":{"line":3,"column":9}}}],"reason":null,"parties":[{"name":"Client","side":"left","range":{"start":{"line":1,"column":1},"end":{"line":1,"column":7}}},{"name":"Server","side":"right","range":{"start":{"line":2,"column":1},"end":{"line":2,"column":7}}}]}]}]}"#,
+    )
+}
+
+/// A fake `muro` at `dir` printing `report` for every check.
+#[cfg(unix)]
+fn fake_muro(dir: &Path, report: &str) -> anyhow::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let script = dir.join("fake-muro.sh");
-    let report = r#"{"schema":"muro.check/v1","version":"0.28.23","files":[{"path":"Book.muro","version":"0.28.23","status":"proved","diagnostics":[],"definitions":[{"name":"ok","kind":"evidence","status":"proved","range":{"start":{"line":1,"column":1},"end":{"line":2,"column":1}},"messages":[],"reason":null,"parties":null}]}]}"#;
     let body = format!(
         "#!/bin/sh\n[ \"$1\" = --version ] && echo 'Muro v0.28.23' && exit 0\nprintf '%s\\n' '{report}'\n"
     );
@@ -269,7 +296,7 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
     let book = root.path().join("Book.muro");
     std::fs::write(&book, "def ok : run Nat := 1\n")?;
 
-    host.observe(&document("textDocument/didSave", &book)?, &runtime);
+    host.observe(&document("textDocument/didSave", &book)?, &runtime, &sender);
     let saved = loop {
         let report = state(&receiver)?;
         if report
@@ -291,7 +318,11 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
 
     lenses_and_actions(&host, &book, &runtime, &sender, &receiver)?;
 
-    host.observe(&document("textDocument/didChange", &book)?, &runtime);
+    host.observe(
+        &document("textDocument/didChange", &book)?,
+        &runtime,
+        &sender,
+    );
     let edited = state(&receiver)?;
     anyhow::ensure!(
         edited
@@ -301,12 +332,18 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
         "an edit retires the proof: {edited:?}"
     );
 
-    host.observe(&document("textDocument/didClose", &book)?, &runtime);
+    host.observe(
+        &document("textDocument/didClose", &book)?,
+        &runtime,
+        &sender,
+    );
     let closed = state(&receiver)?;
     anyhow::ensure!(
         closed.files.is_empty(),
         "a close forgets the book: {closed:?}"
     );
+    let cleared = published(&receiver)?;
+    anyhow::ensure!(cleared["diagnostics"] == json!([]), "{cleared}");
 
     host.configure(
         &config_verify::VerifyConfig {
@@ -315,10 +352,85 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
         },
         true,
     );
-    host.observe(&document("textDocument/didSave", &book)?, &runtime);
+    host.observe(&document("textDocument/didSave", &book)?, &runtime, &sender);
     anyhow::ensure!(
         receiver.recv_timeout(Duration::from_millis(500)).is_err(),
         "no save verification when off"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn refuted_meet_publishes_both_parties_and_close_clears() -> anyhow::Result<()> {
+    let runtime = runtime()?;
+    let temp = tempfile::tempdir()?;
+    // The engine reports canonical paths; macOS temp dirs sit behind `/var` → `/private/var`.
+    let root = paths::canonical_buf(temp.path()).context("canonical temp dir")?;
+    let (sender, receiver) = crossbeam_channel::unbounded();
+    let muro = refuting_muro(root.as_path())?;
+    let host = VerifyHost::mount(
+        root.as_path(),
+        &with_muro(&muro.to_string_lossy()),
+        true,
+        &sender,
+    );
+    let book = root.as_path().join("Book.muro");
+    std::fs::write(&book, "client\nserver\nmeet handshake\n")?;
+    let uri = paths::native_path_to_uri(&book)?;
+
+    host.observe(&document("textDocument/didSave", &book)?, &runtime, &sender);
+    let shown = loop {
+        let params = published(&receiver)?;
+        if params["diagnostics"]
+            .as_array()
+            .is_some_and(|all| !all.is_empty())
+        {
+            break params;
+        }
+    };
+    anyhow::ensure!(shown["uri"] == json!(uri), "{shown}");
+    let refuted = &shown["diagnostics"][0];
+    anyhow::ensure!(
+        refuted["severity"] == 1 && refuted["source"] == "muro",
+        "{refuted}"
+    );
+    anyhow::ensure!(
+        refuted["code"] == "muro.meet" && refuted["message"] == "sessions diverge",
+        "{refuted}"
+    );
+    anyhow::ensure!(
+        refuted["range"]["start"] == json!({ "line": 2, "character": 4 }),
+        "{refuted}"
+    );
+    let parties: Vec<&str> = refuted["relatedInformation"]
+        .as_array()
+        .map_or_default(|all| all.iter().filter_map(|r| r["message"].as_str()).collect());
+    anyhow::ensure!(parties == ["Client (left)", "Server (right)"], "{refuted}");
+    let server = &refuted["relatedInformation"][1]["location"];
+    anyhow::ensure!(
+        server["uri"] == json!(uri) && server["range"]["start"]["line"] == 1,
+        "{server}"
+    );
+
+    host.observe(
+        &document("textDocument/didClose", &book)?,
+        &runtime,
+        &sender,
+    );
+    let cleared = published(&receiver)?;
+    anyhow::ensure!(
+        cleared["uri"] == json!(uri) && cleared["diagnostics"] == json!([]),
+        "{cleared}"
+    );
+    host.observe(
+        &document("textDocument/didClose", &book)?,
+        &runtime,
+        &sender,
+    );
+    anyhow::ensure!(
+        !receiver.try_iter().any(|m| matches!(m, Message::Notification(ref n) if n.method == "textDocument/publishDiagnostics")),
+        "a file the engine no longer holds is not cleared twice"
     );
     Ok(())
 }

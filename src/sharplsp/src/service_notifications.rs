@@ -25,7 +25,7 @@ pub(crate) fn route(
     if handle_build_watch(&notif, services, runtime, client) {
         return None;
     }
-    services.verify.observe(&notif, runtime);
+    services.verify.observe(&notif, runtime, client);
     match notif.method.as_str() {
         "$/cancelRequest" => {
             diagnostic_requests.cancel(&notif.params);
