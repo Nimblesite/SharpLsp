@@ -389,3 +389,25 @@ fn key_beneath_requires_a_separator_boundary() {
         Some(comparison_key("Serilog/x.dll").as_str())
     );
 }
+
+/// Two spellings of one file URI share a key (percent-encoding is decoded
+/// first), different files do not, and a URI that is no file path keys as
+/// itself, so a workspace pull matches previous result ids in one lookup.
+#[test]
+fn uri_key_matches_spellings_of_one_file() {
+    let plain = uri_key("file:///work/My%20App/Program.cs");
+    assert_eq!(plain, uri_key("file:///work/My%20App/%50rogram.cs"));
+    assert_eq!(plain, uri_key("file:///work/My App/Program.cs"));
+    assert_ne!(plain, uri_key("file:///work/My%20App/Other.cs"));
+    assert_eq!(uri_key("untitled:Untitled-1"), "untitled:Untitled-1");
+    let native = std::env::temp_dir()
+        .join("a.fs")
+        .to_string_lossy()
+        .into_owned();
+    let built = path_to_lsp_uri(&native).map(|uri| uri.to_string());
+    assert_eq!(
+        built.map(|uri| uri_key(&uri)).ok(),
+        Some(native_path_key(&native)),
+        "a URI the host builds keys like its native path"
+    );
+}
