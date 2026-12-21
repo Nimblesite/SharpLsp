@@ -7,8 +7,8 @@
 ## Phase 1 — Formal State Proof & TypeDiagram Wire Model `[VERIFY-PLAN-MODEL]`
 
 - [x] Prove soundness aggregation, failure dominance, generation monotonicity, and edit-frontier retraction in `src/proofs/VerificationState.lean` and register it in `src/proofs/lakefile.toml` ([VERIFY-PROOFS])
-- [ ] Declare the verifier-neutral wire model in `src/models/verify.td` (`VerifierCapabilities`, `VerificationStatus`, `VerificationObligation`, `ProofStateSnapshot`, `FrontierStepParams`, `CounterexampleTrace`, `ProtocolDiagram`, `CodeBridgeLink`, `GeneratedArtifact`, `VerifierQueryResult`, `ScaffoldVerifyParams`, etc.) ([VERIFY-MODEL])
-- [ ] Add `src/build/vsix/verify-model.mjs` generating `src/sharplsp/src/verify/model_generated.rs` and `src/editors/vscode/src/verify/model.generated.ts`, and wire `--check` into `src/build/vsix/model-generators.test.mjs` and `Makefile` ([VERIFY-MODEL])
+- [x] Declare the verifier-neutral wire model in `src/models/verify.td` (`VerifierCapabilities`, `VerificationStatus`, `VerificationObligation`, `ProofStateSnapshot`, `FrontierStepParams`, `CounterexampleTrace`, `ProtocolDiagram`, `CodeBridgeLink`, `GeneratedArtifact`, `VerifierQueryResult`, `ScaffoldVerifyParams`, etc.) ([VERIFY-MODEL])
+- [x] Add `src/build/vsix/verify-model.mjs` generating `src/sharplsp/src/verify/model_generated.rs` and `src/editors/vscode/src/verify/model.generated.ts`, and wire `--check` into `src/build/vsix/model-generators.test.mjs` and `Makefile` ([VERIFY-MODEL])
 
 ## Phase 2 — Rust Multi-Verifier Host & Pluggable Adapters `[VERIFY-PLAN-HOST]`
 
