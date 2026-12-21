@@ -13,3 +13,5 @@ def end-of-day : evidence {clamp-upper 4 ≡ 4 : Nat} := ?
 doc clamp-upper "Clamp at the upper bound.\n"
 
 def step : run Nat->Nat := λ (n : Nat) -> suc n
+def keep-only : run Nat := 1
+def use-only : run Nat := step keep-only

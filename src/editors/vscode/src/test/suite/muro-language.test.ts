@@ -102,6 +102,12 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
     assert.equal(tokens[arrow - 1]?.c.trim(), 'Nat', 'the word before `->` stops at the arrow');
     assert.match(tokens[arrow - 1]?.t ?? '', /support\.type\.muro/, '`Nat` before `->` is a type');
     assert.match(tokens[arrow]?.t ?? '', /keyword\.operator\.muro/, '`->` is the arrow');
+    // `-o` is the linear arrow, but inside a name such as `keep-only` it is part of the name.
+    assert.ok(
+      tokens.every((token) => token.c.trim() !== '-o'),
+      '`keep-only` is one name, never `keep` + `-o` + `nly`',
+    );
+    assert.ok(tokens.some((token) => token.c.includes('keep-only') && !/keyword/.test(token.t)));
     assert.match(scopesOf(tokens, 'refl'), /constant\.language\.muro/);
     assert.match(
       scopesOf(tokens, '?'),

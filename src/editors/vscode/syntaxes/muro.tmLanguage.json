@@ -42,6 +42,9 @@
     },
     {
       "include": "#punctuation"
+    },
+    {
+      "include": "#identifier"
     }
   ],
   "repository": {
@@ -166,6 +169,10 @@
     "punctuation": {
       "name": "punctuation.separator.muro",
       "match": "[:,.]"
+    },
+    "identifier": {
+      "comment": "A whole name, consumed so `-o` or a keyword inside it is never matched; `->` ends a word.",
+      "match": "[A-Za-z_](?:[A-Za-z0-9_]|-(?!>))*"
     }
   }
 }
