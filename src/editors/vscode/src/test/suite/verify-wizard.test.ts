@@ -15,8 +15,9 @@ import {
   probeProviders,
   providersForTarget,
   scaffoldVerification,
-  upsertVerifyToml,
 } from '../../verify-scaffold.js';
+import { enableVerifiers } from '../../verify-wizard.js';
+import { activeLspClient } from './context-menu-kit';
 import { assertReachableCommand } from './extension-manifest-kit';
 
 suite('Add Formal Verification wizard — F# first, Sizzle C#-only, safe scaffolding', () => {
@@ -50,7 +51,7 @@ suite('Add Formal Verification wizard — F# first, Sizzle C#-only, safe scaffol
     assert.ok(csProviders.includes('sizzle'), 'Sizzle is offered on C# projects');
   });
 
-  test('scaffolds starter proofs and updates sharplsp.toml without clobbering existing files', () => {
+  test('scaffolds starter proofs and has the host merge sharplsp.toml without clobbering', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-verify-wiz-'));
     try {
       const fsDir = path.join(root, 'Ledger.Fs');
@@ -64,8 +65,10 @@ suite('Add Formal Verification wizard — F# first, Sizzle C#-only, safe scaffol
       const [target] = discoverWizardTargets([fsProj], [root]);
       assert.ok(target !== undefined);
 
-      const first = scaffoldVerification(target, ['muro', 'leantesting'], root);
-      assert.strictEqual(first.tomlPath, tomlPath);
+      const enabled = await enableVerifiers(activeLspClient(), root, ['muro', 'leantesting']);
+      assert.strictEqual(fs.realpathSync(enabled.configPath), fs.realpathSync(tomlPath));
+      assert.deepStrictEqual(enabled.verifiers, ['muro', 'leantesting']);
+      const first = scaffoldVerification(target, ['muro', 'leantesting']);
       assert.ok(first.primaryProofFile?.endsWith('.muro') === true);
       assert.ok(fs.existsSync(path.join(fsDir, 'proofs', 'LedgerFs.muro')));
       assert.ok(fs.existsSync(path.join(fsDir, 'proofs', 'LedgerFs.lean')));
@@ -77,7 +80,9 @@ suite('Add Formal Verification wizard — F# first, Sizzle C#-only, safe scaffol
       // Interaction 2: running again merges new verifiers without overwriting custom proof edits.
       const muroPath = path.join(fsDir, 'proofs', 'LedgerFs.muro');
       fs.writeFileSync(muroPath, '-- user customized book\n', 'utf8');
-      const second = scaffoldVerification(target, ['muro', 'lean'], root);
+      const again = await enableVerifiers(activeLspClient(), root, ['muro', 'lean']);
+      assert.deepStrictEqual(again.verifiers, ['muro', 'leantesting', 'lean']);
+      const second = scaffoldVerification(target, ['muro', 'lean']);
       assert.strictEqual(fs.readFileSync(muroPath, 'utf8'), '-- user customized book\n');
       assert.strictEqual(second.createdFiles.length, 0);
       const tomlAfterSecond = fs.readFileSync(tomlPath, 'utf8');
@@ -95,13 +100,23 @@ suite('Add Formal Verification wizard — F# first, Sizzle C#-only, safe scaffol
       assert.strictEqual(trustedProbe?.available, true);
       assert.strictEqual(untrustedProbe?.available, false);
 
-      // Interaction 4: upsert preserves trailing TOML sections after [verify].
-      const merged = upsertVerifyToml(
-        '[verify]\nverify_on_save = true\n\n[fsharp]\nenabled = true\n',
-        ['muro'],
+      // Interaction 4: the host keeps comments, `[ verify ]` spacing and multi-line arrays,
+      // and refuses to write a configuration it would not load.
+      fs.writeFileSync(
+        tomlPath,
+        '# team\n[ verify ]\nverifiers = [\n  "lean", # kernel\n]\n\n[fsharp]\nenabled = true\n',
+        'utf8',
       );
-      assert.match(merged, /\[verify\]\nverifiers = \["muro"\]\nverify_on_save = true/);
+      await enableVerifiers(activeLspClient(), root, ['muro']);
+      const merged = fs.readFileSync(tomlPath, 'utf8');
+      assert.match(merged, /# team/);
+      assert.match(merged, /# kernel/);
+      assert.match(merged, /"lean", "muro"/);
+      assert.strictEqual(merged.match(/verify \]/g)?.length, 1, 'no second [verify] table');
       assert.match(merged, /\[fsharp\]\nenabled = true/);
+      fs.writeFileSync(tomlPath, '[verify]\ntimeout_secs = 0\n', 'utf8');
+      await assert.rejects(enableVerifiers(activeLspClient(), root, ['muro']));
+      assert.strictEqual(fs.readFileSync(tomlPath, 'utf8'), '[verify]\ntimeout_secs = 0\n');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

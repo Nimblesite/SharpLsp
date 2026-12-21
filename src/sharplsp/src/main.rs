@@ -61,6 +61,7 @@ mod templates;
 mod tree_sitter_parse;
 mod type_hierarchy;
 mod utils;
+mod verify_config_edit;
 mod vfs;
 mod workspace_open;
 mod workspace_symbol_query;

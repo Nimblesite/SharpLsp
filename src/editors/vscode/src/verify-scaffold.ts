@@ -1,6 +1,7 @@
 /**
- * Pure scaffolding, F#-first project ordering, tool probing, and `sharplsp.toml`
- * `[verify]` updates for the Add Formal Verification wizard.
+ * Starter proof scaffolding, F#-first project ordering and tool probing for the Add
+ * Formal Verification wizard. `sharplsp.toml` is edited by the host as a TOML
+ * document (`sharplsp/verify/addVerifiers`), never as text here.
  * Implements [VERIFY-UI-WIZARD], [VERIFY-CONFIG], [VERIFY-INVARIANTS-SAFETY],
  * and [VERIFY-ADAPTERS-SIZZLE].
  */
@@ -45,7 +46,6 @@ export interface ToolProbeResult {
 
 export interface ScaffoldResult {
   readonly createdFiles: readonly string[];
-  readonly tomlPath: string;
   readonly primaryProofFile?: string;
 }
 
@@ -138,11 +138,10 @@ export function probeProviders(
   });
 }
 
-/** Create starter proof files (never overwriting existing ones) and update `sharplsp.toml`. */
+/** Create starter proof files, never overwriting existing ones. */
 export function scaffoldVerification(
   target: WizardTarget,
   selected: readonly VerifyProviderId[],
-  workspaceRoot: string,
 ): ScaffoldResult {
   const createdFiles: string[] = [];
   const proofsDir = joinPath(target.directory, 'proofs');
@@ -150,31 +149,7 @@ export function scaffoldVerification(
     target.projectPath !== undefined ? fileStemOf(target.projectPath) : target.label,
   );
   const primary = writeStarterProofs(target, proofsDir, stem, selected, createdFiles);
-  const tomlPath = joinPath(resolvePath(workspaceRoot), 'sharplsp.toml');
-  const existingToml = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : undefined;
-  const updatedToml = upsertVerifyToml(existingToml, selected);
-  fs.mkdirSync(directoryOf(tomlPath), { recursive: true });
-  fs.writeFileSync(tomlPath, updatedToml, 'utf8');
-  return {
-    createdFiles,
-    tomlPath,
-    ...(primary !== undefined ? { primaryProofFile: primary } : {}),
-  };
-}
-
-/** Merge `verifiers` into `[verify]` of `sharplsp.toml`, preserving all other sections. */
-export function upsertVerifyToml(
-  existing: string | undefined,
-  verifiers: readonly VerifyProviderId[],
-): string {
-  const source = existing ?? '';
-  const lines = source === '' ? [] : source.split(/\r?\n/);
-  const sectionStart = lines.findIndex((line) => /^\s*\[verify\]\s*(#.*)?$/.test(line));
-  if (sectionStart === -1) {
-    return appendVerifySection(source, verifiers);
-  }
-  const sectionEnd = findSectionEnd(lines, sectionStart + 1);
-  return replaceVerifiersLine(lines, sectionStart, sectionEnd, verifiers);
+  return { createdFiles, ...(primary !== undefined ? { primaryProofFile: primary } : {}) };
 }
 
 // ── Internal helpers ─────────────────────────────────────────────
@@ -308,69 +283,4 @@ function starterLeanTestingJson(target: WizardTarget): string {
     conformanceVectors: 'proofs/conformance_vectors.json',
   };
   return `${JSON.stringify(manifest, null, 2)}\n`;
-}
-
-function appendVerifySection(source: string, verifiers: readonly VerifyProviderId[]): string {
-  const prefix = source.trimEnd();
-  const rendered = formatVerifiersArray(dedupeVerifiers([], verifiers));
-  const block = `[verify]\nverifiers = ${rendered}\nverify_on_save = true\n`;
-  return prefix === '' ? block : `${prefix}\n\n${block}`;
-}
-
-function findSectionEnd(lines: readonly string[], startIdx: number): number {
-  for (let i = startIdx; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (line !== undefined && /^\s*\[/.test(line)) return i;
-  }
-  return lines.length;
-}
-
-function replaceVerifiersLine(
-  lines: string[],
-  sectionStart: number,
-  sectionEnd: number,
-  verifiers: readonly VerifyProviderId[],
-): string {
-  for (let i = sectionStart + 1; i < sectionEnd; i += 1) {
-    const line = lines[i];
-    if (line === undefined || !/^\s*verifiers\s*=/.test(line)) continue;
-    const existingIds = parseInlineStringArray(line);
-    const merged = dedupeVerifiers(existingIds, verifiers);
-    lines[i] = `verifiers = ${formatVerifiersArray(merged)}`;
-    return `${lines.join('\n').trimEnd()}\n`;
-  }
-  const merged = dedupeVerifiers([], verifiers);
-  lines.splice(sectionStart + 1, 0, `verifiers = ${formatVerifiersArray(merged)}`);
-  return `${lines.join('\n').trimEnd()}\n`;
-}
-
-function parseInlineStringArray(line: string): readonly string[] {
-  const open = line.indexOf('[');
-  const close = line.lastIndexOf(']');
-  if (open === -1 || close <= open) return [];
-  const inner = line.slice(open + 1, close);
-  const out: string[] = [];
-  for (const match of inner.matchAll(/"([^"]+)"/g)) {
-    const value = match[1];
-    if (value !== undefined) out.push(value);
-  }
-  return out;
-}
-
-function dedupeVerifiers(
-  existing: readonly string[],
-  added: readonly VerifyProviderId[],
-): readonly string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const id of [...existing, ...added]) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push(id);
-  }
-  return out;
-}
-
-function formatVerifiersArray(ids: readonly string[]): string {
-  return `[${ids.map((id) => `"${id}"`).join(', ')}]`;
 }

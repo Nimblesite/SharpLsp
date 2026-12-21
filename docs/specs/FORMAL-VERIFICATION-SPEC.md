@@ -259,6 +259,8 @@ Invoked via `sharplsp.verify.add` (Command Palette, Solution Explorer right-clic
 2. **Pick Verifier(s):** Multi-select with live tool detection (`Muro v0.28.23`, `Lean 4`, `LeanTesting`, `LeanCIL`, and `Sizzle` shown only for C# projects).
 3. **Scaffold & Verify:** Writes starter proof file + `sharplsp.toml` `[verify]` entry + optional F#/C# test project wiring, runs verification immediately, and opens the proof beside the implementation.
 
+The host owns the `sharplsp.toml` edit (`sharplsp/verify/addVerifiers {workspaceRoot, verifiers}` → `{configPath, verifiers}`). It updates the file the host actually loads (the nearest `sharplsp.toml` at or above the workspace root, or a new one at the root). It edits the file as a TOML document, so comments, spacing, dotted or inline `verify` keys and every other table survive. It adds each verifier once, validates the whole result as a configuration and writes nothing the host would refuse to load. The extension never splices TOML text.
+
 ### Test Explorer Linkage `[VERIFY-UI-TEST-EXPLORER]`
 
 - Generated F# (`--backend fsharp-test`) and C# (`--backend csharp-test`) xUnit test files and LeanTesting `[LeanVectors]`/`[VerifiesLaw]` tests are discovered by `SharpLspTestController`.

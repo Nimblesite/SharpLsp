@@ -5,6 +5,7 @@
  * beside the active editor. Implements [VERIFY-UI-WIZARD].
  */
 import * as vscode from 'vscode';
+import type { LanguageClient } from 'vscode-languageclient/node';
 import { CMD_VERIFY_ADD, CONFIG_SECTION } from './constants.js';
 import * as log from './log.js';
 import { directoryOf, fileNameOf, fileStemOf, hasExtension, resolvePath } from './paths.js';
@@ -147,7 +148,10 @@ async function applyWizardSelection(
 ): Promise<string | undefined> {
   const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? target.directory;
   try {
-    const result = scaffoldVerification(target, selected, workspaceRoot);
+    const lsp = app.client.value;
+    if (lsp === undefined) throw new Error('the SharpLsp server is not running');
+    await enableVerifiers(lsp, workspaceRoot, selected);
+    const result = scaffoldVerification(target, selected);
     if (result.primaryProofFile !== undefined) {
       await openProofBeside(result.primaryProofFile);
       await triggerVerifyIfAvailable(result.primaryProofFile);
@@ -157,7 +161,7 @@ async function applyWizardSelection(
       `Configured formal verification (${selected.join(', ')}) in sharplsp.toml` +
         (count > 0 ? ` and created ${String(count)} starter proof file(s).` : '.'),
     );
-    return result.primaryProofFile ?? result.tomlPath;
+    return result.primaryProofFile ?? workspaceRoot;
   } catch (error) {
     log.warn(app, `Add Formal Verification failed: ${getErrorMessage(error)}`);
     void vscode.window.showErrorMessage(
@@ -165,6 +169,27 @@ async function applyWizardSelection(
     );
     return undefined;
   }
+}
+
+/** What the host wrote to `sharplsp.toml`. */
+export interface EnabledVerifiers {
+  readonly configPath: string;
+  readonly verifiers: readonly string[];
+}
+
+/**
+ * Enable `verifiers` in the workspace's `sharplsp.toml`. The host edits it as a TOML
+ * document and refuses to write a configuration it would not load.
+ */
+export async function enableVerifiers(
+  lsp: LanguageClient,
+  workspaceRoot: string,
+  verifiers: readonly VerifyProviderId[],
+): Promise<EnabledVerifiers> {
+  return await lsp.sendRequest<EnabledVerifiers>('sharplsp/verify/addVerifiers', {
+    workspaceRoot,
+    verifiers,
+  });
 }
 
 async function openProofBeside(filePath: string): Promise<void> {
