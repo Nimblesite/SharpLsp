@@ -9,9 +9,10 @@ Proves:
   1. `order_preserves_membership`: every project appears in the prioritized
      order if and only if it appeared in the input list (no projects dropped
      or fabricated).
-  2. `order_preserves_length`: when the input has no duplicates and the
-     priority prefix is duplicate-free and contained in the input, the
-     prioritized order has the exact same length as the input.
+  2. `order_preserves_length` & `orderProjects_preserves_length`: when the
+     input has no duplicates, `orderProjects` produces an output of the exact
+     same length for ANY closure function (even with duplicates), mirroring
+     `CollectClosure`'s `visited` deduplication.
   3. `owner_loads_first`: whenever the active editor's owning project belongs
      to the solution, it is the first element of the load order.
   4. `references_precede_unrelated`: every project in the owner's reference
@@ -28,13 +29,37 @@ set_option warningAsError true
 def prioritize [DecidableEq α] (projects : List α) (priority : List α) : List α :=
   priority ++ projects.filter (fun p => decide (p ∉ priority))
 
-/-- Full load order given optional owner and its deduplicated in-solution closure. -/
+/-- Deduplicate a list while keeping first occurrences, matching `CollectClosure`'s `visited` set. -/
+def dedup [DecidableEq α] : List α → List α
+  | [] => []
+  | x :: xs => x :: (dedup xs).filter (fun y => decide (y ≠ x))
+
+private theorem mem_dedup [DecidableEq α] (xs : List α) (x : α) :
+    x ∈ dedup xs ↔ x ∈ xs := by
+  induction xs with
+  | nil => simp [dedup]
+  | cons a rest ih =>
+    simp only [dedup, List.mem_cons, List.mem_filter, decide_eq_true_eq, ih]
+    by_cases h : x = a
+    · subst h; simp
+    · simp [h]
+
+private theorem dedup_nodup [DecidableEq α] (xs : List α) : (dedup xs).Nodup := by
+  induction xs with
+  | nil => simp [dedup]
+  | cons a rest ih =>
+    simp only [dedup]
+    refine List.nodup_cons.mpr ⟨?_, ih.filter _⟩
+    simp
+
+/-- Full load order given optional owner and its reference closure (deduplicated). -/
 def orderProjects [DecidableEq α] (projects : List α)
     (owner : Option α) (closure : α → List α) : List α :=
   match owner with
   | none => projects
   | some o =>
-    if o ∈ projects then prioritize projects (o :: (closure o).filter (fun p => decide (p ∈ projects ∧ p ≠ o)))
+    if o ∈ projects then
+      prioritize projects (dedup (o :: (closure o).filter (fun p => decide (p ∈ projects ∧ p ≠ o))))
     else projects
 
 theorem order_preserves_membership [DecidableEq α]
@@ -106,11 +131,31 @@ theorem order_preserves_length [DecidableEq α]
   rw [List.length_append]
   exact count_filter_not_mem projects priority hNodupP hNodupPri hSub
 
+/-- `orderProjects` preserves length unconditionally for any `closure` when `projects.Nodup`. -/
+theorem orderProjects_preserves_length [DecidableEq α]
+    (projects : List α) (owner : Option α) (closure : α → List α)
+    (hNodupP : projects.Nodup) :
+    (orderProjects projects owner closure).length = projects.length := by
+  cases owner with
+  | none => rfl
+  | some o =>
+    simp only [orderProjects]
+    split
+    · rename_i hIn
+      apply order_preserves_length projects _ hNodupP (dedup_nodup _)
+      intro x hx
+      rw [mem_dedup] at hx
+      simp only [List.mem_cons, List.mem_filter, decide_eq_true_eq] at hx
+      rcases hx with rfl | ⟨_, hMem, _⟩
+      · exact hIn
+      · exact hMem
+    · rfl
+
 theorem owner_loads_first [DecidableEq α]
     (projects : List α) (o : α) (closure : α → List α)
     (hIn : o ∈ projects) :
     (orderProjects projects (some o) closure).head? = some o := by
-  unfold orderProjects prioritize
+  unfold orderProjects prioritize dedup
   simp [hIn]
 
 theorem references_precede_unrelated [DecidableEq α]

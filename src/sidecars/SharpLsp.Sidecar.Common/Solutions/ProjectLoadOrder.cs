@@ -19,8 +19,8 @@ public static class ProjectLoadOrder
 
     /// <summary>
     /// Prioritize <paramref name="projects" /> around <paramref name="activeDocumentPath" />
-    /// using <paramref name="referencesOf" /> to follow project references. Always returns
-    /// an exact permutation of <paramref name="projects" /> (never adds, drops, or duplicates).
+    /// using <paramref name="referencesOf" /> to follow project references. Returns an exact
+    /// permutation of the distinct projects in <paramref name="projects" />.
     /// </summary>
     public static string[] Order(
         IReadOnlyList<string> projects,
