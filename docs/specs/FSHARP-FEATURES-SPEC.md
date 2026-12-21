@@ -1,6 +1,6 @@
 # F# Language Features Spec
 
-> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
 
 F# is a **first-class citizen**: every LSP capability the Rust host routes works for `.fs` as it does
 for `.cs`. This spec fixes how each routed method reaches the F# sidecar (FCS) and what it answers.

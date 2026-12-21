@@ -1,6 +1,6 @@
 # Fix All and Associated Rules Specification `[FIXALL]`
 
-> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
 
 Plan: [CODEACTIONS-FIXALL-PLAN](../plans/CODEACTIONS-FIXALL-PLAN.md). Model:
 [code-action-rules.td](../../src/models/code-action-rules.td). Bug: GitHub #577.

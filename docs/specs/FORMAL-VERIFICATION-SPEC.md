@@ -1,6 +1,6 @@
 # Formal Verification in SharpLsp `[VERIFY]`
 
-> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
 
 **Status:** active · **Issues:** #717, [lspkit#82](https://github.com/Nimblesite/lspkit/issues/82) · **Plan:** [FORMAL-VERIFICATION-PLAN.md](../plans/FORMAL-VERIFICATION-PLAN.md) · **Upstream core spec:** `lspkit` `LSP-VERIFY-SPEC.md` (`[LSP-VERIFY]`) · **Design gallery & rulings:** [docs/designs/verification/README.md](../designs/verification/README.md), [RULINGS.md](../designs/verification/RULINGS.md) · **.NET bridge proof:** [VerificationState.lean](../../src/proofs/VerificationState.lean)
 

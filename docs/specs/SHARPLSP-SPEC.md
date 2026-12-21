@@ -1,6 +1,6 @@
 # [SHARPLSP-SPEC] SHARPLSP
 
-> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
 
 **TECHNICAL SPECIFICATION v0.1**
 
@@ -101,6 +101,10 @@ Code implementing this section cites `[SHARPLSP-ARCHITECTURE-PATHS]`.
 | A flag that keeps **backwards compatibility** or **legacy behaviour** alive (old option names, compatibility modes, deprecated paths, migration shims) | ❌ Burned with max prejudice, together with the code it guards |
 
 There is no backwards compatibility in SharpLsp. A change replaces the old behaviour outright; it never ships beside it behind a switch. Nothing decides at build or run time whether code exists: no cargo `[features]`, `optional = true` dependency, `#[cfg(feature = …)]` or `--features`/`--all-features`, no `features = [...]` on an lspkit dependency, no `#if` build symbol in the sidecars, no setting that hides unfinished code. Every module is compiled in and always on; unfinished code is finished or deleted.
+
+### [SHARPLSP-ARCHITECTURE-NO-LEGACY] Legacy code is illegal
+
+Legacy code is illegal in SharpLsp, and building on it is illegal too. Legacy code is any code that does not match the specs, survives only for backwards compatibility, or is superseded by a newer path. It is deleted on sight. A change that touches legacy code replaces or deletes it first, in the same change, and never adds a feature, fix, test or caller on top of it. Nobody copies, wraps, adapts to or routes around legacy code.
 
 ### [SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES] No new packages
 
