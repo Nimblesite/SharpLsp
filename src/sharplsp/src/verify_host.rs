@@ -127,8 +127,9 @@ impl VerifyHost {
         true
     }
 
-    /// Answer `textDocument/codeLens` and `textDocument/codeAction` for a file the
-    /// engine holds a report for; false leaves every other request to the server.
+    /// Answer `textDocument/codeLens` and `textDocument/codeAction` for a proof file
+    /// the engine holds a report for; C# and F# files, bridged or not, stay with the
+    /// compilers' own lenses and actions, and every other request with the server.
     pub fn answer_document(
         &self,
         req: &Request,
@@ -139,7 +140,9 @@ impl VerifyHost {
         if !lens && req.method != "textDocument/codeAction" {
             return false;
         }
-        let Some(report) = document_path(&req.params).and_then(|p| self.service.file_report(&p))
+        let Some(report) = document_path(&req.params)
+            .filter(|p| crate::document_kind::Engine::of_language(p).is_none())
+            .and_then(|p| self.service.file_report(&p))
         else {
             return false;
         };

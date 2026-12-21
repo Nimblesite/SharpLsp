@@ -238,6 +238,17 @@ fn lenses_and_actions(
         !host.answer_document(&unknown, runtime, sender),
         "an unverified file is the server's"
     );
+    let csharp = book.with_file_name("Ledger.cs");
+    let uri = paths::native_path_to_uri(&csharp)?;
+    let code = Request::new(
+        RequestId::from(23),
+        "textDocument/codeLens".to_owned(),
+        json!({ "textDocument": { "uri": uri } }),
+    );
+    anyhow::ensure!(
+        !host.answer_document(&code, runtime, sender),
+        "C# lenses stay with Roslyn"
+    );
 
     Ok(())
 }
