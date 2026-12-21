@@ -58,6 +58,8 @@ Depends on published `@nimblesite/lsp-verify-ui` package from Phase 1:
 - [ ] Contribute the `sharplsp.verify.*` commands and menus once `@nimblesite/lsp-verify-ui` mounts on `App` (no command without a handler) ([VERIFY-UI-MURO-LANG])
 - [ ] Add VS Code E2E tests on real F# (`.fsproj`) and C# (`.csproj`) + `.muro`/`.lean` solutions, register in `test-chunks.json`, and run Deslop + lints ([VERIFY-TESTING])
 - [x] Add Formal Verification documentation (Muro, Lean 4, LeanTesting, LeanCIL, Sizzle) to website EN/JA/ZH pages (#717)
+- [x] Gate `src/proofs` in CI: `lake build --wfail` (a `sorry` is only a warning to plain `lean`) plus `AxiomAudit.lean`, which fails on any non-standard axiom (`sorryAx` included) or a model file it does not import ([VERIFY-PROOFS])
+- [x] Harden the shipped UI from the factory review: Go to Proof Definition refuses absolute and `..` labels; Proofs folder discovery runs single-flight and keeps an unchanged list; the Proofs folder icon is neutral (no verdict before a run); Muro `->` ends a word in the grammar and `wordPattern` ([VERIFY-UI-TEST-EXPLORER], [VERIFY-UI-SOLUTION-EXPLORER], [VERIFY-UI-MURO-LANG])
 
 ---
 
