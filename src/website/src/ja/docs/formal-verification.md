@@ -9,7 +9,14 @@ lang: ja
 
 SharpLsp は、プロプライエタリな依存関係やロックインなしで、**F# と C#** プロジェクトにマルチプロバイダー形式検証をもたらします。ワークフロー、スキャフォールディング、生成テストの連携はすべて F# を第一級として扱い、すべての判定と診断は標準 LSP を通じて配信されるため、VS Code だけでなくあらゆるエディターで利用できます。
 
-> **展開状況（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）：** `.muro` 言語サポート、`[verify]` 設定、ソリューションエクスプローラーの `Proofs` フォルダー、および .NET コードブリッジ解析エンジンは、上流 `lspkit` の `lsp-verify` エンジンおよび `@nimblesite/lsp-verify-ui` パッケージと並行して段階的に導入されています。
+> **状況（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）。** **現在利用可能：**
+> - `.muro` の構文ハイライト、コメント切り替え、折りたたみ
+> - ソリューションエクスプローラーの `Proofs` フォルダー
+> - Muro 生成テストと LeanTesting `[VerifiesLaw]` テストからの **証明の定義へ移動**
+> - **形式検証を追加** ウィザード
+> - `[verify]` 設定（現在受け付け、エンジン提供後に適用）
+>
+> **`lsp-verify` エンジンとともに提供予定：** 検証器の実行、判定バッジと診断、および以下の .NET コードブリッジ。
 
 ## 対応する検証器と .NET コードブリッジ
 
@@ -50,6 +57,8 @@ SharpLsp には `.muro` ファイル向けのシンタックスハイライト�
 3. F#（`muro emit Ledger.muro --backend fsharp-test`）または C#（`--backend csharp-test`）の xUnit テスト、あるいは Lean 4 カーネル確認用ファイル（`--backend lean`）を生成します。各テストの `DisplayName = "<file>:<line> <def>"` により、テストエクスプローラーから元の `.muro` の行へ直接移動できます。
 
 ## .NET コードブリッジ
+
+*予定：これらのブリッジは `lsp-verify` エンジンとともに提供されます。*
 
 ### LeanTesting（F#・C# 対応）
 

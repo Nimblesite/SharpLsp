@@ -9,7 +9,14 @@ lang: zh
 
 SharpLsp 为 **F# 和 C#** 项目提供多验证器形式化验证，无任何专有依赖或厂商锁定。工作流、脚手架与生成测试联动均以 F# 为一等公民，所有核心判定与诊断通过标准 LSP 输出，VS Code 及其他编辑器均可直接受益。
 
-> **发布进度（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）：** `.muro` 语言支持、`[verify]` 配置、解决方案资源管理器中的 `Proofs` 文件夹以及 .NET 代码桥接分析器正随上游 `lspkit` 的 `lsp-verify` 引擎与 `@nimblesite/lsp-verify-ui` 包逐步落地。
+> **状态（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）。** **现已可用：**
+> - `.muro` 语法高亮、注释切换与折叠
+> - 解决方案资源管理器中的 `Proofs` 文件夹
+> - 从 Muro 生成的测试和 LeanTesting `[VerifiesLaw]` 测试 **转到证明定义**
+> - **添加形式化验证** 向导
+> - `[verify]` 设置（现已接受，引擎发布后生效）
+>
+> **随 `lsp-verify` 引擎提供：** 运行验证器、判定徽章与诊断，以及下文的 .NET 代码桥接。
 
 ## 支持的验证器与 .NET 代码桥接
 
@@ -50,6 +57,8 @@ SharpLsp 内置 `.muro` 语法高亮、`--` 注释切换和缩进折叠（基于
 3. 生成 F#（`muro emit Ledger.muro --backend fsharp-test`）或 C#（`--backend csharp-test`）xUnit 测试，或导出 Lean 4 交叉校验文件（`--backend lean`）。每条生成测试都包含 `DisplayName = "<file>:<line> <def>"`，便于从测试资源管理器直接跳回原始 `.muro` 等式所在行。
 
 ## .NET 代码桥接
+
+*计划中：这些桥接将随 `lsp-verify` 引擎提供。*
 
 ### LeanTesting（支持 F# 与 C#）
 

@@ -8,7 +8,14 @@ description: "Formal verification for F# and C# in SharpLsp: Muro v0.28.23, Lean
 
 SharpLsp brings multi-provider formal verification to **F# and C#** projects without proprietary dependencies or lock-in. F# comes first across workflows, scaffolding, and generated test linkage, while every core verdict and diagnostic projects over standard LSP so any editor benefits alongside VS Code.
 
-> **Rollout status ([#717](https://github.com/Nimblesite/SharpLsp/issues/717)):** `.muro` language support, `[verify]` configuration, Solution Explorer `Proofs` folders, and the .NET code-bridge analyzers are landing incrementally alongside the upstream `lspkit` `lsp-verify` engine and `@nimblesite/lsp-verify-ui` package.
+> **Status ([#717](https://github.com/Nimblesite/SharpLsp/issues/717)).** **Available now:**
+> - `.muro` syntax highlighting, comment toggling and folding
+> - the Solution Explorer `Proofs` folder
+> - **Go to Proof Definition** from Muro-generated tests and LeanTesting `[VerifiesLaw]` tests
+> - the **Add Formal Verification** wizard
+> - `[verify]` settings, which are accepted now and applied once the engine ships
+>
+> **Ships with the `lsp-verify` engine:** running verifiers, verdict badges and diagnostics, and the .NET code bridges below.
 
 ## Supported Verifiers and .NET Code Bridges
 
@@ -49,6 +56,8 @@ SharpLsp ships built-in syntax highlighting, `--` comment toggling, and off-side
 3. Emit xUnit tests for F# (`muro emit Ledger.muro --backend fsharp-test`) or C# (`--backend csharp-test`), or double-check against Lean 4 (`--backend lean`). Each generated test embeds `DisplayName = "<file>:<line> <def>"` so Test Explorer jumps straight back to the originating `.muro` equation.
 
 ## .NET Code Bridges
+
+*Planned: these bridges ship with the `lsp-verify` engine.*
 
 ### LeanTesting (F# and C#)
 
