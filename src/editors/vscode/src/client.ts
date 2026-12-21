@@ -161,6 +161,7 @@ export async function start(
       templateExts,
       app.solutionPath.peek() ?? resolveInitialSolutionPath(memory),
       config.verifySettings(),
+      workspace.isTrusted,
     );
 
   const clientOptions: LanguageClientOptions = {
@@ -208,6 +209,14 @@ export async function start(
   wireClientState(app, client, statusBar, openSync, context);
   const buildDiscovery = wireBuildDiscovery(app, client);
   const loadProgressSub = wireLoadProgressNotifications(app, client);
+  const trustSub = workspace.onDidGrantWorkspaceTrust(() => {
+    void client.sendNotification('workspace/didChangeConfiguration', {
+      settings: {
+        workspaceTrusted: true,
+        sharplsp: { verify: config.verifySettings() },
+      },
+    });
+  });
 
   statusBar.setState(ServerState.Starting);
   try {
@@ -215,11 +224,12 @@ export async function start(
   } catch (error: unknown) {
     buildDiscovery.dispose();
     loadProgressSub.dispose();
+    trustSub.dispose();
     // A server that never started serves no projections. [RAZOR-FEATURES-HTML]
     razorHtml.provider.dispose();
     throw error;
   }
-  context.subscriptions.push(buildDiscovery, loadProgressSub, razorHtml.provider);
+  context.subscriptions.push(buildDiscovery, loadProgressSub, trustSub, razorHtml.provider);
   return client;
 }
 

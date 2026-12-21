@@ -53,6 +53,9 @@ pub(crate) struct HostState {
     pub(crate) pull: pull_diagnostics::state::Pull,
     /// Which pushed diagnostics may still publish.
     pub(crate) gate: Signal<diagnostics::gate::Gate>,
+    /// Whether the editor marked this workspace trusted; fails closed (`false`)
+    /// until explicitly granted ([VERIFY-INVARIANTS-SAFETY]).
+    pub(crate) workspace_trusted: Signal<bool>,
 }
 
 /// A handle on the root, cloned into every task that outlives its request.
@@ -75,6 +78,12 @@ impl Host {
             .script_arguments
             .set(config.fsharp.script_arguments.clone());
         self.templates.configure(&config.templates.extensions);
+    }
+
+    /// Record whether the editor trusts workspace-configured tool paths
+    /// ([VERIFY-INVARIANTS-SAFETY]).
+    pub(crate) fn set_workspace_trusted(&self, trusted: bool) {
+        let _previous = self.workspace_trusted.set(trusted);
     }
 }
 

@@ -144,6 +144,13 @@ pub(crate) fn settings_changed(
     client: &Sender<Message>,
 ) {
     let settings = params.get("settings").unwrap_or(&Value::Null);
+    if let Some(trusted) = settings.get("workspaceTrusted").and_then(Value::as_bool) {
+        host.set_workspace_trusted(trusted);
+        info!(
+            workspace_trusted = host.workspace_trusted.get(),
+            "Workspace trust updated live"
+        );
+    }
     match services.configuration.update(settings) {
         Ok(()) => reconfigure(host, services, compilers, runtime, client),
         Err(error) => warn!("Configuration change rejected: {error:#}"),

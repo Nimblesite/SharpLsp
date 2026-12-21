@@ -28,6 +28,17 @@ pub(crate) fn initialize_connection(
         .context("deserialize InitializeParams")?;
     let server_capabilities = capabilities::build(&init_params.capabilities);
     target_framework::remember_client(host, &init_params.capabilities);
+    let trusted = init_params
+        .initialization_options
+        .as_ref()
+        .and_then(|options| options.get("workspaceTrusted"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    host.set_workspace_trusted(trusted);
+    info!(
+        workspace_trusted = host.workspace_trusted.get(),
+        "Workspace trust initialized"
+    );
     let capabilities_json = serde_json::json!({
         "capabilities": serde_json::to_value(server_capabilities).context("serialize capabilities")?,
     });

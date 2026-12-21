@@ -167,6 +167,14 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
     assert.deepEqual(buildInitializationOptions([], undefined, verifySettings()), {
       solutionPicker: true,
     });
+    assert.deepEqual(buildInitializationOptions([], undefined, verifySettings(), false), {
+      solutionPicker: true,
+      workspaceTrusted: false,
+    });
+    assert.deepEqual(buildInitializationOptions([], undefined, verifySettings(), true), {
+      solutionPicker: true,
+      workspaceTrusted: true,
+    });
 
     // Interaction 2 — the user turns Muro on with a budget and a pinned binary.
     try {
