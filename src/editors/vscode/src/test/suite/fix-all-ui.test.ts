@@ -4,7 +4,11 @@ import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { App } from '../../app.js';
 import { ASSOCIATED_RULES, findFixAllAssociation } from '../../fix-all-rules.generated.js';
-import { buildCodeStyleRuleNodes, CodeStyleRulesProvider } from '../../fix-all-rules-view.js';
+import {
+  buildCodeStyleRuleNodes,
+  CodeStyleRulesProvider,
+  sameViolationCounts,
+} from '../../fix-all-rules-view.js';
 import {
   buildFixAllQuickPickItems,
   countDiagnosticsByRule,
@@ -56,6 +60,16 @@ suite('Fix All VS Code UI ([FIXALL-VSCODE])', () => {
       ['document', 'project', 'solution'],
     );
     assert.deepStrictEqual(parsedFixOnly, { scope: 'project', enforce: false });
+
+    const parsedBroadest = parseFixAllSelection(
+      items.filter((i) => i.scopeValue === 'document' || i.scopeValue === 'solution'),
+      ['document', 'project', 'solution'],
+    );
+    assert.deepStrictEqual(
+      parsedBroadest,
+      { scope: 'solution', enforce: false },
+      'leaving Document ticked while ticking Solution must select the broader Solution scope',
+    );
   });
 
   test('diagnostic counts and Code Style Rules provider update reactively via App Signals', () => {
@@ -80,8 +94,11 @@ suite('Fix All VS Code UI ([FIXALL-VSCODE])', () => {
       );
       d2.code = { value: 'slspf0102', target: uri };
 
-      app.fixAllViolations.value = countDiagnosticsByRule([[uri, [d1, d2]]]);
+      const counts = countDiagnosticsByRule([[uri, [d1, d2]]]);
+      app.fixAllViolations.value = counts;
       assert.strictEqual(refreshes, 1, 'updating App.fixAllViolations must fire tree refresh');
+      assert.strictEqual(sameViolationCounts(counts, new Map([['SLSPF0102', 2]])), true);
+      assert.strictEqual(sameViolationCounts(counts, new Map([['SLSPF0102', 1]])), false);
 
       const rows = buildCodeStyleRuleNodes(app.fixAllViolations.peek());
       const openRow = rows.find((row) => row.rule.diagnosticId === 'SLSPF0102');

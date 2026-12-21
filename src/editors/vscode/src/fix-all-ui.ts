@@ -117,16 +117,16 @@ export function buildFixAllQuickPickItems(
   return items;
 }
 
-/** Extract the chosen scope and enforce flag from a multi-select QuickPick selection. */
+/** Extract the broadest chosen scope and enforce flag from a multi-select QuickPick selection. */
 export function parseFixAllSelection(
   picked: readonly FixAllPickItem[],
   scopes: readonly string[],
 ): { readonly scope: string; readonly enforce: boolean } | undefined {
   if (picked.length === 0) return undefined;
-  const scopeItem = picked.find(
+  const scopeItems = picked.filter(
     (item) => item.itemKind === 'scope' && item.scopeValue !== undefined,
   );
-  const scope = scopeItem?.scopeValue ?? scopes[0];
+  const scope = scopeItems[scopeItems.length - 1]?.scopeValue ?? scopes[0];
   if (scope === undefined) return undefined;
   const enforce = picked.some((item) => item.itemKind === 'rule' && item.opposing !== true);
   return { scope, enforce };
@@ -183,8 +183,9 @@ function editorConfigTarget(result: FixAllServerResult): string | undefined {
 /** Offer `Show Changes` and `Open .editorconfig` buttons after Fix All finishes ([FIXALL-VSCODE]). */
 async function showFixAllOutcome(result: FixAllServerResult): Promise<void> {
   const editorConfig = editorConfigTarget(result);
-  const buttons =
-    editorConfig !== undefined ? ['Show Changes', 'Open .editorconfig'] : ['Show Changes'];
+  const buttons: string[] = [];
+  if (result.fixed === undefined || result.fixed > 0) buttons.push('Show Changes');
+  if (editorConfig !== undefined) buttons.push('Open .editorconfig');
   const clicked = await vscode.window.showInformationMessage(result.message, ...buttons);
   if (clicked === 'Show Changes') {
     await vscode.commands.executeCommand('workbench.view.scm');
@@ -208,6 +209,7 @@ export async function runFixAllCommand(app: App, raw: unknown): Promise<void> {
   const setBusy = (busy: boolean): void => {
     app.fixAllBusy.value = busy;
   };
+  const state = { cancelled: false };
   setBusy(true);
   try {
     const payload = { ...argument, scope: chosen.scope, enforce: chosen.enforce };
@@ -217,17 +219,29 @@ export async function runFixAllCommand(app: App, raw: unknown): Promise<void> {
         title: `Fix all: ${argument.title}`,
         cancellable: true,
       },
-      async (_progress, token) =>
-        await client.sendRequest<FixAllServerResult>(
-          ExecuteCommandRequest.method,
-          { command: CMD_FIX_ALL, arguments: [payload] },
-          token,
-        ),
+      async (_progress, token) => {
+        const sub = token.onCancellationRequested(() => {
+          state.cancelled = true;
+        });
+        try {
+          return await client.sendRequest<FixAllServerResult>(
+            ExecuteCommandRequest.method,
+            { command: CMD_FIX_ALL, arguments: [payload] },
+            token,
+          );
+        } finally {
+          sub.dispose();
+        }
+      },
     );
     info(app, `${argument.title}: ${outcome.message}`);
     await showFixAllOutcome(outcome);
   } catch (error: unknown) {
-    await reportCodeActionFailure(app, argument.title, getErrorMessage(error));
+    if (state.cancelled) {
+      info(app, `${argument.title}: cancelled by user`);
+    } else {
+      await reportCodeActionFailure(app, argument.title, getErrorMessage(error));
+    }
   } finally {
     setBusy(false);
   }

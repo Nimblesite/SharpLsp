@@ -74,17 +74,37 @@ export class CodeStyleRulesProvider
   }
 }
 
-/** Pick an anchor URI matching `language` from open diagnostics or the active editor. */
-function anchorUriForLanguage(language: 'FSharp' | 'CSharp'): string | undefined {
-  const ext = language === 'FSharp' ? '.fs' : '.cs';
+/** True when two per-rule violation maps hold identical counts. */
+export function sameViolationCounts(
+  left: ReadonlyMap<string, number>,
+  right: ReadonlyMap<string, number>,
+): boolean {
+  if (left.size !== right.size) return false;
+  for (const [key, count] of left) {
+    if (right.get(key) !== count) return false;
+  }
+  return true;
+}
+
+/** Whether `uri` is a source file belonging to `language`. */
+function matchesLanguage(uri: vscode.Uri | undefined, language: 'FSharp' | 'CSharp'): boolean {
+  if (uri?.scheme !== 'file') return false;
+  return language === 'FSharp'
+    ? hasExtension(uri.fsPath, '.fs', '.fsi', '.fsx')
+    : hasExtension(uri.fsPath, '.cs');
+}
+
+/** Pick an anchor URI strictly matching `language` from active editor, open docs, or diagnostics. */
+export function anchorUriForLanguage(language: 'FSharp' | 'CSharp'): string | undefined {
   const active = vscode.window.activeTextEditor?.document.uri;
-  if (active?.scheme === 'file' && hasExtension(active.fsPath, ext)) {
-    return active.toString();
+  if (matchesLanguage(active, language)) return active?.toString();
+  for (const doc of vscode.workspace.textDocuments) {
+    if (matchesLanguage(doc.uri, language)) return doc.uri.toString();
   }
   for (const [uri] of vscode.languages.getDiagnostics()) {
-    if (uri.scheme === 'file' && hasExtension(uri.fsPath, ext)) return uri.toString();
+    if (matchesLanguage(uri, language)) return uri.toString();
   }
-  return active?.scheme === 'file' ? active.toString() : undefined;
+  return undefined;
 }
 
 /** Narrow a tree-item command argument to a `CodeStyleRuleNode`. */
@@ -121,7 +141,10 @@ async function runRowAction(app: App, node: unknown, enforce: boolean): Promise<
 /** Register `sharplsp.fixAll`, the Code Style Rules view, and its row actions ([FIXALL-VSCODE]). */
 export function registerFixAll(app: App, context: vscode.ExtensionContext): void {
   const syncCounts = (): void => {
-    app.fixAllViolations.value = countDiagnosticsByRule(vscode.languages.getDiagnostics());
+    const next = countDiagnosticsByRule(vscode.languages.getDiagnostics());
+    if (!sameViolationCounts(app.fixAllViolations.peek(), next)) {
+      app.fixAllViolations.value = next;
+    }
   };
   syncCounts();
   const provider = new CodeStyleRulesProvider(app);
