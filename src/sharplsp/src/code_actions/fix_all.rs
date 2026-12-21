@@ -161,6 +161,8 @@ pub(super) fn fix_all_action_for(
         fix_key: fix_key.clone(),
         title: item.title.clone(),
         scopes: scopes.clone(),
+        scope: None,
+        enforce: None,
     };
     let command = command::command(&arguments);
     (!scopes.is_empty()).then(|| {

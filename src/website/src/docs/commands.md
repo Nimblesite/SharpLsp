@@ -59,6 +59,8 @@ Every command contributed by the SharpLsp VS Code extension, generated directly 
 | Go to Next Member | `sharplsp.goToNextMember` | — |
 | Go to Previous Member | `sharplsp.goToPreviousMember` | — |
 | Add Reference and Import | `sharplsp.addReferenceAndImport` | — |
+| Fix All Violations | `sharplsp.codeStyle.fixAll` | — |
+| Fix All and Enforce Rule | `sharplsp.codeStyle.fixAllAndEnforce` | — |
 
 ## Build, Run & Debug
 

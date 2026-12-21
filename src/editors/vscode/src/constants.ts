@@ -89,6 +89,11 @@ export const CMD_TEST_DEBUG_AT_CURSOR = 'sharplsp.test.debugAtCursor';
 // Formal verification ([VERIFY-UI-WIZARD])
 export const CMD_VERIFY_ADD = 'sharplsp.verify.add';
 
+// Fix All & Code Style Rules ([FIXALL-VSCODE])
+export const CMD_FIX_ALL = 'sharplsp.fixAll';
+export const CMD_CODE_STYLE_FIX_ALL = 'sharplsp.codeStyle.fixAll';
+export const CMD_CODE_STYLE_FIX_ALL_ENFORCE = 'sharplsp.codeStyle.fixAllAndEnforce';
+
 // Interactive tutorial ([TUTORIAL])
 export const CMD_TUTORIAL_OPEN = 'sharplsp.tutorial.open';
 export const CMD_TUTORIAL_OPEN_FILE = 'sharplsp.tutorial.openFile';
@@ -96,5 +101,6 @@ export const CMD_TUTORIAL_RESET = 'sharplsp.tutorial.reset';
 export const CONFIG_TUTORIAL_SHOW_ON_STARTUP = 'tutorial.showOnStartup';
 
 export const VIEW_SOLUTION_EXPLORER = 'sharplsp.solutionExplorer';
+export const VIEW_CODE_STYLE_RULES = 'sharplsp.codeStyleRules';
 export const VIEW_PROFILER = 'sharplsp.profiler.processes';
 export const VIEW_TEST_EXPLORER = 'sharplsp.testExplorer';

@@ -361,6 +361,14 @@ export class App {
   /** The live progress. Written only through `record` and `resetProgress`. */
   public readonly tutorialProgress = new Signal<TutorialProgress>(EMPTY_PROGRESS);
 
+  // ── Fix All & Code Style Rules ([FIXALL-VSCODE]) ──
+
+  /** Live violation counts keyed by uppercase diagnostic rule ID. */
+  public readonly fixAllViolations = new Signal<ReadonlyMap<string, number>>(new Map());
+
+  /** Whether a Fix All operation is currently computing/applying. */
+  public readonly fixAllBusy = new Signal<boolean>(false);
+
   constructor() {
     trackExplorerProjects(this);
   }

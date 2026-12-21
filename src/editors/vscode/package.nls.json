@@ -160,5 +160,8 @@
   "setting.verify.paths.leancil": "Path to the LeanCIL executable. Empty finds it on `PATH`. Ignored in untrusted workspaces.",
   "setting.verify.paths.sizzle": "Path to the Sizzle executable. Empty finds it on `PATH`. Ignored in untrusted workspaces.",
   "cmd.test.goToProofDefinition": "Go to Proof Definition",
-  "cmd.verify.add": "Add Formal Verification…"
+  "cmd.verify.add": "Add Formal Verification…",
+  "view.codeStyleRules.name": "Code Style Rules",
+  "cmd.codeStyle.fixAll": "Fix All Violations",
+  "cmd.codeStyle.fixAllAndEnforce": "Fix All and Enforce Rule"
 }

@@ -60,6 +60,8 @@ lang: zh
 | 转到下一个成员 | `sharplsp.goToNextMember` | — |
 | 转到上一个成员 | `sharplsp.goToPreviousMember` | — |
 | 添加引用并导入 | `sharplsp.addReferenceAndImport` | — |
+| 修复所有违规 | `sharplsp.codeStyle.fixAll` | — |
+| 全部修复并强制规则 | `sharplsp.codeStyle.fixAllAndEnforce` | — |
 
 ## 构建、运行与调试
 

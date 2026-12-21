@@ -797,6 +797,11 @@
           "icon": "icons/sharplsp.svg"
         },
         {
+          "id": "sharplsp.codeStyleRules",
+          "name": "%view.codeStyleRules.name%",
+          "icon": "$(checklist)"
+        },
+        {
           "id": "sharplsp.profiler.processes",
           "name": "Processes",
           "icon": "$(pulse)"
@@ -1161,6 +1166,18 @@
         "title": "%cmd.verify.add%",
         "category": "%category%",
         "icon": "$(shield)"
+      },
+      {
+        "command": "sharplsp.codeStyle.fixAll",
+        "title": "%cmd.codeStyle.fixAll%",
+        "category": "%category%",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "sharplsp.codeStyle.fixAllAndEnforce",
+        "title": "%cmd.codeStyle.fixAllAndEnforce%",
+        "category": "%category%",
+        "icon": "$(lock)"
       },
       {
         "command": "sharplsp.profiler.profileStart",
@@ -1544,6 +1561,16 @@
           "command": "sharplsp.verify.add",
           "when": "view == sharplsp.solutionExplorer && (viewItem == project || viewItem == proofFolder)",
           "group": "1_add@3"
+        },
+        {
+          "command": "sharplsp.codeStyle.fixAll",
+          "when": "view == sharplsp.codeStyleRules && viewItem == codeStyleRule",
+          "group": "inline@1"
+        },
+        {
+          "command": "sharplsp.codeStyle.fixAllAndEnforce",
+          "when": "view == sharplsp.codeStyleRules && viewItem == codeStyleRule",
+          "group": "inline@2"
         },
         {
           "command": "sharplsp.copyQualifiedName",
