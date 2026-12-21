@@ -64,6 +64,9 @@ pub(crate) struct HostState {
     /// Whether the editor marked this workspace trusted; fails closed (`false`)
     /// until explicitly granted ([VERIFY-INVARIANTS-SAFETY]).
     pub(crate) workspace_trusted: Signal<bool>,
+    /// Most recently active editor file path, used to prioritize project loading
+    /// ([PERF-PROGRESSIVE-LOAD]).
+    pub(crate) active_document: Signal<Option<String>>,
 }
 
 /// A handle on the root, cloned into every task that outlives its request.
@@ -120,6 +123,13 @@ impl Host {
     /// ([VERIFY-INVARIANTS-SAFETY]).
     pub(crate) fn set_workspace_trusted(&self, trusted: bool) {
         let _previous = self.workspace_trusted.set(trusted);
+    }
+
+    /// Record the active editor document path for active-project-first load ordering
+    /// ([PERF-PROGRESSIVE-LOAD]).
+    pub(crate) fn set_active_document(&self, path: Option<String>) {
+        let cleaned = path.filter(|value| !value.trim().is_empty());
+        let _previous = self.active_document.set(cleaned);
     }
 }
 

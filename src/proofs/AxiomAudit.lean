@@ -1,4 +1,5 @@
 import Lean
+import ActiveProjectLoadOrder
 import ExplorerReadAhead
 import FSharpReaderCache
 import HeapBufferWalk

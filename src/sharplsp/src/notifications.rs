@@ -73,6 +73,9 @@ pub(crate) fn handle(notif: Notification, ctx: &mut DocumentContext<'_>) {
 fn opened(params: lsp_types::DidOpenTextDocumentParams, ctx: &mut DocumentContext<'_>) {
     let host = ctx.host;
     let doc = params.text_document;
+    if let Ok(path) = paths::uri_to_path(doc.uri.as_str()) {
+        host.set_active_document(Some(path));
+    }
     debug!("Opened: {}", doc.uri.as_str());
     pull_diagnostics::state::begin_change(host);
     ctx.host

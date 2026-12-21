@@ -28,6 +28,13 @@ pub(crate) fn initialize_connection(
         .context("deserialize InitializeParams")?;
     let server_capabilities = capabilities::build(&init_params.capabilities);
     target_framework::remember_client(host, &init_params.capabilities);
+    let active_file = init_params
+        .initialization_options
+        .as_ref()
+        .and_then(|options| options.get("activeFile"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    host.set_active_document(active_file);
     let trusted = init_params
         .initialization_options
         .as_ref()

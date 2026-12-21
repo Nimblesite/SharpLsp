@@ -57,6 +57,7 @@ export function buildInitializationOptions(
   verify: Readonly<Record<string, unknown>> = {},
   workspaceTrusted?: boolean,
   logLevel?: string,
+  activeFile?: string,
 ): Record<string, unknown> {
   const sharplsp = {
     ...(templateExts.length > 0 ? { templates: { extensions: [...templateExts] } } : {}),
@@ -67,6 +68,7 @@ export function buildInitializationOptions(
     solutionPicker: true,
     ...(workspaceTrusted !== undefined ? { workspaceTrusted } : {}),
     ...(solutionPath !== undefined ? { solutionPath } : {}),
+    ...(activeFile !== undefined ? { activeFile } : {}),
     ...(Object.keys(sharplsp).length > 0 ? { sharplsp } : {}),
   };
 }

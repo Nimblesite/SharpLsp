@@ -220,6 +220,7 @@ pub(crate) async fn open_workspace_locked(
     let config = state::configuration(sidecar.host());
     let auto_restore = restore_stale_inputs && config.auto_restore_on_open;
     configure_diagnostics(sidecar, config.analyzers_enabled, auto_restore).await?;
+    configure_active_document(sidecar).await;
     let payload = rmp_serde::to_vec(target).context("serialize workspace path")?;
     let sdk_restore = if auto_restore {
         Some(sidecar.host().nuget.workspace_restores.read().await)
@@ -256,6 +257,23 @@ pub(crate) async fn configure_diagnostics(
     let payload = rmp_serde::to_vec(&fields)?;
     let _response = sidecar.request("diagnostics/configure", payload).await?;
     Ok(())
+}
+
+/// Inform a sidecar which document is active before `workspace/open` so it
+/// restores and loads the owning project and its references first ([PERF-PROGRESSIVE-LOAD]).
+async fn configure_active_document(sidecar: &SidecarManager) {
+    let Some(path) = sidecar.host().active_document.get() else {
+        return;
+    };
+    if let Ok(payload) = rmp_serde::to_vec(&path)
+        && let Err(err) = sidecar.request("workspace/activeDocument", payload).await
+    {
+        debug!(
+            sidecar = sidecar.name(),
+            %err,
+            "workspace/activeDocument hint not accepted by sidecar"
+        );
+    }
 }
 
 /// Push a Serilog minimum level name to a running sidecar via `logging/configure`

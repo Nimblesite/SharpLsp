@@ -72,6 +72,24 @@ public abstract partial class SidecarHost : IAsyncDisposable
         _router.Register("ping", HandlePingAsync);
         _router.Register("shutdown", HandleShutdownAsync);
         _router.Register("logging/configure", HandleConfigureLoggingAsync);
+        _router.Register("workspace/activeDocument", HandleActiveDocumentAsync);
+    }
+
+    private Task<ByteResult> HandleActiveDocumentAsync(byte[] payload, CancellationToken ct)
+    {
+        try
+        {
+            var path = MessagePackSerializer.Deserialize<string?>(payload);
+            _state.ActiveDocument.Value = string.IsNullOrWhiteSpace(path)
+                ? null
+                : NativePaths.NormalizeFullPath(path);
+            var response = MessagePackSerializer.Serialize("ok");
+            return Task.FromResult<ByteResult>(new ByteResult.Ok<byte[], string>(response));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult(ByteResult.Failure(ex.Message));
+        }
     }
 
     /// <summary>

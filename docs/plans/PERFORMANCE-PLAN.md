@@ -43,8 +43,10 @@ responsive editor UI.
       `progressive-solution-load.test.ts`
 - [x] One open per solution (redundant reopens of the already-held solution are skipped) and
       0 unrelated projects restored outside the selected solution — `progressive_load.rs`
-- [ ] Order the load: the project owning the active editor first, then its
-      references, then the rest of the solution (follow-up optimization)
+- [x] Order the load: the project owning the active editor first, then its
+      references, then the rest of the solution (follow-up optimization) —
+      `ProjectLoadOrder.cs`, `ProjectLoadOrderTests.cs`, `FSharpWorkspaceLoading.fs`,
+      `RoslynProjectLoading.cs`, `WorkspaceRestore.cs`, `ActiveProjectLoadOrder.lean`
 
 ### Progressive Load Benchmarks (macOS arm64, .NET SDK 11.0.100, net10.0)
 

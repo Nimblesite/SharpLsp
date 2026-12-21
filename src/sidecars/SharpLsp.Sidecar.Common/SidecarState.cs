@@ -56,6 +56,9 @@ public class SidecarState
     public Signal<LogEventLevel> LogLevel { get; } =
         new(SidecarLog.HostLevel(Environment.GetEnvironmentVariable(SidecarLog.LevelVariable)));
 
+    /// <summary>Most recently opened active editor document, used to prioritize project loading ([PERF-PROGRESSIVE-LOAD]).</summary>
+    public Signal<string?> ActiveDocument { get; } = new(null);
+
     /// <summary>Announce one project's load step; with nobody observing, it goes nowhere.</summary>
     public void Report(string phase, string project, int done, int total)
     {

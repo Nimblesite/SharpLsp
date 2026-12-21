@@ -39,7 +39,8 @@ internal static class RoslynProjectLoading
         IReadOnlyList<string>? projects = null
     )
     {
-        var entries = projects ?? await EntriesAsync(target, ct).ConfigureAwait(false);
+        var rawEntries = projects ?? await EntriesAsync(target, ct).ConfigureAwait(false);
+        var entries = ProjectLoadOrder.Order(rawEntries, state.ActiveDocument.Value);
         var fsharp = FSharpReachedFrom(entries);
         var loader = new MSBuildProjectLoader(workspace, PropertiesFor(workspace, target));
         var isSolution = SolutionFileReader.IsSolutionFile(target);

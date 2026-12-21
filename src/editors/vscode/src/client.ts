@@ -167,14 +167,18 @@ export async function start(
   const razorHtml = createRazorHtml(serverProjection(app, () => client));
 
   const memory: Memento | undefined = context.workspaceState;
-  const initializationOptions = (): Record<string, unknown> =>
-    buildInitializationOptions(
+  const initializationOptions = (): Record<string, unknown> => {
+    const activeUri = window.activeTextEditor?.document.uri;
+    const activeFile = activeUri?.scheme === 'file' ? activeUri.fsPath : undefined;
+    return buildInitializationOptions(
       templateExts,
       app.solutionPath.peek() ?? resolveInitialSolutionPath(memory),
       config.verifySettings(),
       workspace.isTrusted,
       config.explicitLoggingLevel(),
+      activeFile,
     );
+  };
 
   const clientOptions: LanguageClientOptions = {
     documentSelector,
