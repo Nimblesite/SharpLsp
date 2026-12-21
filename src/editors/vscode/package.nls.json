@@ -159,5 +159,6 @@
   "setting.verify.paths.leantesting": "Path to the LeanTesting executable. Empty finds it on `PATH`. Ignored in untrusted workspaces.",
   "setting.verify.paths.leancil": "Path to the LeanCIL executable. Empty finds it on `PATH`. Ignored in untrusted workspaces.",
   "setting.verify.paths.sizzle": "Path to the Sizzle executable. Empty finds it on `PATH`. Ignored in untrusted workspaces.",
-  "cmd.test.goToProofDefinition": "Go to Proof Definition"
+  "cmd.test.goToProofDefinition": "Go to Proof Definition",
+  "cmd.verify.add": "Add Formal Verification…"
 }

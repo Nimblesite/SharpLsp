@@ -255,6 +255,7 @@
         "app-state.test.js",
         "localization-parity.test.js",
         "muro-language.test.js",
+        "verify-wizard.test.js",
         "lifecycle-e2e.test.js",
         "coverage-extension-workflows.test.js",
         "solution-explorer.test.js",

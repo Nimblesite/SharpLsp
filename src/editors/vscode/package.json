@@ -1306,6 +1306,12 @@
         "title": "%cmd.test.goToProofDefinition%",
         "category": "%category%",
         "icon": "$(verified)"
+      },
+      {
+        "command": "sharplsp.verify.add",
+        "title": "%cmd.verify.add%",
+        "category": "%category%",
+        "icon": "$(shield)"
       }
     ],
     "menus": {
@@ -1530,6 +1536,11 @@
           "command": "sharplsp.addFSharpSourceFile",
           "when": "view == sharplsp.solutionExplorer && viewItem =~ /^symbol\\./ && sharplsp.fsProjectSelected",
           "group": "1_add@1"
+        },
+        {
+          "command": "sharplsp.verify.add",
+          "when": "view == sharplsp.solutionExplorer && (viewItem == project || viewItem == proofFolder)",
+          "group": "1_add@3"
         },
         {
           "command": "sharplsp.copyQualifiedName",

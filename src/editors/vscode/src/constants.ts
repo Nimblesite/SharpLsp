@@ -86,6 +86,9 @@ export const CMD_RUN_PROGRAM = 'sharplsp.runProgram';
 export const CMD_TEST_RUN_AT_CURSOR = 'sharplsp.test.runAtCursor';
 export const CMD_TEST_DEBUG_AT_CURSOR = 'sharplsp.test.debugAtCursor';
 
+// Formal verification ([VERIFY-UI-WIZARD])
+export const CMD_VERIFY_ADD = 'sharplsp.verify.add';
+
 // Interactive tutorial ([TUTORIAL])
 export const CMD_TUTORIAL_OPEN = 'sharplsp.tutorial.open';
 export const CMD_TUTORIAL_OPEN_FILE = 'sharplsp.tutorial.openFile';

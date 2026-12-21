@@ -40,6 +40,7 @@ import { registerDebugAdapter } from './debug.js';
 import { registerTestExplorer, SharpLspTestController } from './testing.js';
 import { registerTestStatusLens } from './test-lens.js';
 import { registerGoToProof } from './test-proof-origin.js';
+import { registerVerifyWizard } from './verify-wizard.js';
 import {
   registerTargetFramework,
   type TargetFrameworkStatus,
@@ -229,6 +230,7 @@ function registerFeatureModules(
   app.testController.value = controller;
   registerTestStatusLens(app, context, controller);
   registerGoToProof(app, context);
+  registerVerifyWizard(app, context);
   log.info(app, 'step 10: wireDocumentChangeRefresh');
   solutions(app).wireRefresh(context);
   log.info(app, 'step 10b: initProjectDepsStore');

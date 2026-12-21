@@ -159,5 +159,6 @@
   "setting.verify.paths.leantesting": "LeanTesting 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。",
   "setting.verify.paths.leancil": "LeanCIL 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。",
   "setting.verify.paths.sizzle": "Sizzle 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。",
-  "cmd.test.goToProofDefinition": "証明の定義へ移動"
+  "cmd.test.goToProofDefinition": "証明の定義へ移動",
+  "cmd.verify.add": "形式検証を追加…"
 }
