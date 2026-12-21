@@ -1300,6 +1300,12 @@
         "title": "Kill Process",
         "category": "SharpLsp",
         "icon": "$(close)"
+      },
+      {
+        "command": "sharplsp.test.goToProofDefinition",
+        "title": "%cmd.test.goToProofDefinition%",
+        "category": "%category%",
+        "icon": "$(verified)"
       }
     ],
     "menus": {
@@ -1641,6 +1647,10 @@
         {
           "command": "sharplsp.profiler.killProcess",
           "when": "false"
+        },
+        {
+          "command": "sharplsp.test.goToProofDefinition",
+          "when": "false"
         }
       ],
       "debug/toolBar": [
@@ -1672,6 +1682,13 @@
           "command": "sharplsp.profiler.inspectVariable",
           "when": "debugType == sharplsp-coreclr",
           "group": "inline@10"
+        }
+      ],
+      "testing/item/context": [
+        {
+          "command": "sharplsp.test.goToProofDefinition",
+          "when": "controllerId == sharplsp.testController",
+          "group": "navigation@9"
         }
       ]
     },

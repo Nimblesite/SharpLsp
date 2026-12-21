@@ -38,6 +38,7 @@ mod postfix_completion;
 mod profiler;
 mod project_edit;
 mod project_sources;
+mod proof_origin;
 mod pull_diagnostics;
 mod razor;
 mod related_files;

@@ -303,6 +303,16 @@ pub fn directory_of(path: impl AsRef<Path>) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// The first existing file `relative` names under `start` or one of its
+/// ancestors, nearest first: how a label written relative to some project or
+/// working directory is found from a file beneath it. [SHARPLSP-ARCHITECTURE-PATHS]
+pub fn find_upward(start: &Path, relative: &str) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .map(|directory| directory.join(relative))
+        .find(|candidate| candidate.is_file())
+}
+
 /// The [`comparison_key`] of the directory holding `path`, as two spellings of
 /// it compare; `None` for a root or a bare file name. [SHARPLSP-ARCHITECTURE-PATHS]
 pub fn directory_key(path: &str) -> Option<String> {
