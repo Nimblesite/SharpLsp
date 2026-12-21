@@ -60,10 +60,7 @@
         "sharplsp.debug.netcoredbgPath",
         "sharplsp.verify.paths.muro",
         "sharplsp.verify.paths.lean",
-        "sharplsp.verify.paths.lake",
-        "sharplsp.verify.paths.leantesting",
-        "sharplsp.verify.paths.leancil",
-        "sharplsp.verify.paths.sizzle"
+        "sharplsp.verify.paths.lake"
       ]
     }
   },
@@ -334,10 +331,7 @@
             "type": "string",
             "enum": [
               "muro",
-              "lean",
-              "leantesting",
-              "leancil",
-              "sizzle"
+              "lean"
             ]
           },
           "uniqueItems": true,
@@ -396,27 +390,6 @@
           "markdownDescription": "%setting.verify.paths.lake%",
           "scope": "machine-overridable",
           "order": 37
-        },
-        "sharplsp.verify.paths.leantesting": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%setting.verify.paths.leantesting%",
-          "scope": "machine-overridable",
-          "order": 38
-        },
-        "sharplsp.verify.paths.leancil": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%setting.verify.paths.leancil%",
-          "scope": "machine-overridable",
-          "order": 39
-        },
-        "sharplsp.verify.paths.sizzle": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%setting.verify.paths.sizzle%",
-          "scope": "machine-overridable",
-          "order": 40
         },
         "sharplsp.profiler.sampleRate": {
           "type": "number",

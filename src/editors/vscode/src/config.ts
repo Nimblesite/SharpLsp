@@ -107,7 +107,7 @@ const VERIFY_SETTINGS = [
 ] as const;
 
 /** Every `sharplsp.verify.paths.*` tool, trust-restricted in `package.json` ([VERIFY-INVARIANTS-SAFETY]). */
-const VERIFY_TOOLS = ['muro', 'lean', 'lake', 'leantesting', 'leancil', 'sizzle'] as const;
+const VERIFY_TOOLS = ['muro', 'lean', 'lake'] as const;
 
 /**
  * The `[verify]` layer the user set explicitly, keyed as `sharplsp.toml` keys it.

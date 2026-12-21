@@ -1,9 +1,9 @@
 /**
  * Starter proof scaffolding, F#-first project ordering and tool probing for the Add
- * Formal Verification wizard. `sharplsp.toml` is edited by the host as a TOML
- * document (`sharplsp/verify/addVerifiers`), never as text here.
- * Implements [VERIFY-UI-WIZARD], [VERIFY-CONFIG], [VERIFY-INVARIANTS-SAFETY],
- * and [VERIFY-ADAPTERS-SIZZLE].
+ * Formal Verification wizard (`muro` and `lean` — every verifier the engine executes).
+ * `sharplsp.toml` is edited by the host as a TOML document
+ * (`sharplsp/verify/addVerifiers`), never as text here.
+ * Implements [VERIFY-UI-WIZARD], [VERIFY-CONFIG], [VERIFY-INVARIANTS-SAFETY].
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -18,7 +18,7 @@ import {
   searchPathDelimiter,
 } from './paths.js';
 
-export type VerifyProviderId = 'muro' | 'lean' | 'leantesting' | 'leancil' | 'sizzle';
+export type VerifyProviderId = 'muro' | 'lean';
 export type TargetKind = 'fsharp' | 'csharp' | 'workspace';
 
 export interface WizardTarget {
@@ -35,7 +35,6 @@ export interface ProviderDescriptor {
   readonly binary: string;
   readonly summary: string;
   readonly installHint: string;
-  readonly csharpOnly: boolean;
 }
 
 export interface ToolProbeResult {
@@ -56,7 +55,6 @@ const PROVIDERS: readonly ProviderDescriptor[] = [
     binary: 'muro',
     summary: 'Spec, executable run, explicit evidence proofs & F#/C# xUnit test emission',
     installHint: 'mix escript.install hex muro 0.28.23',
-    csharpOnly: false,
   },
   {
     id: 'lean',
@@ -64,31 +62,6 @@ const PROVIDERS: readonly ProviderDescriptor[] = [
     binary: 'lean',
     summary: 'Batch theorem checking with sorry/admit and custom-axiom soundness audit',
     installHint: 'https://lean-lang.org/install/',
-    csharpOnly: false,
-  },
-  {
-    id: 'leantesting',
-    displayName: 'LeanTesting',
-    binary: 'leantesting',
-    summary: 'F# and C# code-to-proof manifests, LT0002 drift checks & xUnit vectors',
-    installHint: 'dotnet tool install -g Soltes.LeanTesting.Tool',
-    csharpOnly: false,
-  },
-  {
-    id: 'leancil',
-    displayName: 'LeanCIL',
-    binary: 'leancil',
-    summary: 'Lean 4 proofs directly over compiled F# and C# Release .dll CIL bytecode',
-    installHint: 'https://github.com/NethermindEth/LeanCIL',
-    csharpOnly: false,
-  },
-  {
-    id: 'sizzle',
-    displayName: 'Sizzle (C# only)',
-    binary: 'sizzle',
-    summary: 'Inline C# [Rule]/[Requires]/[Ensures] contracts proved via LeanCIL (net11.0)',
-    installHint: 'https://github.com/simon-ai-labs/sizzle',
-    csharpOnly: true,
   },
 ];
 
@@ -114,12 +87,12 @@ export function discoverWizardTargets(
   return [...fsharp, ...csharp, ...roots];
 }
 
-/** Providers eligible for `kind`: Sizzle is strictly C#-only ([VERIFY-ADAPTERS-SIZZLE]). */
-export function providersForTarget(kind: TargetKind): readonly ProviderDescriptor[] {
-  return PROVIDERS.filter((provider) => !provider.csharpOnly || kind === 'csharp');
+/** Providers eligible for `kind`: every live verifier (`muro`, `lean`) supports F#, C# and workspaces. */
+export function providersForTarget(_kind: TargetKind): readonly ProviderDescriptor[] {
+  return PROVIDERS;
 }
 
-/** Probe each eligible verifier binary on configured path (if trusted) or PATH/tool dirs. */
+/** Probe each verifier binary on configured path (if trusted) or PATH/tool dirs. */
 export function probeProviders(
   kind: TargetKind,
   configuredPaths: Readonly<Record<string, string>>,
@@ -149,7 +122,7 @@ export function scaffoldVerification(
     target.projectPath !== undefined ? fileStemOf(target.projectPath) : target.label,
   );
   try {
-    const primary = writeStarterProofs(target, proofsDir, stem, selected, createdFiles);
+    const primary = writeStarterProofs(proofsDir, stem, selected, createdFiles);
     return { createdFiles, ...(primary !== undefined ? { primaryProofFile: primary } : {}) };
   } catch (error) {
     removeCreatedFiles(createdFiles);
@@ -209,7 +182,6 @@ function isExistingFile(filePath: string): boolean {
 }
 
 function writeStarterProofs(
-  target: WizardTarget,
   proofsDir: string,
   stem: string,
   selected: readonly VerifyProviderId[],
@@ -221,23 +193,10 @@ function writeStarterProofs(
     writeIfAbsent(muroPath, starterMuroBook(stem), createdFiles);
     primary ??= muroPath;
   }
-  if (
-    selected.includes('lean') ||
-    selected.includes('leantesting') ||
-    selected.includes('leancil')
-  ) {
+  if (selected.includes('lean')) {
     const leanPath = joinPath(proofsDir, `${stem}.lean`);
     writeIfAbsent(leanPath, starterLeanFile(stem), createdFiles);
     primary ??= leanPath;
-  }
-  if (selected.includes('leantesting')) {
-    const ltPath = joinPath(target.directory, 'leantesting.json');
-    writeIfAbsent(ltPath, starterLeanTestingJson(target), createdFiles);
-  }
-  if (selected.includes('sizzle') && target.kind === 'csharp') {
-    const sizzleCs = joinPath(target.directory, `${stem}Contracts.cs`);
-    writeIfAbsent(sizzleCs, starterSizzleCSharpFile(stem), createdFiles);
-    primary ??= sizzleCs;
   }
   return primary;
 }
@@ -286,42 +245,4 @@ function starterLeanFile(stem: string): string {
     `end ${stem}`,
     '',
   ].join('\n');
-}
-
-function starterSizzleCSharpFile(stem: string): string {
-  return [
-    `// Starter Sizzle C# contracts for ${stem} ([VERIFY-ADAPTERS-SIZZLE]).`,
-    '// Add the Sizzle.Sdk package to prove [Rule]/[Requires]/[Ensures] contracts via LeanCIL.',
-    `namespace ${stem};`,
-    '',
-    `public static class ${stem}Contracts`,
-    '{',
-    '    // [Rule] / [Requires(x >= 0)] / [Ensures(Result >= 0)]',
-    '    public static int Identity(int x) => x;',
-    '}',
-    '',
-  ].join('\n');
-}
-
-function starterLeanTestingJson(target: WizardTarget): string {
-  const include =
-    target.kind === 'fsharp'
-      ? ['**/*.fs']
-      : target.kind === 'csharp'
-        ? ['**/*.cs']
-        : ['**/*.fs', '**/*.cs'];
-  const manifest = {
-    leanDirectory: 'proofs',
-    leanSources: ['proofs'],
-    sources: {
-      roots: ['.'],
-      include,
-      exclude: ['**/obj/**', '**/bin/**'],
-    },
-    inventory: 'proofs/method_inventory.json',
-    lawsManifest: 'proofs/laws-manifest.json',
-    coverageBaseline: 'proofs/method_coverage_baseline.json',
-    conformanceVectors: 'proofs/conformance_vectors.json',
-  };
-  return `${JSON.stringify(manifest, null, 2)}\n`;
 }

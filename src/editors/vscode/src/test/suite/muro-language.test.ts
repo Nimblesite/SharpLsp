@@ -27,7 +27,7 @@ interface SyntaxToken {
   readonly t: string;
 }
 
-const TOOLS = ['muro', 'lean', 'lake', 'leantesting', 'leancil', 'sizzle'] as const;
+const TOOLS = ['muro', 'lean', 'lake'] as const;
 
 /** The scopes the grammar gives the first token whose text is `text`. */
 function scopesOf(tokens: readonly SyntaxToken[], text: string): string {

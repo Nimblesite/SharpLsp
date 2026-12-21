@@ -29,6 +29,7 @@ import { assertReachableCommand } from './extension-manifest-kit';
 import { authoredPackageJson } from './run-debug-kit';
 import { EXTENSION_ID } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
+import { installUiStubs } from './ui-stubs';
 
 function makeObligation(
   filePath: string,
@@ -246,7 +247,30 @@ suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutat
         undefined,
       );
 
-      // Interaction 5: detaching/resetting clears Proof Explorer rows and badges cleanly.
+      // Interaction 5: end-to-end VS Code command invocations (detectTools, verifyFile, generateTests error paths).
+      const prompts = installUiStubs();
+      try {
+        await vscode.commands.executeCommand(CMD_VERIFY_DETECT_TOOLS);
+        assert.ok(
+          prompts.log.infoMessages.some((msg) => msg.includes('muro') && msg.includes('lean')),
+          'sharplsp.verify.detectTools reports muro and lean status to the user',
+        );
+        await vscode.commands.executeCommand(CMD_VERIFY_GENERATE_TESTS, leanFile);
+        assert.ok(
+          prompts.log.infoMessages.some((msg) => msg.includes('.muro')),
+          'sharplsp.verify.generateTests refuses a non-.muro file with guidance',
+        );
+        await vscode.commands.executeCommand(CMD_VERIFY_WORKSPACE);
+        assert.strictEqual(
+          prompts.log.errorMessages.length,
+          0,
+          'sharplsp.verify.workspace succeeds cleanly without error toasts',
+        );
+      } finally {
+        prompts.restore();
+      }
+
+      // Interaction 6: detaching/resetting clears Proof Explorer rows and badges cleanly.
       mounted.ui.store.reset();
       assert.deepStrictEqual(mounted.ui.explorer.getChildren(), []);
       assert.strictEqual(

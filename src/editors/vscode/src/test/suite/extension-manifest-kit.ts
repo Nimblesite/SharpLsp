@@ -63,9 +63,6 @@ export const TRUST_RESTRICTED_SETTINGS = [
   'sharplsp.verify.paths.muro',
   'sharplsp.verify.paths.lean',
   'sharplsp.verify.paths.lake',
-  'sharplsp.verify.paths.leantesting',
-  'sharplsp.verify.paths.leancil',
-  'sharplsp.verify.paths.sizzle',
 ] as const;
 
 /**

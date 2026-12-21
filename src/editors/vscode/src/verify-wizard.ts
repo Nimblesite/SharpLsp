@@ -122,9 +122,6 @@ function configuredToolPaths(): Readonly<Record<string, string>> {
     muro: verify.get<string>('paths.muro') ?? '',
     lean: verify.get<string>('paths.lean') ?? '',
     lake: verify.get<string>('paths.lake') ?? '',
-    leantesting: verify.get<string>('paths.leantesting') ?? '',
-    leancil: verify.get<string>('paths.leancil') ?? '',
-    sizzle: verify.get<string>('paths.sizzle') ?? '',
   };
 }
 
