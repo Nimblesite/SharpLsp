@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use super::{AddVerifiersParams, add_verifiers, with_verifiers};
-use crate::config_verify::VerifierId::{Lean, Leantesting, Muro};
+use crate::config_verify::VerifierId::{Lean, Muro};
 
 fn params(root: &Path, verifiers: &[crate::config_verify::VerifierId]) -> AddVerifiersParams {
     AddVerifiersParams {
@@ -24,11 +24,11 @@ fn names(list: &[&str]) -> Vec<String> {
 #[test]
 fn creates_the_file_then_merges_without_duplicates() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
-    let first = add_verifiers(&params(tmp.path(), &[Muro, Leantesting]))?;
+    let first = add_verifiers(&params(tmp.path(), &[Muro]))?;
     assert_eq!(first.config_path, tmp.path().join("sharplsp.toml"));
-    assert_eq!(first.verifiers, names(&["muro", "leantesting"]));
+    assert_eq!(first.verifiers, names(&["muro"]));
     let second = add_verifiers(&params(tmp.path(), &[Muro, Lean]))?;
-    assert_eq!(second.verifiers, names(&["muro", "leantesting", "lean"]));
+    assert_eq!(second.verifiers, names(&["muro", "lean"]));
     let text = std::fs::read_to_string(&second.config_path)?;
     assert_eq!(text.matches("[verify]").count(), 1, "{text}");
     crate::configuration::validate_file_text(&text)?;

@@ -13,7 +13,7 @@ pub const DEFAULT_FUEL: u64 = 2000;
 /// Default per-file verification timeout in seconds.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
 
-/// Every verifier v1 supports ([VERIFY-ECOSYSTEM], RULINGS R2).
+/// Every verifier the mounted engine runs ([VERIFY-ECOSYSTEM]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VerifierId {
@@ -21,12 +21,6 @@ pub enum VerifierId {
     Muro,
     /// Lean 4 batch check with the `sorry`/axiom audit ([VERIFY-ADAPTERS-LEAN]).
     Lean,
-    /// `LeanTesting` manifests bridged onto F# and C# methods ([VERIFY-ADAPTERS-LEANTESTING]).
-    Leantesting,
-    /// `LeanCIL` `verified.json` over compiled F# and C# assemblies ([VERIFY-ADAPTERS-LEANCIL]).
-    Leancil,
-    /// Sizzle contracts on C# methods only ([VERIFY-ADAPTERS-SIZZLE]).
-    Sizzle,
 }
 
 /// The `[verify]` table.
@@ -83,12 +77,6 @@ pub struct VerifyToolPaths {
     pub lean: String,
     /// `lake` executable.
     pub lake: String,
-    /// `leantesting` executable.
-    pub leantesting: String,
-    /// `leancil` executable.
-    pub leancil: String,
-    /// `sizzle` executable.
-    pub sizzle: String,
 }
 
 impl VerifyConfig {
@@ -116,14 +104,11 @@ impl VerifyConfig {
 
 impl VerifyToolPaths {
     /// Every configured path, keyed by its tool name.
-    pub fn entries(&self) -> [(&'static str, &str); 6] {
+    pub fn entries(&self) -> [(&'static str, &str); 3] {
         [
             ("muro", &self.muro),
             ("lean", &self.lean),
             ("lake", &self.lake),
-            ("leantesting", &self.leantesting),
-            ("leancil", &self.leancil),
-            ("sizzle", &self.sizzle),
         ]
     }
 

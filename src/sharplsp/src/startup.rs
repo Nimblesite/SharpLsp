@@ -245,11 +245,11 @@ pub(crate) fn start_host_services(
 ) -> HostServices {
     let profiler_root = session.root.as_deref().unwrap_or(&session.fallback_root);
     host_services(
+        handles.state,
         profiler_root,
         session.configuration,
         solution,
         &session.config,
-        handles.state.workspace_trusted.get(),
         connection,
         handles.runtime,
     )

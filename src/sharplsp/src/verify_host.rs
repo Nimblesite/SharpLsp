@@ -22,14 +22,16 @@ use crate::command_host::{self, Call, CommandError, InFlight};
 #[path = "verify_lsp.rs"]
 mod lsp;
 use crate::config_verify;
+use crate::host_state::Host;
 use crate::paths;
 
 /// The host prefix of every verify command: `sharplsp.lspVerify.<action>`.
 const COMMAND_PREFIX: &str = "sharplsp";
 
 /// Pushes every aggregated state change to the editor.
-#[derive(Debug)]
 struct Events {
+    /// The host root, whose open documents say how the editor spells each path.
+    host: Host,
     /// The LSP connection's outbound channel.
     sender: crossbeam_channel::Sender<Message>,
 }
@@ -45,13 +47,29 @@ impl VerifyEvents for Events {
             .files
             .iter()
             .filter(|file| is_proof_file(Path::new(&file.file_path)))
-            .filter_map(|file| lsp::publication(&file.file_path, Some(file)));
+            .filter_map(|file| lsp::publication(file, &|path| self.uri_of(path)));
         let sent = std::iter::once(Message::Notification(notice))
             .chain(published)
             .all(|message| self.sender.send(message).is_ok());
         if !sent {
             warn!("verify state change dropped: connection closed");
         }
+    }
+}
+
+impl Events {
+    /// The URI the editor opened `path` under, so diagnostics land on the document
+    /// the user sees even through a symlink; a closed file's own URI otherwise.
+    fn uri_of(&self, path: &str) -> Option<String> {
+        let open = self.host.vfs.uri_for_path(path);
+        open.map(|uri| uri.as_str().to_owned())
+            .or_else(|| paths::native_path_to_uri(Path::new(path)).ok())
+    }
+}
+
+impl std::fmt::Debug for Events {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Events").finish_non_exhaustive()
     }
 }
 
@@ -75,14 +93,15 @@ pub struct VerifyHost {
 }
 
 impl VerifyHost {
-    /// Mount the engine over `root` with `config`; `trusted` is Workspace Trust.
+    /// Mount the engine over `root` with `config` and `state`'s Workspace Trust.
     pub fn mount(
+        state: &Host,
         root: &Path,
         config: &config_verify::VerifyConfig,
-        trusted: bool,
         sender: &crossbeam_channel::Sender<Message>,
     ) -> Self {
         let events = Arc::new(Events {
+            host: state.clone(),
             sender: sender.clone(),
         });
         let service = Arc::new(VerificationService::with_default_backends(events));
@@ -93,7 +112,7 @@ impl VerifyHost {
             verify_on_save: config.verify_on_save,
             generators: Arc::default(),
         };
-        host.configure(config, trusted);
+        host.configure(config, state.workspace_trusted.get());
         info!(
             commands = Self::command_names().len(),
             "verification mounted"
@@ -202,19 +221,19 @@ impl VerifyHost {
         };
         match notif.method.as_str() {
             "textDocument/didChange" => drop(self.service.on_document_changed(&path)),
-            "textDocument/didClose" => self.forget(&path, sender),
+            "textDocument/didClose" => self.forget(&path, &notif.params, sender),
             "textDocument/didSave" if self.verify_on_save => self.verify_saved(&path, runtime),
             _ => {}
         }
     }
 
     /// Forget a closed file; a proof file the engine reported on loses its diagnostics.
-    fn forget(&self, path: &Path, sender: &crossbeam_channel::Sender<Message>) {
+    fn forget(&self, path: &Path, params: &Value, sender: &crossbeam_channel::Sender<Message>) {
         let reported = self.service.file_report(path);
         self.service.forget_document(path);
         let cleared = reported
             .filter(|_| is_proof_file(path))
-            .and_then(|report| lsp::publication(&report.file_path, None));
+            .and_then(|_| lsp::clearance(params));
         if cleared.is_some_and(|message| sender.send(message).is_err()) {
             warn!("verify diagnostics clear dropped: connection closed");
         }

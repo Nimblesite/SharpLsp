@@ -292,18 +292,18 @@ struct HostServices {
 }
 
 /// Mount the profiler and the verification engine under `root` beside the
-/// configuration service; `trusted` is Workspace Trust.
+/// configuration service.
 fn host_services(
+    host: &Host,
     root: &std::path::Path,
     configuration: configuration::Configuration,
     solution: workspace_open::SolutionChoice,
     config: &config::SharpLspConfig,
-    trusted: bool,
     connection: &Connection,
     runtime: &tokio::runtime::Runtime,
 ) -> HostServices {
     let profiler = profiler::host::ProfilerHost::mount(root, &config.profiler);
-    let verify = verify_host::VerifyHost::mount(root, &config.verify, trusted, &connection.sender);
+    let verify = verify_host::VerifyHost::mount(host, root, &config.verify, &connection.sender);
     let mut builds = build_monitor::BuildMonitor::default();
     builds.replace(
         &[root.to_string_lossy().into_owned()],

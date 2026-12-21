@@ -2,8 +2,6 @@
 //! descriptors as LSP JSON, each lens and action re-running verification through
 //! the host's `sharplsp.lspVerify.*` commands. Implements [VERIFY-ARCHITECTURE-LSP].
 
-use std::path::Path;
-
 use lsp_server::{Message, Notification};
 use lspkit_server::verify::commands::command_for;
 use lspkit_server::verify::lsp::{file_code_actions, file_code_lenses};
@@ -14,7 +12,6 @@ use lspkit_server::verify::wire::{
 use serde_json::{Value, json};
 
 use super::COMMAND_PREFIX;
-use crate::paths;
 
 /// An LSP range from the engine's zero-based source range.
 fn range(span: &SourceRange) -> Value {
@@ -76,32 +73,52 @@ fn code_action(title: &str, command: &str, params: &Value) -> Value {
 }
 
 /// The `textDocument/publishDiagnostics` that shows `report`'s diagnostics, each
-/// sourced from its verifier; `None` when the path is not a file URI.
-pub fn publication(file_path: &str, report: Option<&VerificationFileReport>) -> Option<Message> {
-    let uri = paths::native_path_to_uri(Path::new(file_path)).ok()?;
-    let diagnostics: Vec<Value> = report.map_or_else(Vec::new, |report| {
-        let source = report.verifier_id.as_str();
-        report
-            .diagnostics
-            .iter()
-            .map(|d| diagnostic(d, source))
-            .collect()
-    });
-    let params = json!({ "uri": uri, "diagnostics": diagnostics });
-    let notice = Notification::new("textDocument/publishDiagnostics".to_owned(), params);
-    Some(Message::Notification(notice))
+/// sourced from its verifier; `None` when `uri_of` cannot address the file.
+pub fn publication(
+    report: &VerificationFileReport,
+    uri_of: &dyn Fn(&str) -> Option<String>,
+) -> Option<Message> {
+    let uri = uri_of(&report.file_path)?;
+    let diagnostics = report
+        .diagnostics
+        .iter()
+        .map(|found| diagnostic(found, &report.verifier_id, uri_of))
+        .collect();
+    Some(publish(&json!(uri), &diagnostics))
+}
+
+/// The publication that clears the document a `didClose`'s `params` name.
+pub fn clearance(params: &Value) -> Option<Message> {
+    let uri = params.get("textDocument")?.get("uri")?;
+    Some(publish(uri, &json!([])))
+}
+
+/// Publish `diagnostics`, replacing whatever `uri` showed before.
+fn publish(uri: &Value, diagnostics: &Value) -> Message {
+    Message::Notification(Notification::new(
+        "textDocument/publishDiagnostics".to_owned(),
+        json!({ "uri": uri, "diagnostics": diagnostics }),
+    ))
 }
 
 /// One LSP diagnostic; related locations (both diverging protocol parties, the
 /// linked theorem) become `relatedInformation`.
-fn diagnostic(diagnostic: &VerifyDiagnostic, source: &str) -> Value {
+fn diagnostic(
+    diagnostic: &VerifyDiagnostic,
+    source: &str,
+    uri_of: &dyn Fn(&str) -> Option<String>,
+) -> Value {
     let severity = match diagnostic.severity {
         DiagnosticSeverityKind::Error => 1,
         DiagnosticSeverityKind::Warning => 2,
         DiagnosticSeverityKind::Information => 3,
         DiagnosticSeverityKind::Hint => 4,
     };
-    let related: Vec<Value> = diagnostic.related.iter().filter_map(related).collect();
+    let related: Vec<Value> = diagnostic
+        .related
+        .iter()
+        .filter_map(|location| related(location, uri_of))
+        .collect();
     json!({
         "range": range(&diagnostic.range),
         "severity": severity,
@@ -113,10 +130,9 @@ fn diagnostic(diagnostic: &VerifyDiagnostic, source: &str) -> Value {
 }
 
 /// A related location as LSP `DiagnosticRelatedInformation`.
-fn related(location: &SourceLocation) -> Option<Value> {
-    let uri = paths::native_path_to_uri(Path::new(&location.file_path)).ok()?;
+fn related(location: &SourceLocation, uri_of: &dyn Fn(&str) -> Option<String>) -> Option<Value> {
     Some(json!({
-        "location": { "uri": uri, "range": range(&location.range) },
+        "location": { "uri": uri_of(&location.file_path)?, "range": range(&location.range) },
         "message": location.label.clone().unwrap_or_default(),
     }))
 }

@@ -72,6 +72,13 @@ fn published(receiver: &crossbeam_channel::Receiver<Message>) -> anyhow::Result<
     })
 }
 
+/// A host whose workspace the user trusts.
+fn trusted_host() -> Host {
+    let host = Host::default();
+    host.set_workspace_trusted(true);
+    host
+}
+
 /// A `[verify]` table with `muro` at `path`.
 fn with_muro(path: &str) -> config_verify::VerifyConfig {
     let mut config = config_verify::VerifyConfig::default();
@@ -93,13 +100,13 @@ fn the_engine_config_follows_the_verify_table_and_trust() -> anyhow::Result<()> 
     let mut table = with_muro("/opt/muro");
     table.verifiers = vec![
         config_verify::VerifierId::Muro,
-        config_verify::VerifierId::Leantesting,
+        config_verify::VerifierId::Lean,
     ];
     table.timeout_secs = 9;
     table.default_fuel = 77;
     table.verify_on_save = false;
     let untrusted = engine_config(&table, false);
-    anyhow::ensure!(untrusted.verifiers == ["muro", "leantesting"]);
+    anyhow::ensure!(untrusted.verifiers == ["muro", "lean"]);
     anyhow::ensure!((untrusted.timeout_secs, untrusted.default_fuel) == (9, 77));
     anyhow::ensure!(!untrusted.verify_on_save && !untrusted.trusted_workspace);
     anyhow::ensure!(
@@ -119,9 +126,9 @@ fn verify_commands_are_advertised_routed_and_validated() -> anyhow::Result<()> {
     let (sender, receiver) = crossbeam_channel::unbounded();
     let missing = root.path().join("no-muro-here");
     let mut host = VerifyHost::mount(
+        &trusted_host(),
         root.path(),
         &with_muro(&missing.to_string_lossy()),
-        true,
         &sender,
     );
     let names = VerifyHost::command_names();
@@ -305,9 +312,9 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
     let (sender, receiver) = crossbeam_channel::unbounded();
     let muro = proving_muro(root.path())?;
     let mut host = VerifyHost::mount(
+        &trusted_host(),
         root.path(),
         &with_muro(&muro.to_string_lossy()),
-        true,
         &sender,
     );
     let book = root.path().join("Book.muro");
@@ -377,24 +384,36 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A refuted meet is an error naming both parties at the URI the editor opened,
+/// however that URI spells the path, and a close clears it exactly once.
 #[cfg(unix)]
 #[test]
 fn refuted_meet_publishes_both_parties_and_close_clears() -> anyhow::Result<()> {
-    let runtime = runtime()?;
     let temp = tempfile::tempdir()?;
-    // The engine reports canonical paths; macOS temp dirs sit behind `/var` → `/private/var`.
-    let root = paths::canonical_buf(temp.path()).context("canonical temp dir")?;
+    let real = paths::canonical_buf(temp.path()).context("canonical temp dir")?;
+    let accented = real.join("Bücher und Beweise");
+    std::fs::create_dir(&accented)?;
+    let link = real.join("link");
+    std::os::unix::fs::symlink(&accented, &link)?;
+    for root in [real, accented, link] {
+        refuted_meet_at(&root).with_context(|| root.display().to_string())?;
+    }
+    Ok(())
+}
+
+/// Save, inspect and close a refuted book opened beneath `root`.
+#[cfg(unix)]
+fn refuted_meet_at(root: &Path) -> anyhow::Result<()> {
+    let runtime = runtime()?;
     let (sender, receiver) = crossbeam_channel::unbounded();
-    let muro = refuting_muro(root.as_path())?;
-    let host = VerifyHost::mount(
-        root.as_path(),
-        &with_muro(&muro.to_string_lossy()),
-        true,
-        &sender,
-    );
-    let book = root.as_path().join("Book.muro");
-    std::fs::write(&book, "client\nserver\nmeet handshake\n")?;
+    let muro = refuting_muro(root)?;
+    let state = trusted_host();
+    let host = VerifyHost::mount(&state, root, &with_muro(&muro.to_string_lossy()), &sender);
+    let book = root.join("Book.muro");
+    let text = "client\nserver\nmeet handshake\n";
+    std::fs::write(&book, text)?;
     let uri = paths::native_path_to_uri(&book)?;
+    state.vfs.open(uri.parse()?, 1, text.to_owned());
 
     host.observe(&document("textDocument/didSave", &book)?, &runtime, &sender);
     let shown = loop {
@@ -406,29 +425,22 @@ fn refuted_meet_publishes_both_parties_and_close_clears() -> anyhow::Result<()> 
             break params;
         }
     };
-    anyhow::ensure!(shown["uri"] == json!(uri), "{shown}");
-    let refuted = &shown["diagnostics"][0];
-    anyhow::ensure!(
-        refuted["severity"] == 1 && refuted["source"] == "muro",
-        "{refuted}"
-    );
-    anyhow::ensure!(
-        refuted["code"] == "muro.meet" && refuted["message"] == "sessions diverge",
-        "{refuted}"
-    );
-    anyhow::ensure!(
-        refuted["range"]["start"] == json!({ "line": 2, "character": 4 }),
-        "{refuted}"
-    );
-    let parties: Vec<&str> = refuted["relatedInformation"]
-        .as_array()
-        .map_or_default(|all| all.iter().filter_map(|r| r["message"].as_str()).collect());
-    anyhow::ensure!(parties == ["Client (left)", "Server (right)"], "{refuted}");
-    let server = &refuted["relatedInformation"][1]["location"];
-    anyhow::ensure!(
-        server["uri"] == json!(uri) && server["range"]["start"]["line"] == 1,
-        "{server}"
-    );
+    let party = |name: &str, line: u32| {
+        json!({
+            "location": { "uri": uri, "range": {
+                "start": { "line": line, "character": 0 }, "end": { "line": line, "character": 6 } } },
+            "message": name,
+        })
+    };
+    let expected = json!({ "uri": uri, "diagnostics": [{
+        "range": { "start": { "line": 2, "character": 4 }, "end": { "line": 2, "character": 8 } },
+        "severity": 1,
+        "code": "muro.meet",
+        "source": "muro",
+        "message": "sessions diverge",
+        "relatedInformation": [party("Client (left)", 0), party("Server (right)", 1)],
+    }] });
+    anyhow::ensure!(shown == expected, "{shown}\nexpected {expected}");
 
     host.observe(
         &document("textDocument/didClose", &book)?,
@@ -437,7 +449,7 @@ fn refuted_meet_publishes_both_parties_and_close_clears() -> anyhow::Result<()> 
     );
     let cleared = published(&receiver)?;
     anyhow::ensure!(
-        cleared["uri"] == json!(uri) && cleared["diagnostics"] == json!([]),
+        cleared == json!({ "uri": uri, "diagnostics": [] }),
         "{cleared}"
     );
     host.observe(
