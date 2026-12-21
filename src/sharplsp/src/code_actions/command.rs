@@ -208,10 +208,11 @@ async fn choose_scope(
     sender: &Sender<Message>,
     arguments: &FixAllArguments,
 ) -> Result<Option<String>> {
-    if let Some(chosen) = arguments.scope.as_deref()
-        && arguments.scopes.iter().any(|s| s == chosen)
-    {
-        return Ok(Some(chosen.to_owned()));
+    if let Some(chosen) = arguments.scope.as_deref() {
+        if arguments.scopes.iter().any(|s| s == chosen) {
+            return Ok(Some(chosen.to_owned()));
+        }
+        bail!("the scope '{chosen}' is not one this fix supports");
     }
     match arguments.scopes.as_slice() {
         [] => bail!("this fix supports no fix-all scope"),

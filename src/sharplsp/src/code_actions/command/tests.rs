@@ -54,3 +54,91 @@ fn progress_on_the_editors_token_is_cancellable_while_it_runs() {
     assert_eq!(capitalized("solution"), "Solution");
     assert_eq!(capitalized(""), "");
 }
+
+/// Rich clients (`[FIXALL-VSCODE]`) pass pre-selected `scope` and `enforce`
+/// values from their `QuickPick` so the host skips `window/showMessageRequest`,
+/// refuses unsupported scopes, and includes `editorConfigPath` in its verdict.
+#[test]
+fn preselected_scope_and_enforce_skip_prompts_and_report_editorconfig() {
+    let host = &Host::default();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let (sender, receiver) = crossbeam_channel::unbounded();
+
+    let parsed = arguments(&json!({
+        "arguments": [{
+            "uri": "file:///workspace/Program.fs",
+            "fixKey": "SLSPF0102",
+            "title": "Remove unused open",
+            "scopes": ["document", "project", "solution"],
+            "scope": "solution",
+            "enforce": true
+        }]
+    }))
+    .unwrap();
+    assert_eq!(parsed.scope.as_deref(), Some("solution"));
+    assert_eq!(parsed.enforce, Some(true));
+
+    let scope = runtime
+        .block_on(choose_scope(host, &sender, &parsed))
+        .unwrap();
+    assert_eq!(scope.as_deref(), Some("solution"));
+
+    let enforce = runtime
+        .block_on(choose_enforce(host, &sender, &parsed))
+        .unwrap();
+    assert_eq!(enforce, Some(true));
+    assert!(
+        receiver.try_iter().next().is_none(),
+        "pre-selected scope and enforce must not emit window/showMessageRequest"
+    );
+
+    let unsupported = FixAllArguments {
+        scope: Some("workspace".to_owned()),
+        ..parsed.clone()
+    };
+    let error = runtime
+        .block_on(choose_scope(host, &sender, &unsupported))
+        .unwrap_err();
+    assert!(error.to_string().contains("workspace"));
+
+    let unassociated = FixAllArguments {
+        fix_key: "UnassociatedFixKey".to_owned(),
+        enforce: Some(true),
+        ..parsed
+    };
+    let unassociated_enforce = runtime
+        .block_on(choose_enforce(host, &sender, &unassociated))
+        .unwrap();
+    assert_eq!(
+        unassociated_enforce,
+        Some(false),
+        "fixes without an associated rule never enforce .editorconfig"
+    );
+
+    let with_cfg = verdict(
+        &sender,
+        "SLSPF0102",
+        (5, 2),
+        Ok(SidecarWorkspaceEdit {
+            document_changes: vec![],
+        }),
+        Some("/workspace/.editorconfig"),
+    );
+    assert_eq!(with_cfg["fixed"], 5);
+    assert_eq!(with_cfg["files"], 2);
+    assert_eq!(with_cfg["remaining"], 0);
+    assert_eq!(with_cfg["editorConfigPath"], "/workspace/.editorconfig");
+
+    let without_cfg = verdict(
+        &sender,
+        "SLSPF0102",
+        (3, 1),
+        Ok(SidecarWorkspaceEdit {
+            document_changes: vec![],
+        }),
+        None,
+    );
+    assert!(without_cfg.get("editorConfigPath").is_none());
+}

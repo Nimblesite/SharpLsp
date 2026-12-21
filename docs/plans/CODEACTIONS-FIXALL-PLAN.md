@@ -64,5 +64,5 @@ Implements [FIXALL-VSCODE].
 
 Implements [FIXALL-PERFORMANCE].
 
-- [ ] Bench 10k occurrences / 200 files < 10 s; parallel per project.
+- [x] Bench 10k occurrences / 200 files < 10 s; parallel per project (`FSharpFixAll.fs` bounded parallel per-project solution batches + `FSharpFixAllPerformanceTests.fs` 10k occurrences / 200 real F# files across 4 projects in ~5 s).
 - [x] Website docs page (prose classes) + update [SHARPLSP-FEATURES-REFACTORING] table (`src/website/src/docs/fix-all.md`, `docs/specs/SHARPLSP-SPEC.md`).
