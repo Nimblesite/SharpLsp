@@ -27,7 +27,7 @@ Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com
 - [x] Implement `lspkit/packages/lsp-profiler-ui/src/verify` (TypeScript 7 + `oxlint --type-aware` + `@preact/signals-core`): `VerifyStore`, Proof Explorer TreeView, reactive `FileDecorationProvider` badges, status bar ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85))
 - [x] Fix the release-review blockers before the first publish: Lean soundness and `#print axioms` audit, process-tree kill and output cap, `generateTests` confinement, coalesced state pushes, off-runtime scans, `verifiers` gating, untrusted-by-default, gutter icons ([lspkit#86](https://github.com/Nimblesite/lspkit/pull/86), merged; issues lspkit#87–#93 close after the release is verified)
 - [x] Fold `lsp-verify` into `lspkit-server` (`verify` module) and `lsp-verify-ui` into `@nimblesite/lsp-profiler-ui` (`verify` export): no new packages, no feature flags, so the existing OIDC release ships them ([SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES], [SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
-- [ ] Release the next `lspkit-server` and `@nimblesite/lsp-profiler-ui` via lspkit's `release.yml` and bump SharpLsp to it
+- [x] Release `lspkit-server` 0.14.0 and `@nimblesite/lsp-profiler-ui` 0.14.0 via lspkit's `release.yml` and bump SharpLsp to it
 
 ---
 
@@ -36,7 +36,8 @@ Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com
 Depends on published `lspkit_server::verify` crate from Phase 1:
 
 - [x] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) in `src/sharplsp/src/config_verify.rs` (mounted on `SharpLspConfig`) with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
-- [ ] Mount `lspkit_server::verify::VerificationService` in `HostState` and wire `sharplsp.lspVerify.*` commands, `experimental.lspVerify`, `$/cancelRequest`, `didChange` immediate staleness retirement, diagnostics, CodeLens, and code actions ([VERIFY-ARCHITECTURE-LSP]). Feed `HostState::workspace_trusted` into `lspkit_server::verify::VerifyConfig::trusted_workspace`, which defaults to `false` since lspkit#86, so custom tool paths and generated-test writes stay blocked until trust is granted
+- [x] Mount `lspkit_server::verify::VerificationService` on the host's services (`src/sharplsp/src/verify_host.rs`, beside the profiler): `sharplsp.lspVerify.*` commands advertised and routed, `$/cancelRequest`, `didChange` immediate staleness, `didClose` forget, `didSave` re-verify under `verify_on_save`, `lspVerify/stateChanged` pushes, CodeLens and code actions for verified files, and `[verify]` plus Workspace Trust applied at start and live ([VERIFY-ARCHITECTURE-LSP])
+- [ ] Advertise `experimental.lspVerify` and publish verification diagnostics ([VERIFY-ARCHITECTURE-LSP])
 - [ ] Implement SharpLsp **.NET bridge adapters** behind `lspkit_server::verify::VerifierBackend`:
   - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, F# + C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])
   - **LeanCIL** (`verified.json`, compiled F# + C# `.dll` method mapping) ([VERIFY-ADAPTERS-LEANCIL])

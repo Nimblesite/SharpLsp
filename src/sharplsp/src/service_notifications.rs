@@ -25,10 +25,12 @@ pub(crate) fn route(
     if handle_build_watch(&notif, services, runtime, client) {
         return None;
     }
+    services.verify.observe(&notif, runtime);
     match notif.method.as_str() {
         "$/cancelRequest" => {
             diagnostic_requests.cancel(&notif.params);
             services.profiler.cancel(&notif.params);
+            services.verify.cancel(&notif.params);
         }
         "workspace/didChangeConfiguration" => {
             configuration_live::settings_changed(

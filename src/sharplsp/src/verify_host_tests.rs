@@ -1,0 +1,313 @@
+//! The verification mount end to end: commands over `workspace/executeCommand`,
+//! Workspace Trust and `[verify]` mapping, and the document lifecycle pushing
+//! `lspVerify/stateChanged`. Tests [VERIFY-ARCHITECTURE-LSP] and [VERIFY-CONFIG].
+
+use std::time::Duration;
+
+use lsp_server::RequestId;
+use serde_json::json;
+
+use super::*;
+use lspkit_server::verify::wire::{Freshness, Verdict};
+
+/// How long a test waits for the engine to answer.
+const WAIT: Duration = Duration::from_secs(20);
+
+/// A multi-thread runtime the mount spawns its work on.
+fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?)
+}
+
+/// An `executeCommand` request for `command` with `arguments`.
+fn command(id: i32, command: &str, arguments: &Value) -> Request {
+    Request::new(
+        RequestId::from(id),
+        "workspace/executeCommand".to_owned(),
+        json!({ "command": command, "arguments": arguments }),
+    )
+}
+
+/// The next message `pick` accepts, skipping the others.
+fn next<T>(
+    receiver: &crossbeam_channel::Receiver<Message>,
+    pick: impl Fn(Message) -> Option<T>,
+) -> anyhow::Result<T> {
+    loop {
+        let message = receiver.recv_timeout(WAIT)?;
+        if let Some(found) = pick(message) {
+            return Ok(found);
+        }
+    }
+}
+
+/// The response to request `id`.
+fn response(receiver: &crossbeam_channel::Receiver<Message>, id: i32) -> anyhow::Result<Response> {
+    next(receiver, |message| match message {
+        Message::Response(response) if response.id == RequestId::from(id) => Some(response),
+        _ => None,
+    })
+}
+
+/// The next `lspVerify/stateChanged` report.
+fn state(
+    receiver: &crossbeam_channel::Receiver<Message>,
+) -> anyhow::Result<VerificationWorkspaceReport> {
+    let params = next(receiver, |message| match message {
+        Message::Notification(n) if n.method == methods::STATE_CHANGED => Some(n.params),
+        _ => None,
+    })?;
+    Ok(serde_json::from_value(params)?)
+}
+
+/// A `[verify]` table with `muro` at `path`.
+fn with_muro(path: &str) -> config_verify::VerifyConfig {
+    let mut config = config_verify::VerifyConfig::default();
+    config.paths.muro = path.to_owned();
+    config
+}
+
+/// A text-document notification for `path`.
+fn document(method: &str, path: &Path) -> anyhow::Result<Notification> {
+    let uri = paths::native_path_to_uri(path)?;
+    Ok(Notification::new(
+        method.to_owned(),
+        json!({ "textDocument": { "uri": uri } }),
+    ))
+}
+
+#[test]
+fn the_engine_config_follows_the_verify_table_and_trust() -> anyhow::Result<()> {
+    let mut table = with_muro("/opt/muro");
+    table.verifiers = vec![
+        config_verify::VerifierId::Muro,
+        config_verify::VerifierId::Leantesting,
+    ];
+    table.timeout_secs = 9;
+    table.default_fuel = 77;
+    table.verify_on_save = false;
+    let untrusted = engine_config(&table, false);
+    anyhow::ensure!(untrusted.verifiers == ["muro", "leantesting"]);
+    anyhow::ensure!((untrusted.timeout_secs, untrusted.default_fuel) == (9, 77));
+    anyhow::ensure!(!untrusted.verify_on_save && !untrusted.trusted_workspace);
+    anyhow::ensure!(
+        untrusted.tool_paths.len() == 1
+            && untrusted.tool_paths.get("muro").map(String::as_str) == Some("/opt/muro"),
+        "empty paths mean PATH lookup and are left out: {:?}",
+        untrusted.tool_paths
+    );
+    anyhow::ensure!(engine_config(&table, true).trusted_workspace);
+    Ok(())
+}
+
+#[test]
+fn verify_commands_are_advertised_routed_and_validated() -> anyhow::Result<()> {
+    let runtime = runtime()?;
+    let root = tempfile::tempdir()?;
+    let (sender, receiver) = crossbeam_channel::unbounded();
+    let missing = root.path().join("no-muro-here");
+    let mut host = VerifyHost::mount(
+        root.path(),
+        &with_muro(&missing.to_string_lossy()),
+        true,
+        &sender,
+    );
+    let names = VerifyHost::command_names();
+    anyhow::ensure!(
+        names.iter().all(|n| n.starts_with("sharplsp.lspVerify.")),
+        "{names:?}"
+    );
+    anyhow::ensure!(names.contains(&"sharplsp.lspVerify.verifyFile".to_owned()));
+
+    anyhow::ensure!(host.dispatch(
+        &command(1, "sharplsp.lspVerify.capabilities", &json!([{}])),
+        &runtime,
+        &sender
+    ));
+    let capabilities = response(&receiver, 1)?.response_result.unwrap_or_default();
+    let ids: Vec<&str> = capabilities["verifiers"]
+        .as_array()
+        .map_or_default(|all| all.iter().filter_map(|v| v["id"].as_str()).collect());
+    anyhow::ensure!(
+        ids.contains(&"muro") && ids.contains(&"lean"),
+        "{capabilities}"
+    );
+
+    anyhow::ensure!(!host.dispatch(&command(2, "sharplsp.build", &json!([])), &runtime, &sender));
+    let not_a_command = Request::new(
+        RequestId::from(3),
+        "textDocument/hover".to_owned(),
+        json!({}),
+    );
+    anyhow::ensure!(!host.dispatch(&not_a_command, &runtime, &sender));
+
+    anyhow::ensure!(host.dispatch(
+        &command(4, "sharplsp.lspVerify.verifyFile", &json!([1, 2])),
+        &runtime,
+        &sender
+    ));
+    let refused = response(&receiver, 4)?
+        .response_result
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("refused"))?;
+    anyhow::ensure!(refused.message.contains("params"), "{}", refused.message);
+
+    let book = root.path().join("Book.muro");
+    std::fs::write(&book, "def ok : run Nat := 1\n")?;
+    let verify = json!([{ "file_path": book.to_string_lossy() }]);
+    anyhow::ensure!(host.dispatch(
+        &command(5, "sharplsp.lspVerify.verifyFile", &verify),
+        &runtime,
+        &sender
+    ));
+    let missing_tool = response(&receiver, 5)?
+        .response_result
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("no muro"))?;
+    anyhow::ensure!(
+        missing_tool.code == -32012,
+        "tool missing: {missing_tool:?}"
+    );
+    host.cancel(&json!({ "id": 5 }));
+    Ok(())
+}
+
+/// A fake `muro` that proves every definition, so the test sees real engine state.
+#[cfg(unix)]
+fn proving_muro(dir: &Path) -> anyhow::Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join("fake-muro.sh");
+    let report = r#"{"schema":"muro.check/v1","version":"0.28.23","files":[{"path":"Book.muro","version":"0.28.23","status":"proved","diagnostics":[],"definitions":[{"name":"ok","kind":"evidence","status":"proved","range":{"start":{"line":1,"column":1},"end":{"line":2,"column":1}},"messages":[],"reason":null,"parties":null}]}]}"#;
+    let body = format!(
+        "#!/bin/sh\n[ \"$1\" = --version ] && echo 'Muro v0.28.23' && exit 0\nprintf '%s\\n' '{report}'\n"
+    );
+    std::fs::write(&script, body)?;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+    Ok(script)
+}
+
+/// The proved book's lens shows its badge and re-verifies; its actions start with
+/// Verify file; an unverified file is left to the rest of the server.
+fn lenses_and_actions(
+    host: &VerifyHost,
+    book: &Path,
+    runtime: &tokio::runtime::Runtime,
+    sender: &crossbeam_channel::Sender<Message>,
+    receiver: &crossbeam_channel::Receiver<Message>,
+) -> anyhow::Result<()> {
+    let lens_request = |id: i32, method: &str| -> anyhow::Result<Request> {
+        let uri = paths::native_path_to_uri(book)?;
+        let params = json!({ "textDocument": { "uri": uri }, "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } }, "context": { "diagnostics": [] } });
+        Ok(Request::new(RequestId::from(id), method.to_owned(), params))
+    };
+    let ask = |id: i32, method: &str| -> anyhow::Result<Value> {
+        anyhow::ensure!(host.answer_document(&lens_request(id, method)?, runtime, sender));
+        Ok(response(receiver, id)?.response_result.unwrap_or_default())
+    };
+    let lenses = ask(20, "textDocument/codeLens")?;
+    anyhow::ensure!(
+        lenses.as_array().map(Vec::len) == Some(1),
+        "one lens per obligation: {lenses}"
+    );
+    anyhow::ensure!(
+        lenses[0]["command"]["title"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("✓ Proved") && t.contains("model only")),
+        "a Muro proof is proved but honestly model-only: {lenses}"
+    );
+    anyhow::ensure!(
+        lenses[0]["command"]["command"] == "sharplsp.lspVerify.verifyFile",
+        "{lenses}"
+    );
+    anyhow::ensure!(lenses[0]["range"]["start"]["line"] == 0, "{lenses}");
+    let actions = ask(21, "textDocument/codeAction")?;
+    let titles: Vec<&str> = actions
+        .as_array()
+        .map_or_default(|all| all.iter().filter_map(|a| a["title"].as_str()).collect());
+    anyhow::ensure!(titles.first() == Some(&"Verify file"), "{actions}");
+    let other = book.with_file_name("Other.muro");
+    let uri = paths::native_path_to_uri(&other)?;
+    let unknown = Request::new(
+        RequestId::from(22),
+        "textDocument/codeLens".to_owned(),
+        json!({ "textDocument": { "uri": uri } }),
+    );
+    anyhow::ensure!(
+        !host.answer_document(&unknown, runtime, sender),
+        "an unverified file is the server's"
+    );
+
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
+    let runtime = runtime()?;
+    let root = tempfile::tempdir()?;
+    let (sender, receiver) = crossbeam_channel::unbounded();
+    let muro = proving_muro(root.path())?;
+    let mut host = VerifyHost::mount(
+        root.path(),
+        &with_muro(&muro.to_string_lossy()),
+        true,
+        &sender,
+    );
+    let book = root.path().join("Book.muro");
+    std::fs::write(&book, "def ok : run Nat := 1\n")?;
+
+    host.observe(&document("textDocument/didSave", &book)?, &runtime);
+    let saved = loop {
+        let report = state(&receiver)?;
+        if report
+            .files
+            .first()
+            .is_some_and(|f| f.freshness == Freshness::Current)
+        {
+            break report;
+        }
+    };
+    anyhow::ensure!(saved.files.len() == 1, "{saved:?}");
+    anyhow::ensure!(
+        saved
+            .files
+            .first()
+            .is_some_and(|f| f.verdict == Verdict::Proved),
+        "the fake muro proves the book: {saved:?}"
+    );
+
+    lenses_and_actions(&host, &book, &runtime, &sender, &receiver)?;
+
+    host.observe(&document("textDocument/didChange", &book)?, &runtime);
+    let edited = state(&receiver)?;
+    anyhow::ensure!(
+        edited
+            .files
+            .first()
+            .is_some_and(|f| f.freshness == Freshness::Stale),
+        "an edit retires the proof: {edited:?}"
+    );
+
+    host.observe(&document("textDocument/didClose", &book)?, &runtime);
+    let closed = state(&receiver)?;
+    anyhow::ensure!(
+        closed.files.is_empty(),
+        "a close forgets the book: {closed:?}"
+    );
+
+    host.configure(
+        &config_verify::VerifyConfig {
+            verify_on_save: false,
+            ..with_muro(&muro.to_string_lossy())
+        },
+        true,
+    );
+    host.observe(&document("textDocument/didSave", &book)?, &runtime);
+    anyhow::ensure!(
+        receiver.recv_timeout(Duration::from_millis(500)).is_err(),
+        "no save verification when off"
+    );
+    Ok(())
+}

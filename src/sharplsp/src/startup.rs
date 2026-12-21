@@ -235,8 +235,8 @@ pub(crate) fn start_eager_opens(
     );
 }
 
-/// Mount the host services: the profiler under the configuration root, else
-/// the fallback root in single-file mode.
+/// Mount the host services: the profiler and the verification engine under the
+/// configuration root, else the fallback root in single-file mode.
 pub(crate) fn start_host_services(
     session: SessionConfig,
     solution: workspace_open::SolutionChoice,
@@ -249,6 +249,7 @@ pub(crate) fn start_host_services(
         session.configuration,
         solution,
         &session.config,
+        handles.state.workspace_trusted.get(),
         connection,
         handles.runtime,
     )

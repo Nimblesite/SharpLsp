@@ -1090,9 +1090,9 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lsp-profiler"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e29f8f0e8b6c8ae8197929f15736e8b02d6c7f53e84d750d1ee88c7908150abb"
+checksum = "41c41dc46a0ef866cc6be80cbf0bac216e12d495d9ea370429505b88455b1154"
 dependencies = [
  "async-trait",
  "inferno",
@@ -1136,9 +1136,9 @@ dependencies = [
 
 [[package]]
 name = "lspkit"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74078b03bd3c32df0d31e8c63d5258d7afb9b06b6330d1c1cf4cae7e0e9f2a22"
+checksum = "e8f56409d96f7e4d34fdfb989112b898cd8804dfafe6fe74f73a614d89cf2ae5"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1149,19 +1149,22 @@ dependencies = [
  "tokio-util",
  "toml",
  "tracing",
+ "tracing-subscriber",
+ "tree-sitter",
  "unicode-ident",
 ]
 
 [[package]]
 name = "lspkit-server"
-version = "0.13.0"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1e988c21216833c00f9040a07fb165d4378616e3631258cfc56e9ee1e582711"
+checksum = "0aa997819987dc0bcd9f032520a007f7c924af2f9b3ce0c4972a176f947625e6"
 dependencies = [
  "async-trait",
  "lsp-types",
  "lspkit",
  "notify",
+ "rustix",
  "salsa",
  "serde",
  "serde_json",

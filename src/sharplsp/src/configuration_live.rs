@@ -192,6 +192,9 @@ pub(crate) fn reconfigure(
         }
         info!("Vulnerability severity mapping applied live");
     }
+    services
+        .verify
+        .configure(&config.verify, host.workspace_trusted.get());
     notify_restart_only(&services.applied, &config, client);
     services.applied = config;
 }

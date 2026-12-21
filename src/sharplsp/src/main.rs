@@ -8,6 +8,7 @@ mod capabilities;
 mod client_requests;
 mod code_actions;
 mod code_lens;
+mod command_host;
 mod config;
 mod config_debug;
 mod config_nuget;
@@ -62,6 +63,7 @@ mod tree_sitter_parse;
 mod type_hierarchy;
 mod utils;
 mod verify_config_edit;
+mod verify_host;
 mod vfs;
 mod workspace_open;
 mod workspace_symbol_query;
@@ -270,8 +272,9 @@ fn run_server(
 
 // ── Main Loop ─────────────────────────────────────────────────────
 
-/// The per-connection services the main loop routes to: live configuration
-/// and the mounted profiler ([PROFILER-SHARED-LIBRARY-HOST]).
+/// The per-connection services the main loop routes to: live configuration,
+/// the mounted profiler ([PROFILER-SHARED-LIBRARY-HOST]) and the mounted
+/// verification engine ([VERIFY-ARCHITECTURE-LSP]).
 struct HostServices {
     /// Native build-output observations for reactive test discovery.
     builds: build_monitor::BuildMonitor,
@@ -279,6 +282,8 @@ struct HostServices {
     configuration: configuration::Configuration,
     /// Profiler commands, notifications and cancellation.
     profiler: profiler::host::ProfilerHost,
+    /// Verification commands, document lifecycle and state pushes.
+    verify: verify_host::VerifyHost,
     /// The solution the C# sidecar opens, reopened when settings move it.
     solution: workspace_open::SolutionChoice,
     /// The configuration last applied, which a change is measured against
@@ -286,19 +291,22 @@ struct HostServices {
     applied: config::SharpLspConfig,
 }
 
-/// Mount the profiler under `profiler_root` beside the configuration service.
+/// Mount the profiler and the verification engine under `root` beside the
+/// configuration service; `trusted` is Workspace Trust.
 fn host_services(
-    profiler_root: &std::path::Path,
+    root: &std::path::Path,
     configuration: configuration::Configuration,
     solution: workspace_open::SolutionChoice,
     config: &config::SharpLspConfig,
+    trusted: bool,
     connection: &Connection,
     runtime: &tokio::runtime::Runtime,
 ) -> HostServices {
-    let profiler = profiler::host::ProfilerHost::mount(profiler_root, &config.profiler);
+    let profiler = profiler::host::ProfilerHost::mount(root, &config.profiler);
+    let verify = verify_host::VerifyHost::mount(root, &config.verify, trusted, &connection.sender);
     let mut builds = build_monitor::BuildMonitor::default();
     builds.replace(
-        &[profiler_root.to_string_lossy().into_owned()],
+        &[root.to_string_lossy().into_owned()],
         runtime,
         &connection.sender,
     );
@@ -306,6 +314,7 @@ fn host_services(
         builds,
         configuration,
         profiler,
+        verify,
         solution,
         applied: config.clone(),
     }
@@ -320,6 +329,25 @@ fn refuse_after_shutdown(req: Request, connection: &Connection) -> Result<()> {
     );
     connection.sender.send(Message::Response(resp))?;
     Ok(())
+}
+
+/// Answer `req` when it belongs to a mounted service (configuration, profiler,
+/// verification); give it back otherwise.
+fn answer_by_service(
+    req: Request,
+    services: &mut HostServices,
+    connection: &Connection,
+    runtime: &tokio::runtime::Runtime,
+) -> Result<Option<Request>> {
+    if req.method == "sharplsp/configuration" {
+        services.configuration.respond(req, connection)?;
+        return Ok(None);
+    }
+    let sender = &connection.sender;
+    let answered = services.profiler.dispatch(&req, runtime, sender)
+        || services.verify.dispatch(&req, runtime, sender)
+        || services.verify.answer_document(&req, runtime, sender);
+    Ok((!answered).then_some(req))
 }
 
 /// Process LSP messages until the connection closes or exit is received.
@@ -358,16 +386,9 @@ fn main_loop(
                     continue;
                 }
 
-                if req.method == "sharplsp/configuration" {
-                    services.configuration.respond(req, connection)?;
+                let Some(req) = answer_by_service(req, services, connection, runtime)? else {
                     continue;
-                }
-                if services
-                    .profiler
-                    .dispatch(&req, runtime, &connection.sender)
-                {
-                    continue;
-                }
+                };
                 let settled = dispatch::settled_without_compiler(&req, &trees);
                 if diagnostic_requests.dispatch(host, &req, runtime, settled)? {
                     continue;

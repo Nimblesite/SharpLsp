@@ -1,7 +1,7 @@
 //! `[verify]` formal verification configuration. Implements [VERIFY-CONFIG].
 //!
 //! The file schema only: the host turns it into the engine's runtime
-//! configuration when it mounts `lsp_verify::VerificationService`
+//! configuration when it mounts `lspkit_server::verify::VerificationService`
 //! ([VERIFY-ARCHITECTURE-LSP]). Every key is strict — an unknown verifier, a zero
 //! timeout or a zero fuel budget is a configuration error, never a silent default.
 
