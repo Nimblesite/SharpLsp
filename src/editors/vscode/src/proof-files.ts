@@ -18,10 +18,16 @@ export const PROOF_FILE_GLOB =
 /** Build output, package caches and Lean's own build tree never hold the user's proofs. */
 const PROOF_FILE_EXCLUDE = '**/{bin,obj,node_modules,.lake,.git}/**';
 
-/** Re-read the workspace's proof files into `app.proofFiles`, sorted. */
+/**
+ * Re-read the workspace's proof files into `app.proofFiles`, sorted. An
+ * unchanged list keeps its identity, so the Solution Explorer does not rebuild.
+ */
 async function refreshProofFiles(app: App): Promise<void> {
   const uris = await vscode.workspace.findFiles(PROOF_FILE_GLOB, PROOF_FILE_EXCLUDE);
-  app.proofFiles.value = uris.map((uri) => uri.fsPath).sort();
+  const next = uris.map((uri) => uri.fsPath).sort();
+  const current = app.proofFiles.peek();
+  const same = next.length === current.length && next.every((file, i) => file === current[i]);
+  if (!same) app.proofFiles.value = next;
 }
 
 /**
