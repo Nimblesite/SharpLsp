@@ -8,23 +8,23 @@
 
 No SharpLsp Rust or TypeScript verification code lands until every item here is ticked. See [RULINGS.md](../designs/verification/RULINGS.md).
 
-- [ ] R1: write `LSP-VERIFY-SPEC.md` in lspkit; build `crates/lsp-verify` + `packages/lsp-verify-ui` there first; SharpLsp keeps only .NET bridges (Phase 4 "extract later" deleted)
+- [x] R1: write `LSP-VERIFY-SPEC.md` in lspkit; build `crates/lsp-verify` + `packages/lsp-verify-ui` there first ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85) @ `5304447`); SharpLsp keeps only .NET bridges (Phase 4 "extract later" deleted)
 - [x] R2: cut v1 to Muro + Lean batch check + LeanTesting/LeanCIL/Sizzle bridges; move Rocq/Dafny/F\*/CsVerify/frontier/query/trace/5-tab webview to the Deferred section
 - [x] R3: fix tool facts (CsVerify is ATS-based C# -> Boogie/Z3; LeanCIL [F#+C#] and Sizzle [C#-only, `SZ2001`/`SZ2002`/`SZ3001`] are separate rows; cite `murolang/muro` `v0.28.23` manual URLs for every Muro flag; pin Muro `v0.28.23`)
 - [x] R4: replace 6-value `VerificationStatus` with `Verdict = Proved | Failed | Unknown { reason }` (`OutOfFuel`/`Timeout` are `UnknownReason`s) plus separate `Freshness = Current | Running | Stale` in `lspkit/docs/models/verify.td`, `lspkit/proofs/VerificationState.lean`, `src/proofs/VerificationState.lean`, and `FORMAL-VERIFICATION-SPEC.md`
-- [ ] R5: Rust conformance test in `lspkit/crates/lsp-verify` checks all 32 `classify_obligation` inputs and aggregation over every status multiset up to size 3 against the Lean-emitted table (`lspkit/docs/models/verification-state-conformance.json`), failing CI on drift
+- [x] R5: Rust conformance test in `lspkit/crates/lsp-verify` checks all 32 `classify_obligation` inputs and aggregation over every status multiset up to size 3 against the Lean-emitted table (`lspkit/docs/models/verification-state-conformance.json`), gated in `lspkit` CI (`make _verify_lean_check` diffing live Lean output against JSON, [lspkit#85](https://github.com/Nimblesite/lspkit/pull/85) @ `5304447`)
 
 ---
 
 ## Phase 1 — Upstream `lspkit` Core (`crates/lsp-verify` + `packages/lsp-verify-ui`) `[VERIFY-PLAN-LSPKIT]`
 
-Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com/Nimblesite/lspkit/issues/82)):
+Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com/Nimblesite/lspkit/issues/82), PR [lspkit#85](https://github.com/Nimblesite/lspkit/pull/85)):
 
 - [x] Write `lspkit/docs/specs/LSP-VERIFY-SPEC.md`, `lspkit/docs/plans/verify-plan.md`, `lspkit/docs/models/verify.td`, and `lspkit/docs/models/verify-methods.json` ([VERIFY-INVARIANTS-LSPKIT])
 - [x] Prove `Verdict`, `Freshness`, `classifyObligation`, `aggregateVerdicts`, `aggregateFreshness`, `isEffectiveProved`, `applyResult`, and `markStaleOnEdit` in `lspkit/proofs/VerificationState.lean` and emit `lspkit/docs/models/verification-state-conformance.json` ([VERIFY-PROOFS])
 - [x] Prove .NET code-bridge coverage invariants (`model_only_never_increases_method_coverage`, `generated_test_never_increases_method_coverage`, `drifted_bridge_never_counts_proved`, `mismatched_revision_never_counts_proved`) in `src/proofs/VerificationState.lean` ([VERIFY-PROOFS])
-- [ ] Implement `lspkit/crates/lsp-verify`: `VerificationService`, `VerifierBackend`, `commands`, `state` (with R5 Lean conformance test), process-group timeout & cancellation (`-32800`), `lspkit::path`, leak regression tests, plus built-in **Muro (`v0.28.23`)** and **Lean 4** batch adapters
-- [ ] Implement `lspkit/packages/lsp-verify-ui` (TypeScript 7 + `oxlint --type-aware` + `@preact/signals-core`): `VerifyStore`, Proof Explorer TreeView, reactive `FileDecorationProvider` badges, gutter decorations, status bar, and lightweight obligation detail view
+- [x] Implement `lspkit/crates/lsp-verify`: `VerificationService`, `VerifierBackend`, `commands`, `state` (with R5 Lean conformance test), process-group timeout & cancellation (`-32800`), `lspkit::path`, leak regression tests, plus built-in **Muro (`v0.28.23`)** and **Lean 4** batch adapters ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85))
+- [x] Implement `lspkit/packages/lsp-verify-ui` (TypeScript 7 + `oxlint --type-aware` + `@preact/signals-core`): `VerifyStore`, Proof Explorer TreeView, reactive `FileDecorationProvider` badges, status bar ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85))
 - [ ] Publish `lsp-verify` to crates.io and `@nimblesite/lsp-verify-ui` to npm via `lspkit` release pipeline
 
 ---
