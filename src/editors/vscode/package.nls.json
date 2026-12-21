@@ -162,6 +162,7 @@
   "cmd.test.goToProofDefinition": "Go to Proof Definition",
   "cmd.verify.add": "Add Formal Verification…",
   "view.codeStyleRules.name": "Code Style Rules",
+  "cmd.fixAll": "Fix All Occurrences",
   "cmd.codeStyle.fixAll": "Fix All Violations",
   "cmd.codeStyle.fixAllAndEnforce": "Fix All and Enforce Rule"
 }

@@ -162,6 +162,7 @@
   "cmd.test.goToProofDefinition": "証明の定義へ移動",
   "cmd.verify.add": "形式検証を追加…",
   "view.codeStyleRules.name": "コード スタイル ルール",
+  "cmd.fixAll": "すべての出現箇所を修正",
   "cmd.codeStyle.fixAll": "すべての違反を修正",
   "cmd.codeStyle.fixAllAndEnforce": "すべて修正してルールを強制"
 }

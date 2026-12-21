@@ -60,6 +60,7 @@ SharpLsp VS Code 拡張機能が提供するすべてのコマンドの一覧で
 | 次のメンバーへ移動 | `sharplsp.goToNextMember` | — |
 | 前のメンバーへ移動 | `sharplsp.goToPreviousMember` | — |
 | 参照とインポートを追加 | `sharplsp.addReferenceAndImport` | — |
+| すべての出現箇所を修正 | `sharplsp.fixAll` | — |
 | すべての違反を修正 | `sharplsp.codeStyle.fixAll` | — |
 | すべて修正してルールを強制 | `sharplsp.codeStyle.fixAllAndEnforce` | — |
 

@@ -60,6 +60,7 @@ const GROUPS = [
       "sharplsp.goToPreviousMember",
       "sharplsp.sortMembers",
       "sharplsp.addReferenceAndImport",
+      "sharplsp.fixAll",
       "sharplsp.codeStyle.fixAll",
       "sharplsp.codeStyle.fixAllAndEnforce",
     ],

@@ -1168,6 +1168,11 @@
         "icon": "$(shield)"
       },
       {
+        "command": "sharplsp.fixAll",
+        "title": "%cmd.fixAll%",
+        "category": "%category%"
+      },
+      {
         "command": "sharplsp.codeStyle.fixAll",
         "title": "%cmd.codeStyle.fixAll%",
         "category": "%category%",
@@ -1663,6 +1668,18 @@
       "commandPalette": [
         {
           "command": "sharplsp.addReferenceAndImport",
+          "when": "false"
+        },
+        {
+          "command": "sharplsp.fixAll",
+          "when": "false"
+        },
+        {
+          "command": "sharplsp.codeStyle.fixAll",
+          "when": "false"
+        },
+        {
+          "command": "sharplsp.codeStyle.fixAllAndEnforce",
           "when": "false"
         },
         {
