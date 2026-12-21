@@ -98,7 +98,11 @@ suite('Run/Debug manifest contributions', () => {
     const bpLangs = breakpoints.map((entry) => String(entry.language)).sort();
     assert.deepStrictEqual(bpLangs, LANGS, ACCIDENT);
     assert.strictEqual(new Set(bpLangs).size, 2, 'no language may be listed twice');
-    assert.deepStrictEqual(bpLangs, ownedIds, 'every language SharpLsp owns takes breakpoints');
+    assert.deepStrictEqual(
+      bpLangs,
+      ownedIds.filter((id) => id !== 'muro'),
+      'every .NET language SharpLsp owns takes breakpoints',
+    );
     const shapes = breakpoints.map((entry) => Object.keys(entry).sort());
     assert.deepStrictEqual(shapes, [['language'], ['language']], UNCONDITIONAL);
     const gates = breakpoints.map((entry) => entry.when);

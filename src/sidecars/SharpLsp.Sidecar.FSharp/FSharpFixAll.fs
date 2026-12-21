@@ -7,6 +7,7 @@
 module SharpLsp.Sidecar.FSharp.FSharpFixAll
 
 open System
+open System.Collections.Generic
 open System.Threading
 open System.Threading.Tasks
 open FSharp.Compiler.CodeAnalysis
@@ -49,7 +50,7 @@ let private ownFiles (options: FSharpProjectOptions) =
 /// Deduplicate files across project batches so a linked file is checked and edited
 /// once, keeping each project's own compilation order intact. [FIXALL-PERFORMANCE]
 let private distinctProjectBatches (projects: FSharpProjectOptions seq) =
-    let seen = System.Collections.Generic.HashSet<string>(NativePaths.Comparer)
+    let seen = HashSet<string>(NativePaths.Comparer)
 
     projects
     |> Seq.map (fun opts -> ownFiles opts |> Array.filter seen.Add)

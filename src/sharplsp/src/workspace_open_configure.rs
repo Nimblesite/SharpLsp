@@ -36,7 +36,9 @@ pub(super) async fn configure_active_document(sidecar: &SidecarManager) {
         return;
     };
     if let Ok(payload) = rmp_serde::to_vec(&path)
-        && let Err(err) = sidecar.request("workspace/activeDocument", payload).await
+        && let Err(err) = sidecar
+            .request_holding_workspace("workspace/activeDocument", payload)
+            .await
     {
         debug!(
             sidecar = sidecar.name(),

@@ -90,6 +90,8 @@ pub(super) fn workspace_independent(method: &str) -> bool {
             | "ping"
             | "analyzers/configure"
             | "diagnostics/configure"
+            | "logging/configure"
+            | "workspace/activeDocument"
     )
 }
 
