@@ -48,7 +48,7 @@ export async function goToProofDefinition(
     const origin = await proofOriginOf(app, item.uri, item.range.start.line);
     if (origin === undefined) {
       void vscode.window.showInformationMessage(
-        `${item.label} was not generated from a Muro equation.`,
+        `${item.label} has no linked Muro equation or Lean theorem.`,
       );
       return undefined;
     }
