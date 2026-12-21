@@ -69,6 +69,17 @@ export function buildInitializationOptions(
   };
 }
 
+/**
+ * `didChangeConfiguration` settings for a Workspace Trust grant: trust plus the same
+ * `sharplsp` layer the host started with, since the host replaces its whole client layer
+ * with whatever arrives ([VERIFY-INVARIANTS-SAFETY], [VERIFY-CONFIG]).
+ */
+export function trustGrantSettings(
+  initializationOptions: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  return { workspaceTrusted: true, sharplsp: initializationOptions.sharplsp ?? {} };
+}
+
 /** Configured editor `csharp.solution_path`, else remembered workspace solution, else sole root solution. */
 export function resolveInitialSolutionPath(memory: Memento | undefined): string | undefined {
   const configuredPath = workspace.getConfiguration('sharplsp').get<string>('csharp.solution_path');

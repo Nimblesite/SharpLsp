@@ -10,7 +10,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { verifySettings } from '../../config.js';
-import { buildInitializationOptions } from '../../solution-load.js';
+import { buildInitializationOptions, trustGrantSettings } from '../../solution-load.js';
 import {
   assertContributedSetting,
   assertLanguageConfigured,
@@ -174,6 +174,21 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
     assert.deepEqual(buildInitializationOptions([], undefined, verifySettings(), true), {
       solutionPicker: true,
       workspaceTrusted: true,
+    });
+    // A trust grant resends the whole startup layer: the host replaces its client layer.
+    const startup = buildInitializationOptions(
+      ['.cshtml'],
+      undefined,
+      { verifiers: ['muro'] },
+      false,
+    );
+    assert.deepEqual(trustGrantSettings(startup), {
+      workspaceTrusted: true,
+      sharplsp: { templates: { extensions: ['.cshtml'] }, verify: { verifiers: ['muro'] } },
+    });
+    assert.deepEqual(trustGrantSettings(buildInitializationOptions([], undefined)), {
+      workspaceTrusted: true,
+      sharplsp: {},
     });
 
     // Interaction 2 — the user turns Muro on with a budget and a pinned binary.

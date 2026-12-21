@@ -43,7 +43,11 @@ import {
   type LoadProgressNotification,
   parseLoadProgressNotification,
 } from './load-progress.js';
-import { buildInitializationOptions, resolveInitialSolutionPath } from './solution-load.js';
+import {
+  buildInitializationOptions,
+  resolveInitialSolutionPath,
+  trustGrantSettings,
+} from './solution-load.js';
 import * as state from './state.js';
 import { wireBuildDiscovery } from './test-builds.js';
 import { type SharpLspStatusBar, ServerState } from './status.js';
@@ -211,10 +215,7 @@ export async function start(
   const loadProgressSub = wireLoadProgressNotifications(app, client);
   const trustSub = workspace.onDidGrantWorkspaceTrust(() => {
     void client.sendNotification('workspace/didChangeConfiguration', {
-      settings: {
-        workspaceTrusted: true,
-        sharplsp: { verify: config.verifySettings() },
-      },
+      settings: trustGrantSettings(initializationOptions()),
     });
   });
 
