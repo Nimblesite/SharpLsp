@@ -2,6 +2,7 @@ import Lean
 import ActiveProjectLoadOrder
 import ExplorerReadAhead
 import FSharpReaderCache
+import FixAllBatching
 import HeapBufferWalk
 import LoadProgressOrdering
 import LoggingModes
