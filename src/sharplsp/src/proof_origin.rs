@@ -168,10 +168,7 @@ fn resolve_leantesting_origin(
     let Some((root_dir, manifest_path)) = find_laws_manifest(dir) else {
         return Ok(None);
     };
-    let Ok(manifest_text) = std::fs::read_to_string(&manifest_path) else {
-        return Ok(None);
-    };
-    let Ok(manifest) = serde_json::from_str::<LawsManifest>(&manifest_text) else {
+    let Some(manifest) = read_laws_manifest(&manifest_path) else {
         return Ok(None);
     };
     let Some(entry) = match_law(&manifest.laws, &law_name) else {
@@ -187,6 +184,18 @@ fn resolve_leantesting_origin(
         line: theorem_line,
         definition: entry.theorem.clone(),
     }))
+}
+
+/// Parse `laws-manifest.json`, warning (never failing silently) when it is unreadable.
+fn read_laws_manifest(path: &Path) -> Option<LawsManifest> {
+    let parsed = std::fs::read_to_string(path)
+        .map_err(anyhow::Error::from)
+        .and_then(|text| Ok(serde_json::from_str::<LawsManifest>(&text)?));
+    parsed
+        .inspect_err(|error| {
+            tracing::warn!(path = %path.display(), %error, "unreadable LeanTesting laws manifest");
+        })
+        .ok()
 }
 
 /// Locate `(root_dir, laws_manifest_path)` walking upward from `dir`.
@@ -210,15 +219,23 @@ fn find_laws_manifest(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     Some((directory_of(&direct)?, direct))
 }
 
-/// Find the manifest law matching an exact theorem name or a catalog suffix.
+/// The manifest law named exactly, else the only one a catalog suffix fits: an
+/// ambiguous suffix navigates nowhere rather than guess ([VERIFY-INVARIANTS-SOUNDNESS]).
 fn match_law<'a>(laws: &'a [LawManifestEntry], wanted: &str) -> Option<&'a LawManifestEntry> {
     let normalized = wanted.strip_prefix("LeanLaws.").unwrap_or(wanted);
-    laws.iter()
-        .find(|law| law.theorem == normalized)
-        .or_else(|| {
-            let suffix = format!(".{normalized}");
-            laws.iter().find(|law| law.theorem.ends_with(&suffix))
-        })
+    if let Some(exact) = laws.iter().find(|law| law.theorem == normalized) {
+        return Some(exact);
+    }
+    let suffix = format!(".{normalized}");
+    let mut fits = laws.iter().filter(|law| law.theorem.ends_with(&suffix));
+    match (fits.next(), fits.next()) {
+        (Some(only), None) => Some(only),
+        (Some(_), Some(_)) => {
+            tracing::info!(law = normalized, "ambiguous LeanTesting law name");
+            None
+        }
+        _ => None,
+    }
 }
 
 /// Zero-based line of `theorem <short_name>` or `lemma <short_name>` in a `.lean` file.

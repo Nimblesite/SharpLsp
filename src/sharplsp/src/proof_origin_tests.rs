@@ -296,3 +296,46 @@ fn csharp_leantesting_verifies_law_and_lean_law_go_to_lean_theorem() -> anyhow::
     );
     Ok(())
 }
+
+/// Two namespaces with the same short law: a catalog name that fits both is ambiguous
+/// and navigates nowhere, while the fully qualified name still finds its own theorem.
+#[test]
+fn ambiguous_catalog_law_names_never_guess() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let alpha = dir.path().join("lean/Alpha.lean");
+    let beta = dir.path().join("lean/Beta.lean");
+    let tests = dir.path().join("tests/Laws.fs");
+    write(&dir.path().join("leantesting.json"), "{}")?;
+    write(
+        &dir.path().join("laws-manifest.json"),
+        r#"{"laws":[
+            {"theorem":"Alpha.Clamp.clamp_ok","leanFile":"lean/Alpha.lean"},
+            {"theorem":"Beta.Clamp.clamp_ok","leanFile":"lean/Beta.lean"}]}"#,
+    )?;
+    write(
+        &alpha,
+        "namespace Alpha.Clamp\ntheorem clamp_ok : True := trivial\nend Alpha.Clamp\n",
+    )?;
+    write(
+        &beta,
+        "namespace Beta.Clamp\n\ntheorem clamp_ok : True := trivial\nend Beta.Clamp\n",
+    )?;
+    write(
+        &tests,
+        "module Laws\nopen Xunit\n\n\
+         [<Fact; VerifiesLaw(LeanLaws.Clamp.clamp_ok)>]\n\
+         let ambiguous () = ()\n\n\
+         [<Fact; VerifiesLaw(\"Beta.Clamp.clamp_ok\")>]\n\
+         let exact () = ()\n",
+    )?;
+    assert_eq!(origin(&tests, 4)?, None, "two laws end in .Clamp.clamp_ok");
+    assert_eq!(
+        origin(&tests, 7)?,
+        Some(ProofOrigin {
+            uri: native_path_to_uri(&beta)?,
+            line: 2,
+            definition: "Beta.Clamp.clamp_ok".to_owned(),
+        })
+    );
+    Ok(())
+}
