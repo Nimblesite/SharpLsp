@@ -25,7 +25,8 @@ Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com
 - [x] Prove .NET code-bridge coverage invariants (`model_only_never_increases_method_coverage`, `generated_test_never_increases_method_coverage`, `drifted_bridge_never_counts_proved`, `mismatched_revision_never_counts_proved`) in `src/proofs/VerificationState.lean` ([VERIFY-PROOFS])
 - [x] Implement `lspkit/crates/lsp-verify`: `VerificationService`, `VerifierBackend`, `commands`, `state` (with R5 Lean conformance test), process-group timeout & cancellation (`-32800`), `lspkit::path`, leak regression tests, plus built-in **Muro (`v0.28.23`)** and **Lean 4** batch adapters ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85))
 - [x] Implement `lspkit/packages/lsp-verify-ui` (TypeScript 7 + `oxlint --type-aware` + `@preact/signals-core`): `VerifyStore`, Proof Explorer TreeView, reactive `FileDecorationProvider` badges, status bar ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85))
-- [ ] Publish `lsp-verify` to crates.io and `@nimblesite/lsp-verify-ui` to npm via `lspkit` release pipeline
+- [x] Fix the release-review blockers before the first publish: Lean soundness and `#print axioms` audit, process-tree kill and output cap, `generateTests` confinement, coalesced state pushes, off-runtime scans, `verifiers` gating, untrusted-by-default, gutter icons ([lspkit#86](https://github.com/Nimblesite/lspkit/pull/86), merged; issues lspkit#87–#93 close after the release is verified)
+- [ ] Publish `lsp-verify` to crates.io and `@nimblesite/lsp-verify-ui` to npm via `lspkit` release pipeline. Someone with crates.io and npm credentials must first run `scripts/bootstrap-crates.sh` and `scripts/bootstrap-npm.sh` once, then tag
 
 ---
 
@@ -34,7 +35,7 @@ Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com
 Depends on published `lsp-verify` crate from Phase 1:
 
 - [x] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) in `src/sharplsp/src/config_verify.rs` (mounted on `SharpLspConfig`) with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
-- [ ] Mount `lsp_verify::VerificationService` in `HostState` and wire `sharplsp.lspVerify.*` commands, `experimental.lspVerify`, `$/cancelRequest`, `didChange` immediate staleness retirement, diagnostics, CodeLens, and code actions ([VERIFY-ARCHITECTURE-LSP])
+- [ ] Mount `lsp_verify::VerificationService` in `HostState` and wire `sharplsp.lspVerify.*` commands, `experimental.lspVerify`, `$/cancelRequest`, `didChange` immediate staleness retirement, diagnostics, CodeLens, and code actions ([VERIFY-ARCHITECTURE-LSP]). Feed `HostState::workspace_trusted` into `lsp_verify::VerifyConfig::trusted_workspace`, which defaults to `false` since lspkit#86, so custom tool paths and generated-test writes stay blocked until trust is granted
 - [ ] Implement SharpLsp **.NET bridge adapters** behind `lsp_verify::VerifierBackend`:
   - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, F# + C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])
   - **LeanCIL** (`verified.json`, compiled F# + C# `.dll` method mapping) ([VERIFY-ADAPTERS-LEANCIL])
