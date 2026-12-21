@@ -237,9 +237,10 @@ function writeIfAbsent(filePath: string, content: string, createdFiles: string[]
   createdFiles.push(filePath);
 }
 
+/** A file stem that is also a valid Muro and Lean name: never empty, never a leading digit. */
 function sanitizeProofStem(raw: string): string {
   const cleaned = raw.replace(/[^A-Za-z0-9_]/g, '');
-  return cleaned === '' ? 'Proofs' : cleaned;
+  return cleaned === '' || /^\d/.test(cleaned) ? `Proofs${cleaned}` : cleaned;
 }
 
 function starterMuroBook(stem: string): string {

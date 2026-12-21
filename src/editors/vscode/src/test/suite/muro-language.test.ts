@@ -107,7 +107,9 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
       tokens.every((token) => token.c.trim() !== '-o'),
       '`keep-only` is one name, never `keep` + `-o` + `nly`',
     );
-    assert.ok(tokens.some((token) => token.c.includes('keep-only') && !/keyword/.test(token.t)));
+    assert.ok(
+      tokens.some((token) => token.c.includes('keep-only') && !token.t.includes('keyword')),
+    );
     assert.match(scopesOf(tokens, 'refl'), /constant\.language\.muro/);
     assert.match(
       scopesOf(tokens, '?'),

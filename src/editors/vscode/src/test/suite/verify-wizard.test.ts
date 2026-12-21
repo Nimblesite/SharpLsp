@@ -117,6 +117,21 @@ suite('Add Formal Verification wizard — F# first, Sizzle C#-only, safe scaffol
       fs.writeFileSync(tomlPath, '[verify]\ntimeout_secs = 0\n', 'utf8');
       await assert.rejects(enableVerifiers(activeLspClient(), root, ['muro']));
       assert.strictEqual(fs.readFileSync(tomlPath, 'utf8'), '[verify]\ntimeout_secs = 0\n');
+
+      // Interaction 5: a project named with a leading digit still gets valid Muro and Lean names.
+      const gameDir = path.join(root, '2048Game');
+      fs.mkdirSync(gameDir, { recursive: true });
+      const gameProj = path.join(gameDir, '2048Game.fsproj');
+      fs.writeFileSync(gameProj, '<Project Sdk="Microsoft.NET.Sdk" />\n', 'utf8');
+      const [game] = discoverWizardTargets([gameProj], []);
+      assert.ok(game !== undefined);
+      const scaffolded = scaffoldVerification(game, ['muro', 'lean']);
+      assert.strictEqual(scaffolded.createdFiles.length, 2);
+      const book = fs.readFileSync(path.join(gameDir, 'proofs', 'Proofs2048Game.muro'), 'utf8');
+      const lean = fs.readFileSync(path.join(gameDir, 'proofs', 'Proofs2048Game.lean'), 'utf8');
+      assert.match(book, /^def [A-Za-z_]/m, 'a Muro name starts with a letter or _');
+      assert.doesNotMatch(book, /^def \d/m);
+      assert.match(lean, /^namespace Proofs2048Game$/m, 'a Lean namespace starts with a letter');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
