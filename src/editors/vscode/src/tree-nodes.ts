@@ -10,6 +10,8 @@ export const enum NodeType {
   Namespace = 'namespace',
   Symbol = 'symbol',
   DependencyFolder = 'dependencyFolder',
+  ProofFolder = 'proofFolder',
+  ProofFile = 'proofFile',
   NuGetPackage = 'nugetPackage',
   ProjectRef = 'projectRef',
   SolutionChoice = 'solutionChoice',

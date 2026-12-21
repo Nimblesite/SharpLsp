@@ -1,0 +1,146 @@
+// A project's proof files sit in a Proofs folder beside its Dependencies: Muro
+// books and Lean proofs anywhere under the project, never build output, each
+// owned by the deepest project holding it, and the folder follows files as they
+// come and go without a refresh.
+//
+// Covers [VERIFY-UI-SOLUTION-EXPLORER], [VERIFY-INVARIANTS-FOOTPRINT], [SE-ACTIVE-EDITOR-SYNC].
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { activeExplorerProvider, type ExplorerProvider } from './explorer-kit';
+import { useLspTestSuite } from './lsp-suite-kit';
+import { mustHave, pollUntilResult, requireWorkspaceRoot } from './test-helpers';
+import { LSP_RESPONSE_MS } from './test-timeouts';
+import { nodeLabel } from './tree-node-kit';
+
+/** The fields of a Solution Explorer row this suite reads. */
+interface ProofRow {
+  readonly label?: string | { label: string };
+  readonly children?: ProofRow[];
+  readonly contextValue?: string;
+  readonly description?: string | boolean;
+  readonly resourceUri?: vscode.Uri;
+  readonly command?: vscode.Command;
+}
+
+const FSHARP_PROJECT = '{F2A71F9B-5D33-465A-A702-920D77279786}';
+const POLL_MS = 20_000;
+
+/** Write an F# project with one module; F# compiles only what it names, so the fixture csproj never globs it. */
+function writeFsproj(dir: string, name: string): void {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, `${name}.fsproj`),
+    '<Project Sdk="Microsoft.NET.Sdk">\n' +
+      '  <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>\n' +
+      '  <ItemGroup><Compile Include="Library.fs" /></ItemGroup>\n</Project>\n',
+  );
+  fs.writeFileSync(
+    path.join(dir, 'Library.fs'),
+    `module ${name.replace('.', '')}\n\nlet one = 1\n`,
+  );
+}
+
+/** Ledger/Ledger.fsproj and Ledger/Tests/Ledger.Tests.fsproj in one solution. */
+function writeLedgerSolution(root: string): { slnPath: string; ledger: string; tests: string } {
+  const ledger = path.join(root, 'Ledger');
+  const tests = path.join(ledger, 'Tests');
+  writeFsproj(ledger, 'Ledger');
+  writeFsproj(tests, 'Ledger.Tests');
+  const entry = (name: string, file: string, id: number): string =>
+    `Project("${FSHARP_PROJECT}") = "${name}", "${file}", "{00000000-0000-0000-0000-00000000000${String(id)}}"\nEndProject`;
+  const slnPath = path.join(root, 'Ledger.sln');
+  fs.writeFileSync(
+    slnPath,
+    [
+      'Microsoft Visual Studio Solution File, Format Version 12.00',
+      entry('Ledger', 'Ledger/Ledger.fsproj', 1),
+      entry('Ledger.Tests', 'Ledger/Tests/Ledger.Tests.fsproj', 2),
+      'Global',
+      'EndGlobal',
+    ].join('\n'),
+  );
+  return { slnPath, ledger, tests };
+}
+
+function write(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+/** The Proofs rows of the project labelled `name (name.fsproj)`, or undefined when it has none. */
+function proofRows(provider: ExplorerProvider<ProofRow>, name: string): ProofRow[] | undefined {
+  const projects = provider.getChildren()?.flatMap((root) => root.children ?? []) ?? [];
+  const project = projects.find((row) => nodeLabel(row) === `${name} (${name}.fsproj)`);
+  const folder = project?.children?.find((row) => nodeLabel(row) === 'Proofs');
+  return folder?.children;
+}
+
+/** Poll until `name`'s Proofs rows are labelled exactly `expected`, in order. */
+async function expectProofs(
+  provider: ExplorerProvider<ProofRow>,
+  name: string,
+  expected: readonly string[],
+): Promise<ProofRow[]> {
+  const rows = await pollUntilResult(
+    async () => proofRows(provider, name) ?? [],
+    (current) => current.map(nodeLabel).join('|') === expected.join('|'),
+    POLL_MS,
+  );
+  assert.deepEqual(rows.map(nodeLabel), expected, `${name} Proofs rows`);
+  return rows;
+}
+
+suite('Solution Explorer — Proofs folder', () => {
+  useLspTestSuite('proofs-');
+
+  test('proof files appear under their own project, follow the disk and open from the tree', async function () {
+    this.timeout(LSP_RESPONSE_MS + 4 * POLL_MS);
+    const provider = activeExplorerProvider<ProofRow>();
+    // Scratch INSIDE the workspace: proof discovery searches workspace folders only.
+    const scratch = fs.mkdtempSync(path.join(requireWorkspaceRoot(), 'proofs-se-'));
+    try {
+      const { slnPath, ledger, tests } = writeLedgerSolution(scratch);
+      write(path.join(ledger, 'Clamp.muro'), 'def one : run Nat := 1\n');
+      write(path.join(ledger, 'proofs', 'Clamp.lean'), 'theorem one : 1 = 1 := rfl\n');
+      write(path.join(ledger, 'bin', 'Debug', 'Gen.muro'), 'def gen : run Nat := 0\n');
+      write(path.join(ledger, 'obj', 'Gen.lean'), 'theorem gen : 0 = 0 := rfl\n');
+      write(path.join(tests, 'Owned.muro'), 'def owned : run Nat := 2\n');
+
+      // Interaction 1 — load the solution: each project lists only the proofs it owns.
+      await provider.loadSolution(slnPath);
+      const ledgerRows = await expectProofs(provider, 'Ledger', ['Clamp.muro', 'Clamp.lean']);
+      await expectProofs(provider, 'Ledger.Tests', ['Owned.muro']);
+      const lean = mustHave(ledgerRows[1], 'the Clamp.lean row');
+      assert.equal(lean.description, 'proofs', 'a nested proof names its subfolder');
+      assert.equal(lean.contextValue, 'proofFile');
+      assert.equal(lean.resourceUri?.fsPath, path.join(ledger, 'proofs', 'Clamp.lean'));
+      assert.equal(ledgerRows[0]?.description, undefined, 'a proof beside the project has none');
+
+      // Interaction 2 — the disk changes: the folder follows without a refresh.
+      write(path.join(ledger, 'Rounding.muro'), 'def two : run Nat := 2\n');
+      await expectProofs(provider, 'Ledger', ['Clamp.muro', 'Rounding.muro', 'Clamp.lean']);
+      fs.rmSync(path.join(ledger, 'Clamp.muro'));
+      await expectProofs(provider, 'Ledger', ['Rounding.muro', 'Clamp.lean']);
+      fs.rmSync(path.join(tests, 'Owned.muro'));
+      const gone = await pollUntilResult(
+        async () => proofRows(provider, 'Ledger.Tests'),
+        (rows) => rows === undefined,
+        POLL_MS,
+      );
+      assert.equal(gone, undefined, 'a project with no proofs shows no Proofs folder');
+
+      // Interaction 3 — click a proof row: it opens that file.
+      const rows = await expectProofs(provider, 'Ledger', ['Rounding.muro', 'Clamp.lean']);
+      const command = mustHave(rows[0]?.command, 'the Rounding.muro row command');
+      await vscode.commands.executeCommand(command.command, ...(command.arguments ?? []));
+      const opened = mustHave(vscode.window.activeTextEditor, 'the opened proof').document;
+      assert.equal(opened.uri.fsPath, path.join(ledger, 'Rounding.muro'));
+      assert.equal(opened.languageId, 'muro', 'the proof opens as Muro');
+    } finally {
+      provider.clear();
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+});

@@ -45,6 +45,7 @@ import {
   type TargetFrameworkUi,
 } from './target-framework.js';
 import { initProjectDepsStore } from './project-deps-store.js';
+import { watchProofFiles } from './proof-files.js';
 import { registerTutorial, type TutorialApi } from './tutorial/register.js';
 import { App } from './app.js';
 
@@ -230,6 +231,7 @@ function registerFeatureModules(
   solutions(app).wireRefresh(context);
   log.info(app, 'step 10b: initProjectDepsStore');
   initProjectDepsStore(app, context);
+  context.subscriptions.push(watchProofFiles(app));
   return { testController: controller, targetFrameworks: frameworks, tutorial: tour };
 }
 

@@ -59,6 +59,8 @@ export interface ExplorerTreeSnapshot {
   readonly projectDirs: readonly ProjectDirEntry[];
   /** The dependency map the project nodes were built from. */
   readonly dependencies: ReadonlyMap<string, ProjectDependencies>;
+  /** The proof files the Proofs folders were built from ([VERIFY-UI-SOLUTION-EXPLORER]). */
+  readonly proofFiles: readonly string[];
 }
 
 export type ExplorerInvalidation =
@@ -84,11 +86,15 @@ export function mountExplorerDerivation(app: App): () => void {
     const stopDependencies = app.projectDependencies.subscribe(() => {
       refreshChangedDependencies(app);
     });
+    const stopProofFiles = app.proofFiles.subscribe(() => {
+      refreshChangedDependencies(app);
+    });
     app.derivationDisposer.value = () => {
       stopStructure();
       stopProgress();
       stopProjectSymbols();
       stopDependencies();
+      stopProofFiles();
     };
   }
   let released = false;
@@ -105,13 +111,18 @@ export function mountExplorerDerivation(app: App): () => void {
   };
 }
 
-/** Rebuild once per turn, unless a structural render already drew the newest dependencies. */
+/**
+ * Rebuild once per turn, unless a structural render already drew the newest
+ * dependencies and proof files.
+ */
 function refreshChangedDependencies(app: App): void {
   queueMicrotask(() => {
+    const drawn = app.explorerTree.peek();
     if (
       app.derivationRefCount.peek() > 0 &&
       app.symbolsState.peek().kind === 'loaded' &&
-      app.explorerTree.peek().dependencies !== app.projectDependencies.peek()
+      (drawn.dependencies !== app.projectDependencies.peek() ||
+        drawn.proofFiles !== app.proofFiles.peek())
     ) {
       rebuildExplorerTree(app);
     }
@@ -213,6 +224,7 @@ export function wireFsProjectContext(
 
 function rebuildExplorerTree(app: App): void {
   const dependencies = app.projectDependencies.peek();
+  const proofFiles = app.proofFiles.peek();
   const roots = currentRoots(app);
   const projectNodes = indexProjectNodes(roots);
   app.explorerTree.value = {
@@ -221,6 +233,7 @@ function rebuildExplorerTree(app: App): void {
     uriIndex: buildUriIndex(roots),
     projectDirs: buildProjectDirIndex(projectNodes),
     dependencies,
+    proofFiles,
   };
   app.explorerInvalidation.value = { kind: 'all' };
   app.explorerRevealTick.value = app.explorerRevealTick.peek() + 1;

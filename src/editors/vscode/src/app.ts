@@ -164,6 +164,9 @@ export class App {
   /** Per-project parsed dependencies, keyed by absolute project path. */
   public readonly projectDependencies = new Signal<Map<string, ProjectDependencies>>(new Map());
 
+  /** Absolute paths of the workspace's proof files ([VERIFY-UI-SOLUTION-EXPLORER]). */
+  public readonly proofFiles = new Signal<readonly string[]>([]);
+
   /** The running project-file watchers and their debounce timers. */
   public readonly projectWatchScope = new Signal<WatchScope | undefined>(undefined);
 
@@ -188,6 +191,7 @@ export class App {
     uriIndex: new Map(),
     projectDirs: [],
     dependencies: new Map(),
+    proofFiles: [],
   });
 
   /** Latest invalidation emitted whenever `explorerTree` or project load icons change. */
