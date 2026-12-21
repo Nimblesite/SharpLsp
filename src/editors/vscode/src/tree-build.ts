@@ -324,7 +324,7 @@ function buildProofFileNode(file: string, projectPath: string, parent: ExplorerN
   const uri = Uri.file(file);
   const subfolder = relativePath(directoryOf(projectPath), directoryOf(file));
   node.resourceUri = uri;
-  // Indexed like a symbol's file, so opening the proof reveals this row ([SE-REVEAL]).
+  // Indexed like a symbol's file, so opening the proof reveals this row ([SE-ACTIVE-EDITOR-SYNC]).
   node.symbolUri = uri.toString();
   if (subfolder !== '') node.description = subfolder;
   node.sortName = fileNameOf(file);
