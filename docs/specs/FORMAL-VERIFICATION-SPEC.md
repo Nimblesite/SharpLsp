@@ -170,7 +170,7 @@ Configuration follows `[CONFIG-RESOLUTION]`: `sharplsp.toml` `[verify]` table pl
 ```toml
 [verify]
 # Active verifiers. Empty = auto-detect from workspace files (off when none exist).
-verifiers = ["muro", "lean", "leantesting", "leancil", "sizzle"]
+verifiers = ["muro", "lean"]
 # Re-verify open proof files automatically on save.
 verify_on_save = true
 # Default timeout per file verification in seconds.
@@ -185,17 +185,16 @@ generate_tests_on_verify = true
 muro = ""
 lean = ""
 lake = ""
-leantesting = ""
-leancil = ""
-sizzle = ""
 ```
 
-- **Auto-activation rule:** Every verifier is **off by default** when no matching proof/manifest files exist and `[verify].verifiers` is unset. When matching files exist (`.muro`, `.lean`, `leantesting.json`, `laws-manifest.json`, `verified.json`, `Sizzle.Sdk`), the matching verifier activates automatically.
+- **Auto-activation rule:** Every verifier is **off by default** when no matching proof/manifest files exist and `[verify].verifiers` is unset. When matching files exist (`.muro`, `.lean`), the matching verifier activates automatically.
 - **Workspace Trust:** Every `sharplsp.verify.paths.*` setting is listed in `package.json` `capabilities.untrustedWorkspaces.restrictedConfigurations`.
 
 ---
 
 ## Verifier Adapters `[VERIFY-ADAPTERS]`
+
+The mounted engine runs **Muro** and **Lean 4**. LeanTesting, LeanCIL and Sizzle have no adapter, so no setting, wizard entry or user documentation offers them: configuration refuses their names. Each one's UI, settings and docs land in the same pull request as its working, tested and verified adapter ([SHARPLSP-ARCHITECTURE-NO-HALF-BAKED]). Their sections below specify that work.
 
 ### Muro Adapter (via `lspkit_server::verify`, pinned `v0.28.23`) `[VERIFY-ADAPTERS-MURO]`
 
@@ -258,7 +257,7 @@ Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export) under `sharplsp-exp
 Invoked via `sharplsp.verify.add` (Command Palette, Solution Explorer right-click on any `.fsproj`/`.csproj`, or Proof Explorer welcome view):
 
 1. **Pick Project:** Lists F# projects first (`.fsproj`), then C# projects (`.csproj`), or the workspace root.
-2. **Pick Verifier(s):** Multi-select with live tool detection (`Muro v0.28.23`, `Lean 4`, `LeanTesting`, `LeanCIL`, and `Sizzle` shown only for C# projects).
+2. **Pick Verifier(s):** Multi-select with live tool detection (`Muro v0.28.23` and `Lean 4`: only verifiers the mounted engine runs).
 3. **Scaffold & Verify:** Writes starter proof file + `sharplsp.toml` `[verify]` entry + optional F#/C# test project wiring, runs verification immediately, and opens the proof beside the implementation.
 
 The host owns the `sharplsp.toml` edit (`sharplsp/verify/addVerifiers {workspaceRoot, verifiers}` → `{configPath, verifiers}`). It updates the file the host actually loads (the nearest `sharplsp.toml` at or above the workspace root, or a new one at the root). It edits the file as a TOML document, so comments, spacing, dotted or inline `verify` keys and every other table survive. It adds each verifier once, validates the whole result as a configuration and writes nothing the host would refuse to load. The extension never splices TOML text.

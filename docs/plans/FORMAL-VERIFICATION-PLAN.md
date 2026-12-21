@@ -38,7 +38,8 @@ Depends on published `lspkit_server::verify` crate from Phase 1:
 - [x] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) in `src/sharplsp/src/config_verify.rs` (mounted on `SharpLspConfig`) with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
 - [x] Mount `lspkit_server::verify::VerificationService` on the host's services (`src/sharplsp/src/verify_host.rs`, beside the profiler): `sharplsp.lspVerify.*` commands advertised and routed, `$/cancelRequest`, `didChange` immediate staleness, `didClose` forget, `didSave` re-verify under `verify_on_save`, `lspVerify/stateChanged` pushes, CodeLens and code actions for verified files, and `[verify]` plus Workspace Trust applied at start and live ([VERIFY-ARCHITECTURE-LSP])
 - [x] Publish verification diagnostics for proof files (verifier `source`, protocol parties as `relatedInformation`, cleared on close); discovery through `executeCommandProvider` and `sharplsp.lspVerify.capabilities`, no `initialize`-time tool probe ([VERIFY-ARCHITECTURE-LSP])
-- [ ] Implement SharpLsp **.NET bridge adapters** behind `lspkit_server::verify::VerifierBackend`:
+- [x] Offer only verifiers the engine runs: LeanTesting, LeanCIL and Sizzle removed from `[verify]` configuration, docs and website until each adapter works ([SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+- [ ] Implement SharpLsp **.NET bridge adapters** behind `lspkit_server::verify::VerifierBackend`, each PR carrying its adapter, configuration, wizard entry, docs, permutation tests and proofs together:
   - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, F# + C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])
   - **LeanCIL** (`verified.json`, compiled F# + C# `.dll` method mapping) ([VERIFY-ADAPTERS-LEANCIL])
   - **Sizzle** (C#-only `[Rule]`/`[Requires]`/`[Ensures]`/`[Example]`, `SZ2001`/`SZ2002` counterexample witnesses, `SZ3001` unproved) ([VERIFY-ADAPTERS-SIZZLE])
@@ -59,7 +60,7 @@ Depends on published `@nimblesite/lsp-profiler-ui` (`verify` export) package fro
 - [x] Register `.muro` language, language-configuration, TextMate grammar (Muro `v0.28.23` `manual/grammar.md`), `sharplsp.verify.*` settings forwarded as the host's `[verify]` layer, restricted workspace-trust settings (`sharplsp.verify.paths.*`), and EN/JA/ZH localization in `package.json` and `package.nls*.json`; E2E in `muro-language.test.ts` ([VERIFY-UI-MURO-LANG], [VERIFY-CONFIG])
 - [x] Contribute the `sharplsp.verify.*` commands and menus once `@nimblesite/lsp-profiler-ui` (`verify` export) mounts on `App` (no command without a handler) ([VERIFY-UI-MURO-LANG])
 - [x] Add VS Code E2E tests on real F# (`.fsproj`) and C# (`.csproj`) + `.muro`/`.lean` solutions, register in `test-chunks.json`, and run Deslop + lints ([VERIFY-TESTING])
-- [x] Add Formal Verification documentation (Muro, Lean 4, LeanTesting, LeanCIL, Sizzle) to website EN/JA/ZH pages (#717)
+- [x] Add Formal Verification documentation (Muro, Lean 4) to website EN/JA/ZH pages (#717)
 - [x] Gate `src/proofs` in CI: `lake build --wfail` (a `sorry` is only a warning to plain `lean`) plus `AxiomAudit.lean`, which fails on any non-standard axiom (`sorryAx` included) or a model file it does not import ([VERIFY-PROOFS])
 - [x] Harden the shipped UI from the factory review: Go to Proof Definition refuses absolute and `..` labels; Proofs folder discovery runs single-flight and keeps an unchanged list; the Proofs folder icon is neutral (no verdict before a run); Muro `->` ends a word in the grammar and `wordPattern` ([VERIFY-UI-TEST-EXPLORER], [VERIFY-UI-SOLUTION-EXPLORER], [VERIFY-UI-MURO-LANG])
 

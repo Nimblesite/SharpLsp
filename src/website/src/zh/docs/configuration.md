@@ -89,9 +89,6 @@ generate_tests_on_verify = false
 muro = ""
 lean = ""
 lake = ""
-leantesting = ""
-leancil = ""
-sizzle = ""
 ```
 
 每个字段都是可选的。省略字段时会使用上面显示的值。
@@ -148,7 +145,7 @@ extensions = [".nwui"]
 以下字段会被解析并保留以确保兼容性，但更改它们目前不会改变所述行为：
 
 - 除 `max_concurrent_sessions` 以外的所有 `profiler.*` 默认值；
-- `verify.*`：形式化验证开发期间仅做校验（`verifiers` 接受 `muro`、`lean`、`leantesting`、`leancil` 和 `sizzle`；`timeout_secs` 与 `default_fuel` 必须为正数）（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）。
+- `verify.*`：立即应用于正在运行的验证器（`verifiers` 接受 `muro` 和 `lean`；`timeout_secs` 与 `default_fuel` 必须为正数）。参见[形式化验证](/zh/docs/formal-verification/)。
 
 在 VS Code 中，`sharplsp.logging.level` 无需重启即可实时映射 `[server] log_level`（`quiet`、`normal`/`info`、`verbose`、`trace` 或追踪级别）。在默认的 `normal`/`info` 级别（`info,salsa=warn,lsp_profiler::process=warn`）下，心跳 ping、单文档事件、单请求日志和性能分析器进程轮询保持在 `debug`/`warn`；排查问题时可切换为 `verbose` 查看单请求 IPC 与 sidecar 路由日志，或切换为 `trace` 查看 Salsa 内部日志。性能分析器命令目前使用请求自身的默认值，并将文件写入 `.sharplsp/profiles`。
 

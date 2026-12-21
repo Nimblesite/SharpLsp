@@ -1,41 +1,32 @@
 ---
 layout: layouts/docs.njk
 title: Formal Verification
-description: "Formal verification for F# and C# in SharpLsp: Muro v0.28.23, Lean 4 batch soundness audits, LeanTesting, LeanCIL over compiled .dll assemblies, and C# Sizzle contracts."
+description: "Formal verification for F# and C# in SharpLsp: check Muro v0.28.23 books and Lean 4 proofs in your editor, see honest verdicts, and generate xUnit tests."
 ---
 
 # Formal Verification
 
 SharpLsp brings multi-provider formal verification to **F# and C#** projects without proprietary dependencies or lock-in. F# comes first across workflows, scaffolding, and generated test linkage, while every core verdict and diagnostic projects over standard LSP so any editor benefits alongside VS Code.
 
-> **Status ([#717](https://github.com/Nimblesite/SharpLsp/issues/717)).** **Available now:**
-> - `.muro` syntax highlighting, comment toggling and folding
-> - the Solution Explorer `Proofs` folder
-> - **Go to Proof Definition** from Muro-generated tests and LeanTesting `[VerifiesLaw]` tests
-> - the **Add Formal Verification** wizard
-> - `[verify]` settings, which are accepted now and applied once the engine ships
->
-> **Ships with the `lsp-verify` engine:** running verifiers, verdict badges and diagnostics, and the .NET code bridges below.
+SharpLsp runs **Muro** and **Lean 4** for you ([#717](https://github.com/Nimblesite/SharpLsp/issues/717)). In every editor you get:
 
-## Supported Verifiers and .NET Code Bridges
+- diagnostics for refuted proofs, holes and protocol mismatches
+- a CodeLens on each declaration showing its verdict
+- code actions to verify the file and to generate F# or C# tests
+- re-verification on save, with old results marked stale as soon as you edit
 
-SharpLsp separates standalone proof languages from **.NET code bridges** that bind compiled F# and C# methods to formal theorems.
+VS Code adds the Proof Explorer, file badges, the `Proofs` folder in Solution Explorer, **Go to Proof Definition** from generated tests, `.muro` syntax highlighting and the **Add Formal Verification** wizard.
+
+## Supported Verifiers
 
 | Tool | Role | Languages | Artifacts & CLI |
 | --- | --- | --- | --- |
 | **[Muro](https://github.com/murolang/muro/releases/tag/v0.28.23) (`v0.28.23`)** | Spec, executable `run`, explicit `evidence`, and session/choreography protocols | **F# and C#** (emits xUnit tests for both + Lean 4) | `.muro`, `muro check --json [--fuel N]`, `muro emit --backend fsharp-test` / `--backend csharp-test` / `--backend lean` |
-| **Lean 4** | Batch theorem checking + `sorry` / `admit` / custom-axiom soundness audit | Standalone `.lean` models; bridges to F#/C# via LeanTesting or LeanCIL | `.lean`, `lakefile.toml`, `lean --json`, `lake build` |
-| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | Code bridge & differential conformance provider over Lean 4 | **F# and C#** | `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `method_coverage_baseline.json`, `conformance_vectors.json` |
-| **[LeanCIL](https://github.com/NethermindEth/LeanCIL)** | Lean 4 proofs directly over compiled `.dll` CIL bytecode | **F# and C#** | Compiled Release `.dll` + `.lean` theorems + `verified.json` |
-| **[Sizzle](https://github.com/simon-ai-labs/sizzle)** | Inline C# `[Rule]` / `[Requires]` / `[Ensures]` / `[Example]` contracts proved via LeanCIL | **C# only** (`net11.0` Release) | `Sizzle.Sdk` / `Sizzle.Contracts`, `dotnet build -c Release -p:SizzleVerifyOnBuild=true`, `SZ2001`–`SZ40xx` |
+| **Lean 4** | Batch theorem checking + `sorry` / `admit` / custom-axiom soundness audit | Standalone `.lean` models | `.lean`, `lakefile.toml`, `lean --json`, `lake build` |
 
-### Model-Only Proofs vs. Compiled .NET Code Proofs
+### Model-Only Proofs
 
-A standalone `.muro` book or `.lean` file proves properties about a formal model. Unless a code bridge (**LeanTesting**, **LeanCIL**, or **Sizzle**) links that theorem to a compiled `.NET` method, SharpLsp labels it **model only, not linked to .NET code**.
-
-- Passing generated xUnit tests (`muro emit --backend fsharp-test`, `--backend csharp-test`, or LeanTesting conformance vectors) **never** increases formal method proof coverage.
-- Coverage denominators come from all compiled methods in the project (`method_inventory.json` or the compiled assembly), including unproved methods.
-- A bridged method counts as proved **only** when its verdict is `Proved`, its freshness is `Current`, its bridge has not drifted, and its verified assembly revision matches the current source.
+A `.muro` book or `.lean` file proves properties of a formal model, not of your compiled .NET code. SharpLsp therefore labels every proof **model only, not linked to code**. Passing generated xUnit tests **never** counts as a proof.
 
 ## Soundness-First Verdict and Freshness
 
@@ -55,32 +46,6 @@ SharpLsp ships built-in syntax highlighting, `--` comment toggling, and off-side
 2. Check it with Muro (`muro check --json --fuel 2000`, running with `MURO_NO_UPDATE_CHECK=1`). Multi-party protocol disagreements map both endpoints into diagnostic related information.
 3. Emit xUnit tests for F# (`muro emit Ledger.muro --backend fsharp-test`) or C# (`--backend csharp-test`), or double-check against Lean 4 (`--backend lean`). Each generated test embeds `DisplayName = "<file>:<line> <def>"` so Test Explorer jumps straight back to the originating `.muro` equation.
 
-## .NET Code Bridges
-
-*Planned: these bridges ship with the `lsp-verify` engine.*
-
-### LeanTesting (F# and C#)
-
-Place `leantesting.json` or `laws-manifest.json` beside your project. SharpLsp reads `laws-manifest.json`, `method_inventory.json`, `method_coverage_baseline.json`, and `conformance_vectors.json` directly in Rust to surface:
-
-- Per-method F# and C# proof coverage against the full method denominator;
-- Drift diagnostics (`LT0001`–`LT0004`, including `LT0002` when a method body drifts from its Lean theorem);
-- Conformance vector links to your xUnit `[LeanVectors]` / `[VerifiesLaw]` suites.
-
-### LeanCIL (F# and C#)
-
-LeanCIL proves properties over compiled `.dll` CIL bytecode, so F# and C# assemblies work identically. SharpLsp reads `verified.json`, verifies that the assembly revision matches the current source, flags `sorry` or custom axioms, and maps proved CIL methods back to F# and C# source lines. LeanCIL produces proofs rather than SMT counterexamples.
-
-### Sizzle (C# Only)
-
-For C# `net11.0` Release projects referencing `Sizzle.Sdk` or `Sizzle.Contracts`, SharpLsp maps Sizzle diagnostics onto C# method spans:
-
-- `SZ2001` / `SZ2002` → `Failed`, displaying a concrete counterexample witness only when Sizzle supplies one from the compiled DLL.
-- `SZ3001` → `Unknown (MissingEvidence)`, even when `-p:SizzleUnproved=true` downgrades the build error to a warning.
-- `SZ40xx` → `Unknown (Unsupported)`.
-
-Sizzle is C#-only and never activates on `.fsproj` or `.fs` files.
-
 ## Configuration and Workspace Trust
 
 Configure verifiers in `sharplsp.toml` (see [Configuration](/docs/configuration/)) or VS Code `sharplsp.verify.*` settings:
@@ -97,9 +62,6 @@ generate_tests_on_verify = false
 muro = ""
 lean = ""
 lake = ""
-leantesting = ""
-leancil = ""
-sizzle = ""
 ```
 
 - **Zero-footprint default:** When `verifiers` is empty and no proof or manifest files exist in the workspace, SharpLsp spawns zero verifier processes.
