@@ -235,9 +235,9 @@ function writeStarterProofs(
     writeIfAbsent(ltPath, starterLeanTestingJson(target), createdFiles);
   }
   if (selected.includes('sizzle') && target.kind === 'csharp') {
-    const sizzleLean = joinPath(proofsDir, `${stem}Contracts.lean`);
-    writeIfAbsent(sizzleLean, starterLeanFile(`${stem}Contracts`), createdFiles);
-    primary ??= sizzleLean;
+    const sizzleCs = joinPath(target.directory, `${stem}Contracts.cs`);
+    writeIfAbsent(sizzleCs, starterSizzleCSharpFile(stem), createdFiles);
+    primary ??= sizzleCs;
   }
   return primary;
 }
@@ -284,6 +284,21 @@ function starterLeanFile(stem: string): string {
     'theorem identity_eq (x : Nat) : identity x = x := rfl',
     '',
     `end ${stem}`,
+    '',
+  ].join('\n');
+}
+
+function starterSizzleCSharpFile(stem: string): string {
+  return [
+    `// Starter Sizzle C# contracts for ${stem} ([VERIFY-ADAPTERS-SIZZLE]).`,
+    '// Add the Sizzle.Sdk package to prove [Rule]/[Requires]/[Ensures] contracts via LeanCIL.',
+    `namespace ${stem};`,
+    '',
+    `public static class ${stem}Contracts`,
+    '{',
+    '    // [Rule] / [Requires(x >= 0)] / [Ensures(Result >= 0)]',
+    '    public static int Identity(int x) => x;',
+    '}',
     '',
   ].join('\n');
 }

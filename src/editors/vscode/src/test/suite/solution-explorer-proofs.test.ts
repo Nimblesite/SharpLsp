@@ -152,6 +152,20 @@ suite('Solution Explorer — Proofs folder', () => {
       const opened = mustHave(vscode.window.activeTextEditor, 'the opened proof').document;
       assert.equal(opened.uri.fsPath, path.join(ledger, 'Rounding.muro'));
       assert.equal(opened.languageId, 'muro', 'the proof opens as Muro');
+
+      // Interaction 4 — workspace/solution-root proofs (owned by no project) appear under the solution.
+      writeFileWithDirs(path.join(scratch, 'proofs', 'Shared.muro'), 'def shared : run Nat := 3\n');
+      const solutionRows = await pollUntilResult(
+        async () =>
+          provider
+            .getChildren()
+            ?.flatMap((root) => root.children ?? [])
+            .find((row) => nodeLabel(row) === 'Proofs')?.children ?? [],
+        (current) => current.map(nodeLabel).join('|') === 'Shared.muro',
+        POLL_MS,
+      );
+      assert.deepEqual(solutionRows.map(nodeLabel), ['Shared.muro']);
+      assert.equal(solutionRows[0]?.description, 'proofs');
     } finally {
       provider.clear();
       fs.rmSync(scratch, { recursive: true, force: true });

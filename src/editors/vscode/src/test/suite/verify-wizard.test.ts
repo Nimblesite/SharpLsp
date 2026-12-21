@@ -144,6 +144,18 @@ suite('Add Formal Verification wizard — F# first, Sizzle C#-only, safe scaffol
         sources: { include: string[] };
       };
       assert.deepStrictEqual(ltJson.sources.include, ['**/*.fs', '**/*.cs']);
+
+      // Interaction 7: Sizzle on C# scaffolds C# contracts (never a duplicate .lean file).
+      const csDir = path.join(root, 'Contracts.Cs');
+      fs.mkdirSync(csDir, { recursive: true });
+      const csProj = path.join(csDir, 'Contracts.Cs.csproj');
+      fs.writeFileSync(csProj, '<Project Sdk="Microsoft.NET.Sdk" />\n', 'utf8');
+      const [csTarget] = discoverWizardTargets([csProj], []);
+      assert.ok(csTarget !== undefined);
+      const sizzleScaffold = scaffoldVerification(csTarget, ['sizzle']);
+      assert.ok(sizzleScaffold.primaryProofFile?.endsWith('ContractsCsContracts.cs') === true);
+      assert.ok(fs.existsSync(path.join(csDir, 'ContractsCsContracts.cs')));
+      assert.ok(!fs.existsSync(path.join(csDir, 'proofs', 'ContractsCsContracts.lean')));
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

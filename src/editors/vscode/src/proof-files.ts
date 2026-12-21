@@ -85,3 +85,17 @@ export function proofFilesOf(
       .sort((a, b) => b.length - a.length)[0];
   return files.filter((file) => ownerOf(file) === home);
 }
+
+/** Proof files under `solutionPath`'s folder not owned by any project (e.g. root `proofs/`). */
+export function solutionProofFilesOf(
+  solutionPath: string,
+  projectPaths: readonly string[],
+  files: readonly string[],
+): string[] {
+  const solutionDir = directoryOf(solutionPath);
+  const projectDirs = projectPaths.map((path) => directoryOf(path));
+  return files.filter(
+    (file) =>
+      isWithin(file, solutionDir) && !projectDirs.some((projectDir) => isWithin(file, projectDir)),
+  );
+}

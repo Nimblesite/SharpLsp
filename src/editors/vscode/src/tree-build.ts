@@ -12,7 +12,7 @@ import {
   type SolutionLoadProgress,
 } from './load-progress.js';
 import { directoryOf, fileNameOf, normalizePath, relativePath, resolvePath } from './paths';
-import { proofFilesOf } from './proof-files.js';
+import { proofFilesOf, solutionProofFilesOf } from './proof-files.js';
 import { type ProjectSymbolsEntry } from './project-symbols.js';
 import { type SolutionSelection, solutionProjects } from './solution.js';
 import {
@@ -39,13 +39,18 @@ export function buildTree(
   projectSymbolsMap?: ReadonlyMap<string, ProjectSymbolsEntry>,
 ): ExplorerNode[] {
   const node = makeSolutionNode(solutionPath);
-  node.children = response.projects.map((project) =>
+  const solutionProofs = makeProofFolder(
+    solutionProofFilesOf(solutionPath, solutionProjects(app), app.proofFiles.peek()),
+    solutionPath,
+  );
+  const projectNodes = response.projects.map((project) =>
     buildProjectNode(app, project, order, nest, progress, projectSymbolsMap),
   );
-  for (const project of node.children) {
-    // Wire the project → solution link so TreeView.reveal can walk a complete
+  node.children = solutionProofs !== undefined ? [solutionProofs, ...projectNodes] : projectNodes;
+  for (const child of node.children) {
+    // Wire the child → solution link so TreeView.reveal can walk a complete
     // parent chain from any file node up to the root (issue #118).
-    project.parent = node;
+    child.parent = node;
   }
   return [node];
 }
@@ -300,6 +305,10 @@ function sortProjectChildren(project: ExplorerNode, order: SortOrder): void {
 function buildProofFolder(app: App, projectPath: string): ExplorerNode | undefined {
   const projects = solutionProjects(app);
   const files = proofFilesOf(projectPath, [projectPath, ...projects], app.proofFiles.peek());
+  return makeProofFolder(files, projectPath);
+}
+
+function makeProofFolder(files: readonly string[], ownerPath: string): ExplorerNode | undefined {
   if (files.length === 0) return undefined;
   const folder = new ExplorerNode(
     'Proofs',
@@ -310,8 +319,8 @@ function buildProofFolder(app: App, projectPath: string): ExplorerNode | undefin
   folder.iconPath = new ThemeIcon('shield');
   folder.sortName = '';
   folder.contextValue = 'proofFolder';
-  folder.projectFilePath = projectPath;
-  folder.children = files.map((file) => buildProofFileNode(file, projectPath, folder));
+  folder.projectFilePath = ownerPath;
+  folder.children = files.map((file) => buildProofFileNode(file, ownerPath, folder));
   return folder;
 }
 
