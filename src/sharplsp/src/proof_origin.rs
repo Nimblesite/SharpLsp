@@ -138,7 +138,7 @@ fn resolve_muro_origin(
     dir: &Path,
     test_uri: &str,
 ) -> Result<Option<ProofOrigin>> {
-    let Some(label) = display_name_at(tree, source, line) else {
+    let Some(label) = attribute_value_at(tree, source, line, named_argument) else {
         return Ok(None);
     };
     let Some(muro) = parse_label(&label) else {
@@ -162,7 +162,7 @@ fn resolve_leantesting_origin(
     line: u32,
     dir: &Path,
 ) -> Result<Option<ProofOrigin>> {
-    let Some(law_name) = law_name_at(tree, source, line) else {
+    let Some(law_name) = attribute_value_at(tree, source, line, law_attribute) else {
         return Ok(None);
     };
     let Some((root_dir, manifest_path)) = find_laws_manifest(dir) else {
@@ -266,18 +266,17 @@ fn line_declares_lean_theorem(line: &str, short_name: &str) -> bool {
     false
 }
 
-/// The `DisplayName` string on the attributes of the declaration covering `line`.
-fn display_name_at(tree: &Tree, source: &str, line: u32) -> Option<String> {
+/// The first value `found` reads from the attributes of the declaration
+/// covering `line`: its `DisplayName`, or its `[VerifiesLaw]`/`[LeanLaw]` law.
+fn attribute_value_at(
+    tree: &Tree,
+    source: &str,
+    line: u32,
+    found: fn(Node<'_>, &str) -> Option<String>,
+) -> Option<String> {
     declaration_attributes(tree, line)
         .into_iter()
-        .find_map(|attributes| display_name_in(attributes, source))
-}
-
-/// The law name from `[VerifiesLaw(...)]` or `[LeanLaw(...)]` on the declaration covering `line`.
-fn law_name_at(tree: &Tree, source: &str, line: u32) -> Option<String> {
-    declaration_attributes(tree, line)
-        .into_iter()
-        .find_map(|attributes| law_attribute_in(attributes, source))
+        .find_map(|attributes| first_within(attributes, source, found))
 }
 
 /// Every attribute container attached to the innermost declaration covering `line`.
@@ -305,25 +304,24 @@ fn innermost_declaration(node: Node<'_>, row: usize) -> Option<Node<'_>> {
     inner.or_else(|| DECLARATIONS.contains(&node.kind()).then_some(node))
 }
 
-/// `DisplayName = "..."` anywhere inside one attribute container.
-fn display_name_in(node: Node<'_>, source: &str) -> Option<String> {
-    named_argument(node, source).or_else(|| {
+/// What `found` reads from `node` itself, else from its first descendant that has it.
+fn first_within(
+    node: Node<'_>,
+    source: &str,
+    found: fn(Node<'_>, &str) -> Option<String>,
+) -> Option<String> {
+    found(node, source).or_else(|| {
         let mut cursor = node.walk();
         node.named_children(&mut cursor)
-            .find_map(|child| display_name_in(child, source))
+            .find_map(|child| first_within(child, source, found))
     })
 }
 
-/// Find a `[VerifiesLaw(...)]` or `[LeanLaw(...)]` attribute inside `node`.
-fn law_attribute_in(node: Node<'_>, source: &str) -> Option<String> {
-    if node.kind() == "attribute"
-        && let Some(law) = extract_law_attribute(node, source)
-    {
-        return Some(law);
-    }
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor)
-        .find_map(|child| law_attribute_in(child, source))
+/// The law a `[VerifiesLaw(...)]` or `[LeanLaw(...)]` attribute node names.
+fn law_attribute(node: Node<'_>, source: &str) -> Option<String> {
+    (node.kind() == "attribute")
+        .then(|| extract_law_attribute(node, source))
+        .flatten()
 }
 
 /// Extract the law string or `LeanLaws.*` identifier from a C# or F# `attribute` node.
