@@ -147,5 +147,16 @@
   "debugger.blazor.launch.webRoot": "所提供的 URL 映射到的目录。省略则使用项目的 wwwroot。",
   "debugger.blazor.launch.timeout": "浏览器调试器等待页面加载的时间。",
   "debugger.blazor.snippet.label": "Blazor WebAssembly: 启动",
-  "debugger.blazor.snippet.description": "运行 Blazor WebAssembly 项目并在浏览器中调试"
+  "debugger.blazor.snippet.description": "运行 Blazor WebAssembly 项目并在浏览器中调试",
+  "setting.verify.verifiers": "要运行的形式化验证器（`muro`、`lean`、`leantesting`、`leancil`、`sizzle`）。留空时，仅当工作区中存在相应证明文件才启用。与 `sharplsp.toml` 中的 `[verify].verifiers` 相同。",
+  "setting.verify.verifyOnSave": "保存时重新验证已打开的证明文件。",
+  "setting.verify.timeoutSecs": "单个文件验证在被停止并报告为 Unknown（超时）之前可运行的秒数。",
+  "setting.verify.defaultFuel": "Muro 归约燃料（`muro check --fuel`）。燃料耗尽的检查为 Unknown（燃料耗尽），绝不算作 Proved。",
+  "setting.verify.generateTestsOnVerify": "每次验证时生成 Muro 的 F#（`--backend fsharp-test`）和 C#（`--backend csharp-test`）xUnit 测试。",
+  "setting.verify.paths.muro": "Muro 可执行文件的路径。留空则在 `PATH` 中查找。在不受信任的工作区中会被忽略。",
+  "setting.verify.paths.lean": "Lean 4 `lean` 可执行文件的路径。留空则在 `PATH` 中查找。在不受信任的工作区中会被忽略。",
+  "setting.verify.paths.lake": "Lean 4 `lake` 可执行文件的路径。留空则在 `PATH` 中查找。在不受信任的工作区中会被忽略。",
+  "setting.verify.paths.leantesting": "LeanTesting 可执行文件的路径。留空则在 `PATH` 中查找。在不受信任的工作区中会被忽略。",
+  "setting.verify.paths.leancil": "LeanCIL 可执行文件的路径。留空则在 `PATH` 中查找。在不受信任的工作区中会被忽略。",
+  "setting.verify.paths.sizzle": "Sizzle 可执行文件的路径。留空则在 `PATH` 中查找。在不受信任的工作区中会被忽略。"
 }

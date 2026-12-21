@@ -51,7 +51,8 @@ Depends on published `@nimblesite/lsp-verify-ui` package from Phase 1:
 - [ ] Add Solution Explorer `Proofs` folders beside `.fsproj`/`.csproj` projects with live reactive proof badges ([VERIFY-UI-SOLUTION-EXPLORER])
 - [ ] Wire Test Explorer linkage for Muro generated F# (`--backend fsharp-test`) and C# (`--backend csharp-test`) xUnit tests and LeanTesting conformance suites with **Go to Proof Definition** back to `.muro:line` / Lean theorem ([VERIFY-UI-TEST-EXPLORER])
 - [ ] Build the guided **Add Formal Verification** wizard (`sharplsp.verify.add`, F# first, live tool detection, starter proof + `sharplsp.toml` scaffolding) ([VERIFY-UI-WIZARD])
-- [ ] Register `.muro` language, language-configuration, TextMate grammar, commands, menus, restricted workspace-trust settings (`sharplsp.verify.paths.*`), and EN/JA/ZH localization in `package.json` and `package.nls*.json` ([VERIFY-UI-MURO-LANG], [VERIFY-CONFIG])
+- [x] Register `.muro` language, language-configuration, TextMate grammar (Muro `v0.28.23` `manual/grammar.md`), `sharplsp.verify.*` settings forwarded as the host's `[verify]` layer, restricted workspace-trust settings (`sharplsp.verify.paths.*`), and EN/JA/ZH localization in `package.json` and `package.nls*.json`; E2E in `muro-language.test.ts` ([VERIFY-UI-MURO-LANG], [VERIFY-CONFIG])
+- [ ] Contribute the `sharplsp.verify.*` commands and menus once `@nimblesite/lsp-verify-ui` mounts on `App` (no command without a handler) ([VERIFY-UI-MURO-LANG])
 - [ ] Add VS Code E2E tests on real F# (`.fsproj`) and C# (`.csproj`) + `.muro`/`.lean` solutions, register in `test-chunks.json`, and run Deslop + lints ([VERIFY-TESTING])
 - [ ] Add Formal Verification documentation (Muro, Lean 4, LeanTesting, LeanCIL, Sizzle) to website EN/JA/ZH pages (#717)
 

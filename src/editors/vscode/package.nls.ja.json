@@ -147,5 +147,16 @@
   "debugger.blazor.launch.webRoot": "配信される URL が対応するディレクトリ。省略すると、プロジェクトの wwwroot を使います。",
   "debugger.blazor.launch.timeout": "ブラウザー デバッガーがページの読み込みを待つ時間。",
   "debugger.blazor.snippet.label": "Blazor WebAssembly: 起動",
-  "debugger.blazor.snippet.description": "Blazor WebAssembly プロジェクトを実行し、ブラウザーでデバッグします"
+  "debugger.blazor.snippet.description": "Blazor WebAssembly プロジェクトを実行し、ブラウザーでデバッグします",
+  "setting.verify.verifiers": "実行する形式検証ツール（`muro`、`lean`、`leantesting`、`leancil`、`sizzle`）。空の場合、各ツールはワークスペースに証明ファイルがあるときだけ有効になります。`sharplsp.toml` の `[verify].verifiers` と同じです。",
+  "setting.verify.verifyOnSave": "開いている証明ファイルを保存時に再検証します。",
+  "setting.verify.timeoutSecs": "1 ファイルの検証を停止して Unknown（タイムアウト）と報告するまでの秒数。",
+  "setting.verify.defaultFuel": "Muro の簡約燃料（`muro check --fuel`）。燃料切れの検査は Unknown（燃料切れ）であり、Proved にはなりません。",
+  "setting.verify.generateTestsOnVerify": "検証のたびに Muro の F#（`--backend fsharp-test`）と C#（`--backend csharp-test`）の xUnit テストを生成します。",
+  "setting.verify.paths.muro": "Muro 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。",
+  "setting.verify.paths.lean": "Lean 4 `lean` 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。",
+  "setting.verify.paths.lake": "Lean 4 `lake` 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。",
+  "setting.verify.paths.leantesting": "LeanTesting 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。",
+  "setting.verify.paths.leancil": "LeanCIL 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。",
+  "setting.verify.paths.sizzle": "Sizzle 実行ファイルのパス。空の場合は `PATH` から探します。信頼されていないワークスペースでは無視されます。"
 }

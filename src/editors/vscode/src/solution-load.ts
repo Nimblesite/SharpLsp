@@ -50,17 +50,20 @@ export function rememberedSolutionPath(memory: Memento | undefined): string | un
   return stored;
 }
 
-/** Build `initializationOptions` so the host opens the known solution directly at startup ([PERF-PROGRESSIVE-LOAD]). */
+/** Build `initializationOptions` so the host opens the known solution directly at startup ([PERF-PROGRESSIVE-LOAD]) with the editor's explicit `[verify]` layer ([VERIFY-CONFIG]). */
 export function buildInitializationOptions(
   templateExts: readonly string[],
   solutionPath: string | undefined,
+  verify: Readonly<Record<string, unknown>> = {},
 ): Record<string, unknown> {
+  const sharplsp = {
+    ...(templateExts.length > 0 ? { templates: { extensions: [...templateExts] } } : {}),
+    ...(Object.keys(verify).length > 0 ? { verify } : {}),
+  };
   return {
     solutionPicker: true,
     ...(solutionPath !== undefined ? { solutionPath } : {}),
-    ...(templateExts.length > 0
-      ? { sharplsp: { templates: { extensions: [...templateExts] } } }
-      : {}),
+    ...(Object.keys(sharplsp).length > 0 ? { sharplsp } : {}),
   };
 }
 

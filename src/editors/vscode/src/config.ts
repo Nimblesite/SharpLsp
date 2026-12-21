@@ -85,3 +85,39 @@ export function hotReloadOnSave(): boolean {
 export function templateExtensions(): readonly string[] {
   return section().get<string[]>('templates.extensions') ?? [];
 }
+
+/** The `[verify]` TOML key of each `sharplsp.verify.*` setting ([VERIFY-CONFIG]). */
+const VERIFY_SETTINGS = [
+  ['verifiers', 'verifiers'],
+  ['verifyOnSave', 'verify_on_save'],
+  ['timeoutSecs', 'timeout_secs'],
+  ['defaultFuel', 'default_fuel'],
+  ['generateTestsOnVerify', 'generate_tests_on_verify'],
+] as const;
+
+/** Every `sharplsp.verify.paths.*` tool, trust-restricted in `package.json` ([VERIFY-INVARIANTS-SAFETY]). */
+const VERIFY_TOOLS = ['muro', 'lean', 'lake', 'leantesting', 'leancil', 'sizzle'] as const;
+
+/**
+ * The `[verify]` layer the user set explicitly, keyed as `sharplsp.toml` keys it.
+ * Unset settings are left out so they never shadow the workspace's `sharplsp.toml`;
+ * values come from `get`, which already drops a restricted path an untrusted
+ * workspace tried to set. Implements [VERIFY-CONFIG].
+ */
+export function verifySettings(): Record<string, unknown> {
+  const verify = workspace.getConfiguration(`${CONFIG_SECTION}.verify`);
+  const explicit = (key: string): boolean => {
+    const set = verify.inspect(key);
+    return [set?.globalValue, set?.workspaceValue, set?.workspaceFolderValue].some(
+      (value) => value !== undefined,
+    );
+  };
+  const layer = (keys: readonly (readonly [string, string])[]): Record<string, unknown> =>
+    Object.fromEntries(
+      keys
+        .filter(([setting]) => explicit(setting))
+        .map(([setting, toml]) => [toml, verify.get(setting)]),
+    );
+  const paths = layer(VERIFY_TOOLS.map((tool) => [`paths.${tool}`, tool] as const));
+  return { ...layer(VERIFY_SETTINGS), ...(Object.keys(paths).length > 0 ? { paths } : {}) };
+}

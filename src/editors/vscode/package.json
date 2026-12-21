@@ -50,14 +50,20 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In an untrusted workspace, SharpLsp ignores workspace-provided settings that select which executable to run (server/sidecar/debug-adapter paths and extra server arguments) and runs only the bundled, vetted binaries. Grant workspace trust to use custom executable paths.",
+      "description": "In an untrusted workspace, SharpLsp ignores workspace-provided settings that select which executable to run (server/sidecar/debug-adapter/verifier paths and extra server arguments) and runs only the bundled, vetted binaries. Grant workspace trust to use custom executable paths.",
       "restrictedConfigurations": [
         "sharplsp.lspPath",
         "sharplsp.csharpSidecarPath",
         "sharplsp.fsharpSidecarPath",
         "sharplsp.server.extraArgs",
         "sharplsp.fsi.extraArgs",
-        "sharplsp.debug.netcoredbgPath"
+        "sharplsp.debug.netcoredbgPath",
+        "sharplsp.verify.paths.muro",
+        "sharplsp.verify.paths.lean",
+        "sharplsp.verify.paths.lake",
+        "sharplsp.verify.paths.leantesting",
+        "sharplsp.verify.paths.leancil",
+        "sharplsp.verify.paths.sizzle"
       ]
     }
   },
@@ -87,6 +93,24 @@
           ".fsi"
         ],
         "configuration": "./language-configuration/fsharp.json"
+      },
+      {
+        "id": "muro",
+        "aliases": [
+          "Muro",
+          "muro"
+        ],
+        "extensions": [
+          ".muro"
+        ],
+        "configuration": "./language-configuration/muro.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "muro",
+        "scopeName": "source.muro",
+        "path": "./syntaxes/muro.tmLanguage.json"
       }
     ],
     "configuration": {
@@ -383,6 +407,96 @@
           "default": 30,
           "minimum": 1,
           "description": "Seconds between automatic memory snapshots when autoSnapshot is enabled."
+        },
+        "sharplsp.verify.verifiers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "muro",
+              "lean",
+              "leantesting",
+              "leancil",
+              "sizzle"
+            ]
+          },
+          "uniqueItems": true,
+          "default": [],
+          "markdownDescription": "%setting.verify.verifiers%",
+          "scope": "resource",
+          "order": 30
+        },
+        "sharplsp.verify.verifyOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "%setting.verify.verifyOnSave%",
+          "scope": "resource",
+          "order": 31
+        },
+        "sharplsp.verify.timeoutSecs": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "description": "%setting.verify.timeoutSecs%",
+          "scope": "resource",
+          "order": 32
+        },
+        "sharplsp.verify.defaultFuel": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2000,
+          "markdownDescription": "%setting.verify.defaultFuel%",
+          "scope": "resource",
+          "order": 33
+        },
+        "sharplsp.verify.generateTestsOnVerify": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%setting.verify.generateTestsOnVerify%",
+          "scope": "resource",
+          "order": 34
+        },
+        "sharplsp.verify.paths.muro": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%setting.verify.paths.muro%",
+          "scope": "machine-overridable",
+          "order": 35
+        },
+        "sharplsp.verify.paths.lean": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%setting.verify.paths.lean%",
+          "scope": "machine-overridable",
+          "order": 36
+        },
+        "sharplsp.verify.paths.lake": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%setting.verify.paths.lake%",
+          "scope": "machine-overridable",
+          "order": 37
+        },
+        "sharplsp.verify.paths.leantesting": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%setting.verify.paths.leantesting%",
+          "scope": "machine-overridable",
+          "order": 38
+        },
+        "sharplsp.verify.paths.leancil": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%setting.verify.paths.leancil%",
+          "scope": "machine-overridable",
+          "order": 39
+        },
+        "sharplsp.verify.paths.sizzle": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%setting.verify.paths.sizzle%",
+          "scope": "machine-overridable",
+          "order": 40
         }
       }
     },
@@ -1910,6 +2024,7 @@
     "icons/",
     "language-configuration/",
     "media/",
+    "syntaxes/",
     "package.nls.json",
     "package.nls.*.json",
     "shipwright.json",

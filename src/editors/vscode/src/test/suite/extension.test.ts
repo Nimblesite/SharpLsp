@@ -796,23 +796,30 @@ suite('Extension Activation & Configuration', () => {
     }
   });
 
-  test('extension contributes exactly 2 languages', async function () {
+  test('extension contributes exactly 3 languages', async function () {
     this.timeout(COMMAND_MS);
-    // Interaction 1 — two languages, named. SharpLsp is one server for both.
+    // Interaction 1 — three languages, named: one server for C# and F#, plus
+    // Muro proof books ([VERIFY-UI-MURO-LANG]).
     const ids = languageEntries().map((language) => language.id);
-    assert.strictEqual(ids.length, 2, `exactly two contributed languages, got ${ids.length}`);
-    assert.deepStrictEqual([...ids].sort(), ['csharp', 'fsharp']);
+    assert.strictEqual(ids.length, 3, `exactly three contributed languages, got ${ids.length}`);
+    assert.deepStrictEqual([...ids].sort(), ['csharp', 'fsharp', 'muro']);
 
     // Interaction 2 — their extension claims are disjoint, so no file opens
     // under the wrong language.
     const csharp = new Set(languageNamed('csharp').extensions ?? []);
     const fsharp = new Set(languageNamed('fsharp').extensions ?? []);
-    const shared = [...csharp].filter((claim) => fsharp.has(claim));
-    assert.deepStrictEqual(shared, [], 'the two languages must claim disjoint extensions');
+    const muro = new Set(languageNamed('muro').extensions ?? []);
+    const shared = [...csharp, ...muro].filter((claim) => fsharp.has(claim));
+    assert.deepStrictEqual(shared, [], 'the languages must claim disjoint extensions');
+    assert.deepStrictEqual(
+      [...muro].filter((claim) => csharp.has(claim)),
+      [],
+    );
     assert.ok(csharp.size >= 2, 'csharp claims at least .cs and .csx');
     assert.ok(fsharp.size >= 3, 'fsharp claims at least .fs, .fsx and .fsi');
+    assert.deepStrictEqual([...muro], ['.muro'], 'muro claims .muro alone');
 
-    // Interaction 3 — and both are live: the editor resolves a file of each.
+    // Interaction 3 — and all are live: the editor resolves a file of each.
     await assertOpensAsLanguage(
       tmpDir(),
       'exactly-two.cs',
@@ -826,6 +833,13 @@ suite('Extension Activation & Configuration', () => {
       'let two = 2\n',
       'fsharp',
       'and the F# half resolves',
+    );
+    await assertOpensAsLanguage(
+      tmpDir(),
+      'exactly-three.muro',
+      'def three : run Nat := 3\n',
+      'muro',
+      'and a Muro book resolves',
     );
   });
 
@@ -846,12 +860,12 @@ suite('Extension Activation & Configuration', () => {
       assertLanguageConfigured(language.id);
     }
 
-    // Interaction 3 — the two languages use DIFFERENT configuration files. F#
-    // is not C# with a different extension: sharing one file would give F#
-    // block comments it does not have.
+    // Interaction 3 — the languages use DIFFERENT configuration files. F# is
+    // not C# with a different extension, and Muro has only `--` line comments:
+    // sharing one file would give each comments it does not have.
     const paths = languageEntries().map((language) => language.configuration);
     assert.deepStrictEqual([...new Set(paths)], paths, 'each language needs its own configuration');
-    assert.strictEqual(paths.length, 2, 'one configuration file per contributed language');
+    assert.strictEqual(paths.length, 3, 'one configuration file per contributed language');
   });
 
   test("all commands have a category of 'SharpLsp'", async function () {

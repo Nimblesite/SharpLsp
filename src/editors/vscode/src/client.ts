@@ -160,6 +160,7 @@ export async function start(
     buildInitializationOptions(
       templateExts,
       app.solutionPath.peek() ?? resolveInitialSolutionPath(memory),
+      config.verifySettings(),
     );
 
   const clientOptions: LanguageClientOptions = {

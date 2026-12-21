@@ -1,0 +1,201 @@
+// A Muro book is a first-class file: it opens as Muro, its proof syntax is
+// coloured by the shipped grammar, `--` toggles comments, and every
+// `sharplsp.verify.*` setting reaches the host's `[verify]` layer while the
+// tool paths stay out of an untrusted workspace's reach.
+//
+// Covers [VERIFY-UI-MURO-LANG], [VERIFY-CONFIG], [VERIFY-INVARIANTS-SAFETY], [VERIFY-TESTING].
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { verifySettings } from '../../config.js';
+import { buildInitializationOptions } from '../../solution-load.js';
+import {
+  assertContributedSetting,
+  assertLanguageConfigured,
+  assertLanguageOwnsExtension,
+  assertTrustRestricted,
+  languageNamed,
+  readLanguageConfiguration,
+} from './extension-manifest-kit';
+import { closeAllEditors, mustHave, openExistingFile, requireWorkspaceRoot } from './test-helpers';
+
+/** One token `_workbench.captureSyntaxTokens` reports: its text and its scope stack. */
+interface SyntaxToken {
+  readonly c: string;
+  readonly t: string;
+}
+
+const TOOLS = ['muro', 'lean', 'lake', 'leantesting', 'leancil', 'sizzle'] as const;
+
+/** The scopes the grammar gives the first token whose text is `text`. */
+function scopesOf(tokens: readonly SyntaxToken[], text: string): string {
+  return mustHave(
+    tokens.find((token) => token.c.trim() === text),
+    `a "${text}" token`,
+  ).t;
+}
+
+async function tokensOf(uri: vscode.Uri): Promise<SyntaxToken[]> {
+  const tokens: unknown = await vscode.commands.executeCommand(
+    '_workbench.captureSyntaxTokens',
+    uri,
+  );
+  assert.ok(Array.isArray(tokens) && tokens.length > 0, 'the grammar tokenizes the book');
+  return tokens as SyntaxToken[];
+}
+
+async function setVerify(key: string, value: unknown): Promise<void> {
+  await vscode.workspace
+    .getConfiguration('sharplsp.verify')
+    .update(key, value, vscode.ConfigurationTarget.Global);
+}
+
+suite('Muro language — a proof book opens, colours and comments as Muro', () => {
+  teardown(closeAllEditors);
+
+  test('Ledger.muro opens as Muro and the grammar colours declarations, binders and holes', async function () {
+    this.timeout(30_000);
+    // Interaction 1 — the user opens a committed Muro book.
+    assertLanguageOwnsExtension('muro', '.muro');
+    const { doc, uri } = await openExistingFile(requireWorkspaceRoot(), 'Ledger.muro');
+    assert.equal(doc.languageId, 'muro', 'a .muro file opens as Muro, never plain text');
+    assertLanguageConfigured('muro');
+
+    // Interaction 2 — the grammar colours what the book declares and proves.
+    const tokens = await tokensOf(uri);
+    assert.match(
+      scopesOf(tokens, "-- Ledger.muro: the upper-bound model behind Ledger.Core's clamp."),
+      /comment\.line\.double-dash\.muro/,
+    );
+    assert.match(scopesOf(tokens, 'data'), /keyword\.declaration\.muro/);
+    assert.match(
+      scopesOf(tokens, 'Bound'),
+      /entity\.name\.type\.muro/,
+      'a data type is a type name',
+    );
+    assert.match(
+      scopesOf(tokens, 'clamp-upper'),
+      /entity\.name\.function\.muro/,
+      'a hyphenated name is one name',
+    );
+    assert.match(
+      scopesOf(tokens, 'in-range'),
+      /entity\.name\.function\.muro/,
+      '`in` inside a name is no keyword',
+    );
+    assert.match(
+      scopesOf(tokens, 'end-of-day'),
+      /entity\.name\.function\.muro/,
+      '`end` inside a name is no keyword',
+    );
+    assert.match(scopesOf(tokens, 'run'), /storage\.modifier\.tag\.muro/);
+    assert.match(scopesOf(tokens, 'evidence'), /storage\.modifier\.tag\.muro/);
+    assert.match(scopesOf(tokens, 'Π'), /keyword\.operator\.binder\.muro/);
+    assert.match(scopesOf(tokens, 'λ'), /keyword\.operator\.binder\.muro/);
+    assert.match(scopesOf(tokens, '%1'), /storage\.modifier\.quantity\.muro/);
+    assert.match(scopesOf(tokens, '≡'), /keyword\.operator\.muro/);
+    assert.match(scopesOf(tokens, 'Nat'), /support\.type\.muro/);
+    assert.match(scopesOf(tokens, 'refl'), /constant\.language\.muro/);
+    assert.match(
+      scopesOf(tokens, '?'),
+      /keyword\.other\.hole\.muro/,
+      'an unsolved hole stands out',
+    );
+    assert.match(scopesOf(tokens, '\\n'), /constant\.character\.escape\.muro/);
+    assert.match(scopesOf(tokens, 'Clamp at the upper bound.'), /string\.quoted\.double\.muro/);
+
+    // Interaction 3 — the shipped configuration matches Muro's lexical rules.
+    const configuration = readLanguageConfiguration(languageNamed('muro').configuration ?? '');
+    assert.deepEqual(
+      configuration.comments,
+      { lineComment: '--' },
+      'Muro has `--` line comments only',
+    );
+    const word = mustHave(
+      doc.getWordRangeAtPosition(new vscode.Position(5, 7)),
+      'a word at clamp-upper',
+    );
+    assert.equal(doc.getText(word), 'clamp-upper', 'double-click selects a whole hyphenated name');
+    assert.equal(doc.lineAt(5).text.slice(0, 3), 'def', 'the fixture line is the declaration');
+  });
+
+  test('Toggle Line Comment writes and removes Muro `--` comments', async function () {
+    this.timeout(30_000);
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-muro-'));
+    try {
+      const file = path.join(scratch, 'Toggle.muro');
+      fs.writeFileSync(file, 'def one : run Nat := 1\ndef two : run Nat := 2\n', 'utf8');
+      const { doc } = await openExistingFile(scratch, 'Toggle.muro');
+      const editor = mustHave(vscode.window.activeTextEditor, 'the Muro editor');
+      assert.equal(doc.languageId, 'muro');
+
+      // Interaction 1 — comment the first line.
+      editor.selection = new vscode.Selection(0, 0, 0, 0);
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      assert.equal(doc.lineAt(0).text, '-- def one : run Nat := 1', 'the line gains `-- `');
+      assert.equal(doc.lineAt(1).text, 'def two : run Nat := 2', 'only the selected line changes');
+      assert.ok(doc.isDirty, 'the toggle is a real edit');
+
+      // Interaction 2 — toggle both lines: the mixed selection comments both.
+      editor.selection = new vscode.Selection(0, 0, 1, 0);
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      assert.equal(doc.lineAt(1).text, '-- def two : run Nat := 2');
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      assert.equal(doc.lineAt(0).text, 'def one : run Nat := 1', 'a second toggle uncomments');
+      assert.equal(doc.lineAt(1).text, 'def two : run Nat := 2');
+      await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test('sharplsp.verify.* settings default like sharplsp.toml, restrict tool paths and reach the host', async function () {
+    this.timeout(30_000);
+    // Interaction 1 — a fresh install: every default equals the host's `[verify]` default.
+    assertContributedSetting('sharplsp.verify.verifiers', []);
+    assertContributedSetting('sharplsp.verify.verifyOnSave', true);
+    assertContributedSetting('sharplsp.verify.timeoutSecs', 30);
+    assertContributedSetting('sharplsp.verify.defaultFuel', 2000);
+    assertContributedSetting('sharplsp.verify.generateTestsOnVerify', false);
+    for (const tool of TOOLS) {
+      assertContributedSetting(`sharplsp.verify.paths.${tool}`, '');
+      assertTrustRestricted(`sharplsp.verify.paths.${tool}`);
+    }
+    assert.deepEqual(verifySettings(), {}, 'nothing set: sharplsp.toml stays in charge');
+    assert.deepEqual(buildInitializationOptions([], undefined, verifySettings()), {
+      solutionPicker: true,
+    });
+
+    // Interaction 2 — the user turns Muro on with a budget and a pinned binary.
+    try {
+      await setVerify('verifiers', ['muro', 'lean']);
+      await setVerify('defaultFuel', 64);
+      await setVerify('verifyOnSave', false);
+      await setVerify('paths.muro', '/opt/muro/bin/muro');
+      const layer = verifySettings();
+      assert.deepEqual(layer, {
+        verifiers: ['muro', 'lean'],
+        verify_on_save: false,
+        default_fuel: 64,
+        paths: { muro: '/opt/muro/bin/muro' },
+      });
+      assert.deepEqual(buildInitializationOptions(['razorx'], undefined, layer), {
+        solutionPicker: true,
+        sharplsp: { templates: { extensions: ['razorx'] }, verify: layer },
+      });
+      assert.equal(
+        Object.hasOwn(layer, 'timeout_secs'),
+        false,
+        'an unset setting never shadows the workspace sharplsp.toml',
+      );
+    } finally {
+      // Interaction 3 — clearing them leaves no residue.
+      for (const key of ['verifiers', 'defaultFuel', 'verifyOnSave', 'paths.muro']) {
+        await setVerify(key, undefined);
+      }
+    }
+    assert.deepEqual(verifySettings(), {}, 'cleared settings drop out of the layer');
+  });
+});
