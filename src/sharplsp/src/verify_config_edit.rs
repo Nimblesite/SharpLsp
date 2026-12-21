@@ -88,9 +88,13 @@ pub fn with_verifiers(source: &str, added: &[VerifierId]) -> Result<(String, Vec
     }
     let names = list
         .iter()
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect();
+        .map(|entry| {
+            entry
+                .as_str()
+                .map(str::to_owned)
+                .context("`verify.verifiers` entries must be strings")
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok((doc.to_string(), names))
 }
 

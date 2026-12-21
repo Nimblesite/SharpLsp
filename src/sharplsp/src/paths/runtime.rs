@@ -13,6 +13,18 @@ pub fn resolve_against(raw: impl AsRef<Path>, base: Option<&Path>) -> PathBuf {
     }
 }
 
+/// Resolve `raw` against `root` only when the canonical target is an existing file
+/// strictly inside canonical `root` (blocks `..`, absolute escapes, and symlink escapes).
+/// [SHARPLSP-ARCHITECTURE-PATHS]
+pub fn resolve_within(root: &Path, raw: &str) -> Option<PathBuf> {
+    let canonical_root = super::canonical_buf(root)?;
+    let candidate = resolve_against(raw, Some(root));
+    let canonical = super::canonical_buf(&candidate)?;
+    let root_str = canonical_root.to_string_lossy();
+    let target_str = canonical.to_string_lossy();
+    (canonical.is_file() && super::path_within(&root_str, &target_str)).then_some(candidate)
+}
+
 /// Whether the last segment of `path` without its extension is `stem`, in any casing.
 pub fn has_stem(path: impl AsRef<Path>, stem: &str) -> bool {
     super::file_stem_of(path).is_some_and(|actual| super::fold(&actual) == super::fold(stem))

@@ -138,7 +138,7 @@ export function probeProviders(
   });
 }
 
-/** Create starter proof files, never overwriting existing ones. */
+/** Create starter proof files atomically, never overwriting existing ones. */
 export function scaffoldVerification(
   target: WizardTarget,
   selected: readonly VerifyProviderId[],
@@ -148,8 +148,20 @@ export function scaffoldVerification(
   const stem = sanitizeProofStem(
     target.projectPath !== undefined ? fileStemOf(target.projectPath) : target.label,
   );
-  const primary = writeStarterProofs(target, proofsDir, stem, selected, createdFiles);
-  return { createdFiles, ...(primary !== undefined ? { primaryProofFile: primary } : {}) };
+  try {
+    const primary = writeStarterProofs(target, proofsDir, stem, selected, createdFiles);
+    return { createdFiles, ...(primary !== undefined ? { primaryProofFile: primary } : {}) };
+  } catch (error) {
+    removeCreatedFiles(createdFiles);
+    throw error;
+  }
+}
+
+/** Remove starter files created during a failed scaffold or config update. */
+export function removeCreatedFiles(files: readonly string[]): void {
+  for (const filePath of files) {
+    fs.rmSync(filePath, { force: true });
+  }
 }
 
 // ── Internal helpers ─────────────────────────────────────────────
@@ -231,10 +243,18 @@ function writeStarterProofs(
 }
 
 function writeIfAbsent(filePath: string, content: string, createdFiles: string[]): void {
-  if (fs.existsSync(filePath)) return;
   fs.mkdirSync(directoryOf(filePath), { recursive: true });
-  fs.writeFileSync(filePath, content, 'utf8');
-  createdFiles.push(filePath);
+  try {
+    fs.writeFileSync(filePath, content, { encoding: 'utf8', flag: 'wx' });
+    createdFiles.push(filePath);
+  } catch (error) {
+    if (isErrnoCode(error, 'EEXIST')) return;
+    throw error;
+  }
+}
+
+function isErrnoCode(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
 /** A file stem that is also a valid Muro and Lean name: never empty, never a leading digit. */
@@ -269,13 +289,18 @@ function starterLeanFile(stem: string): string {
 }
 
 function starterLeanTestingJson(target: WizardTarget): string {
-  const include = target.kind === 'fsharp' ? '**/*.fs' : '**/*.cs';
+  const include =
+    target.kind === 'fsharp'
+      ? ['**/*.fs']
+      : target.kind === 'csharp'
+        ? ['**/*.cs']
+        : ['**/*.fs', '**/*.cs'];
   const manifest = {
     leanDirectory: 'proofs',
     leanSources: ['proofs'],
     sources: {
       roots: ['.'],
-      include: [include],
+      include,
       exclude: ['**/obj/**', '**/bin/**'],
     },
     inventory: 'proofs/method_inventory.json',

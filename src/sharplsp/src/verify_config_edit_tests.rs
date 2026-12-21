@@ -78,6 +78,10 @@ fn malformed_or_invalid_files_are_never_written() -> anyhow::Result<()> {
         "verify must be a table"
     );
     assert!(with_verifiers("[verify]\nverifiers = \"muro\"\n", &[Muro]).is_err());
+    assert!(
+        with_verifiers("[verify]\nverifiers = [\"lean\", 42]\n", &[Muro]).is_err(),
+        "non-string entries in verify.verifiers must fail closed"
+    );
     assert!(with_verifiers("[verify\n", &[Muro]).is_err(), "not TOML");
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("sharplsp.toml");

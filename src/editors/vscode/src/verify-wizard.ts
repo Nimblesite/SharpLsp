@@ -15,6 +15,7 @@ import { getErrorMessage } from './utils.js';
 import {
   discoverWizardTargets,
   probeProviders,
+  removeCreatedFiles,
   scaffoldVerification,
   type ToolProbeResult,
   type VerifyProviderId,
@@ -135,9 +136,18 @@ function toProviderPickItem(probe: ToolProbeResult): ProviderPickItem {
     label: probe.descriptor.displayName,
     description: status,
     detail: probe.descriptor.summary,
-    picked: probe.descriptor.id === 'muro',
+    picked: probe.available && probe.descriptor.id === 'muro',
     providerId: probe.descriptor.id,
   };
+}
+
+/** Resolve the owning workspace folder for `target`, supporting multi-root workspaces. */
+export function workspaceRootForTarget(target: WizardTarget): string {
+  return (
+    vscode.workspace.getWorkspaceFolder(vscode.Uri.file(target.directory))?.uri.fsPath ??
+    vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
+    target.directory
+  );
 }
 
 async function applyWizardSelection(
@@ -145,29 +155,46 @@ async function applyWizardSelection(
   target: WizardTarget,
   selected: readonly VerifyProviderId[],
 ): Promise<string | undefined> {
-  const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? target.directory;
+  if (!vscode.workspace.isTrusted) {
+    void vscode.window.showWarningMessage(
+      'Trust this workspace before enabling formal verification in sharplsp.toml.',
+    );
+    return undefined;
+  }
+  const workspaceRoot = workspaceRootForTarget(target);
+  const created: string[] = [];
   try {
     const lsp = app.client.value;
     if (lsp === undefined) throw new Error('the SharpLsp server is not running');
-    await enableVerifiers(lsp, workspaceRoot, selected);
     const result = scaffoldVerification(target, selected);
-    if (result.primaryProofFile !== undefined) {
-      await openProofBeside(result.primaryProofFile);
-      await triggerVerifyIfAvailable(result.primaryProofFile);
-    }
-    const count = result.createdFiles.length;
-    void vscode.window.showInformationMessage(
-      `Configured formal verification (${selected.join(', ')}) in sharplsp.toml` +
-        (count > 0 ? ` and created ${String(count)} starter proof file(s).` : '.'),
-    );
-    return result.primaryProofFile ?? workspaceRoot;
+    created.push(...result.createdFiles);
+    await enableVerifiers(lsp, workspaceRoot, selected);
+    return await finishWizardSelection(result, workspaceRoot, selected);
   } catch (error) {
+    removeCreatedFiles(created);
     log.warn(app, `Add Formal Verification failed: ${getErrorMessage(error)}`);
     void vscode.window.showErrorMessage(
       `Add Formal Verification failed: ${getErrorMessage(error)}`,
     );
     return undefined;
   }
+}
+
+async function finishWizardSelection(
+  result: ReturnType<typeof scaffoldVerification>,
+  workspaceRoot: string,
+  selected: readonly VerifyProviderId[],
+): Promise<string> {
+  if (result.primaryProofFile !== undefined) {
+    await openProofBeside(result.primaryProofFile);
+    await triggerVerifyIfAvailable(result.primaryProofFile);
+  }
+  const count = result.createdFiles.length;
+  void vscode.window.showInformationMessage(
+    `Configured formal verification (${selected.join(', ')}) in sharplsp.toml` +
+      (count > 0 ? ` and created ${String(count)} starter proof file(s).` : '.'),
+  );
+  return result.primaryProofFile ?? workspaceRoot;
 }
 
 /** What the host wrote to `sharplsp.toml`. */

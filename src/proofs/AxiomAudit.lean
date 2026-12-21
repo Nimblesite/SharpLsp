@@ -35,13 +35,26 @@ open Lean Elab Command
 /-- The axioms a classical Lean proof may use. -/
 def standardAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
-/-- The module names of the `.lean` files beside this audit, the audit excepted. -/
-def proofModules : IO (List Name) := do
-  let entries ← System.FilePath.readDir "."
-  return entries.toList.filterMap fun entry =>
-    match entry.path.extension, entry.path.fileStem with
-    | some "lean", some stem => if stem == "AxiomAudit" then none else some (Name.mkSimple stem)
-    | _, _ => none
+/-- Recursively collect `.lean` module names under `dir`, skipping `.lake` and `AxiomAudit.lean`. -/
+partial def collectProofModules (dir : System.FilePath) (modPrefix : Name) : IO (List Name) := do
+  let entries ← dir.readDir
+  let mut acc : List Name := []
+  for entry in entries.toList do
+    if ← entry.path.isDir then
+      if entry.fileName != ".lake" && entry.fileName != ".git" then
+        let sub ← collectProofModules entry.path (modPrefix.str entry.fileName)
+        acc := acc ++ sub
+    else
+      match entry.path.extension, entry.path.fileStem with
+      | some "lean", some stem =>
+        if !(modPrefix == .anonymous && stem == "AxiomAudit") then
+          acc := acc ++ [modPrefix.str stem]
+      | _, _ => pure ()
+  return acc
+
+/-- The module names of every `.lean` file beneath this audit, the audit excepted. -/
+def proofModules : IO (List Name) :=
+  collectProofModules "." .anonymous
 
 /-- Every non-standard axiom under `name`, with `name`. -/
 def foreignAxioms (name : Name) : CommandElabM (List (Name × Name)) := do
@@ -51,6 +64,8 @@ def foreignAxioms (name : Name) : CommandElabM (List (Name × Name)) := do
 elab "#audit_proof_axioms" : command => do
   let env ← getEnv
   let models ← proofModules
+  if models.isEmpty then
+    throwError "axiom audit found no .lean proof models in the working directory"
   let imported := env.header.moduleNames.toList
   for model in models do
     unless imported.contains model do
@@ -58,6 +73,8 @@ elab "#audit_proof_axioms" : command => do
   let ours := fun (name : Name) =>
     (env.getModuleIdxFor? name).any fun idx => (env.header.moduleNames[idx.toNat]?).any models.contains
   let decls := env.constants.map₁.toList.map (·.1) |>.filter ours
+  if decls.isEmpty then
+    throwError "axiom audit found no declarations across {models.length} proof models"
   let foreign ← decls.flatMapM foreignAxioms
   unless foreign.isEmpty do
     throwError "proofs rest on non-standard axioms: {foreign}"

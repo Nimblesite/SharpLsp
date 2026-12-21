@@ -358,3 +358,58 @@ fn ambiguous_catalog_law_names_never_guess() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+/// Manifest and leanFile paths cannot escape the `leantesting.json` root via `..` or absolute
+/// paths, and theorem line scanning ignores comments/strings while matching qualified names.
+#[test]
+fn leantesting_confines_paths_and_ignores_comments() -> anyhow::Result<()> {
+    let outer = tempfile::tempdir()?;
+    let secret = outer.path().join("outside.lean");
+    write(&secret, "theorem leaked : True := trivial\n")?;
+    let root = outer.path().join("repo");
+    let lean = root.join("lean/Clamp.lean");
+    let tests = root.join("tests/ClampTests.fs");
+    write(
+        &root.join("leantesting.json"),
+        r#"{"lawsManifest":"laws-manifest.json"}"#,
+    )?;
+    write(
+        &root.join("laws-manifest.json"),
+        &format!(
+            r#"{{"laws":[
+                {{"theorem":"App.leaked","leanFile":"../outside.lean"}},
+                {{"theorem":"App.abs","leanFile":"{}"}},
+                {{"theorem":"App.Clamp.ok","leanFile":"lean/Clamp.lean"}}
+            ]}}"#,
+            secret.to_string_lossy().replace('\\', "/")
+        ),
+    )?;
+    write(
+        &lean,
+        "-- theorem ok is only a comment\n\
+         /- block comment\n\
+         theorem ok : True := trivial\n\
+         -/\n\
+         def note := \"theorem ok\"\n\
+         theorem Clamp.ok : True := trivial\n",
+    )?;
+    write(
+        &tests,
+        "module ClampTests\nopen Xunit\n\n\
+         [<Fact; VerifiesLaw(\"App.leaked\")>]\nlet a () = ()\n\n\
+         [<Fact; VerifiesLaw(\"App.abs\")>]\nlet b () = ()\n\n\
+         [<Fact; VerifiesLaw(\"App.Clamp.ok\")>]\nlet c () = ()\n",
+    )?;
+    assert_eq!(origin(&tests, 4)?, None, ".. escape refused");
+    assert_eq!(origin(&tests, 7)?, None, "absolute escape refused");
+    assert_eq!(
+        origin(&tests, 10)?,
+        Some(ProofOrigin {
+            uri: native_path_to_uri(&lean)?,
+            line: 5,
+            definition: "App.Clamp.ok".to_owned(),
+        }),
+        "skips line/block comments and strings, matches qualified theorem Clamp.ok"
+    );
+    Ok(())
+}

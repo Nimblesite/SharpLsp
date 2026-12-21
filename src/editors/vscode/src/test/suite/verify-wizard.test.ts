@@ -132,6 +132,18 @@ suite('Add Formal Verification wizard — F# first, Sizzle C#-only, safe scaffol
       assert.match(book, /^def [A-Za-z_]/m, 'a Muro name starts with a letter or _');
       assert.doesNotMatch(book, /^def \d/m);
       assert.match(lean, /^namespace Proofs2048Game$/m, 'a Lean namespace starts with a letter');
+
+      // Interaction 6: workspace-level LeanTesting scaffold includes both F# (first) and C#.
+      const wsDir = path.join(root, 'WorkspaceRoot');
+      fs.mkdirSync(wsDir, { recursive: true });
+      const [wsTarget] = discoverWizardTargets([], [wsDir]);
+      assert.ok(wsTarget !== undefined);
+      const wsScaffold = scaffoldVerification(wsTarget, ['leantesting']);
+      assert.ok(wsScaffold.createdFiles.some((f) => f.endsWith('leantesting.json')));
+      const ltJson = JSON.parse(fs.readFileSync(path.join(wsDir, 'leantesting.json'), 'utf8')) as {
+        sources: { include: string[] };
+      };
+      assert.deepStrictEqual(ltJson.sources.include, ['**/*.fs', '**/*.cs']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

@@ -30,7 +30,7 @@ pub use inputs::{
     path_within, vanished_container,
 };
 pub use nuget::{SourceLocation, nuget_config_chain, source_location};
-pub use runtime::{beside_current_exe, has_name_suffix, has_stem, resolve_against};
+pub use runtime::{beside_current_exe, has_name_suffix, has_stem, resolve_against, resolve_within};
 
 /// Convert a `file://` URI string to a native filesystem path string.
 ///

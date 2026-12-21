@@ -39,3 +39,20 @@ test("fails closed when a command is not mapped to any documentation group", () 
     /Unmapped command/,
   );
 });
+
+test("escapes both backslashes and pipes in command titles", () => {
+  const manifest = {
+    contributes: {
+      commands: [{ command: "sharplsp.fixAll", title: "Fix A\\B | C" }],
+      keybindings: [],
+    },
+  };
+  const rendered = renderCommandReference(manifest, {}, {}, {
+    code: "en",
+    frontmatter: [],
+    heading: "# Command Reference",
+    intro: "",
+    headers: ["Title", "Command ID", "Shortcut"],
+  });
+  assert.ok(rendered.includes("| Fix A\\\\B \\| C | `sharplsp.fixAll` |"));
+});
