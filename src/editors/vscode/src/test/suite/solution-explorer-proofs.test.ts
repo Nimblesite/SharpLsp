@@ -22,6 +22,7 @@ interface ProofRow {
   readonly description?: string | boolean;
   readonly resourceUri?: vscode.Uri;
   readonly command?: vscode.Command;
+  readonly iconPath?: vscode.TreeItem['iconPath'];
 }
 
 const FSHARP_PROJECT = '{F2A71F9B-5D33-465A-A702-920D77279786}';
@@ -69,12 +70,16 @@ function write(file: string, text: string): void {
   fs.writeFileSync(file, text);
 }
 
-/** The Proofs rows of the project labelled `name (name.fsproj)`, or undefined when it has none. */
-function proofRows(provider: ExplorerProvider<ProofRow>, name: string): ProofRow[] | undefined {
+/** The Proofs folder of the project labelled `name (name.fsproj)`, or undefined when it has none. */
+function proofFolder(provider: ExplorerProvider<ProofRow>, name: string): ProofRow | undefined {
   const projects = provider.getChildren()?.flatMap((root) => root.children ?? []) ?? [];
   const project = projects.find((row) => nodeLabel(row) === `${name} (${name}.fsproj)`);
-  const folder = project?.children?.find((row) => nodeLabel(row) === 'Proofs');
-  return folder?.children;
+  return project?.children?.find((row) => nodeLabel(row) === 'Proofs');
+}
+
+/** The Proofs rows of the project labelled `name (name.fsproj)`, or undefined when it has none. */
+function proofRows(provider: ExplorerProvider<ProofRow>, name: string): ProofRow[] | undefined {
+  return proofFolder(provider, name)?.children;
 }
 
 /** Poll until `name`'s Proofs rows are labelled exactly `expected`, in order. */
@@ -117,6 +122,10 @@ suite('Solution Explorer — Proofs folder', () => {
       assert.equal(lean.contextValue, 'proofFile');
       assert.equal(lean.resourceUri?.fsPath, path.join(ledger, 'proofs', 'Clamp.lean'));
       assert.equal(ledgerRows[0]?.description, undefined, 'a proof beside the project has none');
+      const folderIcon = proofFolder(provider, 'Ledger')?.iconPath;
+      assert.ok(folderIcon instanceof vscode.ThemeIcon, 'the Proofs folder has a theme icon');
+      assert.equal(folderIcon.id, 'shield', 'a neutral icon: listing proofs is no verdict');
+      assert.equal(folderIcon.color, undefined, 'no verdict colour before anything is checked');
 
       // Interaction 2 — the disk changes: the folder follows without a refresh.
       write(path.join(ledger, 'Rounding.muro'), 'def two : run Nat := 2\n');

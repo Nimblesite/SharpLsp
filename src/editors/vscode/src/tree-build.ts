@@ -308,7 +308,8 @@ function buildProofFolder(app: App, projectPath: string): ExplorerNode | undefin
     NodeType.ProofFolder,
     TreeItemCollapsibleState.Collapsed,
   );
-  folder.iconPath = new ThemeIcon('verified', new ThemeColor('terminal.ansiGreen'));
+  // Neutral: the folder lists proofs, it carries no verdict ([LSP-VERIFY-VERDICT]).
+  folder.iconPath = new ThemeIcon('shield');
   folder.sortName = '';
   folder.contextValue = 'proofFolder';
   folder.projectFilePath = projectPath;
