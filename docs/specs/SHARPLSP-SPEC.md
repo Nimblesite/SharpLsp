@@ -100,7 +100,7 @@ Code implementing this section cites `[SHARPLSP-ARCHITECTURE-PATHS]`.
 | Configuration so a user can turn something **off** (`sharplsp.toml`, editor settings: which verifiers run, code lenses, a timeout) | 👍 Allowed |
 | A flag that keeps **backwards compatibility** or **legacy behaviour** alive (old option names, compatibility modes, deprecated paths, migration shims) | ❌ Burned with max prejudice, together with the code it guards |
 
-There is no backwards compatibility in SharpLsp. A change replaces the old behaviour outright; it never ships beside it behind a switch. Nothing decides at build or run time whether code exists: no cargo `[features]`, `optional = true` dependency, `#[cfg(feature = …)]` or `--features`/`--all-features`, no `features = [...]` on an lspkit dependency, no `#if` build symbol in the sidecars, no setting that hides unfinished code. Every module is compiled in and always on; unfinished code is finished or deleted.
+There is no backwards compatibility in SharpLsp. A change replaces the old behaviour outright; it never ships beside it behind a switch. Nothing decides at build or run time whether code exists: no cargo `[features]`, `optional = true` dependency, `#[cfg(feature = …)]` or `--features`/`--all-features`, no `features = [...]` on an lspkit dependency, no `#if` build symbol in the sidecars, no setting that hides unfinished code. Every module is compiled in and always on; unfinished code is finished or deleted. No change ever adds a flag, shim or alias to keep the build compiling: it breaks the build and fixes every caller in the same change.
 
 ### [SHARPLSP-ARCHITECTURE-NO-LEGACY] Legacy code is illegal
 
