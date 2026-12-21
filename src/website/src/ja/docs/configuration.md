@@ -77,6 +77,21 @@ enforce_in_build = false
 
 [templates]
 extensions = []
+
+[verify]
+verifiers = []
+verify_on_save = true
+timeout_secs = 30
+default_fuel = 2000
+generate_tests_on_verify = false
+
+[verify.paths]
+muro = ""
+lean = ""
+lake = ""
+leantesting = ""
+leancil = ""
+sizzle = ""
 ```
 
 すべてのフィールドは任意です。省略したフィールドには、上記の値が使われます。
@@ -133,6 +148,7 @@ extensions = [".nwui"]
 
 - `server.log_level`
 - すべての `profiler.*` 既定値（`max_concurrent_sessions` を除く）
+- `verify.*`。形式検証の実装中は検証のみ行います（`verifiers` は `muro`、`lean`、`leantesting`、`leancil`、`sizzle` を受け付け、`timeout_secs` と `default_fuel` は正の値が必要）（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）
 
 VS Code のログには `sharplsp.logging.level` を使用します。この値は `RUST_LOG` としてホストへ転送されます。既定のフィルター（`info,salsa=warn,lsp_profiler::process=warn`）ではヘルスチェックの ping、文書ごとのイベント、リクエスト単位のログ、プロファイラーのプロセス一覧ポーリングは `debug`／`warn` に抑えられており、調査時のみ `RUST_LOG=debug` で表示できます。現在、プロファイラーコマンドは各リクエストの既定値を使用し、`.sharplsp/profiles` 以下へ書き込みます。
 

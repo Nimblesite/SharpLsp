@@ -33,7 +33,7 @@ Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com
 
 Depends on published `lsp-verify` crate from Phase 1:
 
-- [ ] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) to `src/sharplsp/src/config.rs` with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
+- [x] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) in `src/sharplsp/src/config_verify.rs` (mounted on `SharpLspConfig`) with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
 - [ ] Mount `lsp_verify::VerificationService` in `HostState` and wire `sharplsp.lspVerify.*` commands, `experimental.lspVerify`, `$/cancelRequest`, `didChange` immediate staleness retirement, diagnostics, CodeLens, and code actions ([VERIFY-ARCHITECTURE-LSP])
 - [ ] Implement SharpLsp **.NET bridge adapters** behind `lsp_verify::VerifierBackend`:
   - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, F# + C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])

@@ -115,7 +115,7 @@ fn validate(config: &SharpLspConfig) -> Result<()> {
         config.profiler.max_concurrent_sessions > 0,
         "profiler.max_concurrent_sessions must be positive"
     );
-    Ok(())
+    config.verify.validate()
 }
 
 /// Resolve request parameters. A scope URI is a workspace directory or project file.

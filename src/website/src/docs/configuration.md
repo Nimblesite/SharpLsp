@@ -76,6 +76,21 @@ enforce_in_build = false
 
 [templates]
 extensions = []
+
+[verify]
+verifiers = []
+verify_on_save = true
+timeout_secs = 30
+default_fuel = 2000
+generate_tests_on_verify = false
+
+[verify.paths]
+muro = ""
+lean = ""
+lake = ""
+leantesting = ""
+leancil = ""
+sizzle = ""
 ```
 
 Every field is optional. Omitted fields use the values shown above.
@@ -131,7 +146,8 @@ Disabling a language prevents its sidecar from starting. Syntax-only host behavi
 The following fields are parsed and retained for compatibility, but changing them does not currently change the named behavior:
 
 - `server.log_level`;
-- all `profiler.*` defaults except `max_concurrent_sessions`.
+- all `profiler.*` defaults except `max_concurrent_sessions`;
+- `verify.*`, which is validated (`verifiers` accepts `muro`, `lean`, `leantesting`, `leancil` and `sizzle`; `timeout_secs` and `default_fuel` must be positive) while formal verification is being built ([#717](https://github.com/Nimblesite/SharpLsp/issues/717)).
 
 For VS Code logging, use `sharplsp.logging.level`, which is forwarded to the host as `RUST_LOG`. At the default level (`info,salsa=warn,lsp_profiler::process=warn`), the host keeps health-check pings, per-document events, per-request lines, and profiler process polling quiet at `debug`/`warn`; set `RUST_LOG=debug` when diagnosing issues. Profiler commands currently use their request defaults and write under `.sharplsp/profiles`.
 

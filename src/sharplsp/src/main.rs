@@ -11,6 +11,7 @@ mod code_lens;
 mod config;
 mod config_debug;
 mod config_nuget;
+mod config_verify;
 mod configuration;
 mod configuration_live;
 mod cross_language;

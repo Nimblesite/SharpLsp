@@ -33,6 +33,8 @@ pub struct SharpLspConfig {
     pub nuget: crate::config_nuget::NuGetConfig,
     /// Generic `#line`-mapped template `AdditionalFiles` settings (#619).
     pub templates: crate::templates::TemplatesConfig,
+    /// Formal verification settings. Implements [VERIFY-CONFIG].
+    pub verify: crate::config_verify::VerifyConfig,
 }
 
 /// Configuration shared by test discovery, execution and debugging.

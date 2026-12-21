@@ -77,6 +77,21 @@ enforce_in_build = false
 
 [templates]
 extensions = []
+
+[verify]
+verifiers = []
+verify_on_save = true
+timeout_secs = 30
+default_fuel = 2000
+generate_tests_on_verify = false
+
+[verify.paths]
+muro = ""
+lean = ""
+lake = ""
+leantesting = ""
+leancil = ""
+sizzle = ""
 ```
 
 每个字段都是可选的。省略字段时会使用上面显示的值。
@@ -132,7 +147,8 @@ extensions = [".nwui"]
 以下字段会被解析并保留以确保兼容性，但更改它们目前不会改变所述行为：
 
 - `server.log_level`；
-- 除 `max_concurrent_sessions` 以外的所有 `profiler.*` 默认值。
+- 除 `max_concurrent_sessions` 以外的所有 `profiler.*` 默认值；
+- `verify.*`：形式化验证开发期间仅做校验（`verifiers` 接受 `muro`、`lean`、`leantesting`、`leancil` 和 `sizzle`；`timeout_secs` 与 `default_fuel` 必须为正数）（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）。
 
 如需配置 VS Code 日志，请使用 `sharplsp.logging.level`；它会作为 `RUST_LOG` 转发给宿主。默认过滤级别（`info,salsa=warn,lsp_profiler::process=warn`）会将心跳 ping、单文档事件、单请求日志和性能分析器进程轮询控制在 `debug`/`warn`，排查问题时可设为 `RUST_LOG=debug`。性能分析器命令目前使用请求自身的默认值，并将文件写入 `.sharplsp/profiles`。
 
