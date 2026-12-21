@@ -802,6 +802,11 @@
           "icon": "$(checklist)"
         },
         {
+          "id": "sharplsp.verify.explorer",
+          "name": "%view.verifyExplorer.name%",
+          "icon": "$(shield)"
+        },
+        {
           "id": "sharplsp.profiler.processes",
           "name": "Processes",
           "icon": "$(pulse)"
@@ -812,6 +817,10 @@
       {
         "view": "sharplsp.solutionExplorer",
         "contents": "%viewWelcome.solutionExplorer.contents%"
+      },
+      {
+        "view": "sharplsp.verify.explorer",
+        "contents": "%viewWelcome.verifyExplorer.contents%"
       },
       {
         "view": "sharplsp.profiler.processes",
@@ -1168,6 +1177,30 @@
         "icon": "$(shield)"
       },
       {
+        "command": "sharplsp.verify.file",
+        "title": "%cmd.verify.file%",
+        "category": "%category%",
+        "icon": "$(play)"
+      },
+      {
+        "command": "sharplsp.verify.workspace",
+        "title": "%cmd.verify.workspace%",
+        "category": "%category%",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "sharplsp.verify.generateTests",
+        "title": "%cmd.verify.generateTests%",
+        "category": "%category%",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "sharplsp.verify.detectTools",
+        "title": "%cmd.verify.detectTools%",
+        "category": "%category%",
+        "icon": "$(search)"
+      },
+      {
         "command": "sharplsp.fixAll",
         "title": "%cmd.fixAll%",
         "category": "%category%"
@@ -1350,6 +1383,16 @@
           "command": "sharplsp.debugProgram",
           "when": "editorLangId == csharp || editorLangId == fsharp",
           "group": "navigation@2"
+        },
+        {
+          "command": "sharplsp.verify.file",
+          "when": "editorLangId == muro || editorLangId == lean4 || editorLangId == lean",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sharplsp.verify.generateTests",
+          "when": "editorLangId == muro",
+          "group": "navigation@2"
         }
       ],
       "view/title": [
@@ -1397,6 +1440,21 @@
           "command": "sharplsp.nestNamespaces",
           "when": "view == sharplsp.solutionExplorer && !config.sharplsp.solutionExplorer.nestNamespaces",
           "group": "navigation"
+        },
+        {
+          "command": "sharplsp.verify.workspace",
+          "when": "view == sharplsp.verify.explorer",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sharplsp.verify.add",
+          "when": "view == sharplsp.verify.explorer",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sharplsp.verify.detectTools",
+          "when": "view == sharplsp.verify.explorer",
+          "group": "navigation@3"
         },
         {
           "command": "sharplsp.profiler.profileCurrentFileCpu",
@@ -1471,6 +1529,11 @@
           "command": "sharplsp.revealInExplorer",
           "when": "view == sharplsp.solutionExplorer && viewItem =~ /^symbol\\./",
           "group": "3_open"
+        },
+        {
+          "command": "sharplsp.verify.file",
+          "when": "view == sharplsp.solutionExplorer && viewItem == proofFile",
+          "group": "navigation@1"
         },
         {
           "command": "sharplsp.removeNuGetPackage",
@@ -2067,7 +2130,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,mts}\""
   },
   "dependencies": {
-    "@nimblesite/lsp-profiler-ui": "^0.13.0",
+    "@nimblesite/lsp-profiler-ui": "^0.14.0",
     "@nimblesite/shipwright-vscode": "^0.11.0",
     "@preact/signals-core": "^1.14.4",
     "fast-xml-parser": "^5.12.1",

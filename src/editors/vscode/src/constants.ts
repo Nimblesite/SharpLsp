@@ -86,8 +86,12 @@ export const CMD_RUN_PROGRAM = 'sharplsp.runProgram';
 export const CMD_TEST_RUN_AT_CURSOR = 'sharplsp.test.runAtCursor';
 export const CMD_TEST_DEBUG_AT_CURSOR = 'sharplsp.test.debugAtCursor';
 
-// Formal verification ([VERIFY-UI-WIZARD])
+// Formal verification ([VERIFY-UI-WIZARD], [VERIFY-UI-EXPLORER])
 export const CMD_VERIFY_ADD = 'sharplsp.verify.add';
+export const CMD_VERIFY_FILE = 'sharplsp.verify.file';
+export const CMD_VERIFY_WORKSPACE = 'sharplsp.verify.workspace';
+export const CMD_VERIFY_GENERATE_TESTS = 'sharplsp.verify.generateTests';
+export const CMD_VERIFY_DETECT_TOOLS = 'sharplsp.verify.detectTools';
 
 // Fix All & Code Style Rules ([FIXALL-VSCODE])
 export const CMD_FIX_ALL = 'sharplsp.fixAll';
@@ -102,5 +106,6 @@ export const CONFIG_TUTORIAL_SHOW_ON_STARTUP = 'tutorial.showOnStartup';
 
 export const VIEW_SOLUTION_EXPLORER = 'sharplsp.solutionExplorer';
 export const VIEW_CODE_STYLE_RULES = 'sharplsp.codeStyleRules';
+export const VIEW_VERIFY_EXPLORER = 'sharplsp.verify.explorer';
 export const VIEW_PROFILER = 'sharplsp.profiler.processes';
 export const VIEW_TEST_EXPLORER = 'sharplsp.testExplorer';

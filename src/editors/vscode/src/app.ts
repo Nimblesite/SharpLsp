@@ -20,6 +20,7 @@ import type { ToastState } from './nuget-browser/html.js';
 import type { LoadingKey, NuGetSearchResult, NuGetTarget } from './nuget-browser/types.js';
 import type { OpenDocumentSync } from './open-sync.js';
 import type { SharpLspProfiler } from './profiler-host.js';
+import type { SharpLspVerifyUi } from './verify-host.js';
 import type { WatchScope } from './project-deps-store.js';
 import type {
   ProjectRequest,
@@ -336,6 +337,9 @@ export class App {
 
   /** Active profiler UI host handle. */
   public readonly profilerUi = new Signal<SharpLspProfiler | undefined>(undefined);
+
+  /** Active formal verification UI host handle ([VERIFY-UI-EXPLORER]). */
+  public readonly verifyUi = new Signal<SharpLspVerifyUi | undefined>(undefined);
 
   /** Active Test Explorer controller. */
   public readonly testController = new Signal<SharpLspTestController | undefined>(undefined);

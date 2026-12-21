@@ -255,6 +255,7 @@
         "app-state.test.js",
         "localization-parity.test.js",
         "muro-language.test.js",
+        "verify-ui.test.js",
         "verify-wizard.test.js",
         "fix-all-ui.test.js",
         "lifecycle-e2e.test.js",

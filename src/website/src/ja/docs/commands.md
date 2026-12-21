@@ -108,6 +108,10 @@ SharpLsp VS Code 拡張機能が提供するすべてのコマンドの一覧で
 | カーソル位置のテストをデバッグ | `sharplsp.test.debugAtCursor` | — |
 | 証明の定義へ移動 | `sharplsp.test.goToProofDefinition` | — |
 | 形式検証を追加… | `sharplsp.verify.add` | — |
+| ファイルを検証 | `sharplsp.verify.file` | — |
+| ワークスペースを検証 | `sharplsp.verify.workspace` | — |
+| 証明からテストを生成 | `sharplsp.verify.generateTests` | — |
+| 検証ツールを検出 | `sharplsp.verify.detectTools` | — |
 
 ## CPU・メモリプロファイラー
 

@@ -112,6 +112,10 @@ const GROUPS = [
       "sharplsp.test.debugAtCursor",
       "sharplsp.test.goToProofDefinition",
       "sharplsp.verify.add",
+      "sharplsp.verify.file",
+      "sharplsp.verify.workspace",
+      "sharplsp.verify.generateTests",
+      "sharplsp.verify.detectTools",
     ],
   },
   {

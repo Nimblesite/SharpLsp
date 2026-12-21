@@ -107,6 +107,10 @@ Every command contributed by the SharpLsp VS Code extension, generated directly 
 | Debug Test at Cursor | `sharplsp.test.debugAtCursor` | — |
 | Go to Proof Definition | `sharplsp.test.goToProofDefinition` | — |
 | Add Formal Verification… | `sharplsp.verify.add` | — |
+| Verify File | `sharplsp.verify.file` | — |
+| Verify Workspace | `sharplsp.verify.workspace` | — |
+| Generate Tests from Proof | `sharplsp.verify.generateTests` | — |
+| Detect Verification Tools | `sharplsp.verify.detectTools` | — |
 
 ## CPU & Memory Profiler
 

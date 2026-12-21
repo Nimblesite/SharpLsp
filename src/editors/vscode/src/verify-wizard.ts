@@ -169,7 +169,7 @@ async function applyWizardSelection(
     const result = scaffoldVerification(target, selected);
     created.push(...result.createdFiles);
     await enableVerifiers(lsp, workspaceRoot, selected);
-    return await finishWizardSelection(result, workspaceRoot, selected);
+    return await finishWizardSelection(app, result, workspaceRoot, selected);
   } catch (error) {
     removeCreatedFiles(created);
     log.warn(app, `Add Formal Verification failed: ${getErrorMessage(error)}`);
@@ -181,13 +181,14 @@ async function applyWizardSelection(
 }
 
 async function finishWizardSelection(
+  app: App,
   result: ReturnType<typeof scaffoldVerification>,
   workspaceRoot: string,
   selected: readonly VerifyProviderId[],
 ): Promise<string> {
   if (result.primaryProofFile !== undefined) {
     await openProofBeside(result.primaryProofFile);
-    await triggerVerifyIfAvailable(result.primaryProofFile);
+    await triggerVerifyIfAvailable(app, result.primaryProofFile);
   }
   const count = result.createdFiles.length;
   void vscode.window.showInformationMessage(
@@ -223,8 +224,10 @@ async function openProofBeside(filePath: string): Promise<void> {
   await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside });
 }
 
-async function triggerVerifyIfAvailable(filePath: string): Promise<void> {
-  const available = await vscode.commands.getCommands(true);
-  if (!available.includes('sharplsp.lspVerify.verifyFile')) return;
-  await vscode.commands.executeCommand('sharplsp.lspVerify.verifyFile', { file_path: filePath });
+async function triggerVerifyIfAvailable(app: App, filePath: string): Promise<void> {
+  const verify = app.verifyUi.peek();
+  if (verify === undefined) return;
+  await verify.ui.verifyFile(filePath).catch((error: unknown) => {
+    log.warn(app, `Initial proof verification skipped: ${getErrorMessage(error)}`);
+  });
 }
