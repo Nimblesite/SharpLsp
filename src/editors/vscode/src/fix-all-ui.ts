@@ -117,6 +117,21 @@ export function buildFixAllQuickPickItems(
   return items;
 }
 
+/** Narrowest-to-broadest scope rank so multi-select picks never depend on array order. */
+const SCOPE_RANK: readonly string[] = [
+  'occurrence',
+  'containingMember',
+  'containingType',
+  'document',
+  'project',
+  'solution',
+];
+
+function scopeRank(scope: string): number {
+  const rank = SCOPE_RANK.indexOf(scope);
+  return rank >= 0 ? rank : -1;
+}
+
 /** Extract the broadest chosen scope and enforce flag from a multi-select QuickPick selection. */
 export function parseFixAllSelection(
   picked: readonly FixAllPickItem[],
@@ -126,7 +141,12 @@ export function parseFixAllSelection(
   const scopeItems = picked.filter(
     (item) => item.itemKind === 'scope' && item.scopeValue !== undefined,
   );
-  const scope = scopeItems[scopeItems.length - 1]?.scopeValue ?? scopes[0];
+  const broadest = scopeItems.reduce<string | undefined>((best, item) => {
+    const candidate = item.scopeValue;
+    if (candidate === undefined) return best;
+    return best === undefined || scopeRank(candidate) > scopeRank(best) ? candidate : best;
+  }, undefined);
+  const scope = broadest ?? scopes[0];
   if (scope === undefined) return undefined;
   const enforce = picked.some((item) => item.itemKind === 'rule' && item.opposing !== true);
   return { scope, enforce };

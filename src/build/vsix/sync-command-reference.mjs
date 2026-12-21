@@ -247,6 +247,10 @@ function escapeCell(text) {
   return text.replace(/\|/g, "\\|");
 }
 
+function normalizeText(text) {
+  return text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+}
+
 export function runSync(checkOnly) {
   const manifest = readJson(path.join(extensionDir, "package.json"));
   const enNls = readJson(path.join(extensionDir, "package.nls.json"));
@@ -255,7 +259,9 @@ export function runSync(checkOnly) {
     const localeNls = readJson(path.join(extensionDir, locale.nlsFile));
     const rendered = renderCommandReference(manifest, enNls, localeNls, locale);
     if (checkOnly) {
-      const current = fs.existsSync(locale.outFile) ? fs.readFileSync(locale.outFile, "utf8") : "";
+      const current = fs.existsSync(locale.outFile)
+        ? normalizeText(fs.readFileSync(locale.outFile, "utf8"))
+        : "";
       if (current !== rendered) stale.push(path.relative(repoRoot, locale.outFile));
     } else {
       fs.writeFileSync(locale.outFile, rendered, "utf8");

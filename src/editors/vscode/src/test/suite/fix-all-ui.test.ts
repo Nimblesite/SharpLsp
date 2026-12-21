@@ -70,6 +70,17 @@ suite('Fix All VS Code UI ([FIXALL-VSCODE])', () => {
       { scope: 'solution', enforce: false },
       'leaving Document ticked while ticking Solution must select the broader Solution scope',
     );
+
+    const unordered = buildFixAllQuickPickItems(['solution', 'document', 'project'], csAssoc);
+    const parsedUnordered = parseFixAllSelection(
+      unordered.filter((i) => i.scopeValue === 'solution' || i.scopeValue === 'document'),
+      ['solution', 'document', 'project'],
+    );
+    assert.deepStrictEqual(
+      parsedUnordered,
+      { scope: 'solution', enforce: false },
+      'scope rank must pick solution over document regardless of host array order',
+    );
   });
 
   test('diagnostic counts and Code Style Rules provider update reactively via App Signals', () => {
