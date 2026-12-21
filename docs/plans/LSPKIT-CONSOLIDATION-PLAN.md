@@ -17,6 +17,9 @@ Owners coordinate on Too Many Cooks (`lspkit-lead` ↔ `sharplsp-release`).
       (feature `treesitter`), or have lspkit add what is missing (incremental reparse from edits)
 - [ ] DAP correlator: `src/editors/vscode/src/dap-correlator.ts` twins `lspkit::sidecar::Correlator`. lspkit publishes a
       TypeScript correlator on npm, then SharpLsp deletes its own
+- [ ] Formal verification core & UI: `src/sharplsp/src/verify/` and `src/editors/vscode/src/verify/` ([VERIFY-INVARIANTS-LSPKIT], #717)
+      extract into `lspkit` `crates/lsp-verify` and `packages/lsp-verify-ui` ([lspkit#82](https://github.com/Nimblesite/lspkit/issues/82));
+      .NET-specific bridges (LeanTesting, LeanCIL, CsVerify, F#/C# Test Explorer & Solution Explorer glue) remain in SharpLsp
 
 ## [LSPKIT-CONSOLIDATE-DOTNET] The .NET profiler is SharpLsp's own
 
