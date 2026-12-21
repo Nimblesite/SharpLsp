@@ -24,14 +24,38 @@ async function refreshProofFiles(app: App): Promise<void> {
   app.proofFiles.value = uris.map((uri) => uri.fsPath).sort();
 }
 
+/**
+ * Run `task` with at most one in flight: a call while it runs queues exactly
+ * one rerun, so a burst of events costs two scans and the last result is
+ * always from a scan that started after the last event.
+ */
+function singleFlight(task: () => Promise<void>): () => void {
+  const flight = { running: false, again: false };
+  const run = (): void => {
+    if (flight.running) {
+      flight.again = true;
+      return;
+    }
+    flight.running = true;
+    void task().finally(() => {
+      flight.running = false;
+      if (flight.again) {
+        flight.again = false;
+        run();
+      }
+    });
+  };
+  return run;
+}
+
 /** Keep `app.proofFiles` current as proof files are created and deleted. */
 export function watchProofFiles(app: App): vscode.Disposable {
   const watcher = vscode.workspace.createFileSystemWatcher(PROOF_FILE_GLOB, false, true, false);
-  const refresh = (): void => {
-    refreshProofFiles(app).catch((error: unknown) => {
+  const refresh = singleFlight(async () => {
+    await refreshProofFiles(app).catch((error: unknown) => {
       log.warn(app, `proof file discovery failed: ${getErrorMessage(error)}`);
     });
-  };
+  });
   const subscriptions = [watcher.onDidCreate(refresh), watcher.onDidDelete(refresh)];
   refresh();
   return vscode.Disposable.from(watcher, ...subscriptions);

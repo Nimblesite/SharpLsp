@@ -130,6 +130,16 @@ suite('Solution Explorer — Proofs folder', () => {
         POLL_MS,
       );
       assert.equal(gone, undefined, 'a project with no proofs shows no Proofs folder');
+      // A burst (a checkout, `lake update`) settles on the final disk state, not a stale scan.
+      const burst = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((stem) => `${stem}.muro`);
+      for (const book of burst) write(path.join(tests, book), 'def b : run Nat := 0\n');
+      for (const book of burst.slice(0, 5)) fs.rmSync(path.join(tests, book));
+      const settled = await expectProofs(provider, 'Ledger.Tests', burst.slice(5));
+      assert.ok(
+        settled.every((row) => row.contextValue === 'proofFile'),
+        'every settled row is a proof file',
+      );
+      for (const book of burst.slice(5)) fs.rmSync(path.join(tests, book));
 
       // Interaction 3 — click a proof row: it opens that file.
       const rows = await expectProofs(provider, 'Ledger', ['Rounding.muro', 'Clamp.lean']);
