@@ -12,9 +12,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::support::{Fixture, call, engine, memory_count_exceed, service};
+use super::support::{Fixture, LiveFixture, call, engine, memory_count_exceed};
 use lsp_profiler::wire::methods;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const FIXTURE: &str = "HotLeakApp";
 const FIXTURE_TYPE: &str = "HotLeakApp.LeakedPayload";
@@ -36,16 +36,12 @@ const CEILING_MB: u64 = 16 * 1024;
 /// A fixture whose heap already overflows a 2 MB buffer: it never stops
 /// growing, so watch it through the service until it holds enough payloads.
 async fn grown_fixture() -> Fixture {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let params = json!({ "pid": fixture.pid });
-    let started = call(&service, methods::MEMORY_START, params).await;
-    let session = json!({ "memory_session_id": started["memory_session_id"] });
-    memory_count_exceed(&service, &session, FIXTURE_TYPE, HEAP_BURST_PAYLOADS).await;
-    drop(call(&service, methods::MEMORY_STOP, session).await);
-    service.shutdown().await;
-    fixture
+    let live = LiveFixture::start(FIXTURE);
+    let (_, session) = live.start_memory().await;
+    memory_count_exceed(&live.service, &session, FIXTURE_TYPE, HEAP_BURST_PAYLOADS).await;
+    drop(call(&live.service, methods::MEMORY_STOP, session).await);
+    live.service.shutdown().await;
+    live.fixture
 }
 
 /// One `snapshot` command: how it ended, and each capture it attempted.

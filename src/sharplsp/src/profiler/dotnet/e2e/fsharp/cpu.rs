@@ -4,7 +4,7 @@ use lsp_profiler::wire::methods;
 use serde_json::{Value, json};
 
 use super::super::support::{
-    Fixture, assert_only_busy_threads_count, call, cpu_samples_exceed, service,
+    LiveFixture, assert_only_busy_threads_count, call, cpu_samples_exceed, service,
 };
 use super::harness::{
     CLASSIFY_COUNT, ENTRY_POINT, FIXTURE, HOT_FUNCTION, MATCH_FUNCTION, MATCH_LINES, MATCHING_FS,
@@ -14,11 +14,9 @@ use super::harness::{
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fsharp_fixture_is_recognised_as_an_attachable_dotnet_process() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
+    let live = LiveFixture::start(FIXTURE);
     let list = call(
-        &service,
+        &live.service,
         methods::PROCESSES,
         json!({ "workspace_roots": [] }),
     )
@@ -27,9 +25,9 @@ async fn the_fsharp_fixture_is_recognised_as_an_attachable_dotnet_process() {
         .as_array()
         .expect("processes")
         .iter()
-        .find(|p| p["pid"] == fixture.pid)
+        .find(|p| p["pid"] == live.fixture.pid)
         .cloned()
-        .unwrap_or_else(|| panic!("fixture pid {} missing from {list}", fixture.pid));
+        .unwrap_or_else(|| panic!("fixture pid {} missing from {list}", live.fixture.pid));
     assert_eq!(entry["runtime"], "dotnet", "{entry}");
     assert_eq!(entry["attachable"], true, "{entry}");
     assert!(
@@ -42,26 +40,24 @@ async fn the_fsharp_fixture_is_recognised_as_an_attachable_dotnet_process() {
             .is_some_and(|v| !v.is_empty()),
         "the runtime version is resolved: {entry}"
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cpu_profiling_finds_the_fsharp_hot_function_and_its_lines() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
+    let live = LiveFixture::start(FIXTURE);
+    let started = live.start_cpu().await;
     assert_eq!(started["runtime"], "dotnet");
     // The hot function needs samples on record before the report can name it:
     // watch the live session until the count the report asserts exists.
     cpu_samples_exceed(
-        &service,
+        &live.service,
         started["session_id"].as_str().expect("session_id"),
         100,
     )
     .await;
     let report = call(
-        &service,
+        &live.service,
         methods::CPU_STOP,
         json!({ "session_id": started["session_id"] }),
     )
@@ -120,7 +116,7 @@ async fn cpu_profiling_finds_the_fsharp_hot_function_and_its_lines() {
         );
     }
     assert_every_export_names_the_fsharp_function(&report);
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 /// [PROF-DOTNET-CPU-SYMBOLS]: F# compiles a match's decision tree to hidden
@@ -128,16 +124,14 @@ async fn cpu_profiling_finds_the_fsharp_hot_function_and_its_lines() {
 /// method's file and the visible line before it: one hot function, in its file.
 #[tokio::test(flavor = "multi_thread")]
 async fn cpu_samples_in_fsharp_match_code_keep_their_file() {
-    let mut fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
+    let mut run = LiveFixture::start(FIXTURE);
+    let started = run.start_cpu().await;
     for _ in 0..3 {
-        let classified = fixture.send(&format!("classify {CLASSIFY_COUNT}"));
+        let classified = run.fixture.send(&format!("classify {CLASSIFY_COUNT}"));
         assert!(classified.starts_with("OK classify"), "{classified}");
     }
     let report = call(
-        &service,
+        &run.service,
         methods::CPU_STOP,
         json!({ "session_id": started["session_id"] }),
     )
@@ -177,31 +171,34 @@ async fn cpu_samples_in_fsharp_match_code_keep_their_file() {
         lines.iter().any(|l| MATCH_LINES.contains(l)),
         "a hot line sits inside the match: {lines:?}"
     );
-    service.shutdown().await;
+    run.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cpu_sessions_list_snapshot_and_refuse_a_second_attach() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
+    let live = LiveFixture::start(FIXTURE);
+    let started = live.start_cpu().await;
     let session = json!({ "session_id": started["session_id"] });
-    let listed = call(&service, methods::CPU_LIST, json!({})).await;
+    let listed = call(&live.service, methods::CPU_LIST, json!({})).await;
     let entry = listed["sessions"]
         .as_array()
         .expect("sessions")
         .iter()
         .find(|s| s["session_id"] == started["session_id"])
         .unwrap_or_else(|| panic!("the live session is listed: {listed}"));
-    assert_eq!(entry["pid"], fixture.pid, "{entry}");
+    assert_eq!(entry["pid"], live.fixture.pid, "{entry}");
     assert_eq!(entry["runtime"], "dotnet", "{entry}");
     assert!(
         entry["started_at"].as_str().is_some_and(|t| !t.is_empty()),
         "a start time is reported: {entry}"
     );
     assert_eq!(
-        error_code(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await,
+        error_code(
+            &live.service,
+            methods::CPU_START,
+            json!({ "pid": live.fixture.pid })
+        )
+        .await,
         -32004,
         "[PROF-CPU-START] a second session is ALREADY_PROFILING"
     );
@@ -212,17 +209,17 @@ async fn cpu_sessions_list_snapshot_and_refuse_a_second_attach() {
     );
     // The snapshot the test asserts on needs samples on record first.
     cpu_samples_exceed(
-        &service,
+        &live.service,
         started["session_id"].as_str().expect("session_id"),
         0,
     )
     .await;
-    let snapshot = call(&service, methods::CPU_SNAPSHOT, session.clone()).await;
+    let snapshot = call(&live.service, methods::CPU_SNAPSHOT, session.clone()).await;
     assert!(
         snapshot["total_samples"].as_i64().unwrap_or(0) > 0,
         "[PROF-CPU-SNAPSHOT] a mid-session snapshot has samples: {snapshot}"
     );
-    let after = call(&service, methods::CPU_LIST, json!({})).await;
+    let after = call(&live.service, methods::CPU_LIST, json!({})).await;
     assert!(
         after["sessions"]
             .as_array()
@@ -231,24 +228,24 @@ async fn cpu_sessions_list_snapshot_and_refuse_a_second_attach() {
             .any(|s| s["session_id"] == started["session_id"]),
         "[PROF-CPU-SESSIONS] a snapshot never ends the session: {after}"
     );
-    let report = call(&service, methods::CPU_STOP, session.clone()).await;
+    let report = call(&live.service, methods::CPU_STOP, session.clone()).await;
     assert!(
         report["total_samples"].as_i64().unwrap_or(0) > 0,
         "{report}"
     );
     assert_eq!(
-        error_code(&service, methods::CPU_STOP, session).await,
+        error_code(&live.service, methods::CPU_STOP, session).await,
         -32000,
         "[PROF-ERRORS] stopping a stopped session is OTHER"
     );
     assert_eq!(
-        call(&service, methods::CPU_LIST, json!({})).await["sessions"]
+        call(&live.service, methods::CPU_LIST, json!({})).await["sessions"]
             .as_array()
             .map(Vec::len),
         Some(0),
         "no session survives the stop"
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
