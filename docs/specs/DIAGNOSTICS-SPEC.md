@@ -1,5 +1,7 @@
 # [DIAG-SPEC] Diagnostics Specification
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+
 SharpLsp MUST surface compiler errors, warnings, and analyzer diagnostics across the solution without reporting stale compilation state.
 
 ## [DIAG-ARCHITECTURE] Architecture

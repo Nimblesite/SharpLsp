@@ -1,5 +1,7 @@
 # Test Explorer Specification `[TEST-EXPLORER]`
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+
 ## Overview `[TEST-OVERVIEW]`
 
 The Test Explorer is the VS Code Testing-API surface for .NET test projects. It discovers

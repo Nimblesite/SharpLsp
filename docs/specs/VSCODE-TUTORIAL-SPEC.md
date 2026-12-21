@@ -1,5 +1,7 @@
 # VS Code Interactive Tutorial Spec `[TUTORIAL]`
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+
 **Status:** active · **Owner:** VS Code extension (`src/editors/vscode/src/tutorial/`) · **Issue:** #412 · **Plan:** [VSCODE-TUTORIAL-PLAN.md](../plans/VSCODE-TUTORIAL-PLAN.md)
 
 ---

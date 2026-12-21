@@ -1,5 +1,7 @@
 # Third-Party Notices
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+
 SharpLsp is licensed under the MIT License (see [LICENSE](../../LICENSE), © 2026
 Christian Findlay). It **bundles and/or links** third-party components. This
 file acknowledges those components and their licenses, as required by their

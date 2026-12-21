@@ -1,5 +1,7 @@
 # .NET Framework and Multi-Targeting `[NETFX]`
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+
 One project may target any mix of .NET Framework, .NET Standard and .NET, e.g.
 `<TargetFrameworks>net462;net472;net48;net8.0;net9.0;net10.0</TargetFrameworks>`. Every feature
 serves every framework it declares, in F# as in C#.

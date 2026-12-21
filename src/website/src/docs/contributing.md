@@ -70,6 +70,10 @@ npm --prefix src/website test
 
 The extension's end-to-end suite stages real SharpLsp binaries and launches a VS Code test host. It is heavier than the TypeScript checks; use the repository's Make targets and CI workflow as the source of truth for the complete matrix.
 
+## Configuration, never feature flags
+
+A setting that lets users turn something off belongs in `sharplsp.toml` or the editor settings. A flag that keeps backwards compatibility or legacy behaviour alive is never accepted: delete it together with the code it guards. SharpLsp keeps no backwards compatibility.
+
 ## Architecture
 
 SharpLsp has three runtime tiers:

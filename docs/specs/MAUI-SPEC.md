@@ -1,5 +1,7 @@
 # [MAUI-SPEC] .NET MAUI and Mobile: Environment, Devices, Run, Debug and Publish
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+
 **Parent:** [SHARPLSP-SPEC.md](SHARPLSP-SPEC.md) · **Plan:** [MAUI-PLAN.md](../plans/MAUI-PLAN.md) · **XAML:** [XAML-SPEC.md](XAML-SPEC.md)
 
 ## [MAUI-OVERVIEW] Overview

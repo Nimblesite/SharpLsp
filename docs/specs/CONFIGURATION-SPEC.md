@@ -1,5 +1,7 @@
 # Shared configuration
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+
 ## Resolution `[CONFIG-RESOLUTION]`
 
 The Rust LSP owns the schema, validation and resolution of language and debugger

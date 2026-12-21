@@ -1,5 +1,7 @@
 # [DIST-SPEC] Distribution Specification
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
+
 This is the normative specification for SharpLsp distribution: the components every
 install carries, how each editor finds them, how a release is cut and published, and
 the CI that gates every change on the way there.
