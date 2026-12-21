@@ -23,6 +23,7 @@ import {
   pollUntilResult,
   removeDirRecursive,
   requireWorkspaceRoot,
+  writeFileWithDirs,
 } from './test-helpers';
 import { LSP_RESPONSE_MS, SIDECAR_COLD_MS } from './test-timeouts';
 import { installUiStubs, type UiStubs } from './ui-stubs';
@@ -43,24 +44,19 @@ interface Layout {
   readonly probe: vscode.Uri;
 }
 
-function write(file: string, text: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text);
-}
-
 function writeSolution(parent: string): Layout {
   const root = path.join(parent, `Refs${Math.random().toString(36).slice(2, 8)}`);
   const app = path.join(root, 'App', 'App.csproj');
   const lib = path.join(root, 'Lib', 'Lib.csproj');
-  write(app, PROJECT);
-  write(lib, PROJECT);
-  write(
+  writeFileWithDirs(app, PROJECT);
+  writeFileWithDirs(lib, PROJECT);
+  writeFileWithDirs(
     path.join(root, 'Lib', 'Polygon.cs'),
     'namespace Shapes.Geometry;\n\npublic class Polygon { }\n',
   );
-  write(path.join(root, 'App', 'Probe.cs'), PROBE);
+  writeFileWithDirs(path.join(root, 'App', 'Probe.cs'), PROBE);
   const projects = ['App/App.csproj', 'Lib/Lib.csproj'].map((p) => `  <Project Path="${p}" />`);
-  write(path.join(root, 'refs.slnx'), ['<Solution>', ...projects, '</Solution>', ''].join('\n'));
+  writeFileWithDirs(path.join(root, 'refs.slnx'), ['<Solution>', ...projects, '</Solution>', ''].join('\n'));
   return { root, app, lib, probe: vscode.Uri.file(path.join(root, 'App', 'Probe.cs')) };
 }
 

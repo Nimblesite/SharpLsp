@@ -5,6 +5,12 @@ import { type LanguageClient } from 'vscode-languageclient/node';
 import * as log from './log.js';
 import type { App } from './app.js';
 
+/** The loaded solution's project files, as the Solution Explorer shows them; none until loaded. */
+export function solutionProjects(app: App): string[] {
+  const symbols = app.symbolsState.peek();
+  return symbols.kind === 'loaded' ? symbols.response.projects.map((p) => p.path) : [];
+}
+
 /** Result of solution discovery. */
 export interface SolutionSelection {
   /** Absolute path to the chosen solution file. */

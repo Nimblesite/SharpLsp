@@ -691,3 +691,9 @@ export const neq: Compare = assert.notStrictEqual;
 
 /** `assert.deepStrictEqual`, typed for `unknown` operands. */
 export const deepEq: Compare = assert.deepStrictEqual;
+
+/** Write `text` to `file`, creating its folders first. */
+export function writeFileWithDirs(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}

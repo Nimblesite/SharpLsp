@@ -14,7 +14,7 @@ import {
 import { directoryOf, fileNameOf, normalizePath, relativePath, resolvePath } from './paths';
 import { proofFilesOf } from './proof-files.js';
 import { type ProjectSymbolsEntry } from './project-symbols.js';
-import { type SolutionSelection } from './solution.js';
+import { type SolutionSelection, solutionProjects } from './solution.js';
 import {
   type FileSymbol,
   type LspRange,
@@ -298,9 +298,7 @@ function sortProjectChildren(project: ExplorerNode, order: SortOrder): void {
  * ([VERIFY-UI-SOLUTION-EXPLORER], [VERIFY-UI-DECORATIONS]).
  */
 function buildProofFolder(app: App, projectPath: string): ExplorerNode | undefined {
-  const loaded = app.symbolsState.peek();
-  const projects =
-    loaded.kind === 'loaded' ? loaded.response.projects.map((project) => project.path) : [];
+  const projects = solutionProjects(app);
   const files = proofFilesOf(projectPath, [projectPath, ...projects], app.proofFiles.peek());
   if (files.length === 0) return undefined;
   const folder = new ExplorerNode(

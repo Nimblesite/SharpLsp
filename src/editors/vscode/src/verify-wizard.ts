@@ -9,6 +9,7 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import { CMD_VERIFY_ADD, CONFIG_SECTION } from './constants.js';
 import * as log from './log.js';
 import { directoryOf, fileNameOf, fileStemOf, hasExtension, resolvePath } from './paths.js';
+import { solutionProjects } from './solution.js';
 import type { ExplorerNode } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
 import {
@@ -95,9 +96,7 @@ function targetFromProjectPath(projectPath: string): WizardTarget {
 }
 
 function collectWorkspaceTargets(app: App): readonly WizardTarget[] {
-  const symbols = app.symbolsState.peek();
-  const projectPaths =
-    symbols.kind === 'loaded' ? symbols.response.projects.map((p) => p.path) : [];
+  const projectPaths = solutionProjects(app);
   const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
   return discoverWizardTargets(projectPaths, roots);
 }

@@ -10,7 +10,12 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { activeExplorerProvider, type ExplorerProvider } from './explorer-kit';
 import { useLspTestSuite } from './lsp-suite-kit';
-import { mustHave, pollUntilResult, requireWorkspaceRoot } from './test-helpers';
+import {
+  mustHave,
+  pollUntilResult,
+  requireWorkspaceRoot,
+  writeFileWithDirs,
+} from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { nodeLabel } from './tree-node-kit';
 
@@ -65,11 +70,6 @@ function writeLedgerSolution(root: string): { slnPath: string; ledger: string; t
   return { slnPath, ledger, tests };
 }
 
-function write(file: string, text: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text);
-}
-
 /** The Proofs folder of the project labelled `name (name.fsproj)`, or undefined when it has none. */
 function proofFolder(provider: ExplorerProvider<ProofRow>, name: string): ProofRow | undefined {
   const projects = provider.getChildren()?.flatMap((root) => root.children ?? []) ?? [];
@@ -107,11 +107,11 @@ suite('Solution Explorer — Proofs folder', () => {
     const scratch = fs.mkdtempSync(path.join(requireWorkspaceRoot(), 'proofs-se-'));
     try {
       const { slnPath, ledger, tests } = writeLedgerSolution(scratch);
-      write(path.join(ledger, 'Clamp.muro'), 'def one : run Nat := 1\n');
-      write(path.join(ledger, 'proofs', 'Clamp.lean'), 'theorem one : 1 = 1 := rfl\n');
-      write(path.join(ledger, 'bin', 'Debug', 'Gen.muro'), 'def gen : run Nat := 0\n');
-      write(path.join(ledger, 'obj', 'Gen.lean'), 'theorem gen : 0 = 0 := rfl\n');
-      write(path.join(tests, 'Owned.muro'), 'def owned : run Nat := 2\n');
+      writeFileWithDirs(path.join(ledger, 'Clamp.muro'), 'def one : run Nat := 1\n');
+      writeFileWithDirs(path.join(ledger, 'proofs', 'Clamp.lean'), 'theorem one : 1 = 1 := rfl\n');
+      writeFileWithDirs(path.join(ledger, 'bin', 'Debug', 'Gen.muro'), 'def gen : run Nat := 0\n');
+      writeFileWithDirs(path.join(ledger, 'obj', 'Gen.lean'), 'theorem gen : 0 = 0 := rfl\n');
+      writeFileWithDirs(path.join(tests, 'Owned.muro'), 'def owned : run Nat := 2\n');
 
       // Interaction 1 — load the solution: each project lists only the proofs it owns.
       await provider.loadSolution(slnPath);
@@ -128,7 +128,7 @@ suite('Solution Explorer — Proofs folder', () => {
       assert.equal(folderIcon.color, undefined, 'no verdict colour before anything is checked');
 
       // Interaction 2 — the disk changes: the folder follows without a refresh.
-      write(path.join(ledger, 'Rounding.muro'), 'def two : run Nat := 2\n');
+      writeFileWithDirs(path.join(ledger, 'Rounding.muro'), 'def two : run Nat := 2\n');
       await expectProofs(provider, 'Ledger', ['Clamp.muro', 'Rounding.muro', 'Clamp.lean']);
       fs.rmSync(path.join(ledger, 'Clamp.muro'));
       await expectProofs(provider, 'Ledger', ['Rounding.muro', 'Clamp.lean']);
@@ -141,7 +141,7 @@ suite('Solution Explorer — Proofs folder', () => {
       assert.equal(gone, undefined, 'a project with no proofs shows no Proofs folder');
       // A burst (a checkout, `lake update`) settles on the final disk state, not a stale scan.
       const burst = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((stem) => `${stem}.muro`);
-      for (const book of burst) write(path.join(tests, book), 'def b : run Nat := 0\n');
+      for (const book of burst) writeFileWithDirs(path.join(tests, book), 'def b : run Nat := 0\n');
       for (const book of burst.slice(0, 5)) fs.rmSync(path.join(tests, book));
       const settled = await expectProofs(provider, 'Ledger.Tests', burst.slice(5));
       assert.ok(
