@@ -27,7 +27,7 @@
   "folding": {
     "offSide": true
   },
-  "wordPattern": "[A-Za-z_][A-Za-z0-9_\\-]*|\\d+",
+  "wordPattern": "[A-Za-z_](?:[A-Za-z0-9_]|-(?!>))*|\\d+",
   "indentationRules": {
     "increaseIndentPattern": ":=\\s*$|\\bwhere\\s*$",
     "decreaseIndentPattern": "^\\s*$"

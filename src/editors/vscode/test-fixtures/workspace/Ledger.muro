@@ -11,3 +11,5 @@ def in-range : evidence {clamp-upper 3 ≡ 3 : Nat} := refl
 def end-of-day : evidence {clamp-upper 4 ≡ 4 : Nat} := ?
 
 doc clamp-upper "Clamp at the upper bound.\n"
+
+def step : run Nat->Nat := λ (n : Nat) -> suc n

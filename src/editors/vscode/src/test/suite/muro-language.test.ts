@@ -97,6 +97,11 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
     assert.match(scopesOf(tokens, '%1'), /storage\.modifier\.quantity\.muro/);
     assert.match(scopesOf(tokens, '≡'), /keyword\.operator\.muro/);
     assert.match(scopesOf(tokens, 'Nat'), /support\.type\.muro/);
+    // `->` ends a word (Muro grammar), so `Nat->Nat` is a type, an arrow and a type.
+    const arrow = tokens.findIndex((token) => token.c.trim() === '->');
+    assert.equal(tokens[arrow - 1]?.c.trim(), 'Nat', 'the word before `->` stops at the arrow');
+    assert.match(tokens[arrow - 1]?.t ?? '', /support\.type\.muro/, '`Nat` before `->` is a type');
+    assert.match(tokens[arrow]?.t ?? '', /keyword\.operator\.muro/, '`->` is the arrow');
     assert.match(scopesOf(tokens, 'refl'), /constant\.language\.muro/);
     assert.match(
       scopesOf(tokens, '?'),
@@ -119,6 +124,12 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
     );
     assert.equal(doc.getText(word), 'clamp-upper', 'double-click selects a whole hyphenated name');
     assert.equal(doc.lineAt(5).text.slice(0, 3), 'def', 'the fixture line is the declaration');
+    const step = doc.lineAt(14).text;
+    const nat = mustHave(
+      doc.getWordRangeAtPosition(new vscode.Position(14, step.indexOf('Nat->') + 1)),
+      'a word at the Nat before ->',
+    );
+    assert.equal(doc.getText(nat), 'Nat', 'double-click on `Nat->Nat` selects `Nat`, not `Nat-`');
   });
 
   test('Toggle Line Comment writes and removes Muro `--` comments', async function () {
