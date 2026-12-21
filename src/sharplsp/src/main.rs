@@ -135,7 +135,8 @@ fn main() -> ExitCode {
 
     let rust_log_env = std::env::var("RUST_LOG").ok();
     let directive = utils::log_filter_directive(rust_log_env.as_deref());
-    let initial_sidecar_level = utils::sidecar_log_level_for(&directive);
+    let initial_sidecar_level =
+        utils::sidecar_log_level_for(rust_log_env.as_deref().unwrap_or_default());
     let env_filter = tracing_subscriber::EnvFilter::try_new(&directive)
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(utils::DEFAULT_LOG_FILTER));
     let (filter_layer, reload_handle) = tracing_subscriber::reload::Layer::new(env_filter);

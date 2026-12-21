@@ -34,7 +34,7 @@ fn origin(test_file: &Path, line: u32) -> anyhow::Result<Option<ProofOrigin>> {
         uri: native_path_to_uri(test_file)?,
         line,
     };
-    handle(&params, &TsParsers::new(), &Host::new(None))
+    handle(&params, &TsParsers::new(), &Host::default())
 }
 
 /// F# first: an F# fact two folders below the project root finds the book at the root,

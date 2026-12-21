@@ -267,21 +267,33 @@ pub fn log_filter_directive(rust_log: Option<&str>) -> String {
 }
 
 /// Map a host logging mode or `RUST_LOG` directive to the Serilog minimum level
-/// name that both C# and F# sidecars consume (#564). [SIDECAR-OBSERVABILITY]
+/// name that both C# and F# sidecars consume (#564). A named mode has its own
+/// level (`src/proofs/LoggingModes.lean`); any other directive gives sidecars the
+/// host filter's most verbose enabled level, wherever it is named.
+/// [SIDECAR-OBSERVABILITY]
 pub fn sidecar_log_level_for(spec: &str) -> &'static str {
-    let base = spec
-        .split(',')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    match base.as_str() {
+    match spec.trim().to_ascii_lowercase().as_str() {
+        "" | "normal" | "info" => "Information",
+        "quiet" | "warning" => "Warning",
+        "verbose" => "Debug",
         "trace" => "Verbose",
-        "verbose" | "debug" => "Debug",
-        "quiet" | "warn" | "warning" => "Warning",
-        "error" => "Error",
-        "off" | "fatal" => "Fatal",
-        _ => "Information",
+        "fatal" => "Fatal",
+        directive => tracing_subscriber::EnvFilter::try_new(directive)
+            .ok()
+            .and_then(|filter| filter.max_level_hint())
+            .map_or("Information", serilog_level),
+    }
+}
+
+/// The Serilog name of a tracing level filter. [SIDECAR-OBSERVABILITY]
+fn serilog_level(max: tracing::level_filters::LevelFilter) -> &'static str {
+    match max.into_level() {
+        Some(tracing::Level::TRACE) => "Verbose",
+        Some(tracing::Level::DEBUG) => "Debug",
+        Some(tracing::Level::INFO) => "Information",
+        Some(tracing::Level::WARN) => "Warning",
+        Some(tracing::Level::ERROR) => "Error",
+        None => "Fatal",
     }
 }
 
@@ -379,5 +391,22 @@ mod tests {
         assert_eq!(sidecar_log_level_for("error"), "Error");
         assert_eq!(sidecar_log_level_for("off"), "Fatal");
         assert_eq!(sidecar_log_level_for("debug,salsa=warn"), "Debug");
+    }
+
+    /// A custom `RUST_LOG` directive gives sidecars the host's most verbose
+    /// enabled level, wherever in the directive it is named.
+    #[test]
+    fn custom_directive_gives_sidecars_the_most_verbose_host_level() {
+        assert_eq!(sidecar_log_level_for("sharplsp=debug"), "Debug");
+        assert_eq!(sidecar_log_level_for("warn,sharplsp=trace"), "Verbose");
+        assert_eq!(
+            sidecar_log_level_for("error,sharplsp::sidecar=info"),
+            "Information"
+        );
+        assert_eq!(sidecar_log_level_for("WARN"), "Warning");
+        assert_eq!(
+            sidecar_log_level_for("not a [valid directive"),
+            "Information"
+        );
     }
 }

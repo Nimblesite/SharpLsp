@@ -71,11 +71,6 @@ pub(crate) struct HostState {
 pub(crate) struct Host(Arc<HostState>);
 
 impl Host {
-    /// A root measured with `instruments`.
-    pub(crate) fn new(instruments: Option<Instruments>) -> Self {
-        Self::with_logging(instruments, None, "Information")
-    }
-
     /// A root measured with `instruments`, a live log reloader, and the initial
     /// Serilog level for spawned sidecars ([SIDECAR-OBSERVABILITY], #564).
     pub(crate) fn with_logging(
