@@ -521,12 +521,19 @@ _audit-npm:
 test: _test-rust _test-zed _test-vsix _test-dotnet _test-rider _test-tooling _test-website
 	@$(call SUMMARISE,All tests passed.)
 
+# Root ignores file permissions, which some tests take away. Cloud sessions run
+# as root, so tests there run without that privilege, as they do for CI's user.
+ifeq ($(shell uname -s 2>/dev/null)-$(shell id -u 2>/dev/null),Linux-0)
+UNPRIVILEGED = setpriv --inh-caps=-dac_override,-dac_read_search --bounding-set=-dac_override,-dac_read_search env
+endif
+
 # The e2e tests spawn the real sidecars and installed verifiers from these paths.
 RUST_E2E_SIDECARS = \
 	PATH="$(VERIFIERS_PATH)$(PATH_SEP)$$PATH" \
 	RUST_LOG="$(RUST_TEST_LOG)" \
 	SHARPLSP_CSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_CS_OUT))/SharpLsp.Sidecar.CSharp$(EXE_EXT)" \
-	SHARPLSP_FSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_FS_OUT))/SharpLsp.Sidecar.FSharp$(EXE_EXT)"
+	SHARPLSP_FSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_FS_OUT))/SharpLsp.Sidecar.FSharp$(EXE_EXT)" \
+	$(UNPRIVILEGED)
 
 # The .NET apps the Rust e2e suites launch; CI builds them once in the build leg
 # and ships their bin/obj to the shards in target/rust-fixtures.tar.gz.

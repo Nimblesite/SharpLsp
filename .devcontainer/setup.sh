@@ -29,7 +29,7 @@ export PATH="${CARGO_BIN}:${DOTNET_ROOT}:/usr/local/bin:${PATH}"
 install_apt_deps() {
     command -v apt-get >/dev/null 2>&1 || return 0
     local missing=()
-    for pkg in libicu-dev libssl-dev pkg-config make jq unzip xz-utils; do
+    for pkg in libicu-dev libssl-dev pkg-config make jq strace unzip xz-utils; do
         dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
     done
     [ "${#missing[@]}" -eq 0 ] && return 0
