@@ -4,9 +4,13 @@ Design mockups for [#717](https://github.com/Nimblesite/SharpLsp/issues/717). Ea
 
 ## Add a guarantee
 
-Choose **Add a Guarantee…** from an F# or C# project. Pick one system. SharpLsp opens the proof beside your code and checks it. [VERIFY-UI-WIZARD]
+Choose **Add a Guarantee…** from an F# or C# project. If you start without a project selected, choose one first. Pick one system. [VERIFY-UI-WIZARD]
 
 ![Alphabetical picker with no default selection](setup.png)
+
+SharpLsp opens the starter beside your code and checks it if the tool is installed. Otherwise, choose **Set Up** for installation instructions. An existing starter opens unchanged.
+
+The starter checks a model. To claim a guarantee about a method, the proof needs a checked link to that method.
 
 ## See what a method guarantees
 
@@ -26,7 +30,7 @@ For C#, follow the link in **Problems** and change line 9 to return `100` when `
 
 | System | Example | Scope |
 |---|---|---|
-| Lean 4 | [Unfinished theorem](lean.png) | A remaining `sorry` leaves the result unknown. |
+| Lean 4 | [Starter beside F#](lean.png) | Replacing `rfl` with `sorry` makes the proof of `keep` unknown. The F# method has no badge. |
 | LeanTesting | [Linked method](fsharp.png) | A source contract links the theorem to F# or C#. Method coverage is C# only. |
 | Muro | [Identity equation](muro.png) | The equation proves one case in the model. |
 | Osprey | [Percentage bound](osprey.png) | The range applies to the Osprey parameter. |

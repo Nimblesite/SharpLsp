@@ -317,7 +317,7 @@ Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export) under `sharplsp-exp
 - **Gutter icons:** Per-declaration shield/check/cross/clock/question icons on proof files and bridged F#/C# methods, updated reactively from `VerifyStore`.
 - **CodeLens:** Status and navigation lenses above proof declarations and bridged F#/C# methods (`✓ Proved`, `✗ Failed`, `⏱ Unknown (Out of Fuel)`, `? Unknown`, `↗ Open Linked Proof`, `▶ Run Generated F#/C# Tests`). Model-only proofs clearly state *"model only"*.
 
-### Guided "Add Formal Verification" Wizard `[VERIFY-UI-WIZARD]`
+### Add a Guarantee… `[VERIFY-UI-WIZARD]`
 
 Invoked via `sharplsp.verify.add` (Command Palette, right-click in a C# or F# editor, Solution Explorer right-click on any `.fsproj`/`.csproj`, or Proof Explorer welcome view):
 
@@ -345,7 +345,7 @@ A grammar, not a preference: Lean 4 has its own VS Code extension that colours `
 
 ### Status Bar Indicator `[VERIFY-UI-STATUS]`
 
-Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export): displays live verification totals (`Proved` / `Failed` / `Unknown`, counting only `Freshness::Current` proofs in `Proved`), hidden when no verifier is active in the workspace.
+The `verify` export of `@nimblesite/lsp-profiler-ui` shows only nonzero totals for Proved, Failed and Unknown, in that order (for example, **2 proved · 1 failed**). Only current proofs count as proved. Hide the indicator when no verifier is active or all three totals are zero.
 
 ---
 
