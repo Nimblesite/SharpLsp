@@ -4,8 +4,11 @@ use std::path::Path;
 
 use super::*;
 
-/// The announcements for `writes`: (pause before the write, file written).
-fn announced(writes: &[(u64, &str)]) -> anyhow::Result<usize> {
+/// One write: the pause before it in milliseconds, and the file.
+type Write = (u64, &'static str);
+
+/// How often `writes` are announced.
+fn announced(writes: &[Write]) -> anyhow::Result<usize> {
     let folder = tempfile::tempdir()?;
     let root = paths::canonical_buf(folder.path()).unwrap_or_default();
     std::fs::create_dir_all(root.join("bin"))?;
@@ -29,7 +32,7 @@ fn announced(writes: &[(u64, &str)]) -> anyhow::Result<usize> {
 #[test]
 fn a_slow_build_is_announced_once_and_a_source_edit_never() -> anyhow::Result<()> {
     let list = "obj/App.fsproj.FileListAbsolute.txt";
-    let cases: [(&str, &[(u64, &str)], usize); 5] = [
+    let cases: [(&str, &[Write], usize); 5] = [
         (
             "a pause between the assemblies and the end of the build",
             &[
