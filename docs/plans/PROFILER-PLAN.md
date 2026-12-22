@@ -20,7 +20,6 @@ Tracks progress against the spec. Every checked item has implementing code and a
 - [x] `sharplsp/profiler/collectDump`
 - [x] Session store (`DashMap<String, ProfileSession>`) with lifecycle states
 - [x] Tool discovery (PATH, then the `.dotnet/tools` shim roots — never `dotnet tool list -g`)
-- [x] Configurable `max_concurrent_sessions` via `sharplsp.toml` (`[profiler]`, default 5, validated positive; applied at startup)
 - [x] Orphaned-session cleanup on LSP shutdown (`SessionStore::shutdown` kills child tools before the sidecars stop)
 
 ## Tier 2 — Trace File Management
@@ -152,7 +151,7 @@ These are SharpLsp's shipped profiler features. Cutover is blocked until each ro
 - [x] Depend on `lsp-profiler` and `lsp-profiler-dotnet` from crates.io and `@nimblesite/lsp-profiler-ui` from npm; the lspkit submodule is gone.
 - [x] Profiler wiring in `src/sharplsp/src/main.rs` replaced by `profiler::host::ProfilerHost` (`HostServices`): construction under the workspace root, shutdown before the sidecars, executeCommand routing, `$/cancelRequest`, `executeCommandProvider` and `experimental.lspProfiler` [PROFILER-SHARED-LIBRARY-HOST]. The `sharplsp/profiler/*` routes are gone.
 - [ ] Merge the profiler's diagnostics, inlay hints, code lenses and code actions with SharpLsp's own providers (blocked on the library building them).
-- [x] `[profiler]` table reduced to `max_concurrent_sessions` and `output_directory`; CLI-only settings removed (`config.rs`). The cap is not enforced by the library yet.
+- [x] `[profiler]` table reduced to `output_directory`; settings nothing applies are removed (`config.rs`).
 - [x] Engine path resolved in `paths.rs` (`profiler_engine_path`).
 - [x] .NET classification and the endpoint check **moved** into `lsp-profiler-dotnet` (`crates/lsp-profiler-dotnet/src/process.rs`, with tests) and deleted here.
 - [x] The rest of `src/sharplsp/src/profiler/` deleted (4,949 lines); `profiler/mod.rs` exports only `host`. Dead path helpers (`has_name_suffix`, `absolute_output`, `ensure_output_dir`, `names_executable`) and `utils::hide_console_window` went with it. 205 unit tests pass; clippy clean.

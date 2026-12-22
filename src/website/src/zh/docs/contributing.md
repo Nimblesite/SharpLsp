@@ -21,8 +21,6 @@ eleventyNavigation:
 - Node.js 24
 - Git
 
-部分性能分析器测试还需要全局工具 `dotnet-trace`、`dotnet-counters` 和 `dotnet-dump`。
-
 ## 开发容器
 
 随附的开发容器提供项目使用的 Rust、.NET、Node 和测试工具。在 VS Code 中打开代码库，然后选择 **Dev Containers: Reopen in Container**。
@@ -54,7 +52,7 @@ flowchart LR
 ```sh
 # Rust 宿主
 cargo build
-cargo clippy --all-targets --all-features
+cargo clippy --all-targets
 cargo test
 
 # .NET sidecar
@@ -72,6 +70,10 @@ npm --prefix src/website test
 ```
 
 扩展的端到端测试套件会部署真实的 SharpLsp 二进制文件，并启动 VS Code 测试宿主。它比 TypeScript 检查更为繁重；请以代码库中的 Make 目标和 CI 工作流作为完整测试矩阵的准确信息来源。
+
+## 用配置，绝不用功能开关
+
+让用户关闭某项功能的设置放在 `sharplsp.toml` 或编辑器设置中。为保留向后兼容或旧行为而存在的开关一律不接受：连同它保护的代码一起删除。SharpLsp 不保留任何向后兼容。
 
 ## 架构
 

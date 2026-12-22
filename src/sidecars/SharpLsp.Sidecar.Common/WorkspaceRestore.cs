@@ -38,13 +38,17 @@ public static class WorkspaceRestore
         {
             return RestoreFailures.Failure(!read ?? "Could not read the selected solution.");
         }
-        var roots = (+read)
-            .Projects.Select(project => project.Path)
-            .Where(path =>
-                NativePaths.HasExtension(path, ".csproj")
-                || NativePaths.HasExtension(path, ".vbproj")
-            )
-            .ToArray();
+        var roots = ProjectLoadOrder.Order(
+            [
+                .. (+read)
+                    .Projects.Select(project => project.Path)
+                    .Where(path =>
+                        NativePaths.HasExtension(path, ".csproj")
+                        || NativePaths.HasExtension(path, ".vbproj")
+                    ),
+            ],
+            state.ActiveDocument.Value
+        );
         var outcomes = await RestoreOutcomesAsync(state, roots, ct).ConfigureAwait(false);
         return outcomes.Match(
             failures => WithDiscoveredFailures(roots, discovered, failures),

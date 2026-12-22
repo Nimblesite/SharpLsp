@@ -1,3 +1,4 @@
+using SharpLsp.Sidecar.Common.References;
 using static SharpLsp.Sidecar.Common.Tests.SdkRestoreAssertions;
 
 namespace SharpLsp.Sidecar.Common.Tests;
@@ -46,11 +47,13 @@ public sealed class PackageAssetsSpellingTests : IDisposable
         var app = await RestoredProjectAsync("App");
         var other = WriteProject("Other");
         Assert.Equal(other, PackageAssets.RestoredSpelling(other));
+        Assert.Null(PackageOfAssembly.Find(other, "NonExistent.dll"));
 
         var assets = NativePaths.ProjectAssetsFile(other);
         _ = Directory.CreateDirectory(NativePaths.DirectoryOf(assets));
         File.Copy(NativePaths.ProjectAssetsFile(app), assets);
         Assert.Equal(other, PackageAssets.RestoredSpelling(other));
+        Assert.Null(PackageOfAssembly.Find(other, "NonExistent.dll"));
 
         foreach (
             var unreadable in new[] { "{", "{}", """{"project":{"restore":{"projectPath":7}}}""" }
@@ -58,6 +61,7 @@ public sealed class PackageAssetsSpellingTests : IDisposable
         {
             await File.WriteAllTextAsync(assets, unreadable);
             Assert.Equal(other, PackageAssets.RestoredSpelling(other));
+            Assert.Null(PackageOfAssembly.Find(other, "NonExistent.dll"));
         }
     }
 

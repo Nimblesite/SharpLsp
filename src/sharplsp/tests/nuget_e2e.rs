@@ -24,8 +24,11 @@ use tempfile::TempDir;
 
 #[path = "support/lsp_client.rs"]
 mod lsp_client;
+#[path = "support/nuget_target.rs"]
+mod nuget_target;
 
 use lsp_client::{LspClient, require_dotnet};
+use nuget_target::project_target;
 
 /// Absolute path to the `NuGetTest` test fixture project (read-only — never mutate).
 ///
@@ -65,7 +68,7 @@ fn nuget_search_returns_packages_for_known_query() {
         "sharplsp/nuget/search",
         json!({
             "query": "Newtonsoft.Json",
-            "projectPath": nuget_test_project(),
+            "target": project_target(nuget_test_project()),
             "prerelease": false,
             "take": 5,
             "skip": 0,
@@ -98,7 +101,7 @@ fn nuget_search_empty_query_returns_popular_packages() {
         "sharplsp/nuget/search",
         json!({
             "query": "",
-            "projectPath": nuget_test_project(),
+            "target": project_target(nuget_test_project()),
             "prerelease": false,
             "take": 10,
             "skip": 0,
@@ -140,7 +143,7 @@ fn nuget_search_marks_installed_packages() {
         "sharplsp/nuget/search",
         json!({
             "query": "Newtonsoft.Json",
-            "projectPath": nuget_test_project(),
+            "target": project_target(nuget_test_project()),
             "prerelease": false,
             "take": 5,
             "skip": 0,
@@ -213,7 +216,7 @@ fn nuget_installed_returns_packages_for_test_project() {
 
     let resp = client.request(
         "sharplsp/nuget/installed",
-        json!({ "projectPath": nuget_test_project() }),
+        json!({ "target": project_target(nuget_test_project()) }),
     );
 
     assert!(
@@ -255,7 +258,7 @@ fn nuget_install_and_uninstall_package() {
     let install_resp = client.request(
         "sharplsp/nuget/install",
         json!({
-            "projectPath": project,
+            "target": project_target(&project),
             "packageId": "Microsoft.Extensions.Logging.Abstractions",
             "version": "9.0.0",
         }),
@@ -278,7 +281,7 @@ fn nuget_install_and_uninstall_package() {
     // Verify it shows up in installed list.
     let installed = client.request(
         "sharplsp/nuget/installed",
-        json!({ "projectPath": project }),
+        json!({ "target": project_target(&project) }),
     );
     let packages = installed["result"]["packages"]
         .as_array()
@@ -294,7 +297,7 @@ fn nuget_install_and_uninstall_package() {
     let uninstall_resp = client.request(
         "sharplsp/nuget/uninstall",
         json!({
-            "projectPath": project,
+            "target": project_target(&project),
             "packageId": "Microsoft.Extensions.Logging.Abstractions",
         }),
     );
@@ -312,7 +315,7 @@ fn nuget_install_and_uninstall_package() {
     // Verify it's gone from installed list.
     let installed_after = client.request(
         "sharplsp/nuget/installed",
-        json!({ "projectPath": project }),
+        json!({ "target": project_target(&project) }),
     );
     assert!(
         installed_after["result"]["packages"].is_array(),
@@ -641,7 +644,7 @@ fn installed_waits_for_the_restore_an_uninstall_started() {
 
     let uninstall = client.request(
         "sharplsp/nuget/uninstall",
-        json!({ "projectPath": project, "packageId": "Newtonsoft.Json" }),
+        json!({ "target": project_target(&project), "packageId": "Newtonsoft.Json" }),
     );
     assert_eq!(
         uninstall["result"]["success"].as_bool(),
@@ -651,7 +654,7 @@ fn installed_waits_for_the_restore_an_uninstall_started() {
 
     let installed = client.request(
         "sharplsp/nuget/installed",
-        json!({ "projectPath": project }),
+        json!({ "target": project_target(&project) }),
     );
     assert!(
         installed.get("error").is_none(),
@@ -678,7 +681,7 @@ fn nuget_installed_invalid_project_path_returns_error() {
 
     let resp = client.request(
         "sharplsp/nuget/installed",
-        json!({ "projectPath": "/nonexistent/path/Fake.csproj" }),
+        json!({ "target": project_target("/nonexistent/path/Fake.csproj") }),
     );
 
     assert!(
@@ -715,7 +718,7 @@ fn nuget_install_invalid_project_returns_error() {
     let resp = client.request(
         "sharplsp/nuget/install",
         json!({
-            "projectPath": "/nonexistent/Fake.csproj",
+            "target": project_target("/nonexistent/Fake.csproj"),
             "packageId": "Newtonsoft.Json",
             "version": "13.0.3",
         }),
@@ -744,7 +747,7 @@ fn nuget_uninstall_invalid_project_returns_error() {
     let resp = client.request(
         "sharplsp/nuget/uninstall",
         json!({
-            "projectPath": "/nonexistent/Fake.csproj",
+            "target": project_target("/nonexistent/Fake.csproj"),
             "packageId": "Newtonsoft.Json",
         }),
     );
@@ -771,7 +774,7 @@ fn nuget_search_cache_returns_consistent_results() {
 
     let params = json!({
         "query": "Serilog",
-        "projectPath": nuget_test_project(),
+        "target": project_target(nuget_test_project()),
         "prerelease": false,
         "take": 3,
         "skip": 0,
@@ -1189,7 +1192,7 @@ fn nuget_install_non_cpm_inserts_version_into_versionless_reference() {
     let resp = client.request(
         "sharplsp/nuget/install",
         json!({
-            "projectPath": csproj.to_str().unwrap(),
+            "target": project_target(csproj.to_str().unwrap()),
             "packageId": "Newtonsoft.Json",
             "version": "13.0.4",
         }),
@@ -1245,7 +1248,7 @@ fn nuget_install_cpm_strips_version_from_existing_reference() {
     let resp = client.request(
         "sharplsp/nuget/install",
         json!({
-            "projectPath": csproj.to_str().unwrap(),
+            "target": project_target(csproj.to_str().unwrap()),
             "packageId": "Newtonsoft.Json",
             "version": "13.0.4",
         }),
@@ -1295,7 +1298,7 @@ fn nuget_install_creates_item_group_when_none_exists() {
     let resp = client.request(
         "sharplsp/nuget/install",
         json!({
-            "projectPath": csproj.to_str().unwrap(),
+            "target": project_target(csproj.to_str().unwrap()),
             "packageId": "Serilog",
             "version": "3.1.1",
         }),
@@ -1320,9 +1323,7 @@ fn nuget_install_creates_item_group_when_none_exists() {
 }
 
 #[test]
-fn nuget_search_with_fsproj_project_path_hits_fsharp_branch() {
-    // Use a legacy `projectPath` ending in .fsproj to exercise the
-    // `TargetLanguage::FSharp` branch in `NuGetTarget::from_project_path`.
+fn nuget_search_accepts_an_fsharp_target() {
     let td = TempDir::new().unwrap();
     let root = td.path();
     write_file(root, "Lib.fsproj", BARE_FSPROJ);
@@ -1336,7 +1337,7 @@ fn nuget_search_with_fsproj_project_path_hits_fsharp_branch() {
         "sharplsp/nuget/search",
         json!({
             "query": "Serilog",
-            "projectPath": fsproj.to_str().unwrap(),
+            "target": project_target(fsproj.to_str().unwrap()),
             "prerelease": false,
         }),
     );
@@ -1358,19 +1359,34 @@ fn nuget_install_missing_params_returns_error() {
     let mut client = LspClient::start();
     client.initialize();
 
-    // Neither target nor projectPath — resolve_target should bail.
-    let resp = client.request(
-        "sharplsp/nuget/install",
-        json!({
-            "packageId": "Serilog",
-            "version": "3.1.1",
-        }),
-    );
-
-    assert!(
-        resp.get("error").is_some(),
-        "missing target should return error: {resp}"
-    );
+    // `target` is required: a bare `projectPath` is refused like no target at all.
+    for method in [
+        "search",
+        "installed",
+        "updatePreview",
+        "install",
+        "uninstall",
+    ] {
+        for path in [json!(null), json!(nuget_test_project())] {
+            let resp = client.request(
+                &format!("sharplsp/nuget/{method}"),
+                json!({
+                    "projectPath": path,
+                    "query": "Serilog",
+                    "prerelease": false,
+                    "packageId": "Serilog",
+                    "version": "3.1.1",
+                }),
+            );
+            assert!(resp.get("result").is_none(), "{method}: {resp}");
+            assert!(
+                resp["error"]["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("target")),
+                "{method} names the missing target: {resp}"
+            );
+        }
+    }
 
     client.shutdown_and_exit();
 }

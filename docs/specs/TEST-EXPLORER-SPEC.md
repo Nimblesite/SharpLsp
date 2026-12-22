@@ -1,5 +1,7 @@
 # Test Explorer Specification `[TEST-EXPLORER]`
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+
 ## Overview `[TEST-OVERVIEW]`
 
 The Test Explorer is the VS Code Testing-API surface for .NET test projects. It discovers
@@ -707,8 +709,10 @@ a Debug press left the module waiting for a debugger that never came.
 
 A successful extension Build or Rebuild invalidates discovery immediately, even before the
 Testing view is opened. The LSP also monitors compiler outputs and MSBuild file lists under
-the discovery targets with the shared lspkit native watcher. It coalesces output writes until
-they have been quiet for 500 ms and sends `sharplsp/buildCompleted`. The client updates its
+the discovery targets with the shared lspkit native watcher. It coalesces output writes and
+sends `sharplsp/buildCompleted` once per project build: 500 ms after MSBuild's file list, the last file a
+build writes, or 2 s after the last assembly when an incremental build leaves the list unchanged.
+A pause between the outputs of one build never announces it twice (`src/proofs/BuildSettling.lean`). The client updates its
 shared build-completion signal; discovery publishes one atomic signal snapshot containing
 the tree and its matching runner plans. Neither path requires a click or manual refresh.
 

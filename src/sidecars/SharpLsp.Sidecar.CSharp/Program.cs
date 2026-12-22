@@ -11,7 +11,7 @@ if (args.Length > 0 && args[0] == "--version")
     return;
 }
 
-SidecarLog.Initialize("csharp");
+var logSwitch = SidecarLog.Initialize("csharp");
 
 try
 {
@@ -26,9 +26,9 @@ catch (Exception ex)
     Log.Error(ex, "MSBuild registration failed; continuing without Roslyn analysis");
 }
 
-await RunSidecarAsync(args).ConfigureAwait(false);
+await RunSidecarAsync(args, logSwitch).ConfigureAwait(false);
 
-static async Task RunSidecarAsync(string[] args)
+static async Task RunSidecarAsync(string[] args, Serilog.Core.LoggingLevelSwitch logSwitch)
 {
     var parsed = SidecarStartupOptions.Parse(args);
     if (parsed.IsError)
@@ -45,6 +45,7 @@ static async Task RunSidecarAsync(string[] args)
     {
         var options = parsed.Match(o => o, _ => throw new InvalidOperationException());
         var sidecar = new CSharpSidecar();
+        sidecar.AttachLogSwitch(logSwitch);
         bool startupFailed;
         await using (sidecar.ConfigureAwait(false))
         {

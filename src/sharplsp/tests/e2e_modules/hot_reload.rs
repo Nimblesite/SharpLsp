@@ -84,7 +84,8 @@ fn real_hot_reload_emits_deltas_discards_commits_and_explains_rude_edits() {
     }
     let rude = session_result(
         &mut client,
-        json!({"action": "update", "sessionId": id, "filePath": source, "newText": RUDE}),
+        json!({"action": "update", "sessionId": id,
+                "documents": [{"filePath": source, "newText": RUDE}]}),
         "restartRequired",
     );
     assert_eq!(rude["sessionId"], id);

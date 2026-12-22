@@ -220,6 +220,7 @@ pub(crate) async fn open_workspace_locked(
     let config = state::configuration(sidecar.host());
     let auto_restore = restore_stale_inputs && config.auto_restore_on_open;
     configure_diagnostics(sidecar, config.analyzers_enabled, auto_restore).await?;
+    configure_active_document(sidecar).await;
     let payload = rmp_serde::to_vec(target).context("serialize workspace path")?;
     let sdk_restore = if auto_restore {
         Some(sidecar.host().nuget.workspace_restores.read().await)
@@ -236,58 +237,11 @@ pub(crate) async fn open_workspace_locked(
     Ok(())
 }
 
-/// Configure diagnostic analysis without changing compiler-error visibility.
-pub(crate) async fn configure_diagnostics(
-    sidecar: &SidecarManager,
-    analyzers_enabled: bool,
-    auto_restore_on_open: bool,
-) -> Result<()> {
-    // The fourth field is `server.debounce_ms`, the directive reload window
-    // [SCRIPT-RELOAD]; the fifth is `fsharp.script_arguments` [SCRIPT-FSX-ARGUMENTS].
-    let debounce_ms = sidecar.host().requests.debounce_ms.get();
-    let scripts = sidecar.host().script_arguments.get();
-    let fields = (
-        analyzers_enabled,
-        true,
-        auto_restore_on_open,
-        debounce_ms,
-        scripts,
-    );
-    let payload = rmp_serde::to_vec(&fields)?;
-    let _response = sidecar.request("diagnostics/configure", payload).await?;
-    Ok(())
-}
+#[path = "workspace_open_configure.rs"]
+mod configure;
 
-/// Push analyzer flags from `[analyzers]` in `sharplsp.toml` to a sidecar via
-/// `analyzers/configure`. Sidecars that do not register the method ignore it; any
-/// failure is logged and never aborts startup. The flags drive the monorepo
-/// dead-code analyzer ([ANALYZERS-DEADCODE-SEVERITY]) in both the F# and C# sidecars.
-pub(crate) async fn configure_analyzers(sidecar: &SidecarManager, analyzers: &AnalyzersConfig) {
-    #[derive(serde::Serialize)]
-    struct ConfigureRequest {
-        dead_code: bool,
-        monorepo: bool,
-    }
-    let req = ConfigureRequest {
-        dead_code: analyzers.dead_code,
-        monorepo: analyzers.monorepo,
-    };
-    match rmp_serde::to_vec(&req) {
-        Ok(payload) => match sidecar.request("analyzers/configure", payload).await {
-            Ok(_) => info!(
-                "Analyzers configured for {} sidecar (dead_code={}, monorepo={})",
-                sidecar.name(),
-                analyzers.dead_code,
-                analyzers.monorepo
-            ),
-            Err(err) => warn!(
-                "analyzers/configure failed for {} sidecar: {err:#}",
-                sidecar.name()
-            ),
-        },
-        Err(err) => warn!("serialize analyzers/configure failed: {err:#}"),
-    }
-}
+use configure::configure_active_document;
+pub(crate) use configure::{configure_analyzers, configure_diagnostics, configure_logging};
 
 /// Whether the client chooses the solution itself: VS Code's picker declares
 /// `initializationOptions.solutionPicker`, so a root that discovery cannot

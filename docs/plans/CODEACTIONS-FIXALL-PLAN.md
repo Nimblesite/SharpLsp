@@ -55,14 +55,14 @@ Implements [FIXALL-ENFORCE].
 
 Implements [FIXALL-VSCODE].
 
-- [ ] QuickPick: scopes + multi-select associated rules with severity; Signals state.
-- [ ] `withProgress` bound to server progress; result message buttons.
-- [ ] Code Style Rules view: rule id, severity, live violation count, `Fix all` / `Fix all and enforce`.
+- [x] QuickPick: scopes + multi-select associated rules with severity; Signals state (`fix-all-ui.ts`, `fix-all-rules.generated.ts`, `App.fixAllViolations`/`fixAllBusy`, host pre-selected `scope`/`enforce` in `command.rs`).
+- [x] `withProgress` bound to server progress; result message buttons (`Show Changes`, `Open .editorconfig`).
+- [x] Code Style Rules view: rule id, severity, live violation count, `Fix all` / `Fix all and enforce` (`fix-all-rules-view.ts`, `sharplsp.codeStyleRules` view, EN/JA/ZH strings, `fix-all-ui.test.ts`).
 - [ ] VSIX E2E (desktop): full flow, preview confirm, Undo restores code and config.
 
 ## Phase 7: Performance And Docs (P1)
 
 Implements [FIXALL-PERFORMANCE].
 
-- [ ] Bench 10k occurrences / 200 files < 10 s; parallel per project.
+- [x] Bench 10k occurrences / 200 files < 10 s; parallel per project (`FSharpFixAll.fs` bounded parallel per-project solution batches + `FSharpFixAllPerformanceTests.fs` 10k occurrences / 200 real F# files across 4 projects in ~5 s).
 - [x] Website docs page (prose classes) + update [SHARPLSP-FEATURES-REFACTORING] table (`src/website/src/docs/fix-all.md`, `docs/specs/SHARPLSP-SPEC.md`).

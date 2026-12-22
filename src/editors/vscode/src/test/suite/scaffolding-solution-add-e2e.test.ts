@@ -214,11 +214,10 @@ suite('Add Project to Solution — context rows (#576)', () => {
       'the empty solution row to load',
     );
     const solutionRow = rows[0];
-    assert.strictEqual(
-      solutionRow?.children?.length ?? 0,
-      0,
-      'the empty solution starts with no project rows',
+    const projectRows = (solutionRow?.children ?? []).filter(
+      (child) => child.contextValue === 'project',
     );
+    assert.strictEqual(projectRows.length, 0, 'the empty solution starts with no project rows');
 
     // Run the command FROM THE REAL ROW: the .csproj picker returns our project.
     stubs.queueOpenDialog([vscode.Uri.file(projFile)]).queueInfo(undefined);

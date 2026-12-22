@@ -37,6 +37,12 @@ pub(super) struct FixAllArguments {
     pub(super) title: String,
     /// The scopes the fix's provider supports.
     pub(super) scopes: Vec<String>,
+    /// Pre-selected scope from a rich client `QuickPick` ([FIXALL-VSCODE]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) scope: Option<String>,
+    /// Pre-selected enforce choice from a rich client `QuickPick` ([FIXALL-VSCODE]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) enforce: Option<bool>,
 }
 
 /// The command a `Fix all: <title>…` action carries.
@@ -171,11 +177,17 @@ async fn run(
     apply_workspace_edit(host, sender, &label, &edit).await?;
     let rule = rule_of(&arguments.fix_key);
     let remaining = remaining(&sidecar, &path, &fix_all).await;
+    let editor_config = fix_all
+        .enforce
+        .then(|| crate::paths::find_upward(std::path::Path::new(&path), ".editorconfig"))
+        .flatten()
+        .map(|p| p.to_string_lossy().into_owned());
     Ok(verdict(
         sender,
         &rule,
         (computed.occurrences, computed.files),
         remaining,
+        editor_config.as_deref(),
     ))
 }
 
@@ -196,6 +208,12 @@ async fn choose_scope(
     sender: &Sender<Message>,
     arguments: &FixAllArguments,
 ) -> Result<Option<String>> {
+    if let Some(chosen) = arguments.scope.as_deref() {
+        if arguments.scopes.iter().any(|s| s == chosen) {
+            return Ok(Some(chosen.to_owned()));
+        }
+        bail!("the scope '{chosen}' is not one this fix supports");
+    }
     match arguments.scopes.as_slice() {
         [] => bail!("this fix supports no fix-all scope"),
         [only] => Ok(Some(only.clone())),
@@ -218,6 +236,9 @@ async fn choose_enforce(
     let Some(association) = rules_generated::find_association(&arguments.fix_key) else {
         return Ok(Some(false));
     };
+    if let Some(flag) = arguments.enforce {
+        return Ok(Some(flag));
+    }
     let ids: Vec<&str> = association
         .rules
         .iter()
@@ -306,9 +327,10 @@ fn verdict(
     rule: &str,
     (fixed, files): (usize, usize),
     remaining: Result<SidecarWorkspaceEdit>,
+    editor_config: Option<&str>,
 ) -> Value {
     let done = format!("Fixed {fixed} occurrences of {rule} in {files} files");
-    match remaining {
+    let mut payload = match remaining {
         Ok(left) if !left.document_changes.is_empty() => {
             let count: usize = left.document_changes.iter().map(|d| d.edits.len()).sum();
             let first: Vec<String> = left
@@ -339,7 +361,11 @@ fn verdict(
             files,
             0,
         ),
+    };
+    if let (Some(path), Some(obj)) = (editor_config, payload.as_object_mut()) {
+        let _prev = obj.insert("editorConfigPath".to_owned(), json!(path));
     }
+    payload
 }
 
 /// Show `message` and answer the command with it.

@@ -9,6 +9,7 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 
 1. **Fix the .NET developer experience.** Surpass Visual Studio, Rider and C# Dev Kit with no proprietary dependencies, licenses or lock-in
 2. 🦔 **F# is first-class.** F# ahead of C# on every new feature; never the back seat
+3. 📐 **Formal guarantees for everyone's C# and F#** [VERIFY-GENERIC]: one GENERIC UI for easily adding formal guarantees and proofs to C# and F# code. **LeanTesting, Muro and Osprey get EQUAL TREATMENT and are only the beginning** (Coq is next, more follow). It **favours none**: no preselected, recommended or hardcoded verifier; editor code never names one
 
 # 📈 Quality mandate
 - 🎯 **Every session leaves the software better than it found it.** Leaner code: dead and duplicated code gone, static analysis one notch stricter, code reshaped to match this file's rules, tools and packages current. Faster and cheaper: profiled hot paths, shorter CI runs, smaller cloud, Supabase, GitHub and AI bills
@@ -31,9 +32,11 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 
 ## 🧱 Invariants (Hard Rules)
 
-- **No SharpLsp code is "legacy".** Code not matching the specs is deleted, never copied; move files, don't duplicate
+- ⛔️ **Legacy code is ILLEGAL, and so is building on it**. Legacy = **SharpLsp functionality or logic that was decided against at some point**: it does not match the specs, survives only for backwards compatibility, or is superseded by a newer path. It is deleted on sight, and deleting a flag deletes the legacy code behind it, *never* leaves it switched on. Formats and tools .NET users have today (`.sln`, MVC Razor, `packages.config`) are **not** legacy; never call them that. An agent that finds legacy code under the change it is making replaces or deletes that code FIRST, in the same change; it never adds a feature, fix, test or caller on top of it. Never copy it, wrap it, adapt to it or route around it [SHARPLSP-ARCHITECTURE-NO-LEGACY]. Move files, don't duplicate
 - **Screens are 100% reactive**; extensions manage state with Signals
 - ⛔️ **Global state is ILLEGAL** [SHARPLSP-ARCHITECTURE-STATE]: no mutable or lazily filled static, module variable, thread-local or ambient. Every piece of state is a signal in the tier's ONE root (`HostState`, `App`, `SidecarState`), built by the entry point and passed down. Caches are state. CI fails on a new global; *never* serialise tests or add an allowance to get past it
+- ⛔️ **Feature flags are ILLEGAL; config is fine** [SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS]: Configuration that lets a user turn something **off** is 👍. A flag that keeps **backwards compatibility or legacy behaviour** alive is ❌: burn it with max prejudice, along with the old path, alias, shim or migration it guards. There is no backwards compatibility. Mechanically: no cargo `[features]`, `optional = true`, `#[cfg(feature = …)]`, `--features`/`--all-features`, `#if` build symbol or runtime toggle that decides whether code exists; every module is compiled in and always on. ⚡ **Breaking the build is MANDATED**: change the code outright, let the compiler find every caller, fix them all in the same change. **Never** add a flag, shim or alias to keep things compiling
+- ⛔️ **"Experimental" is BANNED** [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL]: never call a feature, setting, command or API of ours experimental, or any synonym (beta, preview, unstable, work in progress), in code, UI, specs, plans, docs or PRs. **It works, or it does not go into the PR.** Only exempt: the LSP protocol's own `experimental` capability field
 - 📏 Area rules live in [`.agents/rules/`](.agents/rules/) (Rust, .NET sidecars, VS Code, website, logging, Deslop, docs) — every agent reads the ones for the files it touches
 - ♻️ **Zero duplication.** Run Deslop ([`.agents/rules/duplication.md`](.agents/rules/duplication.md)) before adding code and after editing
 - 💰 **Minimize GitHub Actions spend**
@@ -55,6 +58,11 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 
 ## 🧪 Testing
 
+- ⛔️ **No half-baked features** [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED]: a feature is finished and proven, or it is **not in the PR**. No stub, no dead button, no setting that does nothing, no "follow-up". This binds **new features and the UI exactly as it binds the core**. For **every workflow** the feature has, before it is committed:
+  - 🎂 **Caked in assertions**: every step asserts all visible state (result, UI text, icons, enablement, files on disk, diagnostics, messages sent), not one happy-path check
+  - 🔀 **Caked in input permutations**: every input and setting, F# and C#, valid, empty, malformed, missing tool, untrusted workspace, cancelled, stale, repeated, symlinked and non-ASCII paths, each OS
+  - 📐 **Formally verified**: its state machines, ordering, bounds and parsing rules are modelled and proved in `src/proofs`, with tests that tie the shipped code to the model. **UI state counts**: what a view shows for each state is a function, so prove it
+  - 🖥️ **UI is driven end to end** as a user drives it, in a real editor: every command, menu, button, prompt, dismissal and error path
 - ⛔️ **Never delete failing tests or weaken assertions** to pass
 - **100% coverage** and a high mutation score
 - Heavy **spec-derived assertions**, not just coverage
@@ -89,7 +97,7 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 - **Tier 2 — C# Sidecar (Roslyn)**: long-running .NET process, MSBuildWorkspace, full Roslyn API (completions, diagnostics, refactorings, formatting)
 - **Tier 3 — F# Sidecar (FCS)**: long-running .NET process, FSharpChecker, Fantomas, FSharpLint
 
-**lspkit** (language-agnostic toolkit, owns the profiler core and UI) comes only as published crates/npm packages — *never* a submodule, path dependency, downloaded release asset or vendored source. The .NET profiler adapter and engine are SharpLsp's own (`profiler::dotnet`, `SharpLsp.Profiler.Engine`) ([PROFILER-SHARED-LIBRARY]). Release lspkit first, then bump here; file its bugs in [lspkit issues](https://github.com/Nimblesite/lspkit/issues)
+**lspkit** (language-agnostic toolkit, owns the profiler core and UI) comes only as published crates/npm packages — *never* a submodule, path dependency, downloaded release asset or vendored source. The .NET profiler adapter and engine are SharpLsp's own (`profiler::dotnet`, `SharpLsp.Profiler.Engine`) ([PROFILER-SHARED-LIBRARY]). 🛑 lspkit adds **no new packages** ([SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES]): new functionality is a module of an existing crate or npm package — the verification engine is `lspkit_server::verify`, its UI is `@nimblesite/lsp-profiler-ui`'s `verify` export. Release lspkit first, then bump here; file its bugs in [lspkit issues](https://github.com/Nimblesite/lspkit/issues)
 
 IPC: MessagePack over named pipes (Windows) / Unix domain sockets (Linux, macOS), 4-byte LE length-prefix framing, <500us round-trip overhead.
 

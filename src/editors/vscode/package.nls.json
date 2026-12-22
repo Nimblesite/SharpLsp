@@ -147,5 +147,22 @@
   "debugger.blazor.launch.webRoot": "The directory served URLs map onto. Omit to use the project's wwwroot.",
   "debugger.blazor.launch.timeout": "How long the browser debugger waits for the page to load.",
   "debugger.blazor.snippet.label": "Blazor WebAssembly: Launch",
-  "debugger.blazor.snippet.description": "Run a Blazor WebAssembly project and debug it in the browser"
+  "debugger.blazor.snippet.description": "Run a Blazor WebAssembly project and debug it in the browser",
+  "setting.verify.verifiers": "Formal verifiers to enable by identifier. Empty turns each registered verifier on only when matching files exist in the workspace. Same as `[verify].verifiers` in `sharplsp.toml`.",
+  "setting.verify.verifyOnSave": "Re-verify open files with matching formal verifiers when they are saved.",
+  "setting.verify.timeoutSecs": "Seconds one file's verification may run before it is stopped and reported as Unknown (timeout).",
+  "setting.verify.paths": "Map of verification tool names to executable paths. Unlisted tools are resolved from `PATH`. Ignored in untrusted workspaces.",
+  "cmd.test.goToProofDefinition": "Go to Proof Definition",
+  "cmd.verify.add": "Add a Guarantee…",
+  "view.verifyExplorer.name": "Proof Explorer",
+  "viewWelcome.verifyExplorer.none": "No guarantees yet.\n[Add a Guarantee…](command:sharplsp.verify.add)",
+  "viewWelcome.verifyExplorer.unchecked": "No guarantees have been checked yet.\n[Verify All](command:sharplsp.verify.workspace)",
+  "cmd.verify.file": "Verify File",
+  "cmd.verify.workspace": "Verify All",
+  "cmd.verify.generateTests": "Generate Tests from Proof",
+  "cmd.verify.openProof": "Open Linked Proof",
+  "view.codeStyleRules.name": "Code Style Rules",
+  "cmd.fixAll": "Fix All Occurrences",
+  "cmd.codeStyle.fixAll": "Fix All Violations",
+  "cmd.codeStyle.fixAllAndEnforce": "Fix All and Enforce Rule"
 }

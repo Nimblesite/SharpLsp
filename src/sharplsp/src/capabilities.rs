@@ -17,11 +17,13 @@ pub(crate) fn build(client: &lsp_types::ClientCapabilities) -> ServerCapabilitie
             "configurationProvider": {"method": "sharplsp/configuration"},
             "lspProfiler": profiler::host::capability_block(),
         })),
-        // Every profiler operation is a standard `workspace/executeCommand`.
+        // Every profiler and verification operation is a standard
+        // `workspace/executeCommand` ([VERIFY-ARCHITECTURE-LSP]).
         // The import quick fixes add their reference the same way ([REFACTOR-IMPORT-REFERENCE]).
         execute_command_provider: Some(lsp_types::ExecuteCommandOptions {
             commands: [
                 profiler::host::ProfilerHost::command_names(),
+                crate::verify_host::VerifyHost::command_names(),
                 vec![
                     import_command::COMMAND.to_string(),
                     crate::nuget::vulnerability::command::COMMAND.to_string(),

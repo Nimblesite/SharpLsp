@@ -5,21 +5,6 @@ use anyhow::{Context, Result};
 
 use super::{cli, parse, types};
 
-/// Accept either a full `target` or a bare `projectPath` string for
-/// backwards compatibility.
-pub(super) fn resolve_target(
-    target: Option<types::NuGetTarget>,
-    project_path: Option<String>,
-) -> Result<types::NuGetTarget> {
-    if let Some(t) = target {
-        return Ok(t);
-    }
-    if let Some(path) = project_path {
-        return Ok(types::NuGetTarget::from_project_path(&path));
-    }
-    anyhow::bail!("missing target / projectPath")
-}
-
 /// Parse installed packages for a target.
 ///
 /// For `project` targets, shells out to `dotnet list package --format json`

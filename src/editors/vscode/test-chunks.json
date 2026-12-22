@@ -198,7 +198,8 @@
         "test-mtp-native-parsers.test.js",
         "test-explorer-mtp-merges.test.js",
         "test-discovery-backoff.test.js",
-        "test-run-timeout-logging.test.js"
+        "test-run-timeout-logging.test.js",
+        "test-proof-origin.test.js"
       ]
     },
     "testexplorer-frameworks": {
@@ -253,6 +254,10 @@
         "extension.test.js",
         "app-state.test.js",
         "localization-parity.test.js",
+        "muro-language.test.js",
+        "verify-ui.test.js",
+        "verify-wizard.test.js",
+        "fix-all-ui.test.js",
         "lifecycle-e2e.test.js",
         "coverage-extension-workflows.test.js",
         "solution-explorer.test.js",
@@ -261,6 +266,7 @@
         "fixture-solutions-contract.test.js",
         "tree-config-e2e.test.js",
         "solution-explorer-namespaces.test.js",
+        "solution-explorer-proofs.test.js",
         "solution-explorer-add-fsharp-file.test.js",
         "solution-explorer-linked-sources.test.js",
         "solution-memory.test.js",

@@ -11,6 +11,7 @@ use crate::build_monitor::handle_build_watch;
 use crate::configuration_live::{self, CONFIGURATION_FILES_CHANGED, Compilers};
 use crate::host_state::Host;
 use crate::pull_diagnostics;
+use crate::verify_host::lifecycle::PROOF_FILES_CHANGED;
 
 /// Route `notif` to the service it belongs to, and give it back when it is not a service's.
 pub(crate) fn route(
@@ -25,10 +26,12 @@ pub(crate) fn route(
     if handle_build_watch(&notif, services, runtime, client) {
         return None;
     }
+    services.verify.observe(&notif, runtime, client);
     match notif.method.as_str() {
         "$/cancelRequest" => {
             diagnostic_requests.cancel(&notif.params);
             services.profiler.cancel(&notif.params);
+            services.verify.cancel(&notif.params);
         }
         "workspace/didChangeConfiguration" => {
             configuration_live::settings_changed(
@@ -43,6 +46,7 @@ pub(crate) fn route(
         CONFIGURATION_FILES_CHANGED => {
             configuration_live::reconfigure(host, services, compilers, runtime, client);
         }
+        PROOF_FILES_CHANGED => {}
         "workspace/didChangeWatchedFiles" => watched_files(host, notif, compilers, runtime, client),
         _ => return Some(notif),
     }

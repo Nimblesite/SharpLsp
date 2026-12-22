@@ -26,6 +26,7 @@ import { type SolutionLoader, type SolutionLoaderDeps, solutionLoader } from './
 import { wireLoadProgressBar } from './load-progress.js';
 import * as log from './log.js';
 import { registerProfiler, type SharpLspProfiler } from './profiler-host.js';
+import { registerVerify, type SharpLspVerifyUi } from './verify-host.js';
 import { SharpLspStatusBar, ServerState } from './status.js';
 import { registerNamespaceLayout } from './tree-namespaces.js';
 import { registerBuildCommands } from './build.js';
@@ -39,12 +40,16 @@ import { registerHotReloadCommands } from './hot-reload.js';
 import { registerDebugAdapter } from './debug.js';
 import { registerTestExplorer, SharpLspTestController } from './testing.js';
 import { registerTestStatusLens } from './test-lens.js';
+import { registerGoToProof } from './test-proof-origin.js';
+import { registerVerifyWizard } from './verify-wizard.js';
+import { registerFixAll } from './fix-all-rules-view.js';
 import {
   registerTargetFramework,
   type TargetFrameworkStatus,
   type TargetFrameworkUi,
 } from './target-framework.js';
 import { initProjectDepsStore } from './project-deps-store.js';
+import { watchProofFiles } from './proof-files.js';
 import { registerTutorial, type TutorialApi } from './tutorial/register.js';
 import { App } from './app.js';
 
@@ -53,6 +58,8 @@ export interface SharpLspExtensionApi {
   readonly explorerProvider: SolutionExplorerProvider;
   /** The shared profiler UI ([PROFILER-SHARED-LIBRARY-VSCODE]); its store is the test seam. */
   readonly profiler: SharpLspProfiler | undefined;
+  /** The shared verification UI ([VERIFY-UI-EXPLORER]); its store is the test seam. */
+  readonly verify?: SharpLspVerifyUi;
   /** Get the active LSP client, if started. Used by tests. */
   readonly getLspClient: () => LanguageClient | undefined;
   /** The Test Explorer controller. Exposed so tests can drive/observe discovery. */
@@ -141,6 +148,9 @@ async function activateInner(app: App, context: ExtensionContext): Promise<Sharp
   log.info(app, 'step 4: profiler UI');
   const profiler = registerProfiler(app, context);
   app.profilerUi.value = profiler;
+  log.info(app, 'step 4b: verification UI');
+  const verify = registerVerify(app, context);
+  app.verifyUi.value = verify;
   const features = registerFeatureModules(app, context, solutionTreeView);
 
   log.info(app, 'step 10c: acquireDotnet10Sdk');
@@ -156,6 +166,7 @@ async function activateInner(app: App, context: ExtensionContext): Promise<Sharp
   return {
     explorerProvider: provider,
     profiler,
+    verify,
     getLspClient: () => app.client.peek(),
     testController: features.testController,
     logUri: context.logUri,
@@ -226,10 +237,14 @@ function registerFeatureModules(
   const controller = registerTestExplorer(app, context);
   app.testController.value = controller;
   registerTestStatusLens(app, context, controller);
+  registerGoToProof(app, context);
+  registerVerifyWizard(app, context);
+  registerFixAll(app, context);
   log.info(app, 'step 10: wireDocumentChangeRefresh');
   solutions(app).wireRefresh(context);
   log.info(app, 'step 10b: initProjectDepsStore');
   initProjectDepsStore(app, context);
+  context.subscriptions.push(watchProofFiles(app));
   return { testController: controller, targetFrameworks: frameworks, tutorial: tour };
 }
 
@@ -349,11 +364,13 @@ function resolvedComponentPath(
 /** Implements [DIST-FAILURE-UX]: empty/inert API returned when activation fails. */
 function degradedApi(app: App, context: ExtensionContext): SharpLspExtensionApi {
   const frameworks = app.targetFrameworks.peek();
+  const verify = app.verifyUi.peek();
   const tour = app.tutorial.peek();
   const bar = app.statusBar.peek();
   return {
     explorerProvider: app.explorerProvider.peek() ?? new SolutionExplorerProvider(app),
     profiler: app.profilerUi.peek(),
+    ...(verify === undefined ? {} : { verify }),
     getLspClient: () => app.client.peek(),
     testController: app.testController.peek() ?? new SharpLspTestController(app),
     logUri: context.logUri,

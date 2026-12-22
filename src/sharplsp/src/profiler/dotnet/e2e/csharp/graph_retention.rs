@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::{FIXTURE, FIXTURE_TYPE, Fixture, call, completed, methods, service};
+use super::{FIXTURE, FIXTURE_TYPE, LiveFixture, call, completed, methods};
 use serde_json::json;
 
 /// Graph-capturing steps, each superseding the graph before it.
@@ -29,20 +29,12 @@ fn graphs(dir: &Path) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_snapshot_removes_the_graph_it_supersedes() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(
-        &service,
-        methods::MEMORY_START,
-        json!({ "pid": fixture.pid }),
-    )
-    .await;
+    let live = LiveFixture::start(FIXTURE);
+    let (started, session) = live.start_memory().await;
     let id = started["memory_session_id"].as_str().expect("a session id");
-    let session = json!({ "memory_session_id": id });
-    let heap = dir.path().join(format!("heap-{id}"));
+    let heap = live.dir.path().join(format!("heap-{id}"));
     for step in STEPS {
-        let answer = call(&service, step, session.clone()).await;
+        let answer = call(&live.service, step, session.clone()).await;
         assert!(
             completed(&answer)["outcome"].is_object(),
             "{step}: {answer}"
@@ -56,13 +48,13 @@ async fn a_new_snapshot_removes_the_graph_it_supersedes() {
     }
     let refs =
         json!({ "memory_session_id": id, "type_name": FIXTURE_TYPE, "limit": 5, "max_depth": 3 });
-    let answer = call(&service, methods::MEMORY_REFERENCES, refs).await;
+    let answer = call(&live.service, methods::MEMORY_REFERENCES, refs).await;
     assert_eq!(
         completed(&answer)["outcome"]["kind"],
         "Refs",
         "the latest graph still answers: {answer}"
     );
-    drop(call(&service, methods::MEMORY_STOP, session).await);
+    drop(call(&live.service, methods::MEMORY_STOP, session).await);
     assert!(!heap.exists(), "stop removes the session's graphs");
-    service.shutdown().await;
+    live.shutdown().await;
 }

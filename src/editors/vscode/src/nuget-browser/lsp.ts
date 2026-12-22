@@ -64,7 +64,6 @@ export async function fetchInstalled(
     log.info(app, `nuget/lsp: fetchInstalled target=${target.id}`);
     const result = await lsp.sendRequest<NuGetInstalledResponse>('sharplsp/nuget/installed', {
       target,
-      projectPath: target.path,
     });
     return ok(result);
   } catch (err: unknown) {
@@ -84,7 +83,6 @@ export async function searchPackages(
     const result = await lsp.sendRequest<NuGetSearchResponse>('sharplsp/nuget/search', {
       query,
       target,
-      projectPath: target.path,
       prerelease: false,
       take,
       skip: 0,
@@ -140,7 +138,6 @@ export async function installPackage(
     log.info(app, `nuget/lsp: install ${packageId} v${version} into ${target.id}`);
     const result = await lsp.sendRequest<NuGetMutationResponse>('sharplsp/nuget/install', {
       target,
-      projectPath: target.path,
       packageId,
       version,
       expectedVersion,
@@ -162,7 +159,6 @@ export async function uninstallPackage(
     log.info(app, `nuget/lsp: uninstall ${packageId} from ${target.id}`);
     const result = await lsp.sendRequest<NuGetMutationResponse>('sharplsp/nuget/uninstall', {
       target,
-      projectPath: target.path,
       packageId,
     });
     return ok(result);

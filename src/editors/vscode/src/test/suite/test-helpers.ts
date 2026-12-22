@@ -81,11 +81,23 @@ export function findSharpLspBinary(): string | undefined {
 
 // ── Polling ──────────────────────────────────────────────────────
 
-/** Render a polled value for a failure message without flooding the report. */
+/** Render a polled value for a failure message without flooding or throwing on cycles. */
 function describePolled(value: unknown): string {
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  if (text === undefined) return String(value);
-  return text.length > 300 ? `${text.slice(0, 300)}...` : text;
+  if (typeof value === 'string') return value.length > 300 ? `${value.slice(0, 300)}...` : value;
+  const seen = new WeakSet();
+  try {
+    const text = JSON.stringify(value, (_key, item: unknown) => {
+      if (typeof item === 'object' && item !== null) {
+        if (seen.has(item)) return '[Circular]';
+        seen.add(item);
+      }
+      return item;
+    });
+    if (text === undefined) return String(value);
+    return text.length > 300 ? `${text.slice(0, 300)}...` : text;
+  } catch {
+    return String(value);
+  }
 }
 
 /**
@@ -691,3 +703,9 @@ export const neq: Compare = assert.notStrictEqual;
 
 /** `assert.deepStrictEqual`, typed for `unknown` operands. */
 export const deepEq: Compare = assert.deepStrictEqual;
+
+/** Write `text` to `file`, creating its folders first. */
+export function writeFileWithDirs(file: string, text: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}

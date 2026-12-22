@@ -138,9 +138,20 @@ impl FramedTransport {
         }
         lspkit::sidecar::write_frame(&mut self.writer, &payload)
             .await
-            .context("write frame")?;
+            .context(Undelivered)?;
         trace!(bytes = len, "sent frame");
         Ok(())
+    }
+}
+
+/// A frame the other end never received whole, so it cannot have acted on it.
+/// Implements [SIDECAR-RECOVERY-EXITED].
+#[derive(Debug)]
+pub(crate) struct Undelivered;
+
+impl std::fmt::Display for Undelivered {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("write frame")
     }
 }
 

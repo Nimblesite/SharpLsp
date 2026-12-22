@@ -7,6 +7,7 @@
  */
 import type * as fs from 'node:fs';
 import type * as vscode from 'vscode';
+import type { verify } from '@nimblesite/lsp-profiler-ui';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import type { BlazorWasmHost, LaunchRegistry } from './blazor-wasm-launch.js';
 import type { DapRouter } from './dap-router.js';
@@ -20,6 +21,7 @@ import type { ToastState } from './nuget-browser/html.js';
 import type { LoadingKey, NuGetSearchResult, NuGetTarget } from './nuget-browser/types.js';
 import type { OpenDocumentSync } from './open-sync.js';
 import type { SharpLspProfiler } from './profiler-host.js';
+import type { SharpLspVerifyUi } from './verify-host.js';
 import type { WatchScope } from './project-deps-store.js';
 import type {
   ProjectRequest,
@@ -164,6 +166,11 @@ export class App {
   /** Per-project parsed dependencies, keyed by absolute project path. */
   public readonly projectDependencies = new Signal<Map<string, ProjectDependencies>>(new Map());
 
+  /** Absolute paths of the workspace's proof files ([VERIFY-UI-SOLUTION-EXPLORER]). */
+  public readonly proofFiles = new Signal<readonly string[]>([]);
+
+  public readonly proofScan = new Signal<vscode.CancellationTokenSource | undefined>(undefined);
+
   /** The running project-file watchers and their debounce timers. */
   public readonly projectWatchScope = new Signal<WatchScope | undefined>(undefined);
 
@@ -188,6 +195,7 @@ export class App {
     uriIndex: new Map(),
     projectDirs: [],
     dependencies: new Map(),
+    proofFiles: [],
   });
 
   /** Latest invalidation emitted whenever `explorerTree` or project load icons change. */
@@ -333,6 +341,12 @@ export class App {
   /** Active profiler UI host handle. */
   public readonly profilerUi = new Signal<SharpLspProfiler | undefined>(undefined);
 
+  /** Active formal verification UI host handle ([VERIFY-UI-EXPLORER]). */
+  public readonly verifyUi = new Signal<SharpLspVerifyUi | undefined>(undefined);
+
+  /** Registered formal verifiers advertised by the running host ([VERIFY-GENERIC-NO-IDS]). */
+  public readonly verifiers = new Signal<readonly verify.Wire.VerifierInfo[]>([]);
+
   /** Active Test Explorer controller. */
   public readonly testController = new Signal<SharpLspTestController | undefined>(undefined);
 
@@ -356,6 +370,13 @@ export class App {
 
   /** The live progress. Written only through `record` and `resetProgress`. */
   public readonly tutorialProgress = new Signal<TutorialProgress>(EMPTY_PROGRESS);
+
+  // ── Fix All & Code Style Rules ([FIXALL-VSCODE]) ──
+
+  /** Live violation counts keyed by uppercase diagnostic rule ID. */
+  public readonly fixAllViolations = new Signal<ReadonlyMap<string, number>>(new Map());
+
+  /** Whether a Fix All operation is currently computing/applying. */
 
   constructor() {
     trackExplorerProjects(this);

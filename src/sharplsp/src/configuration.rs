@@ -23,9 +23,22 @@ fn merge(base: &mut Value, overlay: Value) {
 fn read_layer(path: &Path) -> Result<Value> {
     let source = std::fs::read_to_string(path)
         .with_context(|| format!("read configuration {}", path.display()))?;
-    let value: toml::Value = toml::from_str(&source)
-        .with_context(|| format!("parse configuration {}", path.display()))?;
+    parse_layer(&source).with_context(|| format!("parse configuration {}", path.display()))
+}
+
+/// One `sharplsp.toml` layer's text as a JSON value.
+fn parse_layer(source: &str) -> Result<Value> {
+    let value: toml::Value = toml::from_str(source)?;
     Ok(serde_json::to_value(value)?)
+}
+
+/// Check `source` as a complete `sharplsp.toml` before anything writes it.
+pub(crate) fn validate_file_text(source: &str) -> Result<()> {
+    let mut value = serde_json::to_value(SharpLspConfig::default())?;
+    merge(&mut value, parse_layer(source)?);
+    let typed: SharpLspConfig =
+        serde_json::from_value(drop_retired(value)).context("invalid SharpLsp configuration")?;
+    validate(&typed)
 }
 
 /// Platform-specific personal configuration, separate from editor preferences.
@@ -42,7 +55,8 @@ pub(crate) fn user_config_file() -> Option<PathBuf> {
 
 /// Keys earlier releases documented that no longer have any effect. Files written from
 /// those docs keep loading; every other unknown key is still an error.
-const RETIRED_KEYS: [(&str, &str); 4] = [
+const RETIRED_KEYS: [(&str, &str); 5] = [
+    ("profiler", "max_concurrent_sessions"),
     ("profiler", "default_trace_duration"),
     ("profiler", "default_trace_format"),
     ("profiler", "default_counter_providers"),
@@ -111,11 +125,7 @@ fn validate(config: &SharpLspConfig) -> Result<()> {
             "debug.exceptions.ignore requires exact fully qualified CLR type names: {name}"
         );
     }
-    ensure!(
-        config.profiler.max_concurrent_sessions > 0,
-        "profiler.max_concurrent_sessions must be positive"
-    );
-    Ok(())
+    config.verify.validate()
 }
 
 /// Resolve request parameters. A scope URI is a workspace directory or project file.

@@ -6,6 +6,7 @@ import test from "node:test";
 
 for (const generator of [
     "sync-profiler-contributions.mjs",
+    "sync-command-reference.mjs",
     "tutorial-model.mjs",
     "code-action-rules-model.mjs",
     "load-progress-model.mjs",

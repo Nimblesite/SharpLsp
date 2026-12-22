@@ -50,18 +50,38 @@ export function rememberedSolutionPath(memory: Memento | undefined): string | un
   return stored;
 }
 
-/** Build `initializationOptions` so the host opens the known solution directly at startup ([PERF-PROGRESSIVE-LOAD]). */
+/** Build `initializationOptions` so the host opens the known solution directly at startup ([PERF-PROGRESSIVE-LOAD]) with the editor's explicit `[verify]` layer ([VERIFY-CONFIG]), `[server]` logging mode (#564), and workspace trust ([VERIFY-INVARIANTS-SAFETY]). */
 export function buildInitializationOptions(
   templateExts: readonly string[],
   solutionPath: string | undefined,
+  verify: Readonly<Record<string, unknown>> = {},
+  workspaceTrusted?: boolean,
+  logLevel?: string,
+  activeFile?: string,
 ): Record<string, unknown> {
+  const sharplsp = {
+    ...(templateExts.length > 0 ? { templates: { extensions: [...templateExts] } } : {}),
+    ...(Object.keys(verify).length > 0 ? { verify } : {}),
+    ...(logLevel !== undefined ? { server: { log_level: logLevel } } : {}),
+  };
   return {
     solutionPicker: true,
+    ...(workspaceTrusted !== undefined ? { workspaceTrusted } : {}),
     ...(solutionPath !== undefined ? { solutionPath } : {}),
-    ...(templateExts.length > 0
-      ? { sharplsp: { templates: { extensions: [...templateExts] } } }
-      : {}),
+    ...(activeFile !== undefined ? { activeFile } : {}),
+    ...(Object.keys(sharplsp).length > 0 ? { sharplsp } : {}),
   };
+}
+
+/**
+ * `didChangeConfiguration` settings for a Workspace Trust grant: trust plus the same
+ * `sharplsp` layer the host started with, since the host replaces its whole client layer
+ * with whatever arrives ([VERIFY-INVARIANTS-SAFETY], [VERIFY-CONFIG]).
+ */
+export function trustGrantSettings(
+  initializationOptions: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  return { workspaceTrusted: true, sharplsp: initializationOptions.sharplsp ?? {} };
 }
 
 /** Configured editor `csharp.solution_path`, else remembered workspace solution, else sole root solution. */

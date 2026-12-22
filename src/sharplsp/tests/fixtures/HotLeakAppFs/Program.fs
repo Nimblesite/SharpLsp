@@ -128,12 +128,15 @@ module Shapes =
 module Program =
     let mutable private working = true
     let mutable private busy = false
+    let mutable private parked = false
 
     let private work (stop: CancellationToken) () =
         let mutable sink = 0.0
 
         while not stop.IsCancellationRequested do
-            if Volatile.Read(&working) then
+            if Volatile.Read(&parked) then
+                Thread.Sleep 50
+            elif Volatile.Read(&working) then
                 Volatile.Write(&busy, true)
                 sink <- sink + Hot.spin 200_000
                 LeakCache.grow 50
@@ -172,13 +175,21 @@ module Program =
             Shapes.release ()
             sprintf "OK release all %s" (describe ())
         | [ "work"; "on" ] ->
+            Volatile.Write(&parked, false)
             Volatile.Write(&working, true)
             sprintf "OK work on %s" (describe ())
         | [ "work"; "off" ] ->
+            Volatile.Write(&parked, false)
             Volatile.Write(&working, false)
             while Volatile.Read(&busy) do
                 Thread.Sleep 1
             sprintf "OK work off %s" (describe ())
+        | [ "park" ] ->
+            Volatile.Write(&working, false)
+            Volatile.Write(&parked, true)
+            while Volatile.Read(&busy) do
+                Thread.Sleep 1
+            sprintf "OK park %s" (describe ())
         | [ "stats" ] -> sprintf "OK stats %s" (describe ())
         | _ -> sprintf "ERR unknown %s" line
 

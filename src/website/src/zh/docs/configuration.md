@@ -65,7 +65,6 @@ dead_code = true
 monorepo = false
 
 [profiler]
-max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
 
 [nuget.vulnerabilities]
@@ -77,6 +76,14 @@ enforce_in_build = false
 
 [templates]
 extensions = []
+
+[verify]
+verifiers = []
+verify_on_save = true
+timeout_secs = 30
+
+[verify.paths]
+# 将任意验证工具名称映射到可执行文件路径；未列出的工具从 PATH 中查找。
 ```
 
 每个字段都是可选的。省略字段时会使用上面显示的值。
@@ -118,23 +125,18 @@ extensions = [".nwui"]
 | `server.debounce_ms` | 编辑之后，悬停和导航请求会先等待指定的毫秒数再发送给编译器；如果下一次按键取代了它们，请求就在等待中结束。默认为 `150`，支持实时更改 |
 | `diagnostics.refresh_debounce_ms` | 在指定的毫秒窗口内合并诊断刷新请求；默认为 `2000`，支持实时更改 |
 | `diagnostics.auto_restore_on_open` | 打开工作区前还原缺失或过期的 SDK 资产和包文件，默认为 `true`；更改在下次打开工作区时生效 |
+| `server.log_level` | 可实时热重载的日志模式（`quiet`、`normal`/`info`、`verbose`、`trace`）或追踪过滤器，同步至 C# 和 F# sidecar |
 | `analyzers.dead_code` | 启用 SharpLsp 的 C# 和 F# 死代码分析器 |
 | `analyzers.monorepo` | 将未使用的公共符号视为死代码，并将其报告为错误 |
-| `profiler.max_concurrent_sessions` | 限制同时运行的性能分析器会话数 |
 | `nuget.vulnerabilities.*` | 将 NuGet 漏洞公告级别（`critical`、`high`、`moderate`、`low`）映射为 `error`、`warning`、`information`、`hint` 或 `none`；`enforce_in_build` 会让映射为错误的代码使 `dotnet build` 失败 |
 
 如果 `solution_path` 为空，SharpLsp 会使用工作区发现。包含多个解决方案的工作区存在歧义，在你选择一个解决方案之前可能不会加载任何解决方案。如果配置的路径不是文件，服务器会记录警告，然后回退到工作区发现。
 
 禁用某种语言会阻止其 sidecar 启动。C# 可能仍可使用宿主中只涉及语法的行为，但对已禁用语言的语义请求不会返回有用结果。
 
-## 已接受但尚未应用
+## 日志
 
-以下字段会被解析并保留以确保兼容性，但更改它们目前不会改变所述行为：
-
-- `server.log_level`；
-- 除 `max_concurrent_sessions` 以外的所有 `profiler.*` 默认值。
-
-如需配置 VS Code 日志，请使用 `sharplsp.logging.level`；它会作为 `RUST_LOG` 转发给宿主。默认过滤级别（`info,salsa=warn,lsp_profiler::process=warn`）会将心跳 ping、单文档事件、单请求日志和性能分析器进程轮询控制在 `debug`/`warn`，排查问题时可设为 `RUST_LOG=debug`。性能分析器命令目前使用请求自身的默认值，并将文件写入 `.sharplsp/profiles`。
+在 VS Code 中，`sharplsp.logging.level` 无需重启即可实时映射 `[server] log_level`（`quiet`、`normal`/`info`、`verbose`、`trace` 或追踪级别）。在默认的 `normal`/`info` 级别（`info,salsa=warn,lsp_profiler::process=warn`）下，心跳 ping、单文档事件、单请求日志和性能分析器进程轮询保持在 `debug`/`warn`；排查问题时可切换为 `verbose` 查看单请求 IPC 与 sidecar 路由日志，或切换为 `trace` 查看 Salsa 内部日志。性能分析结果保存在 `profiler.output_directory` 中，默认为 `.sharplsp/profiles`。
 
 ## 遥测导出
 

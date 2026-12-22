@@ -109,6 +109,13 @@ impl Vfs {
         std::fs::read_to_string(file_path).with_context(|| format!("read {file_path}"))
     }
 
+    /// The URI under which the editor holds `path` open, whichever alias it used.
+    pub fn uri_for_path(&self, path: &str) -> Option<Uri> {
+        self.documents.iter().find_map(|entry| {
+            document_denotes_path(entry.key(), entry.value(), path).then(|| entry.key().clone())
+        })
+    }
+
     /// Get the current version of a document.
     pub fn get_version(&self, uri: &Uri) -> Option<i32> {
         self.documents.get(uri).map(|d| d.version)

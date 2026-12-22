@@ -1,5 +1,7 @@
 # Static Analyzer Specification `[ANALYZERS-STATIC]`
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+
 SharpLsp-owned analyzers run through the diagnostics pipeline. Repository-aware analyzers MUST use the loaded solution graph, never present open-file analysis as complete.
 
 ## [ANALYZERS-GOAL] Goal
@@ -196,7 +198,7 @@ Each F# compiler diagnostic overlapping the request range offers the quick fixes
 
 | Diagnostic | Quick fix | Built from |
 |---|---|---|
-| FS0001 type mismatch | `Convert to T using 'f'`, for a primitive pair that a conversion function bridges | `TypeMismatchDiagnosticExtendedData`, which FCS still marks experimental |
+| FS0001 type mismatch | `Convert to T using 'f'`, for a primitive pair that a conversion function bridges | `TypeMismatchDiagnosticExtendedData`, whose shape FCS warns may change (FS0057) |
 | FS0020 result implicitly ignored | `Add '\|> ignore'` after the expression (preferred) | the diagnostic range |
 | FS0025 incomplete match | `Add wildcard case '\| _ ->'` after the reported match's own last clause, lined up with its bar (or, for a first clause without one, its pattern). An enclosing match is never completed instead | the innermost `match`, `match!` or `function` in the untyped AST |
 | FS0026 rule never matched | `Remove redundant pattern case`, which deletes the clause's whole lines | the diagnostic range |

@@ -64,7 +64,6 @@ dead_code = true
 monorepo = false
 
 [profiler]
-max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
 
 [nuget.vulnerabilities]
@@ -76,6 +75,14 @@ enforce_in_build = false
 
 [templates]
 extensions = []
+
+[verify]
+verifiers = []
+verify_on_save = true
+timeout_secs = 30
+
+[verify.paths]
+# Map any verification tool name to an explicit executable path; omitted tools resolve from PATH.
 ```
 
 Every field is optional. Omitted fields use the values shown above.
@@ -117,23 +124,18 @@ It works when the template is an `AdditionalFiles` item of the project and the g
 | `server.debounce_ms` | After an edit, hover and navigation requests wait this many milliseconds before they reach a compiler, and end there if the next keystroke supersedes them; defaults to `150` and updates live |
 | `diagnostics.refresh_debounce_ms` | Coalesces diagnostic refresh requests over this many milliseconds; defaults to `2000` and updates live |
 | `diagnostics.auto_restore_on_open` | Restores missing or stale SDK assets and package files before opening a workspace; defaults to `true`. Changes apply on the next workspace open |
+| `server.log_level` | Live-reloadable logging mode (`quiet`, `normal`/`info`, `verbose`, `trace`) or tracing filter; synced to both C# and F# sidecars |
 | `analyzers.dead_code` | Enables SharpLsp's C# and F# dead-code analyzers |
 | `analyzers.monorepo` | Treats unused public symbols as dead and reports them as errors |
-| `profiler.max_concurrent_sessions` | Caps simultaneous profiler sessions |
 | `nuget.vulnerabilities.*` | Maps NuGet advisory severities (`critical`, `high`, `moderate`, `low`) to `error`, `warning`, `information`, `hint`, or `none`; `enforce_in_build` fails `dotnet build` on error-mapped codes |
 
 If `solution_path` is empty, SharpLsp uses workspace discovery. A workspace containing multiple solutions is ambiguous and may load none until you select one. If a configured path does not name a file, the server logs a warning and falls back to workspace discovery.
 
 Disabling a language prevents its sidecar from starting. Syntax-only host behavior may still exist for C#, but semantic requests for the disabled language return no useful result.
 
-## Accepted but Not Yet Applied
+## Logging
 
-The following fields are parsed and retained for compatibility, but changing them does not currently change the named behavior:
-
-- `server.log_level`;
-- all `profiler.*` defaults except `max_concurrent_sessions`.
-
-For VS Code logging, use `sharplsp.logging.level`, which is forwarded to the host as `RUST_LOG`. At the default level (`info,salsa=warn,lsp_profiler::process=warn`), the host keeps health-check pings, per-document events, per-request lines, and profiler process polling quiet at `debug`/`warn`; set `RUST_LOG=debug` when diagnosing issues. Profiler commands currently use their request defaults and write under `.sharplsp/profiles`.
+For VS Code logging, `sharplsp.logging.level` mirrors `[server] log_level` live without a restart (`quiet`, `normal`/`info`, `verbose`, `trace`, or a tracing level). At the default `normal`/`info` level (`info,salsa=warn,lsp_profiler::process=warn`), the host keeps health-check pings, per-document events, per-request lines, and profiler process polling quiet at `debug`/`warn`; switch to `verbose` for per-request IPC and sidecar router logs or `trace` for Salsa internals. Profiler results go to `profiler.output_directory`, by default `.sharplsp/profiles`.
 
 ## Telemetry Export
 

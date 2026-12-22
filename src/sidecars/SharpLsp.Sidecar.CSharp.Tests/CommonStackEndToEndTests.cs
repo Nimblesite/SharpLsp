@@ -9,7 +9,7 @@ namespace SharpLsp.Sidecar.CSharp.Tests;
 /// the real sidecar socket: XmlDocRenderer rendering of doc comments that omit a
 /// summary and use inline <c>&lt;code&gt;</c>, <c>&lt;see langword&gt;</c> and
 /// inline <c>&lt;example&gt;</c> constructs; and SolutionFileReader reading a
-/// legacy <c>.sln</c> with a project and a solution folder, plus the
+/// <c>.sln</c> with a project and a solution folder, plus the
 /// invalid-extension fault path.
 /// </summary>
 public sealed class CommonStackEndToEndTests(CSharpSidecarFixture fixture)
@@ -31,12 +31,12 @@ public sealed class CommonStackEndToEndTests(CSharpSidecarFixture fixture)
         Assert.Contains("doubled", hover.Contents, StringComparison.Ordinal);
     }
 
-    // ── SolutionFileReader: legacy .sln with project + solution folder ──
+    // ── SolutionFileReader: .sln with project + solution folder ──
 
     [Fact]
-    public async Task SolutionRead_legacy_sln_returns_project_and_folder()
+    public async Task SolutionRead_sln_returns_project_and_folder()
     {
-        var slnPath = NativePaths.Join(fixture.TempDir, "Legacy.sln");
+        var slnPath = NativePaths.Join(fixture.TempDir, "Classic.sln");
         await File.WriteAllTextAsync(
             slnPath,
             "Microsoft Visual Studio Solution File, Format Version 12.00\n"

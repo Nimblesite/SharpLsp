@@ -1,5 +1,7 @@
 # Sidecar Lifecycle and IPC Reliability Specification `[SIDECAR-LIFECYCLE]`
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+
 **Status:** Normative · **Applies to:** Rust host and C#/.NET/F# sidecars · **Plan:** [SIDECAR-LIFECYCLE-PLAN.md](../plans/SIDECAR-LIFECYCLE-PLAN.md)
 
 **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are normative. Code and tests cite the most specific stable ID.
@@ -336,7 +338,7 @@ Only then is the generation `Ready`; failure enters backoff. Eager, lazy/project
 
 ### Exit between Requests `[SIDECAR-RECOVERY-EXITED]`
 
-Before using a held connection, every request checks whether its process has exited. If so, the request discards that connection, connects to a new process and bootstraps it. A request sent after a crash is therefore answered by a new compiler, never failed on the dead one's pipe. A request in flight when the process exits still fails, because the compiler may have acted on it. The idle health ping covers an exit that no request follows.
+Before using a held connection, every request checks whether its process has exited. If so, the request discards that connection, connects to a new process and bootstraps it. A request sent after a crash is therefore answered by a new compiler, never failed on the dead one's pipe. A process can also die between that check and the write: a request that could not be written whole was never received, so it is sent once more, to a new process. A request in flight when the process exits still fails, because the compiler may have acted on it. The idle health ping covers an exit that no request follows.
 
 ### Compiler-independent Operations `[SIDECAR-RECOVERY-METADATA]`
 

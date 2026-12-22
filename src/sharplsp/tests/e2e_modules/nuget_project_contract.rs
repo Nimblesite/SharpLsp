@@ -1,4 +1,5 @@
 //! Actual SDK project selection and rejected package edits. [NUGET-REQUESTS-TARGET-ENUMERATE]
+use super::nuget_target::project_target;
 use super::*;
 
 /// Both actual SDK project owners, with F# checked first.
@@ -74,7 +75,7 @@ fn reject_missing_edits(client: &mut LspClient, missing: &Path) {
     for action in ["install", "uninstall"] {
         let (response, traffic) = client.request_collecting_notifications(
             &format!("sharplsp/nuget/{action}"),
-            json!({"projectPath":missing,
+            json!({"target": project_target(missing),
                 "packageId":"Newtonsoft.Json","version":"13.0.3"}),
         );
         assert_rpc_ok(&response, "missing project remains an actionable result");
@@ -134,7 +135,7 @@ fn reject_unavailable_edits(client: &mut LspClient, project: &Path) {
     for action in ["install", "uninstall"] {
         let (response, traffic) = client.request_collecting_notifications(
             &format!("sharplsp/nuget/{action}"),
-            json!({"projectPath":project,
+            json!({"target": project_target(project),
                 "packageId":"Newtonsoft.Json","version":"13.0.3"}),
         );
         assert_unavailable_package_editor(&response);

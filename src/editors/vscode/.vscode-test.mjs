@@ -71,6 +71,10 @@ function writeUserSettings(userDataDir) {
       '**/bin/**': true,
       '**/obj/**': true,
       '**/.sharplsp-coverage/**': true,
+      // Folders a test needs the editor to say nothing about. Set from the start:
+      // on Linux and Windows, one added while the editor runs silences nothing.
+      '**/unwatched-*': true,
+      '**/unwatched-*/**': true,
     },
   };
   fs.writeFileSync(path.join(userDataDir, 'User', 'settings.json'), JSON.stringify(settings));

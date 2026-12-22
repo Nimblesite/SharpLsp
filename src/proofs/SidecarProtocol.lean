@@ -116,6 +116,31 @@ theorem wrongPongIdDisconnects (idleMs intervalMs activeId : Nat)
       .disconnected := by
   simp [probeStep, isIdle, afterExchange, mismatch]
 
+-- ── [SIDECAR-RECOVERY-EXITED]: a request is acted on at most once ──
+
+/-- How one attempt to send a request ended. -/
+inductive Attempt where
+  | undelivered
+  | received
+  deriving DecidableEq
+
+/-- Matches `deliver` in `src/sharplsp/src/sidecar/manager/request.rs`: the
+    attempts it makes, given how each would end and whether a connection was held. -/
+def retryStep (held : Bool) (first second : Attempt) : List Attempt :=
+  if held ∧ first = .undelivered then [first, second] else [first]
+
+theorem actedOnAtMostOnce (held : Bool) (first second : Attempt) :
+    (retryStep held first second).count .received ≤ 1 := by
+  cases held <;> cases first <;> cases second <;> decide
+
+theorem aDeadPipeNeverLosesTheRequest (first : Attempt) :
+    Attempt.received ∈ retryStep true first .received := by
+  cases first <;> decide
+
+theorem aNewCompilerIsAskedOnce (first second : Attempt) :
+    retryStep false first second = [first] := by
+  simp [retryStep]
+
 -- ── #692: Sidecar preemption strict partial order (livelock-freedom) ──
 
 inductive MethodClass where

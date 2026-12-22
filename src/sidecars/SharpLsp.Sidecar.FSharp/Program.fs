@@ -31,12 +31,13 @@ let private InlineCacheEviction = "FSharp_CacheEvictionImmediate"
 /// failure is visible to the host, not an opaque clean exit before READY.
 /// [DIST-FAILURE-UX] (GitHub #150), [SIDECAR-PROCESS-PARENT] (GitHub #163)
 let private runSidecar (options: SidecarStartupOptions) : int =
-    SidecarLog.Initialize "fsharp"
+    let logSwitch = SidecarLog.Initialize "fsharp"
     // FCS reads it once, when its first cache is made: set it before the sidecar is.
     Environment.SetEnvironmentVariable(InlineCacheEviction, "1")
 
     try
         let sidecar = FSharpSidecar()
+        sidecar.AttachLogSwitch logSwitch
         use _budget = sidecar.StartMemoryBudget()
         task {
             try

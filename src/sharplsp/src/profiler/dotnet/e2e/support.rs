@@ -140,6 +140,54 @@ pub fn service(output_dir: PathBuf) -> ProfilerService {
     ProfilerService::new(vec![Arc::new(runtime)], config, Arc::new(Silent))
 }
 
+/// A live fixture paired with its own temporary output directory and service.
+pub struct LiveFixture {
+    pub fixture: Fixture,
+    pub dir: tempfile::TempDir,
+    pub service: ProfilerService,
+}
+
+impl LiveFixture {
+    /// Start `name` beside a fresh temporary output directory and service.
+    pub fn start(name: &str) -> Self {
+        let fixture = Fixture::start(name);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let service = service(dir.path().to_path_buf());
+        Self {
+            fixture,
+            dir,
+            service,
+        }
+    }
+
+    /// Start a CPU profiling session on this fixture's PID.
+    pub async fn start_cpu(&self) -> Value {
+        call(
+            &self.service,
+            methods::CPU_START,
+            json!({ "pid": self.fixture.pid }),
+        )
+        .await
+    }
+
+    /// Start a memory profiling session on this fixture's PID.
+    pub async fn start_memory(&self) -> (Value, Value) {
+        let started = call(
+            &self.service,
+            methods::MEMORY_START,
+            json!({ "pid": self.fixture.pid }),
+        )
+        .await;
+        let session = json!({ "memory_session_id": started["memory_session_id"] });
+        (started, session)
+    }
+
+    /// Shut down the service cleanly.
+    pub async fn shutdown(self) {
+        self.service.shutdown().await;
+    }
+}
+
 /// Call a wire method as the host does, failing the test on an error.
 pub async fn call(service: &ProfilerService, method: &str, params: Value) -> Value {
     crate::profiler::host::answer(service, method, params)

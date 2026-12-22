@@ -8,9 +8,11 @@ mod capabilities;
 mod client_requests;
 mod code_actions;
 mod code_lens;
+mod command_host;
 mod config;
 mod config_debug;
 mod config_nuget;
+mod config_verify;
 mod configuration;
 mod configuration_live;
 mod cross_language;
@@ -37,6 +39,7 @@ mod postfix_completion;
 mod profiler;
 mod project_edit;
 mod project_sources;
+mod proof_origin;
 mod pull_diagnostics;
 mod razor;
 mod related_files;
@@ -59,6 +62,9 @@ mod templates;
 mod tree_sitter_parse;
 mod type_hierarchy;
 mod utils;
+mod verifiers;
+mod verify_add;
+mod verify_host;
 mod vfs;
 mod workspace_open;
 mod workspace_symbol_query;
@@ -130,9 +136,17 @@ fn main() -> ExitCode {
     let file_appender = tracing_appender::rolling::daily(&log_dir, "sharplsp.log");
     let (file_writer, _guard) = tracing_appender::non_blocking(file_appender);
 
-    let directive = utils::log_filter_directive(std::env::var("RUST_LOG").ok().as_deref());
+    let rust_log_env = std::env::var("RUST_LOG").ok();
+    let directive = utils::log_filter_directive(rust_log_env.as_deref());
+    let initial_sidecar_level =
+        utils::sidecar_log_level_for(rust_log_env.as_deref().unwrap_or_default());
     let env_filter = tracing_subscriber::EnvFilter::try_new(&directive)
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(utils::DEFAULT_LOG_FILTER));
+    let (filter_layer, reload_handle) = tracing_subscriber::reload::Layer::new(env_filter);
+    let log_reload: host_state::LogReload = Arc::new(move |next_directive: &str| {
+        tracing_subscriber::EnvFilter::try_new(next_directive)
+            .is_ok_and(|next| reload_handle.reload(next).is_ok())
+    });
 
     // Only emit ANSI colors when stderr is an interactive terminal. Editors
     // (e.g. VS Code) capture stderr into a plain Output panel where escape
@@ -144,7 +158,7 @@ fn main() -> ExitCode {
         .as_ref()
         .map(|telemetry| tracing_opentelemetry::layer().with_tracer(telemetry.tracer()));
     tracing_subscriber::registry()
-        .with(env_filter)
+        .with(filter_layer)
         .with(exported)
         .with(
             tracing_subscriber::fmt::layer()
@@ -161,7 +175,12 @@ fn main() -> ExitCode {
     info!(log_path = %log_dir.display(), "SharpLsp LSP starting");
 
     let instruments = telemetry.as_ref().map(telemetry::Telemetry::instruments);
-    match run_server(instruments) {
+    match run_server(
+        instruments,
+        Some(log_reload),
+        initial_sidecar_level,
+        rust_log_env.as_deref(),
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             error!("SharpLsp LSP exited with error: {e:#}");
@@ -171,18 +190,31 @@ fn main() -> ExitCode {
 }
 
 /// Initialize the LSP connection, start sidecars, and run the main message loop.
-fn run_server(instruments: Option<telemetry::Instruments>) -> Result<()> {
+fn run_server(
+    instruments: Option<telemetry::Instruments>,
+    log_reload: Option<host_state::LogReload>,
+    initial_sidecar_level: &str,
+    rust_log_env: Option<&str>,
+) -> Result<()> {
     let (connection, io_threads) = Connection::stdio();
-    let host = Host::new(instruments);
+    let host = Host::with_logging(instruments, log_reload, initial_sidecar_level);
     let init_params = initialize_connection(&host, &connection)?;
     let workspace_root = resolve_workspace_root(&init_params);
     let options = init_params.initialization_options.as_ref();
     let session = load_configuration(workspace_root.as_deref(), options)?;
     let config = &session.config;
 
+    if !utils::is_default_log_spec(Some(&config.server.log_level))
+        || utils::is_default_log_spec(rust_log_env)
+    {
+        let _reloaded = host.apply_log_level(&config.server.log_level);
+    }
+
     info!(
-        "SharpLsp LSP initialized (log_level={}, debounce_ms={})",
-        config.server.log_level, config.server.debounce_ms
+        "SharpLsp LSP initialized (log_level={}, sidecar_log_level={}, debounce_ms={})",
+        config.server.log_level,
+        host.sidecar_log_level(),
+        config.server.debounce_ms
     );
     host.configure(config);
     let _default = host.analyzers.set(config.analyzers.clone());
@@ -241,8 +273,9 @@ fn run_server(instruments: Option<telemetry::Instruments>) -> Result<()> {
 
 // ── Main Loop ─────────────────────────────────────────────────────
 
-/// The per-connection services the main loop routes to: live configuration
-/// and the mounted profiler ([PROFILER-SHARED-LIBRARY-HOST]).
+/// The per-connection services the main loop routes to: live configuration,
+/// the mounted profiler ([PROFILER-SHARED-LIBRARY-HOST]) and the mounted
+/// verification engine ([VERIFY-ARCHITECTURE-LSP]).
 struct HostServices {
     /// Native build-output observations for reactive test discovery.
     builds: build_monitor::BuildMonitor,
@@ -250,6 +283,8 @@ struct HostServices {
     configuration: configuration::Configuration,
     /// Profiler commands, notifications and cancellation.
     profiler: profiler::host::ProfilerHost,
+    /// Verification commands, document lifecycle and state pushes.
+    verify: verify_host::VerifyHost,
     /// The solution the C# sidecar opens, reopened when settings move it.
     solution: workspace_open::SolutionChoice,
     /// The configuration last applied, which a change is measured against
@@ -257,19 +292,22 @@ struct HostServices {
     applied: config::SharpLspConfig,
 }
 
-/// Mount the profiler under `profiler_root` beside the configuration service.
+/// Mount the profiler and the verification engine under `root` beside the
+/// configuration service.
 fn host_services(
-    profiler_root: &std::path::Path,
+    host: &Host,
+    root: &std::path::Path,
     configuration: configuration::Configuration,
     solution: workspace_open::SolutionChoice,
     config: &config::SharpLspConfig,
     connection: &Connection,
     runtime: &tokio::runtime::Runtime,
 ) -> HostServices {
-    let profiler = profiler::host::ProfilerHost::mount(profiler_root, &config.profiler);
+    let profiler = profiler::host::ProfilerHost::mount(root, &config.profiler);
+    let verify = verify_host::VerifyHost::mount(host, root, &config.verify, &connection.sender);
     let mut builds = build_monitor::BuildMonitor::default();
     builds.replace(
-        &[profiler_root.to_string_lossy().into_owned()],
+        &[root.to_string_lossy().into_owned()],
         runtime,
         &connection.sender,
     );
@@ -277,6 +315,7 @@ fn host_services(
         builds,
         configuration,
         profiler,
+        verify,
         solution,
         applied: config.clone(),
     }
@@ -291,6 +330,25 @@ fn refuse_after_shutdown(req: Request, connection: &Connection) -> Result<()> {
     );
     connection.sender.send(Message::Response(resp))?;
     Ok(())
+}
+
+/// Answer `req` when it belongs to a mounted service (configuration, profiler,
+/// verification); give it back otherwise.
+fn answer_by_service(
+    req: Request,
+    services: &mut HostServices,
+    connection: &Connection,
+    runtime: &tokio::runtime::Runtime,
+) -> Result<Option<Request>> {
+    if req.method == "sharplsp/configuration" {
+        services.configuration.respond(req, connection)?;
+        return Ok(None);
+    }
+    let sender = &connection.sender;
+    let answered = services.profiler.dispatch(&req, runtime, sender)
+        || services.verify.dispatch(&req, runtime, sender)
+        || services.verify.answer_document(&req, runtime, sender);
+    Ok((!answered).then_some(req))
 }
 
 /// Process LSP messages until the connection closes or exit is received.
@@ -329,20 +387,14 @@ fn main_loop(
                     continue;
                 }
 
-                if req.method == "sharplsp/configuration" {
-                    services.configuration.respond(req, connection)?;
+                let Some(req) = answer_by_service(req, services, connection, runtime)? else {
                     continue;
-                }
-                if services
-                    .profiler
-                    .dispatch(&req, runtime, &connection.sender)
-                {
-                    continue;
-                }
+                };
                 let settled = dispatch::settled_without_compiler(&req, &trees);
                 if diagnostic_requests.dispatch(host, &req, runtime, settled)? {
                     continue;
                 }
+                let adds_proof = req.method == verify_add::METHOD;
                 dispatch::answer(
                     req,
                     dispatch::RequestContext {
@@ -356,6 +408,12 @@ fn main_loop(
                         explorer: &explorer,
                     },
                 )?;
+                if adds_proof {
+                    // The editor's next request checks the new proof: its system runs by then.
+                    let compilers = [csharp_sidecar, fsharp_sidecar];
+                    let sender = &connection.sender;
+                    configuration_live::reconfigure(host, services, compilers, runtime, sender);
+                }
             }
             Message::Notification(notif) => {
                 let Some(notif) = service_notifications::route(

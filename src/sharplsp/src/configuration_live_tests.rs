@@ -77,24 +77,25 @@ fn the_root_the_nearest_file_above_it_and_the_personal_file_are_watched_once() -
 fn only_settings_read_at_startup_take_a_restart() {
     let previous = SharpLspConfig::default();
 
-    // 1. Analyzer and diagnostic settings apply live.
+    // 1. Analyzer, diagnostic, and logging mode settings apply live (#564).
     let mut live = previous.clone();
     live.analyzers.monorepo = !live.analyzers.monorepo;
     live.diagnostics.analyzers_enabled = !live.diagnostics.analyzers_enabled;
+    live.server.log_level = "verbose".to_owned();
     assert_eq!(restart_only_changes(&previous, &live), Vec::<&str>::new());
 
-    // 2. The server's own settings and a compiler's switch take a restart, named in order.
+    // 2. Startup-only server settings and a compiler's switch take a restart, named in order.
     let mut restart = previous.clone();
-    restart.server.log_level = "trace".to_owned();
+    restart.server.debounce_ms += 50;
     restart.fsharp.enabled = !restart.fsharp.enabled;
     assert_eq!(
         restart_only_changes(&previous, &restart),
-        ["[server]", "[fsharp] enabled"]
+        ["[server] debounce_ms", "[fsharp] enabled"]
     );
 
     // 3. So does the profiler.
     let mut profiler = previous.clone();
-    profiler.profiler.max_concurrent_sessions += 1;
+    profiler.profiler.output_directory.push('2');
     assert_eq!(restart_only_changes(&previous, &profiler), ["[profiler]"]);
 }
 
@@ -143,4 +144,38 @@ fn editing_the_root_configuration_tells_the_main_loop() -> Result<()> {
     };
     assert_eq!(notice.method, CONFIGURATION_FILES_CHANGED);
     Ok(())
+}
+
+/// Live `[server] log_level` transitions update both the host reloader and the
+/// sidecar Serilog level signal across every named mode (#564). [SIDECAR-OBSERVABILITY]
+#[test]
+fn apply_log_level_reloads_host_filter_and_sidecar_level_across_modes() {
+    use std::sync::Mutex;
+
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let capture = Arc::clone(&seen);
+    let reload: crate::host_state::LogReload = Arc::new(move |directive: &str| {
+        if let Ok(mut guard) = capture.lock() {
+            guard.push(directive.to_owned());
+        }
+        true
+    });
+    let host = Host::with_logging(None, Some(reload), "Information");
+    assert_eq!(host.sidecar_log_level(), "Information");
+
+    for (mode, expected_filter, expected_sidecar) in [
+        ("quiet", crate::utils::QUIET_LOG_FILTER, "Warning"),
+        ("normal", crate::utils::DEFAULT_LOG_FILTER, "Information"),
+        ("verbose", crate::utils::VERBOSE_LOG_FILTER, "Debug"),
+        ("trace", crate::utils::TRACE_LOG_FILTER, "Verbose"),
+    ] {
+        assert!(host.apply_log_level(mode), "mode {mode} must reload");
+        assert_eq!(host.sidecar_log_level(), expected_sidecar);
+        let last = seen
+            .lock()
+            .ok()
+            .and_then(|guard| guard.last().cloned())
+            .unwrap_or_default();
+        assert_eq!(last, expected_filter, "mode {mode} filter mismatch");
+    }
 }

@@ -1,13 +1,13 @@
 //! The bounded, cancellable requests a compiler answers one at a time.
-//! Implements [SIDECAR-IPC-DRIVER] and [SIDECAR-IPC-TIMEOUT].
+//! Implements [SIDECAR-IPC-DRIVER], [SIDECAR-IPC-TIMEOUT] and [SIDECAR-RECOVERY-EXITED].
 
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use tracing::{Instrument as _, error};
+use tracing::{Instrument as _, error, warn};
 
 use super::{REQUEST_TIMEOUT, SidecarManager, WORKSPACE_OPEN_TIMEOUT, slow, warm_up};
-use crate::sidecar::transport::FramedTransport;
+use crate::sidecar::transport::{FramedTransport, Undelivered};
 
 impl SidecarManager {
     /// Send a request to the sidecar and wait for the response.
@@ -81,16 +81,53 @@ impl SidecarManager {
         let mut transport_guard =
             lspkit::sidecar::cancellation::until_cancelled(self.transport.lock(), cancel).await?;
         self.session.remember(method, &payload)?;
-        self.discard_exited(&mut transport_guard).await;
-        let fresh = transport_guard.is_none();
-        self.connect_if_needed(&mut transport_guard).await?;
+        let answer = self
+            .deliver(&mut transport_guard, method, payload, budget, cancel)
+            .await;
+        drop(transport_guard);
+        answer
+    }
+
+    /// Ask the held compiler, or a new one when the held one died before the request
+    /// reached it: its process may exit after [`Self::discard_exited`] saw it running.
+    /// Modelled by `retryStep` in `src/proofs/SidecarProtocol.lean`.
+    async fn deliver(
+        &self,
+        connection: &mut Option<FramedTransport>,
+        method: &str,
+        payload: Vec<u8>,
+        budget: Duration,
+        cancel: Option<&lspkit_server::CancellationToken>,
+    ) -> Result<Vec<u8>> {
+        let held = connection.is_some();
+        let sent = self.serve(connection, method, payload.clone(), budget, cancel);
+        match sent.await {
+            Err(error) if held && error.is::<Undelivered>() => {
+                warn!(sidecar = %self.name, method, %error, "Compiler gone; asking a new one");
+                self.serve(connection, method, payload, budget, cancel)
+                    .await
+            }
+            answered => answered,
+        }
+    }
+
+    /// Connect to a compiler that runs, and exchange one request with it.
+    async fn serve(
+        &self,
+        connection: &mut Option<FramedTransport>,
+        method: &str,
+        payload: Vec<u8>,
+        budget: Duration,
+        cancel: Option<&lspkit_server::CancellationToken>,
+    ) -> Result<Vec<u8>> {
+        self.discard_exited(connection).await;
+        let fresh = connection.is_none();
+        self.connect_if_needed(connection).await?;
         let exported = crate::telemetry::sidecar_span(&self.host, &self.name, method);
         let exchange = self
-            .request_connected(&mut transport_guard, method, payload, budget, fresh, cancel)
+            .request_connected(connection, method, payload, budget, fresh, cancel)
             .instrument(exported);
-        let response = slow::observed(&self.name, method, slow::SLOW_REQUEST, exchange).await;
-        drop(transport_guard);
-        response
+        slow::observed(&self.name, method, slow::SLOW_REQUEST, exchange).await
     }
 
     /// Tear down the connection after a request timeout. The late response

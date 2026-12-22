@@ -100,8 +100,7 @@ data class SymbolPosition(
 )
 
 data class NuGetInstalledParams(
-    val target: NuGetTarget? = null,
-    val projectPath: String? = null,
+    val target: NuGetTarget,
 )
 
 data class NuGetInstalledResponse(
@@ -132,7 +131,18 @@ data class NuGetTarget(
     val path: String,
     val language: String? = null,
     val framework: List<String> = emptyList(),
-)
+) {
+    companion object {
+        /** The project-kind target for the `.csproj` or `.fsproj` at [path]. */
+        fun ofProject(path: String) = NuGetTarget(
+            id = path,
+            kind = "project",
+            displayName = java.io.File(path).name,
+            path = path,
+            language = if (path.endsWith(".fsproj", ignoreCase = true)) "fsharp" else "csharp",
+        )
+    }
+}
 
 data class LoadSolutionParams(
     val solutionPath: String,
@@ -146,8 +156,7 @@ data class LoadSolutionResponse(
 
 data class NuGetSearchParams(
     val query: String,
-    val target: NuGetTarget? = null,
-    val projectPath: String? = null,
+    val target: NuGetTarget,
     val prerelease: Boolean = false,
     val take: Int = 50,
     val skip: Int = 0,
@@ -186,8 +195,7 @@ data class NuGetVersionsResponse(
 // ── sharplsp/nuget/install ─────────────────────────────────────────
 
 data class NuGetInstallParams(
-    val target: NuGetTarget? = null,
-    val projectPath: String? = null,
+    val target: NuGetTarget,
     val packageId: String,
     val version: String,
 )
@@ -201,8 +209,7 @@ data class NuGetInstallResponse(
 // ── sharplsp/nuget/uninstall ───────────────────────────────────────
 
 data class NuGetUninstallParams(
-    val target: NuGetTarget? = null,
-    val projectPath: String? = null,
+    val target: NuGetTarget,
     val packageId: String,
 )
 

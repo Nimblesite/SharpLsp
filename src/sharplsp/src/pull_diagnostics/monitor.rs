@@ -8,12 +8,13 @@ use std::time::Duration;
 use anyhow::Result;
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Notification};
-use lspkit_server::live::{ChangeEvent, FileWatcher, ScheduleConfig, Trigger};
+use lspkit_server::live::{ChangeEvent, FileWatcher, ScheduleConfig};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
-use crate::host_state::Host;
+use crate::host_state::{Host, WeakHost};
 use crate::paths;
+use crate::verify_host::lifecycle::{self, PROOF_FILES_CHANGED};
 
 /// Cross-watcher quiet window before a burst of rescans emits one notification (#694).
 const RESCAN_QUIET: Duration = Duration::from_millis(150);
@@ -42,18 +43,20 @@ impl InputMonitor {
     pub fn replace(
         &mut self,
         target: &str,
+        host: &Host,
         runtime: &tokio::runtime::Handle,
         inbound: &Sender<Message>,
     ) -> Result<()> {
         self.clear();
         self.base = paths::build_watch_roots(&[target.to_owned()]);
-        self.follow(Vec::new(), runtime, inbound)
+        self.follow(Vec::new(), host, runtime, inbound)
     }
 
     /// Follow actual compiler inputs without replacing unchanged native subscriptions.
     pub fn follow(
         &mut self,
         roots: Vec<PathBuf>,
+        host: &Host,
         runtime: &tokio::runtime::Handle,
         inbound: &Sender<Message>,
     ) -> Result<()> {
@@ -61,8 +64,14 @@ impl InputMonitor {
         let roots = paths::diagnostic_watch_scopes(self.base.iter().cloned().chain(roots));
         for (key, root) in &roots {
             if !self.tasks.contains_key(key) {
-                let task = watch(root, key.1, runtime, inbound, Arc::clone(&rescan))?;
-                let _previous = self.tasks.insert(key.clone(), task);
+                let watcher = scoped_watcher(root, key.1)?;
+                let feed = Feed {
+                    host: host.weak(),
+                    inbound: inbound.clone(),
+                    recursive: key.1,
+                    rescan: Arc::clone(&rescan),
+                };
+                let _previous = self.tasks.insert(key.clone(), feed.watch(watcher, runtime));
             }
         }
         self.retain_scopes(&roots);
@@ -109,27 +118,6 @@ impl InputMonitor {
     }
 }
 
-/// lspkit owns native watching and event coalescing; this adapter supplies compiler scope.
-fn watch(
-    root: &Path,
-    recursive: bool,
-    runtime: &tokio::runtime::Handle,
-    inbound: &Sender<Message>,
-    rescan: Arc<Notify>,
-) -> Result<tokio::task::JoinHandle<()>> {
-    let watcher = scoped_watcher(root, recursive)?;
-    let _entered = runtime.enter();
-    let mut config = ScheduleConfig::default();
-    config.quiet = RESCAN_QUIET;
-    let observations = observe(
-        watcher.coalesced(config),
-        inbound.clone(),
-        recursive,
-        rescan,
-    );
-    Ok(runtime.spawn(observations))
-}
-
 /// Keep native depth selection in the shared watcher implementation.
 fn scoped_watcher(
     root: &Path,
@@ -148,26 +136,66 @@ impl Drop for InputMonitor {
     }
 }
 
-/// Feed the same standard watched-file handler used by clients.
-async fn observe(
-    mut watcher: lspkit_server::live::watcher::CoalescedWatcher,
+/// Where one watch scope's observations go: the same standard watched-file handler clients
+/// use. lspkit owns native watching and event coalescing; this adapter supplies scope.
+struct Feed {
+    /// The root, whose shown proofs rest on more files than the compilers read. The root
+    /// owns the watches, so they do not own it.
+    host: WeakHost,
+    /// The foreground notification queue.
     inbound: Sender<Message>,
+    /// The scope includes folders beneath its root.
     recursive: bool,
-    rescan_signal: Arc<Notify>,
-) {
-    while let Some(trigger) = watcher.next().await {
-        let rescan = trigger
-            .events
-            .iter()
-            .any(|event| matches!(event, ChangeEvent::Rescan));
-        let changes = input_changes(trigger, recursive);
-        if !changes.is_empty() && !notify_changes(&inbound, &changes, false) {
-            return;
-        }
-        if rescan {
-            rescan_signal.notify_one();
+    /// Tells the coalescer that native events were lost.
+    rescan: Arc<Notify>,
+}
+
+impl Feed {
+    /// Forward what `watcher` sees until the scope is retired.
+    fn watch(
+        self,
+        watcher: FileWatcher,
+        runtime: &tokio::runtime::Handle,
+    ) -> tokio::task::JoinHandle<()> {
+        let _entered = runtime.enter();
+        let mut config = ScheduleConfig::default();
+        config.quiet = RESCAN_QUIET;
+        runtime.spawn(self.forward(watcher.coalesced(config)))
+    }
+
+    /// Forward each burst: inputs to the compilers, proofs and what they rest on to the
+    /// verification host.
+    async fn forward(self, mut watcher: lspkit_server::live::watcher::CoalescedWatcher) {
+        while let Some(trigger) = watcher.next().await {
+            let mut events = trigger.events.iter();
+            if events.any(|event| matches!(event, ChangeEvent::Rescan)) {
+                self.rescan.notify_one();
+            }
+            let touched: Vec<_> = trigger.events.into_iter().flat_map(changed_paths).collect();
+            let proofs = proof_changes(&self.host, &touched);
+            let inputs = input_changes(touched, self.recursive);
+            let sent = [(PROOF_FILES_CHANGED, proofs), (WATCHED_FILES, inputs)]
+                .into_iter()
+                .filter(|(_, changes)| !changes.is_empty())
+                .all(|(method, changes)| notify_changes(&self.inbound, method, &changes, false));
+            if !sent {
+                return;
+            }
         }
     }
+}
+
+/// The changes among `touched` that shown proofs rest on.
+fn proof_changes(host: &WeakHost, touched: &[(PathBuf, i32)]) -> Vec<Value> {
+    let Some(host) = host.host() else {
+        return Vec::new();
+    };
+    let changes = touched
+        .iter()
+        // The compilers' inputs already reach the verification host with everyone else's.
+        .filter(|(path, _)| !paths::is_diagnostic_input(path))
+        .flat_map(|(path, typ)| lifecycle::proof_changes(&host, path, *typ));
+    announced(changes)
 }
 
 /// Coalesce rescan signals across all watchers over one `quiet` window (#694).
@@ -180,7 +208,7 @@ async fn coalesce_rescans(signal: Arc<Notify>, inbound: Sender<Message>, quiet: 
                 () = tokio::time::sleep(quiet) => break,
             }
         }
-        if !notify_changes(&inbound, &[], true) {
+        if !notify_changes(&inbound, WATCHED_FILES, &[], true) {
             return;
         }
     }
@@ -198,7 +226,7 @@ pub fn written(host: &Host, paths: &[&str]) -> anyhow::Result<()> {
         .collect();
     let inbound = super::state::inbound(host)?;
     if let Some(inbound) = inbound.filter(|_| !changes.is_empty())
-        && !notify_changes(&inbound, &changes, false)
+        && !notify_changes(&inbound, WATCHED_FILES, &changes, false)
     {
         tracing::warn!(
             count = changes.len(),
@@ -208,26 +236,37 @@ pub fn written(host: &Host, paths: &[&str]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The standard watched-file notification.
+const WATCHED_FILES: &str = "workspace/didChangeWatchedFiles";
+
 /// Route native observations through the existing foreground notification queue.
-fn notify_changes(inbound: &Sender<Message>, changes: &[Value], rescan: bool) -> bool {
+fn notify_changes(
+    inbound: &Sender<Message>,
+    method: &str,
+    changes: &[Value],
+    rescan: bool,
+) -> bool {
     let notification = Notification::new(
-        "workspace/didChangeWatchedFiles".to_owned(),
+        method.to_owned(),
         json!({ "changes": changes, "sharplspRescan": rescan }),
     );
     inbound.send(Message::Notification(notification)).is_ok()
 }
 
 /// Only source or project/analyzer metadata enters the compiler invalidation queue.
-fn input_changes(trigger: Trigger, recursive: bool) -> Vec<Value> {
-    trigger
-        .events
+fn input_changes(touched: Vec<(PathBuf, i32)>, recursive: bool) -> Vec<Value> {
+    let inputs = touched
         .into_iter()
-        .flat_map(changed_paths)
-        .flat_map(|(path, typ)| scoped_inputs(path, typ, recursive))
+        .flat_map(|(path, typ)| scoped_inputs(path, typ, recursive));
+    announced(inputs)
+}
+
+/// `changes` as LSP `FileEvent`s.
+fn announced(changes: impl Iterator<Item = (PathBuf, i32)>) -> Vec<Value> {
+    changes
         .filter_map(|(path, typ)| {
-            paths::native_path_to_uri(&path)
-                .ok()
-                .map(|uri| json!({ "uri": uri, "type": typ }))
+            let uri = paths::native_path_to_uri(&path).ok()?;
+            Some(json!({ "uri": uri, "type": typ }))
         })
         .collect()
 }

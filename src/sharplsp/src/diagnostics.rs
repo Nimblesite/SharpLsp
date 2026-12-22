@@ -347,7 +347,7 @@ async fn publish_entered(
     fetch_and_publish_gated(sidecar, sender, uri, path, tag, generation, cancel).await;
 }
 
-/// Legacy editors use the same per-document truth with generation-gated pushes.
+/// Editors that do not pull diagnostics use the same per-document truth with generation-gated pushes.
 async fn publish_solution(
     sidecar: &SidecarManager,
     sender: &crossbeam_channel::Sender<Message>,

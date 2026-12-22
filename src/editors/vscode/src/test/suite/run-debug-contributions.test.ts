@@ -59,6 +59,8 @@ import {
 } from './run-debug-manifest-kit';
 import { testApp } from './app-kit.js';
 
+const PROOF_LANGS: readonly string[] = ['lean4', 'muro', 'osprey', 'osprey-ml'];
+
 suite('Run/Debug manifest contributions', () => {
   const app = testApp();
   suiteSetup(async function () {
@@ -81,7 +83,11 @@ suite('Run/Debug manifest contributions', () => {
     const owned: unknown = block.languages;
     assert.ok(Array.isArray(owned), 'contributes.languages must be an array');
     const ownedIds = owned.map((entry) => String(entry.id)).sort();
-    assert.deepStrictEqual(ownedIds, LANGS, 'SharpLsp itself owns the csharp and fsharp ids');
+    assert.deepStrictEqual(
+      ownedIds,
+      [...LANGS, ...PROOF_LANGS].sort(),
+      'SharpLsp itself owns the csharp and fsharp ids, plus every contributed proof language',
+    );
 
     // 2. The user clicks the breakpoint gutter in a .cs file; VS Code consults
     //    contributes.breakpoints through canSetBreakpointsIn. B56
@@ -94,7 +100,11 @@ suite('Run/Debug manifest contributions', () => {
     const bpLangs = breakpoints.map((entry) => String(entry.language)).sort();
     assert.deepStrictEqual(bpLangs, LANGS, ACCIDENT);
     assert.strictEqual(new Set(bpLangs).size, 2, 'no language may be listed twice');
-    assert.deepStrictEqual(bpLangs, ownedIds, 'every language SharpLsp owns takes breakpoints');
+    assert.deepStrictEqual(
+      bpLangs,
+      ownedIds.filter((id) => !PROOF_LANGS.includes(id)),
+      'every .NET language SharpLsp owns takes breakpoints',
+    );
     const shapes = breakpoints.map((entry) => Object.keys(entry).sort());
     assert.deepStrictEqual(shapes, [['language'], ['language']], UNCONDITIONAL);
     const gates = breakpoints.map((entry) => entry.when);

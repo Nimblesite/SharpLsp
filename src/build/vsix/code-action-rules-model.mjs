@@ -127,10 +127,93 @@ ${entries}
 `;
 }
 
+function sq(value) {
+    const text = String(value);
+    if (text.includes("'") && !text.includes('"')) {
+        return `"${text.replace(/\\/g, "\\\\")}"`;
+    }
+    return `'${text.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+}
+
+function formatSetting(setting, indent) {
+    const inline = `${indent}{ sink: ${sq(setting.sink)}, key: ${sq(setting.key)}, value: ${sq(setting.value)} },`;
+    if (inline.length <= 100) return inline;
+    return [
+        `${indent}{`,
+        `${indent}  sink: ${sq(setting.sink)},`,
+        `${indent}  key: ${sq(setting.key)},`,
+        `${indent}  value: ${sq(setting.value)},`,
+        `${indent}},`,
+    ].join("\n");
+}
+
+function formatSettingsBlock(settings) {
+    if (settings.length === 1) {
+        const s = settings[0];
+        const single = `        settings: [{ sink: ${sq(s.sink)}, key: ${sq(s.key)}, value: ${sq(s.value)} }],`;
+        if (single.length <= 100) return single;
+    }
+    const items = settings.map((s) => formatSetting(s, "          ")).join("\n");
+    return `        settings: [\n${items}\n        ],`;
+}
+
+function buildTypeScript() {
+    const entries = rules.map((assoc) => {
+        const ruleBlocks = assoc.rules.map((rule) => {
+            return `      {\n        diagnosticId: ${sq(rule.diagnosticId)},\n        language: ${sq(rule.language)},\n        title: ${sq(rule.title)},\n${formatSettingsBlock(rule.settings)}\n        severity: ${sq(rule.severity)},\n      },`;
+        }).join("\n");
+        return `  {\n    fixKey: ${sq(assoc.fixKey)},\n    language: ${sq(assoc.language)},\n    rules: [\n${ruleBlocks}\n    ],\n  },`;
+    }).join("\n");
+
+    return `${HEADER}
+
+export type RuleLanguage = 'FSharp' | 'CSharp';
+export type RuleSink = 'EditorConfig' | 'MsBuildProperty' | 'SharpLspToml';
+export type RuleSeverity = 'Error' | 'Warning' | 'Suggestion' | 'Silent' | 'None';
+
+export interface RuleSetting {
+  readonly sink: RuleSink;
+  readonly key: string;
+  readonly value: string;
+}
+
+export interface AssociatedRule {
+  readonly diagnosticId: string;
+  readonly language: RuleLanguage;
+  readonly title: string;
+  readonly settings: readonly RuleSetting[];
+  readonly severity: RuleSeverity;
+}
+
+export interface FixRuleAssociation {
+  readonly fixKey: string;
+  readonly language: RuleLanguage;
+  readonly rules: readonly AssociatedRule[];
+}
+
+/** All associated-rule entries from [FIXALL-RULES-TABLE], F# first. */
+export const ASSOCIATED_RULES: readonly FixRuleAssociation[] = [
+${entries}
+];
+
+/** Look up the rule association for a fix key (exact match, suffix, or provider prefix). */
+export function findFixAllAssociation(fixKey: string): FixRuleAssociation | undefined {
+  const provider = fixKey.split('/')[0] ?? '';
+  return ASSOCIATED_RULES.find(
+    (entry) =>
+      entry.fixKey === fixKey ||
+      fixKey.endsWith(\`/\${entry.fixKey}\`) ||
+      (provider.length > 0 && provider.includes(entry.fixKey)),
+  );
+}
+`;
+}
+
 const outputs = [
     [path.join(root, "src/sharplsp/src/code_actions/rules_generated.rs"), buildRust()],
     [path.join(root, "src/sidecars/SharpLsp.Sidecar.Common/FixAllRules.g.cs"), buildCSharp()],
     [path.join(root, "src/sidecars/SharpLsp.Sidecar.FSharp/FixAllRules.g.fs"), buildFSharp()],
+    [path.join(root, "src/editors/vscode/src/fix-all-rules.generated.ts"), buildTypeScript()],
 ];
 
 const ok = outputs.every(([target, content]) =>

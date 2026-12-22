@@ -29,7 +29,7 @@ public sealed class SidecarStartupOptionsTests
         Assert.Equal(Endpoint, supervised.Endpoint);
         Assert.Equal(4242, supervised.ParentPid);
 
-        // The legacy endpoint-only launch still parses, unsupervised.
+        // An endpoint alone parses, unsupervised.
         var bare = Parsed("/tmp/sharplsp-csharp.sock");
         Assert.Equal("/tmp/sharplsp-csharp.sock", bare.Endpoint);
         Assert.Null(bare.ParentPid);

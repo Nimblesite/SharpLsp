@@ -39,6 +39,10 @@ public static class DotnetProcess
         {
             _ = startInfo.Environment.Remove(variable);
         }
+        // Design-time evaluations and restores never attach to a shared MSBuild
+        // Server or reuse worker nodes left behind by concurrent builds.
+        startInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1";
+        startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         return startInfo;
     }
 }

@@ -19,11 +19,7 @@ use types::{InstalledPackageInfo, NuGetTarget};
 /// Parameters for the source-aware bounded update preview.
 pub struct UpdatePreviewParams {
     /// Explicitly selected install target.
-    #[serde(default)]
-    pub target: Option<NuGetTarget>,
-    /// Backwards-compatible project target.
-    #[serde(default)]
-    pub project_path: Option<String>,
+    pub target: NuGetTarget,
     /// An installed direct package id.
     pub package_id: String,
     /// Exact explicit-picker selection; absent for the bounded default.
@@ -71,7 +67,7 @@ struct Declaration {
 pub fn handle_preview(host: &Host, req: Request, runtime: &Runtime) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/updatePreview");
     let params: UpdatePreviewParams = serde_json::from_value(req.params)?;
-    let target = super::installed::resolve_target(params.target, params.project_path)?;
+    let target = params.target;
     if params.selected_version.is_none() {
         cli::ensure_project_target(&target)?;
     }

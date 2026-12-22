@@ -355,7 +355,7 @@ suite('NuGet Browser', () => {
       );
       assert.ok(!initial.prerelease, 'prerelease is off unless the user asks');
       assert.strictEqual(
-        initial.projectPath,
+        initial.target.path,
         projectPath,
         'the search must be scoped to the project the panel was opened for',
       );
@@ -1727,7 +1727,6 @@ suite('NuGet Browser — panel driven by fake LanguageClient', () => {
         install?.payload,
         {
           target: buildPropsTarget(),
-          projectPath: buildPropsTarget().path,
           packageId: 'Ver.Pkg',
           version: '2.0.0',
           expectedVersion: '1.0.0',

@@ -21,8 +21,6 @@ eleventyNavigation:
 - Node.js 24
 - Git
 
-一部のプロファイラーテストには、グローバルツールの `dotnet-trace`、`dotnet-counters`、`dotnet-dump` も必要です。
-
 ## Dev Container
 
 同梱の dev container には、プロジェクトで使用する Rust、.NET、Node、テストツールが用意されています。VS Code でリポジトリを開き、**Dev Containers: Reopen in Container** を選択します。
@@ -54,7 +52,7 @@ flowchart LR
 ```sh
 # Rust ホスト
 cargo build
-cargo clippy --all-targets --all-features
+cargo clippy --all-targets
 cargo test
 
 # .NET サイドカー
@@ -72,6 +70,10 @@ npm --prefix src/website test
 ```
 
 拡張機能のエンドツーエンドテストスイートは、実際の SharpLsp バイナリをステージングし、VS Code テストホストを起動します。TypeScript のチェックより負荷が高いため、完全なマトリックスについてはリポジトリの Make ターゲットと CI ワークフローを信頼できる情報源として使用してください。
+
+## 設定は可、フィーチャーフラグは不可
+
+ユーザーが機能をオフにできるようにする設定は `sharplsp.toml` またはエディター設定に置きます。後方互換性やレガシー動作を残すためのフラグは一切受け付けません。そのフラグと、それが守るコードを削除してください。SharpLsp は後方互換性を維持しません。
 
 ## アーキテクチャ
 

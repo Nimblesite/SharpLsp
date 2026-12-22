@@ -1,5 +1,7 @@
 # [PROFILER-INTEGRATION] Profiler Integration Specification
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+
 **Parent:** [SHARPLSP-SPEC.md](SHARPLSP-SPEC.md)
 
 ## [PROFILER-OVERVIEW] Overview
@@ -41,7 +43,6 @@ flowchart LR
 - **Artifacts.** `sharplsp.lspProfiler.openArtifact` answers with the file's URI and `opened: false`: the client opens it. A `window/showDocument` would open a `.cpuprofile` as plain text in VS Code, where the UI library opens the built-in profile viewer.
 - **Cancellation.** `$/cancelRequest` keeps today's behaviour: `-32800`, the engine process terminated, the target left running, and the next request accepted ([PROFILER-PERFORMANCE]).
 - **Configuration.** The `[profiler]` table of `sharplsp.toml` supplies:
-  - the session cap: `max_concurrent_sessions`, default 5 (read, not yet enforced: the library has no cap until its plan's Phase 1 item lands);
   - the output directory: `output_directory`, default `.sharplsp/profiles`, used only when the workspace holds a .NET project or solution, else the per-user temp directory;
   - the hotspot thresholds.
 
@@ -76,13 +77,13 @@ Every platform VSIX ships the framework-dependent engine (`lsp-profiler-dotnet-e
 A heap snapshot is the whole live heap or nothing ([PROF-DOTNET-HEAP-CAPTURE]). The runtime reports every object in one burst during the collection, and events its EventPipe buffer cannot hold are dropped. A graph missing them misreports what is live, so it is never kept.
 
 - **First buffer.** The target's own working set, never below 1024 MB. `--buffer-mb` overrides it.
-- **Growth.** A capture that dropped events is abandoned as soon as the loss is seen, and repeated with twice the buffer. The end of the collection may be among the dropped events, so a heap walk that began and then reported nothing for 5 seconds is abandoned and repeated too, never waited on until the 90 second deadline. That silence may also mean a busy machine starved the target, so it alone never fails a snapshot that a repeat can finish.
+- **Growth.** A capture that dropped events is abandoned as soon as the loss is seen, and repeated with twice the buffer. The end of the collection may be among the dropped events, and EventPipe only emits a `SequencePoint` every 10 MB so a burst under 10 MB sits buffered inside TraceEvent without firing CLR callbacks until the session stops; therefore a heap walk that began (either by CLR walk callbacks or by raw EventPipe stream traffic crossing a 64 KiB block boundary) and then reported nothing for 5 seconds is abandoned and repeated too, never waited on until the 90 second deadline. That silence may also mean a busy machine starved the target or held the tail of a complete burst, so stopping the session flushes the final `SequencePoint`: if `collected` is true and zero events were lost the snapshot is kept, otherwise it is repeated.
 - **Ceiling.** Half the machine's memory, between 1024 MB and 16 GB. `--max-buffer-mb` overrides it. Only a capture that still drops events at the ceiling, or falls silent there, fails: the first names the dropped events and the buffer that filled, the second says the collection did not complete.
 - **One collection.** Only the objects of the collection the engine watches are counted: the runtime walks the heap in every full collection while a snapshot session is open, so the tail of an earlier walk never adds its objects a second time.
 
 A fixed 1024 MB buffer refused any heap past about fourteen million objects, so a long-running language server could not be snapshotted and the dashboard stayed empty.
 
-Tests: `HeapBufferTests.cs` (sizes, the quiet walk), `SessionRunTests.cs` (abandoning a waiting session), `profiler/dotnet/e2e/heap_buffer.rs` (the real engine growing, refusing and capturing once), `profiler-sidecar-memory-e2e.test.ts` (both SharpLsp sidecars snapshotted from the editor).
+Tests: `HeapBufferTests.cs` (sizes, the quiet walk, raw stream block tracking), `SessionRunTests.cs` (abandoning a waiting session), `profiler/dotnet/e2e/heap_buffer.rs` (the real engine growing, refusing, capturing once, and growing an idle F# heap), `profiler-sidecar-memory-e2e.test.ts` (both SharpLsp sidecars snapshotted from the editor). Proof: `src/proofs/HeapBufferWalk.lean`.
 
 ### [PROFILER-SHARED-LIBRARY-ENGINE-WEIGHT] CPU tick weight
 
@@ -757,7 +758,6 @@ stateDiagram-v2
 
 - Each session ID has the form `prof-<unix-epoch-ms>-<process-local-sequence>`
 - The Rust host keeps a concurrent session registry containing live child-process state; this registry is state, not memoization
-- Maximum concurrent sessions: 5 (configurable via `sharplsp.toml`)
 - Orphaned sessions (editor disconnect) cleaned up on LSP shutdown
 
 ### [PROFILER-SESSIONS-CONFIG] Configuration
@@ -766,7 +766,6 @@ stateDiagram-v2
 
 ```toml
 [profiler]
-max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
 ```
 

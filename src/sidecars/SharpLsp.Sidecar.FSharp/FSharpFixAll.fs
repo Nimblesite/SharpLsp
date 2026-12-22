@@ -7,6 +7,7 @@
 module SharpLsp.Sidecar.FSharp.FSharpFixAll
 
 open System
+open System.Collections.Generic
 open System.Threading
 open System.Threading.Tasks
 open FSharp.Compiler.CodeAnalysis
@@ -46,25 +47,33 @@ let private generated (options: FSharpProjectOptions) (file: string) =
 let private ownFiles (options: FSharpProjectOptions) =
     options.SourceFiles |> Array.filter (generated options >> not)
 
-/// The files a scope spans, anchored on `filePath`: the anchor alone at
-/// document scope, the owning `FSharpProjectOptions`' own files at project
-/// scope ([FIXALL-SCOPES]), and every loaded F# project's files at solution
-/// scope — never build output. Errors carry the plain-words refusal reason.
-let private scopeFiles (state: FSharpWorkspace.FSharpWorkspaceState) filePath (scope: string) : Result<string array, string> =
+/// Deduplicate files across project batches so a linked file is checked and edited
+/// once, keeping each project's own compilation order intact. [FIXALL-PERFORMANCE]
+let private distinctProjectBatches (projects: FSharpProjectOptions seq) =
+    let seen = HashSet<string>(NativePaths.Comparer)
+
+    projects
+    |> Seq.map (fun opts -> ownFiles opts |> Array.filter seen.Add)
+    |> Seq.filter (Array.isEmpty >> not)
+    |> Array.ofSeq
+
+/// The per-project file batches a scope spans, anchored on `filePath`. Solution
+/// scope returns one batch per loaded F# project so independent projects run in
+/// parallel while each project keeps its own compilation order. [FIXALL-SCOPES] [FIXALL-PERFORMANCE]
+let private scopeProjectBatches
+    (state: FSharpWorkspace.FSharpWorkspaceState)
+    filePath
+    (scope: string)
+    : Result<string array array, string> =
     match scope with
     | "document"
     | "containingMember"
-    | "containingType" -> Ok [| filePath |]
+    | "containingType" -> Ok [| [| filePath |] |]
     | "project" ->
         match FSharpWorkspace.queryScope state filePath |> List.tryHead with
-        | Some own -> Ok(ownFiles own)
+        | Some own -> Ok [| ownFiles own |]
         | None -> Error "the document is not part of a loaded F# project"
-    | "solution" ->
-        FSharpWorkspace.projectOptions state
-        |> Seq.collect ownFiles
-        |> Seq.distinctBy NativePaths.NormalizeFullPath
-        |> Array.ofSeq
-        |> Ok
+    | "solution" -> FSharpWorkspace.projectOptions state |> distinctProjectBatches |> Ok
     | _ -> Error $"the scope '{scope}' is not one this fix supports"
 
 /// Find the innermost enclosing AST binding (`containingMember`) or type
@@ -292,9 +301,35 @@ let private fixFiles state analyzers fixKey scope anchorLine (files: string arra
         return folded
     }
 
+/// Run one project's file batch sequentially (preserving FCS's prefix cache) while
+/// solution scope runs independent projects in parallel up to the sidecar's
+/// concurrency bound. [FIXALL-PERFORMANCE]
+let private fixProjectBatches state analyzers fixKey scope anchorLine (batches: string array array) (ct: CancellationToken) =
+    task {
+        if batches.Length = 1 then
+            return! fixFiles state analyzers fixKey scope anchorLine batches[0] ct
+        else
+            let concurrency = Math.Clamp(Environment.ProcessorCount, 2, 4)
+            use slots = new SemaphoreSlim(concurrency)
+
+            let runBatch files =
+                task {
+                    do! slots.WaitAsync(ct)
+                    try
+                        return! fixFiles state analyzers fixKey scope anchorLine files ct
+                    finally
+                        slots.Release() |> ignore
+                }
+
+            let! results = batches |> Array.map runBatch |> Task.WhenAll
+            let documents = results |> Seq.collect fst |> List.ofSeq
+            let dropped = results |> Array.sumBy snd
+            return documents, dropped
+    }
+
 /// Run one fix at every occurrence of its `scope`, anchored on `filePath` and
 /// optional 0-based `anchorLine` (used for `containingMember` / `containingType`).
-/// [FIXALL-SCOPES]
+/// [FIXALL-SCOPES] [FIXALL-PERFORMANCE]
 let fixAllAt
     (state: FSharpWorkspace.FSharpWorkspaceState)
     (analyzers: FSharpAnalyzers.AnalyzerConfig option)
@@ -305,12 +340,13 @@ let fixAllAt
     (ct: CancellationToken)
     : Task<FixAllOutcome> =
     task {
-        match refusalOf analyzers fixKey, scopeFiles state filePath scope with
+        match refusalOf analyzers fixKey, scopeProjectBatches state filePath scope with
         | Some reason, _
         | None, Error reason -> return Refused reason
-        | None, Ok files when files.Length = 0 -> return Refused "no F# projects are loaded"
-        | None, Ok files ->
-            let! folded = fixFiles state analyzers fixKey scope anchorLine files ct
+        | None, Ok batches when batches.Length = 0 || batches |> Array.forall Array.isEmpty ->
+            return Refused "no F# projects are loaded"
+        | None, Ok batches ->
+            let! folded = fixProjectBatches state analyzers fixKey scope anchorLine batches ct
             return outcomeOf fixKey scope folded
     }
 

@@ -29,7 +29,8 @@
 #   make uninstall-vsix               remove the installed extension
 #
 # First run on a new machine:
-#   make setup                        install toolchain dependencies
+#   make setup                        install toolchain dependencies and the
+#                                     verification systems the tests run
 #   make install-dotnet-10            install the .NET 10 SDK + runtime pinned in
 #                                     global.json, when no dotnet on the machine
 #                                     satisfies it
@@ -40,7 +41,7 @@
 # sidecars ONCE and emitting that platform's VSIX and its standalone server
 # archive ([DIST-ARCHIVE]); VERSION is optional and defaults to 0.0.0. Then
 # `_print-publish-commands`. Also private: `_screenshots`, `_website-build`,
-# `_website-dev`, `_test-website`, `_film` and `_uninstall-dotnet-10`.
+# `_website-dev`, `_test-website`, `_film`, `_install-verifiers` and `_uninstall-dotnet-10`.
 
 # ── OS detection ──────────────────────────────────────────────────
 # All recipes assume a POSIX shell. On Windows we use Git Bash (bundled with
@@ -128,6 +129,8 @@ HOST_VSIX_BIN = $(VSCODE_DIR)/bin/$(VSIX_PLAT)/sharplsp$(EXE_EXT)
 
 PREFIX   ?= $(HOME)/.local
 BINDIR    = $(PREFIX)/bin
+VERIFIERS_DIR ?= $(HOME)/.sharplsp/verifiers
+VERIFIERS_PATH = $(VERIFIERS_DIR)/bin$(PATH_SEP)$(VERIFIERS_DIR)/osprey$(PATH_SEP)$(VERIFIERS_DIR)/lean/bin
 CHECK_COV = node src/build/coverage/check-coverage.mjs
 # Resolves a JDK 21+ and runs a Gradle task in the Rider project. [DIST-CI-RIDER]
 RIDER_GRADLE = sh src/build/rider/gradle.sh
@@ -148,7 +151,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
 .PHONY: build ci test lint fmt clean audit setup _proofs _proofs-kani _proofs-lean \
         reinstall-vsix install-vsix uninstall-vsix install-dotnet-10
 
-.PHONY: _screenshots _test-release _website-build _website-dev _film _uninstall-dotnet-10 \
+.PHONY: _install-verifiers _screenshots _test-release _website-build _website-dev _film _uninstall-dotnet-10 \
         _package-vsix-linux-x64 _package-vsix-linux-arm64 \
         _package-vsix-darwin-arm64 _package-vsix-darwin-x64 \
         _package-vsix-win32-x64 _package-vsix-win32-arm64 \
@@ -159,7 +162,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
         _test-rust _prepare-rust-tests _build-rust-fixtures _archive-rust-fixtures _test-rust-shard \
         _test-zed _test-rider \
         _gate-rust-coverage _test-vsix _run-vsix-suite _test-vsix-shard \
-        _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations \
+        _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations _check-no-favoured-verifier \
         _verify-vsix-payload _verify-staged-vsix-payload _rebuild-vsix-binaries _copy-vsix-binaries \
         _test-dotnet _test-dotnet-shard _gate-dotnet-coverage _test-dotnet-win-transport _test-tooling _test-website \
         _lint-rust _lint-zed _lint-vsix _lint-dotnet _check-workspace-diagnostics \
@@ -518,8 +521,9 @@ _audit-npm:
 test: _test-rust _test-zed _test-vsix _test-dotnet _test-rider _test-tooling _test-website
 	@$(call SUMMARISE,All tests passed.)
 
-# The e2e tests spawn the real sidecars from these paths.
+# The e2e tests spawn the real sidecars and installed verifiers from these paths.
 RUST_E2E_SIDECARS = \
+	PATH="$(VERIFIERS_PATH)$(PATH_SEP)$$PATH" \
 	RUST_LOG="$(RUST_TEST_LOG)" \
 	SHARPLSP_CSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_CS_OUT))/SharpLsp.Sidecar.CSharp$(EXE_EXT)" \
 	SHARPLSP_FSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_FS_OUT))/SharpLsp.Sidecar.FSharp$(EXE_EXT)"
@@ -846,7 +850,7 @@ _test-dotnet-win-transport:
 _test-tooling: $(if $(TOOLING_TESTS_PREBUILT),,_build-lint-source-tests)
 	node --test src/build/vsix/chunk-once.test.mjs
 	@echo "==> Running repo tooling tests..."
-	node --test src/build/netcoredbg/custody.test.mjs src/build/make/reinstall-loop.test.mjs src/build/make/vsix-rebuild.test.mjs src/build/vsix/rebuild-contract.test.mjs src/build/vsix/debug-cleanup.test.mjs src/build/vsix/tutorial-film-retry.test.mjs src/build/audit/dotnet-vulnerable.test.mjs \
+	node --test src/build/netcoredbg/custody.test.mjs src/build/verifiers/install.test.mjs src/build/make/reinstall-loop.test.mjs src/build/make/vsix-rebuild.test.mjs src/build/vsix/rebuild-contract.test.mjs src/build/vsix/debug-cleanup.test.mjs src/build/vsix/tutorial-film-retry.test.mjs src/build/audit/dotnet-vulnerable.test.mjs \
 		src/build/rider/gradle.test.mjs src/build/vsix/resolve-symlink-stubs.test.mjs src/build/make/vsix-profiles.test.mjs \
 		src/build/packaging/unzip.test.mjs
 	node --test src/build/fsharp-lint-source/source-build.test.mjs src/build/fsharp-lint-source/source-artifact.test.mjs
@@ -888,6 +892,8 @@ _test-website:
 
 ## _proofs: Formal verification — Kani proves sharplsp-load-state's load
 ## bookkeeping, Lean checks the models in src/proofs ([PERF-PROGRESSIVE-LOAD]).
+## `--wfail`: plain `lean` exits 0 on `sorry`, which is only a warning. AxiomAudit
+## then fails on any non-standard axiom (sorryAx included) or unimported model.
 KANI_VERSION = 0.68.0
 _proofs: _proofs-kani _proofs-lean
 
@@ -896,7 +902,9 @@ _proofs-kani:
 	cargo kani -p sharplsp-load-state --output-format=terse
 
 _proofs-lean:
-	@set -e; cd src/proofs; for proof in *.lean; do echo "==> lean src/proofs/$$proof"; lean "$$proof"; done
+	cd src/proofs && lake build --wfail && lake env lean AxiomAudit.lean
+	(cd src/proofs && lean --run VerificationState.lean) | diff -u docs/models/dotnet-verification-coverage-conformance.json -
+	(cd src/proofs && printf 'import VerifierVerdicts\n#eval VerifierVerdicts.printTables\n' | lake env lean --stdin) | diff -u docs/models/verifier-verdicts-conformance.json -
 
 lint: build _lint-rust _lint-zed _lint-vsix _lint-dotnet
 	@echo "==> All lints passed."
@@ -909,7 +917,7 @@ _lint-zed:
 	cargo fmt --manifest-path $(ZED_DIR)/Cargo.toml --check
 	cargo clippy --manifest-path $(ZED_DIR)/Cargo.toml --all-targets -- -D warnings
 
-_lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-structured-writes _check-memory-invariants
+_lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-structured-writes _check-memory-invariants _check-no-favoured-verifier
 	# The profiler contributions ([PROFILER-SHARED-LIBRARY-VSCODE]) and the tutorial's types
 	# ([TUTORIAL-MODEL]) are generated; the test checks both committed models on this
 	# platform, here where the extension's dependencies are installed.
@@ -917,7 +925,7 @@ _lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-struc
 	node --test src/build/ci/security-gates.test.mjs src/build/ci/changed-files.test.mjs src/build/ci/vsix-coverage.test.mjs \
 		src/build/ci/spec-citations.test.mjs src/build/ci/test-host-download.test.mjs src/build/vsix/signals-bundle.test.mjs \
 		src/build/vsix/profiler-webview-bundle.test.mjs \
-		src/build/ci/structured-file-writes.test.mjs src/build/ci/no-module-state.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
+		src/build/ci/structured-file-writes.test.mjs src/build/ci/no-module-state.test.mjs src/build/ci/no-favoured-verifier.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
 		src/build/debug/fix-diagnostics.test.mjs
 	npm run lint:eslint --prefix $(VSCODE_DIR)
 	npm run typecheck --prefix $(VSCODE_DIR)
@@ -943,6 +951,11 @@ _check-structured-writes:
 # ([SIDECAR-PROCESS-MEMORY]).
 _check-memory-invariants:
 	node src/build/ci/memory-invariants.mjs
+
+# Editor source never names a proof system; everything comes from VerifierInfo
+# ([VERIFY-GENERIC-NO-IDS]).
+_check-no-favoured-verifier:
+	node src/build/ci/no-favoured-verifier.mjs
 
 # Dash-form MSBuild switches only: Git Bash (MSYS) mangles slash-form switches
 # like `/p:...` on Windows (strips the `/`, MSBuild then reads it as a project
@@ -1343,7 +1356,7 @@ _clean-rider:
 
 # ── Setup ─────────────────────────────────────────────────────────
 
-setup:
+setup: _install-verifiers
 	@echo "==> Setting up development environment..."
 	node src/build/vsix/resolve-symlink-stubs.mjs .claude/skills
 	cargo install cargo-llvm-cov || true
@@ -1352,6 +1365,12 @@ setup:
 	$(DOTNET_SDK) restore $(SIDECAR_SLN)
 	cd $(dir $(SIDECAR_SLN)) && $(DOTNET_SDK) tool restore
 	@echo "==> Setup complete. Run 'make ci' to validate."
+
+# [VERIFY-GENERIC-TESTING] Checksum-verified Muro, Osprey, Lean 4 and LeanTesting
+# into $(VERIFIERS_DIR) for `verifiers::workflow_tests`. Cached across runs via
+# lock-digest markers.
+_install-verifiers:
+	SHARPLSP_VERIFIERS_DIR="$(VERIFIERS_DIR)" node src/build/verifiers/install.mjs
 
 # ── .NET 10 SDK + Runtime install/uninstall ───────────────────────
 

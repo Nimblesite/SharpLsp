@@ -37,15 +37,9 @@ internal sealed partial class HotReloadRequest
     public string? ProjectPath { get; set; }
 
     [Key(3)]
-    public string? FilePath { get; set; }
-
-    [Key(4)]
-    public string? NewText { get; set; }
-
-    [Key(5)]
     public List<string>? Capabilities { get; set; }
 
-    [Key(6)]
+    [Key(4)]
     public List<HotReloadDocument>? Documents { get; set; }
 }
 

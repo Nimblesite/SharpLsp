@@ -1,6 +1,6 @@
 //! LSP 3.17 document/workspace pulls. Implements [DIAG-LSP-PULL].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -85,6 +85,7 @@ fn collect_reports(
     let mut seen = HashSet::new();
     let mut items = Vec::new();
     let workspace = state::workspace(host)?;
+    let previous = PreviousIds::new(params);
     for document in documents
         .into_iter()
         .filter(|document| project_matches(document, filter, workspace.as_deref()))
@@ -92,12 +93,13 @@ fn collect_reports(
         snapshot.check()?;
         let uri = paths::path_to_lsp_uri(&document.file_path)?;
         if seen.insert(paths::comparison_key(&document.file_path)) {
+            let prior = previous.get(uri.as_str());
             let Some(report) =
-                unrefused(host, workspace_report(host, uri.as_str(), params, snapshot))?
+                unrefused(host, workspace_report(host, uri.as_str(), prior, snapshot))?
             else {
                 continue;
             };
-            if is_new_clean_project(&document.file_path, uri.as_str(), &report, params) {
+            if is_new_clean_project(&document.file_path, prior, &report) {
                 continue;
             }
             if let Some(token) = &params.partial_result_params.partial_result_token {
@@ -154,10 +156,9 @@ fn document_report(
 fn workspace_report(
     host: &Host,
     uri: &str,
-    params: &WorkspaceDiagnosticParams,
+    previous: Option<&str>,
     snapshot: &requests::Snapshot,
 ) -> Result<Value> {
-    let previous = previous_result_id(uri, params);
     let version = uri
         .parse()
         .ok()
@@ -171,24 +172,39 @@ fn workspace_report(
     Ok(report)
 }
 
-/// One identity lookup for both source and project reports.
-fn previous_result_id<'a>(uri: &str, params: &'a WorkspaceDiagnosticParams) -> Option<&'a str> {
-    params
-        .previous_result_ids
-        .iter()
-        .find(|previous| paths::same_uri(previous.uri.as_str(), uri))
-        .map(|previous| previous.value.as_str())
+/// The editor's previous result ids keyed once per pull by [`paths::uri_key`], the
+/// first id winning: one lookup per document, where a scan that parsed both URIs of
+/// every pair kept an idle host busy in large solutions.
+struct PreviousIds<'a>(HashMap<String, &'a str>);
+
+impl<'a> PreviousIds<'a> {
+    /// Key every previous id of this pull.
+    fn new(params: &'a WorkspaceDiagnosticParams) -> Self {
+        Self(
+            params
+                .previous_result_ids
+                .iter()
+                .rev()
+                .map(|previous| {
+                    (
+                        paths::uri_key(previous.uri.as_str()),
+                        previous.value.as_str(),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    /// The previous id the editor holds for `uri`, however it spells the path.
+    fn get(&self, uri: &str) -> Option<&'a str> {
+        self.0.get(&paths::uri_key(uri)).copied()
+    }
 }
 
 /// New clean projects need no editor entry; previous project errors must still be retired.
-fn is_new_clean_project(
-    path: &str,
-    uri: &str,
-    report: &Value,
-    params: &WorkspaceDiagnosticParams,
-) -> bool {
+fn is_new_clean_project(path: &str, previous: Option<&str>, report: &Value) -> bool {
     paths::has_extension(path, &["csproj", "fsproj"])
-        && previous_result_id(uri, params).is_none()
+        && previous.is_none()
         && report
             .get("items")
             .and_then(Value::as_array)
@@ -276,7 +292,7 @@ async fn engine_documents_inner(
     Ok(documents)
 }
 
-/// Reuse metadata-only enumeration for the legacy gated push fallback.
+/// Reuse metadata-only enumeration for editors that take pushed diagnostics.
 pub async fn paths_for_sidecar(
     sidecar: &SidecarManager,
     patterns: &[String],

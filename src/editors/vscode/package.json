@@ -50,14 +50,15 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In an untrusted workspace, SharpLsp ignores workspace-provided settings that select which executable to run (server/sidecar/debug-adapter paths and extra server arguments) and runs only the bundled, vetted binaries. Grant workspace trust to use custom executable paths.",
+      "description": "In an untrusted workspace, SharpLsp ignores workspace-provided settings that select which executable to run (server/sidecar/debug-adapter/verifier paths and extra server arguments) and runs only the bundled, vetted binaries. Grant workspace trust to use custom executable paths.",
       "restrictedConfigurations": [
         "sharplsp.lspPath",
         "sharplsp.csharpSidecarPath",
         "sharplsp.fsharpSidecarPath",
         "sharplsp.server.extraArgs",
         "sharplsp.fsi.extraArgs",
-        "sharplsp.debug.netcoredbgPath"
+        "sharplsp.debug.netcoredbgPath",
+        "sharplsp.verify.paths"
       ]
     }
   },
@@ -87,6 +88,72 @@
           ".fsi"
         ],
         "configuration": "./language-configuration/fsharp.json"
+      },
+      {
+        "id": "lean4",
+        "aliases": [
+          "Lean 4",
+          "lean4"
+        ],
+        "extensions": [
+          ".lean"
+        ],
+        "configuration": "./language-configuration/lean4.json"
+      },
+      {
+        "id": "muro",
+        "aliases": [
+          "Muro",
+          "muro"
+        ],
+        "extensions": [
+          ".muro"
+        ],
+        "configuration": "./language-configuration/muro.json"
+      },
+      {
+        "id": "osprey",
+        "aliases": [
+          "Osprey",
+          "osprey"
+        ],
+        "extensions": [
+          ".osp"
+        ],
+        "configuration": "./language-configuration/osprey.json"
+      },
+      {
+        "id": "osprey-ml",
+        "aliases": [
+          "Osprey ML",
+          "osprey-ml"
+        ],
+        "extensions": [
+          ".ospml"
+        ],
+        "configuration": "./language-configuration/osprey-ml.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "lean4",
+        "scopeName": "source.lean4",
+        "path": "./syntaxes/lean4.tmLanguage.json"
+      },
+      {
+        "language": "muro",
+        "scopeName": "source.muro",
+        "path": "./syntaxes/muro.tmLanguage.json"
+      },
+      {
+        "language": "osprey",
+        "scopeName": "source.osprey",
+        "path": "./syntaxes/osprey.tmLanguage.json"
+      },
+      {
+        "language": "osprey-ml",
+        "scopeName": "source.osprey-ml",
+        "path": "./syntaxes/osprey-ml.tmLanguage.json"
       }
     ],
     "configuration": {
@@ -138,11 +205,14 @@
         "sharplsp.logging.level": {
           "type": "string",
           "enum": [
+            "quiet",
+            "normal",
+            "verbose",
+            "trace",
             "error",
             "warn",
             "info",
-            "debug",
-            "trace"
+            "debug"
           ],
           "default": "info",
           "markdownDescription": "%setting.logging.level%",
@@ -300,6 +370,42 @@
           "markdownDescription": "%setting.tutorial.showOnStartup%",
           "scope": "application",
           "order": 21
+        },
+        "sharplsp.verify.verifiers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
+          "default": [],
+          "markdownDescription": "%setting.verify.verifiers%",
+          "scope": "resource",
+          "order": 30
+        },
+        "sharplsp.verify.verifyOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "%setting.verify.verifyOnSave%",
+          "scope": "resource",
+          "order": 31
+        },
+        "sharplsp.verify.timeoutSecs": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "description": "%setting.verify.timeoutSecs%",
+          "scope": "resource",
+          "order": 32
+        },
+        "sharplsp.verify.paths": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "markdownDescription": "%setting.verify.paths%",
+          "scope": "machine-overridable",
+          "order": 33
         },
         "sharplsp.profiler.sampleRate": {
           "type": "number",
@@ -680,6 +786,16 @@
           "icon": "icons/sharplsp.svg"
         },
         {
+          "id": "sharplsp.codeStyleRules",
+          "name": "%view.codeStyleRules.name%",
+          "icon": "$(checklist)"
+        },
+        {
+          "id": "sharplsp.verify.explorer",
+          "name": "%view.verifyExplorer.name%",
+          "icon": "$(shield)"
+        },
+        {
           "id": "sharplsp.profiler.processes",
           "name": "Processes",
           "icon": "$(pulse)"
@@ -690,6 +806,16 @@
       {
         "view": "sharplsp.solutionExplorer",
         "contents": "%viewWelcome.solutionExplorer.contents%"
+      },
+      {
+        "view": "sharplsp.verify.explorer",
+        "contents": "%viewWelcome.verifyExplorer.none%",
+        "when": "!sharplsp.verify.hasProofs"
+      },
+      {
+        "view": "sharplsp.verify.explorer",
+        "contents": "%viewWelcome.verifyExplorer.unchecked%",
+        "when": "sharplsp.verify.hasProofs"
       },
       {
         "view": "sharplsp.profiler.processes",
@@ -1034,6 +1160,58 @@
         "category": "%category%"
       },
       {
+        "command": "sharplsp.test.goToProofDefinition",
+        "title": "%cmd.test.goToProofDefinition%",
+        "category": "%category%",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "sharplsp.verify.add",
+        "title": "%cmd.verify.add%",
+        "category": "%category%",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "sharplsp.verify.file",
+        "title": "%cmd.verify.file%",
+        "category": "%category%",
+        "icon": "$(play)"
+      },
+      {
+        "command": "sharplsp.verify.workspace",
+        "title": "%cmd.verify.workspace%",
+        "category": "%category%",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "sharplsp.verify.generateTests",
+        "title": "%cmd.verify.generateTests%",
+        "category": "%category%",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "sharplsp.verify.openProof",
+        "title": "%cmd.verify.openProof%",
+        "category": "%category%"
+      },
+      {
+        "command": "sharplsp.fixAll",
+        "title": "%cmd.fixAll%",
+        "category": "%category%"
+      },
+      {
+        "command": "sharplsp.codeStyle.fixAll",
+        "title": "%cmd.codeStyle.fixAll%",
+        "category": "%category%",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "sharplsp.codeStyle.fixAllAndEnforce",
+        "title": "%cmd.codeStyle.fixAllAndEnforce%",
+        "category": "%category%",
+        "icon": "$(lock)"
+      },
+      {
         "command": "sharplsp.profiler.profileStart",
         "title": "Start Profiling",
         "category": "SharpLsp",
@@ -1199,6 +1377,21 @@
           "command": "sharplsp.debugProgram",
           "when": "editorLangId == csharp || editorLangId == fsharp",
           "group": "navigation@2"
+        },
+        {
+          "command": "sharplsp.verify.add",
+          "when": "editorLangId == csharp || editorLangId == fsharp",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sharplsp.verify.file",
+          "when": "sharplsp.verify.canVerify",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sharplsp.verify.generateTests",
+          "when": "sharplsp.verify.canGenerateTests",
+          "group": "navigation@2"
         }
       ],
       "view/title": [
@@ -1246,6 +1439,16 @@
           "command": "sharplsp.nestNamespaces",
           "when": "view == sharplsp.solutionExplorer && !config.sharplsp.solutionExplorer.nestNamespaces",
           "group": "navigation"
+        },
+        {
+          "command": "sharplsp.verify.workspace",
+          "when": "view == sharplsp.verify.explorer && sharplsp.verify.hasProofs",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sharplsp.verify.add",
+          "when": "view == sharplsp.verify.explorer",
+          "group": "navigation@2"
         },
         {
           "command": "sharplsp.profiler.profileCurrentFileCpu",
@@ -1320,6 +1523,11 @@
           "command": "sharplsp.revealInExplorer",
           "when": "view == sharplsp.solutionExplorer && viewItem =~ /^symbol\\./",
           "group": "3_open"
+        },
+        {
+          "command": "sharplsp.verify.file",
+          "when": "view == sharplsp.solutionExplorer && viewItem == proofFile",
+          "group": "navigation@1"
         },
         {
           "command": "sharplsp.removeNuGetPackage",
@@ -1410,6 +1618,21 @@
           "command": "sharplsp.addFSharpSourceFile",
           "when": "view == sharplsp.solutionExplorer && viewItem =~ /^symbol\\./ && sharplsp.fsProjectSelected",
           "group": "1_add@1"
+        },
+        {
+          "command": "sharplsp.verify.add",
+          "when": "view == sharplsp.solutionExplorer && (viewItem == project || viewItem == proofFolder)",
+          "group": "1_add@3"
+        },
+        {
+          "command": "sharplsp.codeStyle.fixAll",
+          "when": "view == sharplsp.codeStyleRules && viewItem == codeStyleRule",
+          "group": "inline@1"
+        },
+        {
+          "command": "sharplsp.codeStyle.fixAllAndEnforce",
+          "when": "view == sharplsp.codeStyleRules && viewItem == codeStyleRule",
+          "group": "inline@2"
         },
         {
           "command": "sharplsp.copyQualifiedName",
@@ -1505,7 +1728,27 @@
           "when": "false"
         },
         {
+          "command": "sharplsp.fixAll",
+          "when": "false"
+        },
+        {
+          "command": "sharplsp.codeStyle.fixAll",
+          "when": "false"
+        },
+        {
+          "command": "sharplsp.codeStyle.fixAllAndEnforce",
+          "when": "false"
+        },
+        {
           "command": "sharplsp.nuget.updateVulnerable",
+          "when": "false"
+        },
+        {
+          "command": "sharplsp.test.goToProofDefinition",
+          "when": "false"
+        },
+        {
+          "command": "sharplsp.verify.openProof",
           "when": "false"
         },
         {
@@ -1558,6 +1801,13 @@
           "command": "sharplsp.profiler.inspectVariable",
           "when": "debugType == sharplsp-coreclr",
           "group": "inline@10"
+        }
+      ],
+      "testing/item/context": [
+        {
+          "command": "sharplsp.test.goToProofDefinition",
+          "when": "controllerId == sharplsp.testController",
+          "group": "navigation@9"
         }
       ]
     },
@@ -1878,7 +2128,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,mts}\""
   },
   "dependencies": {
-    "@nimblesite/lsp-profiler-ui": "^0.13.0",
+    "@nimblesite/lsp-profiler-ui": "^0.17.0",
     "@nimblesite/shipwright-vscode": "^0.11.0",
     "@preact/signals-core": "^1.14.4",
     "fast-xml-parser": "^5.12.1",
@@ -1910,6 +2160,7 @@
     "icons/",
     "language-configuration/",
     "media/",
+    "syntaxes/",
     "package.nls.json",
     "package.nls.*.json",
     "shipwright.json",

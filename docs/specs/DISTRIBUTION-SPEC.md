@@ -1,5 +1,7 @@
 # [DIST-SPEC] Distribution Specification
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+
 This is the normative specification for SharpLsp distribution: the components every
 install carries, how each editor finds them, how a release is cut and published, and
 the CI that gates every change on the way there.
@@ -1264,6 +1266,7 @@ Caches are ref-scoped, so a new pull request can restore only what `main` saved.
 - `seed-build-caches.yml` runs `ci-build.yml` itself on `main`, so the keys are the ones a pull request looks up. It runs only when a push changes an input of those keys: a lockfile, a project file, the toolchain or the build workflow.
 - `.github/actions/cargo-sources` is the one definition of the sources-only Cargo cache. The formal-verification job reads it: downloading the dependencies takes over three minutes, most of it one grammar repository's history, and the proofs take 18 seconds.
 - The Gradle cache holds downloads only (`modules-2`), never what Gradle unpacks from them. The unpacked Rider SDK made the entry 7.1 GB of the repository's 10 GB quota, which evicted the other caches.
+- The Rider build job also downloads the test classpath (`downloadTestDependencies`) before that cache is saved. A cache that lacks it is never completed, because an exact key hit saves nothing, so every test job would ask Maven Central again and fail when it answers 429.
 
 ### [DIST-CI-VSIX-SHARDS-TIMEOUTS] Test Timeout Tiers
 

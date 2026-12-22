@@ -46,11 +46,29 @@ internal static class HeapBuffer
 /// </summary>
 internal sealed class WalkClock
 {
+    /// <summary>One EventPipe block: traffic past this proves the walk began even before a 10 MB SequencePoint flushes TraceEvent.</summary>
+    public const long StreamBlockBytes = 64 * 1024;
+
     private long _last;
+    private long _streamBytes;
 
     public void Touch(long now)
     {
         _ = Interlocked.Exchange(ref _last, now);
+    }
+
+    /// <summary>Record raw bytes read from EventPipe, arming the clock once a full block has arrived.</summary>
+    public void RecordBytes(long count, long now)
+    {
+        if (count <= 0)
+        {
+            return;
+        }
+        var total = Interlocked.Add(ref _streamBytes, count);
+        if (total / StreamBlockBytes > (total - count) / StreamBlockBytes)
+        {
+            Touch(now);
+        }
     }
 
     /// <summary>Whether the walk began and has reported nothing for longer than <paramref name="quiet"/>.</summary>
@@ -58,5 +76,73 @@ internal sealed class WalkClock
     {
         var last = Interlocked.Read(ref _last);
         return last != 0 && now - last > (long)quiet.TotalMilliseconds;
+    }
+}
+
+/// <summary>
+/// Observes raw bytes read from an EventPipe stream and reports block-sized progress to a
+/// <see cref="WalkClock"/>. EventPipe only emits a SequencePoint every 10 MB, so a burst under
+/// 10 MB sits buffered inside TraceEvent without firing any CLR callback until the session stops.
+/// </summary>
+internal sealed class WalkStream(Stream inner, WalkClock walk, Func<long>? clock = null) : Stream
+{
+    private readonly Func<long> _clock = clock ?? (() => Environment.TickCount64);
+
+    public override bool CanRead => inner.CanRead;
+
+    public override bool CanSeek => false;
+
+    public override bool CanWrite => false;
+
+    public override long Length => throw new NotSupportedException();
+
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
+
+    public override void Flush()
+    {
+        inner.Flush();
+    }
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        var read = inner.Read(buffer, offset, count);
+        walk.RecordBytes(read, _clock());
+        return read;
+    }
+
+    public override int Read(Span<byte> buffer)
+    {
+        var read = inner.Read(buffer);
+        walk.RecordBytes(read, _clock());
+        return read;
+    }
+
+    public override int ReadByte()
+    {
+        var value = inner.ReadByte();
+        if (value >= 0)
+        {
+            walk.RecordBytes(1, _clock());
+        }
+        return value;
+    }
+
+    public override long Seek(long offset, SeekOrigin origin)
+    {
+        throw new NotSupportedException();
+    }
+
+    public override void SetLength(long value)
+    {
+        throw new NotSupportedException();
+    }
+
+    public override void Write(byte[] buffer, int offset, int count)
+    {
+        throw new NotSupportedException();
     }
 }

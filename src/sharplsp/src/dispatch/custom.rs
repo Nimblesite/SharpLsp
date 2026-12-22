@@ -7,8 +7,8 @@ use tracing::warn;
 use crate::host_state::Host;
 use crate::tree_sitter_parse::TsParsers;
 use crate::{
-    hot_reload, import_command, nuget, project_edit, project_sources, razor, sort_members,
-    statement_stop,
+    hot_reload, import_command, nuget, project_edit, project_sources, proof_origin, razor,
+    sort_members, statement_stop,
 };
 
 use super::RequestContext;
@@ -31,6 +31,8 @@ pub(super) fn handle_custom_request(
     match req.method.as_str() {
         "sharplsp/sortMembers" => handle_sort_members(host, req, parsers),
         "sharplsp/statementStop" => handle_statement_stop(host, req, parsers),
+        "sharplsp/proofOrigin" => proof_origin::handle_request(host, req, parsers),
+        crate::verify_add::METHOD => crate::verify_add::handle_request(host, req),
         "sharplsp/relatedFiles" => crate::related_files::handle(req),
         "sharplsp/adjacentMember" => {
             crate::member_navigation::handle(req, parsers, host, runtime, engines)

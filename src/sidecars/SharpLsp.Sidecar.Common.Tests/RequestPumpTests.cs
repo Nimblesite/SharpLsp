@@ -50,12 +50,15 @@ public sealed class RequestPumpTests
             }
             if (request.StartsWith("block", StringComparison.Ordinal))
             {
+                // Start the delay first so the trap callback registers AFTER it and runs
+                // FIRST in .NET's LIFO cancellation order, never racing trap disposal.
+                var delay = Task.Delay(Timeout.Infinite, token);
                 using var trap =
                     request == "block-trap"
                         ? token.Register(() => throw new InvalidOperationException("callback"))
                         : default;
                 Blocked.SetResult();
-                await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+                await delay.ConfigureAwait(false);
             }
             return $"ok:{request}";
         }

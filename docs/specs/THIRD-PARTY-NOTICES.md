@@ -1,5 +1,7 @@
 # Third-Party Notices
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+
 SharpLsp is licensed under the MIT License (see [LICENSE](../../LICENSE), © 2026
 Christian Findlay). It **bundles and/or links** third-party components. This
 file acknowledges those components and their licenses, as required by their
@@ -136,6 +138,15 @@ reproducibly with `cargo about generate` (see below).
 
 ---
 
+### Editor grammars
+
+Copied unmodified into `src/editors/vscode/syntaxes/` and `language-configuration/`.
+
+| Grammar | License | Source |
+|---|---|---|
+| Lean 4 (`lean4`) | Apache-2.0 | https://github.com/leanprover/vscode-lean4, 0.0.247 |
+| Osprey (`osprey`, `osprey-ml`) | MIT, © Nimblesite Pty Ltd | https://github.com/Nimblesite/osprey, 0.51.2 |
+
 ## 5. Runtime-acquired tools (not redistributed)
 
 These are required for some features but downloaded/invoked from the user's
@@ -192,6 +203,6 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Apache License 2.0
 
-Applies to Serilog and Serilog.Sinks.File. Full text:
+Applies to Serilog, Serilog.Sinks.File and the Lean 4 grammar. Full text:
 https://www.apache.org/licenses/LICENSE-2.0. Its attribution/NOTICE obligations
-are satisfied by this file; no NOTICE file is distributed by those packages.
+are satisfied by this file; none of them distributes a NOTICE file.

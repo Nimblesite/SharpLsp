@@ -13,8 +13,25 @@ use tracing::{debug, warn};
 
 use crate::paths;
 
-/// Output writers can arrive in bursts; wait for them to settle before listing assemblies.
-const QUIET: Duration = Duration::from_millis(500);
+/// What a build writes, as far as knowing when it is over goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Output {
+    /// An assembly: more files may follow, after a pause on a busy machine.
+    Assembly,
+    /// `MSBuild`'s own file list, the last file a build writes.
+    FileList,
+}
+
+impl Output {
+    /// How long the outputs stay quiet after this one before the build counts as over: `quiet`
+    /// in `src/proofs/BuildSettling.lean`.
+    const fn quiet(self) -> Duration {
+        match self {
+            Self::Assembly => Duration::from_secs(2),
+            Self::FileList => Duration::from_millis(500),
+        }
+    }
+}
 
 /// The client's current discovery targets, including solutions outside workspace folders.
 #[derive(Deserialize)]
@@ -56,14 +73,15 @@ impl Drop for BuildMonitor {
 }
 
 /// Only compiler outputs invalidate discovery; source edits and discovery reads do not.
-fn is_output(change: &ChangeEvent) -> bool {
-    match change {
-        ChangeEvent::Rescan => true,
-        ChangeEvent::Touched(paths) | ChangeEvent::Removed(paths) => {
-            paths.iter().any(|path| paths::is_build_output(path))
-        }
-        _ => false,
+fn output(change: &ChangeEvent) -> Option<Output> {
+    let (ChangeEvent::Touched(files) | ChangeEvent::Removed(files)) = change else {
+        return matches!(change, ChangeEvent::Rescan).then_some(Output::Assembly);
+    };
+    if files.iter().any(|path| paths::is_build_file_list(path)) {
+        return Some(Output::FileList);
     }
+    let assembly = files.iter().any(|path| paths::is_built_assembly(path));
+    assembly.then_some(Output::Assembly)
 }
 
 /// Coalesce output writes without occupying the LSP request loop.
@@ -72,8 +90,10 @@ async fn observe(mut watcher: FileWatcher, root: PathBuf, sender: Sender<Message
     loop {
         tokio::select! {
             change = watcher.next() => match change {
-                Some(change) if is_output(&change) => deadline = Some(Instant::now() + QUIET),
-                Some(_) => {},
+                Some(change) => {
+                    let quiet = output(&change).map(Output::quiet);
+                    deadline = quiet.map(|quiet| Instant::now() + quiet).or(deadline);
+                }
                 None => break,
             },
             () = settled(deadline) => {
@@ -120,3 +140,7 @@ pub(crate) fn handle_build_watch(
     }
     true
 }
+
+#[cfg(test)]
+#[path = "build_monitor_tests.rs"]
+mod tests;

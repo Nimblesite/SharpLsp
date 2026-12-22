@@ -8,15 +8,20 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use lspkit_server::Outbound;
+use lspkit_server::verify::wire::VerificationWorkspaceReport;
 
 use crate::config::{AnalyzersConfig, SharpLspConfig};
 use crate::signal::Signal;
 use crate::telemetry::Instruments;
+use crate::utils;
 use crate::vfs::Vfs;
 use crate::{
     code_actions, diagnostics, explorer_cache, nuget, pull_diagnostics, semantic, semantic_memo,
     semantic_tokens, target_framework, templates,
 };
+
+/// Callback that swaps the host's live `EnvFilter` without restart (#564).
+pub(crate) type LogReload = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// Everything the host remembers about one connection.
 #[derive(Default)]
@@ -25,6 +30,10 @@ pub(crate) struct HostState {
     pub(crate) vfs: Vfs,
     /// What requests are measured with; `None` while export is off.
     pub(crate) instruments: Option<Instruments>,
+    /// Live tracing filter reloader installed by `main` (#564).
+    pub(crate) log_reload: Option<LogReload>,
+    /// Serilog minimum level forwarded to sidecars at spawn and on live config change (#564).
+    pub(crate) sidecar_log_level: Signal<String>,
     /// Requests the host sent the editor that await an answer.
     pub(crate) outbound: Outbound,
     /// The refreshes the editor accepts, and how many were asked.
@@ -53,19 +62,72 @@ pub(crate) struct HostState {
     pub(crate) pull: pull_diagnostics::state::Pull,
     /// Which pushed diagnostics may still publish.
     pub(crate) gate: Signal<diagnostics::gate::Gate>,
+    /// Whether the editor marked this workspace trusted; fails closed (`false`)
+    /// until explicitly granted ([VERIFY-INVARIANTS-SAFETY]).
+    pub(crate) workspace_trusted: Signal<bool>,
+    /// The latest verification results; `None` until something was verified
+    /// ([VERIFY-ARCHITECTURE-LSP]).
+    pub(crate) verification: Signal<Option<Arc<VerificationWorkspaceReport>>>,
+    /// Most recently active editor file path, used to prioritize project loading
+    /// ([PERF-PROGRESSIVE-LOAD]).
+    pub(crate) active_document: Signal<Option<String>>,
 }
 
 /// A handle on the root, cloned into every task that outlives its request.
 #[derive(Clone, Default)]
 pub(crate) struct Host(Arc<HostState>);
 
+/// A [`Host`] that lets go of the root.
+#[derive(Clone)]
+pub(crate) struct WeakHost(std::sync::Weak<HostState>);
+
+impl WeakHost {
+    /// The root, while its connection lasts.
+    pub(crate) fn host(&self) -> Option<Host> {
+        self.0.upgrade().map(Host)
+    }
+}
+
 impl Host {
-    /// A root measured with `instruments`.
-    pub(crate) fn new(instruments: Option<Instruments>) -> Self {
+    /// A root measured with `instruments`, a live log reloader, and the initial
+    /// Serilog level for spawned sidecars ([SIDECAR-OBSERVABILITY], #564).
+    pub(crate) fn with_logging(
+        instruments: Option<Instruments>,
+        log_reload: Option<LogReload>,
+        initial_sidecar_log_level: &str,
+    ) -> Self {
         Self(Arc::new(HostState {
             instruments,
+            log_reload,
+            sidecar_log_level: Signal::new(initial_sidecar_log_level.to_owned()),
             ..HostState::default()
         }))
+    }
+
+    /// A handle for a task the root itself owns: it never keeps the root alive.
+    pub(crate) fn weak(&self) -> WeakHost {
+        WeakHost(Arc::downgrade(&self.0))
+    }
+
+    /// The current Serilog minimum level name for sidecar spawns and live updates (#564).
+    pub(crate) fn sidecar_log_level(&self) -> String {
+        let level = self.sidecar_log_level.get();
+        if level.is_empty() {
+            "Information".to_owned()
+        } else {
+            level
+        }
+    }
+
+    /// Apply a host logging mode or directive live, updating both the tracing
+    /// filter reloader (when installed) and the sidecar level signal (#564).
+    pub(crate) fn apply_log_level(&self, level: &str) -> bool {
+        let directive = utils::log_filter_directive(Some(level));
+        let sidecar = utils::sidecar_log_level_for(level);
+        let _previous = self.sidecar_log_level.set(sidecar.to_owned());
+        self.log_reload
+            .as_ref()
+            .is_none_or(|reload| reload(&directive))
     }
 
     /// Apply the settings compilers and routing read live.
@@ -75,6 +137,19 @@ impl Host {
             .script_arguments
             .set(config.fsharp.script_arguments.clone());
         self.templates.configure(&config.templates.extensions);
+    }
+
+    /// Record whether the editor trusts workspace-configured tool paths
+    /// ([VERIFY-INVARIANTS-SAFETY]).
+    pub(crate) fn set_workspace_trusted(&self, trusted: bool) {
+        let _previous = self.workspace_trusted.set(trusted);
+    }
+
+    /// Record the active editor document path for active-project-first load ordering
+    /// ([PERF-PROGRESSIVE-LOAD]).
+    pub(crate) fn set_active_document(&self, path: Option<String>) {
+        let cleaned = path.filter(|value| !value.trim().is_empty());
+        let _previous = self.active_document.set(cleaned);
     }
 }
 

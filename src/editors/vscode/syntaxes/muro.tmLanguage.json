@@ -1,0 +1,178 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Muro",
+  "scopeName": "source.muro",
+  "comment": "Muro v0.28.23 surface grammar (manual/grammar.md). Implements [VERIFY-UI-MURO-LANG].",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#bytes"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#declaration"
+    },
+    {
+      "include": "#tag"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#type"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#hole"
+    },
+    {
+      "include": "#quantity"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#operator"
+    },
+    {
+      "include": "#punctuation"
+    },
+    {
+      "include": "#identifier"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-dash.muro",
+      "match": "(?<![A-Za-z0-9_-])--.*$"
+    },
+    "escape": {
+      "name": "constant.character.escape.muro",
+      "match": "\\\\(?:[\\\\\"nrt]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]+\\})"
+    },
+    "bytes": {
+      "name": "string.quoted.double.bytes.muro",
+      "begin": "(?<![A-Za-z0-9_-])b\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.muro"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.muro"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#escape"
+        }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.muro",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.muro"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.muro"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#escape"
+        }
+      ]
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_-])(data|nu|repr|ν)\\s+([A-Za-z_](?:[A-Za-z0-9_]|-(?!>))*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.muro"
+            },
+            "2": {
+              "name": "entity.name.type.muro"
+            }
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])(def|axiom|param|talk|choreography|session|conform|prefix|place|scheme|endpoint|meet|family|contract|seat|link)\\s+([A-Za-z_](?:[A-Za-z0-9_]|-(?!>))*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.muro"
+            },
+            "2": {
+              "name": "entity.name.function.muro"
+            }
+          }
+        },
+        {
+          "name": "keyword.declaration.muro",
+          "match": "(?<![A-Za-z0-9_-])(?:choreography|contract|endpoint|temporal|conform|session|unboxed|family|import|prefix|scheme|axiom|param|place|data|link|meet|move|read|repr|seat|talk|def|doc|nu)(?![A-Za-z0-9_]|-(?!>))|ν"
+        }
+      ]
+    },
+    "tag": {
+      "name": "storage.modifier.tag.muro",
+      "match": "(?<![A-Za-z0-9_-])(?:evidence|internal|spec|run)(?![A-Za-z0-9_]|-(?!>))"
+    },
+    "keyword": {
+      "name": "keyword.control.muro",
+      "match": "(?<![A-Za-z0-9_-])(?:idempotent|matchEmpty|unresolved|redeliver|resolved|reverted|ambient|chooses|earlier|rewrite|branch|buffer|choose|dedupe|motive|revert|shared|uncons|unfold|bisim|cover|cross|dense|every|fixed|match|never|offer|order|pick0|pick1|roles|start|until|where|while|case|done|dual|else|fail|head|held|init|lam1|node|once|over|recv|seen|send|skip|stay|stop|tail|with|any|end|for|fst|get|key|lam|let|may|per|put|rec|say|snd|suc|Pi|at|in|of|on)(?![A-Za-z0-9_]|-(?!>))"
+    },
+    "type": {
+      "name": "support.type.muro",
+      "match": "(?<![A-Za-z0-9_-])(?:Always|Stream|String|Tensor|Bytes|Empty|Slice|WBool|Type|Unit|Bit|F32|I64|Nat|Opt|U32|U64|Vec|U8)(?![A-Za-z0-9_]|-(?!>))"
+    },
+    "constant": {
+      "name": "constant.language.muro",
+      "match": "(?<![A-Za-z0-9_-])(?:wfalse|omega|wnone|wtrue|refl|wlaw|nil|b0|b1|tt)(?![A-Za-z0-9_]|-(?!>))|ω"
+    },
+    "hole": {
+      "name": "keyword.other.hole.muro",
+      "match": "\\?"
+    },
+    "quantity": {
+      "name": "storage.modifier.quantity.muro",
+      "match": "%[01]"
+    },
+    "number": {
+      "name": "constant.numeric.muro",
+      "match": "(?<![A-Za-z0-9_-])\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?(?![A-Za-z0-9_]|-(?!>))"
+    },
+    "operator": {
+      "patterns": [
+        {
+          "name": "keyword.operator.binder.muro",
+          "match": "λ¹|[Πλ]"
+        },
+        {
+          "name": "keyword.operator.muro",
+          "match": ":=|=>|->|-o|::|==|[→⊸≡×⊎~|*=]"
+        }
+      ]
+    },
+    "punctuation": {
+      "name": "punctuation.separator.muro",
+      "match": "[:,.]"
+    },
+    "identifier": {
+      "comment": "A whole name, consumed so `-o` or a keyword inside it is never matched; `->` ends a word.",
+      "match": "[A-Za-z_](?:[A-Za-z0-9_]|-(?!>))*"
+    }
+  }
+}

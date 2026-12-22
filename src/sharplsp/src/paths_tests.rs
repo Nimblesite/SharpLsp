@@ -389,3 +389,50 @@ fn key_beneath_requires_a_separator_boundary() {
         Some(comparison_key("Serilog/x.dll").as_str())
     );
 }
+
+/// Two spellings of one file URI share a key (percent-encoding is decoded
+/// first), different files do not, and a URI that is no file path keys as
+/// itself, so a workspace pull matches previous result ids in one lookup.
+#[test]
+fn uri_key_matches_spellings_of_one_file() {
+    let plain = uri_key("file:///work/My%20App/Program.cs");
+    assert_eq!(plain, uri_key("file:///work/My%20App/%50rogram.cs"));
+    assert_eq!(plain, uri_key("file:///work/My App/Program.cs"));
+    assert_ne!(plain, uri_key("file:///work/My%20App/Other.cs"));
+    assert_eq!(uri_key("untitled:Untitled-1"), "untitled:Untitled-1");
+    let native = std::env::temp_dir()
+        .join("a.fs")
+        .to_string_lossy()
+        .into_owned();
+    let built = path_to_lsp_uri(&native).map(|uri| uri.to_string());
+    assert_eq!(
+        built.map(|uri| uri_key(&uri)).ok(),
+        Some(native_path_key(&native)),
+        "a URI the host builds keys like its native path"
+    );
+}
+
+/// Intermediate `obj/` assemblies are written mid-compile, well before `MSBuild` copies
+/// final outputs to `bin/` and records `FileListAbsolute.txt`; ignoring `obj/` DLLs
+/// prevents one build from firing two `sharplsp/buildCompleted` notifications.
+/// [TEST-REACTIVITY-BUILD]
+#[test]
+fn intermediate_obj_assemblies_are_not_build_outputs() {
+    assert!(!is_built_assembly(Path::new(
+        "/repo/App/obj/Debug/net10.0/App.dll"
+    )));
+    assert!(!is_built_assembly(Path::new(
+        "/repo/App/OBJ/Release/net10.0/ref/App.dll"
+    )));
+    assert!(!is_built_assembly(Path::new(
+        "/repo/App/obj/Debug/net10.0/apphost.exe"
+    )));
+    assert!(!is_built_assembly(Path::new("/repo/App/Program.fs")));
+    assert!(is_built_assembly(Path::new(
+        "/repo/App/bin/Debug/net10.0/App.dll"
+    )));
+    assert!(is_built_assembly(Path::new("/repo/App/custom-out/App.exe")));
+    let list = Path::new("/repo/App/obj/Debug/net10.0/App.fsproj.FileListAbsolute.txt");
+    assert!(is_build_file_list(list) && !is_built_assembly(list));
+    assert!(!is_build_file_list(Path::new("/repo/App/bin/App.dll")));
+}

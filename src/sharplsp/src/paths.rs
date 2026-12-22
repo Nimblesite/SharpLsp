@@ -30,7 +30,10 @@ pub use inputs::{
     path_within, vanished_container,
 };
 pub use nuget::{SourceLocation, nuget_config_chain, source_location};
-pub use runtime::{beside_current_exe, has_name_suffix, has_stem, resolve_against};
+pub use runtime::{
+    beside_current_exe, find_upward, has_name_suffix, has_stem, real_path_of_missing,
+    resolve_against, resolve_within,
+};
 
 /// Convert a `file://` URI string to a native filesystem path string.
 ///
@@ -148,10 +151,15 @@ pub fn canonical_native_path(uri: &Uri) -> Option<String> {
 /// Unicode, not only ASCII, so the fold is [`ntfs_upcase`] (GitHub #171).
 /// [SHARPLSP-ARCHITECTURE-PATHS]
 pub fn native_paths_equal(left: &str, right: &str) -> bool {
+    native_path_key(left) == native_path_key(right)
+}
+
+/// The key [`native_paths_equal`] compares: folded on Windows, exact elsewhere.
+pub fn native_path_key(path: &str) -> String {
     if cfg!(windows) {
-        comparison_key(left) == comparison_key(right)
+        comparison_key(path)
     } else {
-        strip_verbatim(left) == strip_verbatim(right)
+        strip_verbatim(path).into_owned()
     }
 }
 
@@ -161,13 +169,10 @@ pub fn same_native_path(left: &Path, right: &Path) -> bool {
     native_paths_equal(&left.to_string_lossy(), &right.to_string_lossy())
 }
 
-/// Compare file URIs through the tier's canonical native-path rules.
-/// Implements [SHARPLSP-ARCHITECTURE-PATHS].
-pub fn same_uri(left: &str, right: &str) -> bool {
-    match (uri_to_path(left), uri_to_path(right)) {
-        (Ok(left), Ok(right)) => native_paths_equal(&left, &right),
-        _ => left == right,
-    }
+/// The key two file URIs naming one file share by the tier's native-path rules;
+/// a URI that is no file path keys as itself. [SHARPLSP-ARCHITECTURE-PATHS]
+pub fn uri_key(uri: &str) -> String {
+    uri_to_path(uri).map_or_else(|_| uri.to_owned(), |path| native_path_key(&path))
 }
 
 /// Match project names or native project paths against diagnostic scope globs.
@@ -380,11 +385,15 @@ fn remainder_below<'a>(path: &'a str, root: &str) -> Option<&'a str> {
         .strip_prefix('/')
 }
 
-/// Compiler outputs and `MSBuild`'s end-of-build file list, including custom output folders.
-/// Reading these files never invalidates discovery. [TEST-REACTIVITY-BUILD]
-pub fn is_build_output(path: &Path) -> bool {
-    has_extension(path, &["dll", "exe"])
-        || file_name_of(path).is_some_and(|name| fold(name).ends_with(".FILELISTABSOLUTE.TXT"))
+/// `MSBuild`'s end-of-build file list. [TEST-REACTIVITY-BUILD]
+pub fn is_build_file_list(path: &Path) -> bool {
+    has_name_suffix(path, ".FileListAbsolute.txt")
+}
+
+/// A final compiler output, custom output folders included; intermediate `obj/` assemblies are
+/// not, so one build never fires mid-compile. [TEST-REACTIVITY-BUILD]
+pub fn is_built_assembly(path: &Path) -> bool {
+    has_extension(path, &["dll", "exe"]) && !inputs::has_ancestor_dir(path, &["obj"])
 }
 
 /// `path` relative to `root`, when it lies beneath it. [SHARPLSP-ARCHITECTURE-PATHS]

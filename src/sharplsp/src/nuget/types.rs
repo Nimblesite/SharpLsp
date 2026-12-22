@@ -1,7 +1,5 @@
 //! Request and response types for `sharplsp/nuget/*` LSP custom requests.
-//!
-//! All parameter types accept both a full `target: NuGetTarget` and a legacy
-//! `projectPath: string` for backwards compatibility with older clients.
+//! Every package request names its install target as a full [`NuGetTarget`].
 
 use serde::{Deserialize, Serialize};
 
@@ -48,8 +46,7 @@ pub enum TargetLanguage {
 }
 
 impl NuGetTarget {
-    /// Synthesize a project-kind target from a raw `.csproj` / `.fsproj` path
-    /// (for backwards-compat with older clients that still send `projectPath`).
+    /// The project-kind target for a `.csproj` / `.fsproj` path the host itself found.
     pub fn from_project_path(path: &str) -> Self {
         let display_name = crate::paths::file_name_of(std::path::Path::new(path))
             .map_or_else(|| path.to_string(), String::from);
@@ -100,21 +97,14 @@ pub struct TargetsResponse {
 
 // ── sharplsp/nuget/search ──────────────────────────────────────────
 
-/// Legacy-compat target spec: accept either a full `target` or a bare `projectPath`.
-///
-/// The UI in flight still sends `projectPath`; the spec requires `target`. We
-/// accept both and coerce to a `NuGetTarget` internally.
+/// Parameters for the `sharplsp/nuget/search` request.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchParams {
     /// Free-text search query (package name, keywords, etc.).
     pub query: String,
-    /// Full target specification (preferred over `project_path`).
-    #[serde(default)]
-    pub target: Option<NuGetTarget>,
-    /// Legacy bare project path, accepted for backwards compatibility.
-    #[serde(default)]
-    pub project_path: Option<String>,
+    /// The install target.
+    pub target: NuGetTarget,
     /// Whether to include pre-release versions in search results.
     pub prerelease: bool,
     /// Maximum number of results to return.
@@ -199,12 +189,8 @@ pub struct VersionsResponse {
 #[serde(rename_all = "camelCase")]
 /// Parameters for the `sharplsp/nuget/installed` request.
 pub struct InstalledParams {
-    /// Full target specification (preferred).
-    #[serde(default)]
-    pub target: Option<NuGetTarget>,
-    /// Legacy bare project path for backwards compatibility.
-    #[serde(default)]
-    pub project_path: Option<String>,
+    /// The install target.
+    pub target: NuGetTarget,
 }
 
 #[derive(Debug, Serialize)]
@@ -233,12 +219,8 @@ pub struct InstalledPackageInfo {
 #[serde(rename_all = "camelCase")]
 /// Parameters for the `sharplsp/nuget/install` request.
 pub struct InstallParams {
-    /// Full target specification (preferred).
-    #[serde(default)]
-    pub target: Option<NuGetTarget>,
-    /// Legacy bare project path for backwards compatibility.
-    #[serde(default)]
-    pub project_path: Option<String>,
+    /// The install target.
+    pub target: NuGetTarget,
     /// Package identifier to install.
     pub package_id: String,
     /// Version string to install.
@@ -270,12 +252,8 @@ pub struct PackageEditResponse {
 #[serde(rename_all = "camelCase")]
 /// Parameters for the `sharplsp/nuget/uninstall` request.
 pub struct UninstallParams {
-    /// Full target specification (preferred).
-    #[serde(default)]
-    pub target: Option<NuGetTarget>,
-    /// Legacy bare project path for backwards compatibility.
-    #[serde(default)]
-    pub project_path: Option<String>,
+    /// The install target.
+    pub target: NuGetTarget,
     /// Package identifier to remove.
     pub package_id: String,
 }

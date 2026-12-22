@@ -95,9 +95,10 @@ internal static class HeapCapture
             requestRundown: true,
             circularBufferMB: bufferMB
         );
-        using var source = new EventPipeEventSource(session.EventStream);
         using var watch = new GcWatch(emit);
         var events = new HeapEvents(watch);
+        using var stream = new WalkStream(session.EventStream, events.Walk);
+        using var source = new EventPipeEventSource(stream);
         watch.Attach(source);
         events.Attach(source);
         emit.Trace($"session started with a {bufferMB} MB buffer; processing events");

@@ -11,9 +11,10 @@ import {
   type ProjectLoadState,
   type SolutionLoadProgress,
 } from './load-progress.js';
-import { fileNameOf, normalizePath, resolvePath } from './paths';
+import { directoryOf, fileNameOf, normalizePath, relativePath, resolvePath } from './paths';
+import { proofFilesOf, solutionProofFilesOf } from './proof-files.js';
 import { type ProjectSymbolsEntry } from './project-symbols.js';
-import { type SolutionSelection } from './solution.js';
+import { type SolutionSelection, solutionProjects } from './solution.js';
 import {
   type FileSymbol,
   type LspRange,
@@ -38,13 +39,18 @@ export function buildTree(
   projectSymbolsMap?: ReadonlyMap<string, ProjectSymbolsEntry>,
 ): ExplorerNode[] {
   const node = makeSolutionNode(solutionPath);
-  node.children = response.projects.map((project) =>
+  const solutionProofs = makeProofFolder(
+    solutionProofFilesOf(solutionPath, solutionProjects(app), app.proofFiles.peek()),
+    solutionPath,
+  );
+  const projectNodes = response.projects.map((project) =>
     buildProjectNode(app, project, order, nest, progress, projectSymbolsMap),
   );
-  for (const project of node.children) {
-    // Wire the project → solution link so TreeView.reveal can walk a complete
+  node.children = solutionProofs !== undefined ? [solutionProofs, ...projectNodes] : projectNodes;
+  for (const child of node.children) {
+    // Wire the child → solution link so TreeView.reveal can walk a complete
     // parent chain from any file node up to the root (issue #118).
-    project.parent = node;
+    child.parent = node;
   }
   return [node];
 }
@@ -127,8 +133,10 @@ export function populateProjectChildren(
   order: SortOrder,
   nest: boolean,
 ): void {
-  const depFolder = buildDependencyFolder(app, projectPath);
-  const prefix = depFolder !== undefined ? [depFolder] : [];
+  const prefix = [
+    buildDependencyFolder(app, projectPath),
+    buildProofFolder(app, projectPath),
+  ].filter((folder): folder is ExplorerNode => folder !== undefined);
   node.children = buildProjectChildList(prefix, entry, nest);
   node.collapsibleState = projectCollapsibleState(entry, node.children.length);
   if (entry?.kind === 'loaded') sortProjectChildren(node, order);
@@ -275,19 +283,65 @@ function buildProjectRefNode(ref: deps.ProjectReference, projectPath: string): E
   return node;
 }
 
-/** Keep Dependencies folder pinned at top when sorting. */
+/** The folders pinned above a project's namespaces, in this order. */
+const PINNED_FOLDERS: readonly NodeType[] = [NodeType.DependencyFolder, NodeType.ProofFolder];
+
+/** Keep the Dependencies and Proofs folders pinned at top when sorting. */
 function sortProjectChildren(project: ExplorerNode, order: SortOrder): void {
-  const depIdx = project.children.findIndex(
-    (child) => child.nodeType === NodeType.DependencyFolder,
+  const pinned = PINNED_FOLDERS.flatMap((type) =>
+    project.children.filter((child) => child.nodeType === type),
   );
-  if (depIdx < 0) {
-    applySortOrder(project.children, order);
-    return;
-  }
-  const depNode = project.children.splice(depIdx, 1)[0];
-  if (depNode === undefined) return;
-  applySortOrder(project.children, order);
-  project.children.unshift(depNode);
+  const rest = project.children.filter((child) => !PINNED_FOLDERS.includes(child.nodeType));
+  applySortOrder(rest, order);
+  project.children = [...pinned, ...rest];
+}
+
+/**
+ * The Proofs folder: the proof files this project owns. Each row carries its
+ * `resourceUri`, so the file icon theme and verification badges
+ * (`FileDecorationProvider`) paint it like the file itself
+ * ([VERIFY-UI-SOLUTION-EXPLORER], [VERIFY-UI-DECORATIONS]).
+ */
+function buildProofFolder(app: App, projectPath: string): ExplorerNode | undefined {
+  const projects = solutionProjects(app);
+  const files = proofFilesOf(projectPath, [projectPath, ...projects], app.proofFiles.peek());
+  return makeProofFolder(files, projectPath);
+}
+
+function makeProofFolder(files: readonly string[], ownerPath: string): ExplorerNode | undefined {
+  if (files.length === 0) return undefined;
+  const folder = new ExplorerNode(
+    'Proofs',
+    NodeType.ProofFolder,
+    TreeItemCollapsibleState.Collapsed,
+  );
+  // Neutral: the folder lists proofs, it carries no verdict ([LSP-VERIFY-VERDICT]).
+  folder.iconPath = new ThemeIcon('shield');
+  folder.sortName = '';
+  folder.contextValue = 'proofFolder';
+  folder.projectFilePath = ownerPath;
+  folder.children = files.map((file) => buildProofFileNode(file, ownerPath, folder));
+  return folder;
+}
+
+function buildProofFileNode(file: string, projectPath: string, parent: ExplorerNode): ExplorerNode {
+  const node = new ExplorerNode(
+    fileNameOf(file),
+    NodeType.ProofFile,
+    TreeItemCollapsibleState.None,
+  );
+  const uri = Uri.file(file);
+  const subfolder = relativePath(directoryOf(projectPath), directoryOf(file));
+  node.resourceUri = uri;
+  // Indexed like a symbol's file, so opening the proof reveals this row ([SE-ACTIVE-EDITOR-SYNC]).
+  node.symbolUri = uri.toString();
+  if (subfolder !== '') node.description = subfolder;
+  node.sortName = fileNameOf(file);
+  node.contextValue = 'proofFile';
+  node.projectFilePath = projectPath;
+  node.parent = parent;
+  node.command = { title: 'Open Proof', command: 'vscode.open', arguments: [uri] };
+  return node;
 }
 
 function groupByNamespace(fileSymbols: FileSymbol[], nest: boolean): ExplorerNode[] {

@@ -42,9 +42,10 @@ fn analyzer_settings_from_the_editor_or_the_file_apply_to_the_next_pull() {
     );
 
     // 4. A setting read only at startup changes: the user is told to restart for it.
+    // (`[server] log_level` applies live per #564; `[server] debounce_ms` is startup-only.)
     write_configuration(
         workspace.path(),
-        "[analyzers]\ndead_code = false\nmonorepo = true\n[server]\nlog_level = \"debug\"\n",
+        "[analyzers]\ndead_code = false\nmonorepo = true\n[server]\ndebounce_ms = 500\n",
     );
     let warning = session.await_restart_warning();
     assert!(warning.contains("[server]"), "{warning}");

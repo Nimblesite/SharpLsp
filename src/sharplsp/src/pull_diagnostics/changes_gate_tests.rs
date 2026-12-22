@@ -257,3 +257,40 @@ fn settings_changed_reopens_fsharp_and_never_strands_inflight_startup_open() -> 
     );
     Ok(())
 }
+
+/// Holding an active editor document during a solution switch must never
+/// self-deadlock `workspace/activeDocument` or `logging/configure` behind the
+/// open's own `WorkspaceOpenTicket`. [PERF-PROGRESSIVE-LOAD] [SIDECAR-OBSERVABILITY]
+#[test]
+fn open_with_active_document_and_live_logging_never_deadlocks_on_own_ticket() -> Result<()> {
+    let host = &Host::default();
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (dir, compiler, source, _first) = opened_compiler_with_overlay(host, &runtime)?;
+    host.set_active_document(Some(source.clone()));
+    let second = dir
+        .path()
+        .join("WithActive.sln")
+        .to_string_lossy()
+        .into_owned();
+    let generation = state::select_workspace_with_generation(host, &second)?;
+    let ticket = compiler.manager.begin_workspace_open(Some(generation));
+    let mark = compiler.mark()?;
+    let opened = runtime.block_on(async {
+        tokio::time::timeout(BOUND, async {
+            crate::workspace_open::configure_logging(&compiler.manager, "Debug").await;
+            open_workspace_if_current(&compiler.manager, &second, Some(generation), 0).await
+        })
+        .await
+    });
+    drop(ticket);
+    assert!(opened.expect("activeDocument and logging/configure must not deadlock")?);
+    assert!(
+        compiler.opened(mark)?.contains(&second),
+        "switched solution opened"
+    );
+    assert!(
+        compiler.replayed(mark)?.contains(&source),
+        "open overlay replayed"
+    );
+    Ok(())
+}

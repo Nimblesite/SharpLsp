@@ -1,8 +1,10 @@
 # Solution Explorer Specification `[SE-SOLUTION-EXPLORER]`
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+
 ## Overview `[SE-OVERVIEW]`
 
-The Solution Explorer is a VS Code tree view that displays the full code hierarchy of a .NET solution: solutions, projects, namespaces, types, and members. It accepts legacy `.sln` and XML `.slnx` solution files. It is powered by custom LSP requests (`sharplsp/workspaceSymbols` with `lazy: true` for the project list, and `sharplsp/projectSymbols` per expanded project) served off-loop by a single coalescing explorer worker thread (`workspace_symbols/worker.rs`), backed by the read-ahead explorer cache (`explorer_cache.rs`), the sidecar `solution/read` model, tree-sitter parsing in the Rust host for C#, and the FCS sidecar's batched `textDocument/documentSymbols` for F# ([SE-FSHARP-SYMBOLS], [PERF-PROGRESSIVE-LOAD]).
+The Solution Explorer is a VS Code tree view that displays the full code hierarchy of a .NET solution: solutions, projects, namespaces, types, and members. It accepts `.sln` and XML `.slnx` solution files. It is powered by custom LSP requests (`sharplsp/workspaceSymbols` with `lazy: true` for the project list, and `sharplsp/projectSymbols` per expanded project) served off-loop by a single coalescing explorer worker thread (`workspace_symbols/worker.rs`), backed by the read-ahead explorer cache (`explorer_cache.rs`), the sidecar `solution/read` model, tree-sitter parsing in the Rust host for C#, and the FCS sidecar's batched `textDocument/documentSymbols` for F# ([SE-FSHARP-SYMBOLS], [PERF-PROGRESSIVE-LOAD]).
 
 ## Architecture `[SE-ARCHITECTURE]`
 

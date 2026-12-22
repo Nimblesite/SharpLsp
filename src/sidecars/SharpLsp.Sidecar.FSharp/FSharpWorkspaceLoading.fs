@@ -134,7 +134,8 @@ let private loadDiscoveredProject (state: FSharpWorkspaceState) (discovered: Res
             Log.Debug("F# workspace diagnostic: {Message}", message)
             return Error message
         | Ok projectFiles ->
-            match! loadProjects state projectFiles autoRestore ct with
+            let ordered = ProjectLoadOrder.Order(projectFiles, state.ActiveDocument.Value)
+            match! loadProjects state ordered autoRestore ct with
             | Ok() -> return Ok()
             | Error message ->
                 Log.Debug("F# workspace load failed: {Message}", message)
@@ -187,7 +188,8 @@ let loadWorkspaceWithCancellation (state: FSharpWorkspaceState) path autoRestore
             match discovered with
             | Error message -> return Error message
             | Ok projects ->
-                match! restoreWorkspaceInputs state projects autoRestore ct with
+                let ordered = ProjectLoadOrder.Order(projects, state.ActiveDocument.Value)
+                match! restoreWorkspaceInputs state ordered autoRestore ct with
                 | Error message -> return Error message
-                | Ok () -> return! loadDiscoveredProject state (Ok projects) autoRestore ct
+                | Ok () -> return! loadDiscoveredProject state (Ok ordered) autoRestore ct
     }

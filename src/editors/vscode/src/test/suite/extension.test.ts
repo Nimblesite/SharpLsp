@@ -796,23 +796,25 @@ suite('Extension Activation & Configuration', () => {
     }
   });
 
-  test('extension contributes exactly 2 languages', async function () {
+  test('extension contributes C#, F# and every proof language, each its own files', async function () {
     this.timeout(COMMAND_MS);
-    // Interaction 1 — two languages, named. SharpLsp is one server for both.
+    // Interaction 1 — the languages, named: C# and F#, plus every proof language, so no
+    // system's files are coloured while another's are plain ([VERIFY-UI-PROOF-LANG]).
+    const proofs = { lean4: '.lean', muro: '.muro', osprey: '.osp', 'osprey-ml': '.ospml' };
     const ids = languageEntries().map((language) => language.id);
-    assert.strictEqual(ids.length, 2, `exactly two contributed languages, got ${ids.length}`);
-    assert.deepStrictEqual([...ids].sort(), ['csharp', 'fsharp']);
+    assert.deepStrictEqual([...ids].sort(), ['csharp', 'fsharp', ...Object.keys(proofs)]);
 
     // Interaction 2 — their extension claims are disjoint, so no file opens
     // under the wrong language.
-    const csharp = new Set(languageNamed('csharp').extensions ?? []);
-    const fsharp = new Set(languageNamed('fsharp').extensions ?? []);
-    const shared = [...csharp].filter((claim) => fsharp.has(claim));
-    assert.deepStrictEqual(shared, [], 'the two languages must claim disjoint extensions');
-    assert.ok(csharp.size >= 2, 'csharp claims at least .cs and .csx');
-    assert.ok(fsharp.size >= 3, 'fsharp claims at least .fs, .fsx and .fsi');
+    const claims = languageEntries().flatMap((language) => language.extensions ?? []);
+    assert.strictEqual(new Set(claims).size, claims.length, 'no two languages claim one extension');
+    assert.ok((languageNamed('csharp').extensions ?? []).length >= 2, '.cs and .csx at least');
+    assert.ok((languageNamed('fsharp').extensions ?? []).length >= 3, '.fs, .fsx, .fsi at least');
+    for (const [id, extension] of Object.entries(proofs)) {
+      assert.deepStrictEqual(languageNamed(id).extensions, [extension], `${id} alone`);
+    }
 
-    // Interaction 3 — and both are live: the editor resolves a file of each.
+    // Interaction 3 — and all are live: the editor resolves a file of each.
     await assertOpensAsLanguage(
       tmpDir(),
       'exactly-two.cs',
@@ -827,6 +829,10 @@ suite('Extension Activation & Configuration', () => {
       'fsharp',
       'and the F# half resolves',
     );
+    for (const [id, extension] of Object.entries(proofs)) {
+      const name = `proof${extension}`;
+      await assertOpensAsLanguage(tmpDir(), name, 'keep\n', id, `${id} resolves`);
+    }
   });
 
   test('extension has language configuration files', () => {
@@ -846,12 +852,12 @@ suite('Extension Activation & Configuration', () => {
       assertLanguageConfigured(language.id);
     }
 
-    // Interaction 3 — the two languages use DIFFERENT configuration files. F#
-    // is not C# with a different extension: sharing one file would give F#
-    // block comments it does not have.
+    // Interaction 3 — the languages use DIFFERENT configuration files. F# is
+    // not C# with a different extension, and Muro has only `--` line comments:
+    // sharing one file would give each comments it does not have.
     const paths = languageEntries().map((language) => language.configuration);
     assert.deepStrictEqual([...new Set(paths)], paths, 'each language needs its own configuration');
-    assert.strictEqual(paths.length, 2, 'one configuration file per contributed language');
+    assert.strictEqual(paths.length, 6, 'C#, F# and every proof language each have their own file');
   });
 
   test("all commands have a category of 'SharpLsp'", async function () {

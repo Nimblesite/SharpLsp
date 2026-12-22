@@ -290,7 +290,7 @@ class SharpLspNuGetBrowserPanel(
         val target = state.target ?: return
         LspBridge.call(project) { lsp ->
             lsp.nugetInstalled(
-                NuGetInstalledParams(target = target, projectPath = target.path),
+                NuGetInstalledParams(target = target),
             )
         }.whenComplete { response, err ->
             SwingUtilities.invokeLater {
@@ -310,7 +310,6 @@ class SharpLspNuGetBrowserPanel(
                 NuGetSearchParams(
                     query = state.searchQuery,
                     target = target,
-                    projectPath = target.path,
                     prerelease = false,
                 ),
             )
@@ -382,7 +381,6 @@ class SharpLspNuGetBrowserPanel(
             lsp.nugetInstall(
                 NuGetInstallParams(
                     target = target,
-                    projectPath = target.path,
                     packageId = pkg.id,
                     version = version,
                 ),
@@ -413,7 +411,6 @@ class SharpLspNuGetBrowserPanel(
             lsp.nugetUninstall(
                 NuGetUninstallParams(
                     target = target,
-                    projectPath = target.path,
                     packageId = pkg.id,
                 ),
             )

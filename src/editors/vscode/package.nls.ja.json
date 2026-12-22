@@ -147,5 +147,22 @@
   "debugger.blazor.launch.webRoot": "配信される URL が対応するディレクトリ。省略すると、プロジェクトの wwwroot を使います。",
   "debugger.blazor.launch.timeout": "ブラウザー デバッガーがページの読み込みを待つ時間。",
   "debugger.blazor.snippet.label": "Blazor WebAssembly: 起動",
-  "debugger.blazor.snippet.description": "Blazor WebAssembly プロジェクトを実行し、ブラウザーでデバッグします"
+  "debugger.blazor.snippet.description": "Blazor WebAssembly プロジェクトを実行し、ブラウザーでデバッグします",
+  "setting.verify.verifiers": "有効にする形式検証ツールの識別子。空の場合、各ツールはワークスペースに対応するファイルがあるときだけ有効になります。`sharplsp.toml` の `[verify].verifiers` と同じです。",
+  "setting.verify.verifyOnSave": "開いているファイルを保存したとき、対応する形式検証ツールで再検証します。",
+  "setting.verify.timeoutSecs": "1 ファイルの検証を停止して Unknown（タイムアウト）と報告するまでの秒数。",
+  "setting.verify.paths": "検証ツール名から実行ファイルパスへのマップ。未指定のツールは `PATH` から解決されます。信頼されていないワークスペースでは無視されます。",
+  "cmd.test.goToProofDefinition": "証明の定義へ移動",
+  "cmd.verify.add": "保証を追加…",
+  "view.verifyExplorer.name": "証明エクスプローラー",
+  "viewWelcome.verifyExplorer.none": "保証はまだありません。\n[保証を追加…](command:sharplsp.verify.add)",
+  "viewWelcome.verifyExplorer.unchecked": "検証済みの保証はまだありません。\n[すべて検証](command:sharplsp.verify.workspace)",
+  "cmd.verify.file": "ファイルを検証",
+  "cmd.verify.workspace": "すべて検証",
+  "cmd.verify.generateTests": "証明からテストを生成",
+  "cmd.verify.openProof": "リンクされた証明を開く",
+  "view.codeStyleRules.name": "コード スタイル ルール",
+  "cmd.fixAll": "すべての出現箇所を修正",
+  "cmd.codeStyle.fixAll": "すべての違反を修正",
+  "cmd.codeStyle.fixAllAndEnforce": "すべて修正してルールを強制"
 }

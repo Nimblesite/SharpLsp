@@ -44,19 +44,12 @@ internal sealed class HotReloadSessionRegistry(
         };
     }
 
-    /// <summary>The saved batch: the multi-document list, or the legacy single file.</summary>
+    /// <summary>The saved batch, which must name at least one document.</summary>
     private static List<HotReloadDocument> DocumentsOf(HotReloadRequest request)
     {
-        return request.Documents is { Count: > 0 }
-            ? request.Documents
-            :
-            [
-                new HotReloadDocument
-                {
-                    FilePath = Required(request.FilePath, "filePath"),
-                    NewText = Required(request.NewText, "newText"),
-                },
-            ];
+        return request.Documents is { Count: > 0 } documents
+            ? documents
+            : throw new InvalidOperationException("Hot reload requires 'documents'.");
     }
 
     private async Task<HotReloadResponse> StartAsync(

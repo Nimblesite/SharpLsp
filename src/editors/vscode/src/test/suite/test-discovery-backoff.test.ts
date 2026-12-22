@@ -38,27 +38,28 @@ function makeRange(line: number): state.LspRange {
 }
 
 /**
- * Append a line to `vstest.log` every time MSBuild runs the `VSTest` target
- * (`dotnet test --list-tests`), giving an exact real-process invocation count.
+ * Append a line to a project's own log every time MSBuild runs its `VSTest` target
+ * (`dotnet test --list-tests`), giving an exact real-process invocation count. One log per
+ * project: MSBuild builds projects in parallel, and Windows refuses two writers of one file.
  */
 function writeVsTestCounter(root: string): string {
-  const log = path.join(root, 'vstest.log');
+  const logs = path.join(root, 'vstest-runs');
+  fs.mkdirSync(logs);
   fs.writeFileSync(
     path.join(root, 'Directory.Build.targets'),
     '<Project>\n' +
       '  <Target Name="SharpLspCountVsTest" BeforeTargets="VSTest">\n' +
-      `    <WriteLinesToFile File="${log}" Lines="$(MSBuildProjectName)" Overwrite="false" />\n` +
+      `    <WriteLinesToFile File="${path.join(logs, '$(MSBuildProjectName).log')}" Lines="$(MSBuildProjectName)" Overwrite="false" />\n` +
       '  </Target>\n' +
       '</Project>\n',
   );
-  return log;
+  return logs;
 }
 
-function vsTestRuns(logPath: string): string[] {
-  if (!fs.existsSync(logPath)) return [];
+function vsTestRuns(logs: string): string[] {
   return fs
-    .readFileSync(logPath, 'utf8')
-    .split(/\r?\n/u)
+    .readdirSync(logs)
+    .flatMap((name) => fs.readFileSync(path.join(logs, name), 'utf8').split(/\r?\n/u))
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 }
@@ -101,7 +102,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
         'Tests.cs',
         'namespace CsUnbuilt;\npublic class Tests\n{\n    [Xunit.Fact] public void Adds() => Xunit.Assert.Equal(4, 2 + 2);\n}\n',
       );
-      const logPath = writeVsTestCounter(root);
+      const logs = writeVsTestCounter(root);
       const slnPath = await createSolution(root, 'UnbuiltSidecars', [fsProj, csProj]);
       // Restore once WITHOUT building Debug so obj/ exists (like SharpLsp.Sidecars.sln)
       // while bin/Debug/*.dll is absent — reproducing the exact `Tests.dll is invalid` error.
@@ -112,7 +113,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
       // Interaction 1: first noBuild sweep (the path buildCompleted runs) fails once.
       await api.testController.discover(true);
       await api.testController.whenIdle();
-      const afterFirst = vsTestRuns(logPath).length;
+      const afterFirst = vsTestRuns(logs).length;
       assert.ok(
         afterFirst >= 1,
         `initial noBuild sweep should invoke VSTest once; got ${String(afterFirst)}`,
@@ -124,7 +125,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
         await api.testController.whenIdle();
       }
       assert.strictEqual(
-        vsTestRuns(logPath).length,
+        vsTestRuns(logs).length,
         afterFirst,
         'repeated noBuild discovery on unchanged failing outputs must not re-run dotnet test',
       );
@@ -136,7 +137,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
       fs.writeFileSync(path.join(binDir, 'Unrelated.dll'), 'v1');
       await api.testController.discover(true);
       await api.testController.whenIdle();
-      const afterFirstChurn = vsTestRuns(logPath).length;
+      const afterFirstChurn = vsTestRuns(logs).length;
       assert.ok(afterFirstChurn > afterFirst, 'changed output stamp allows a fresh retry');
 
       // Immediate second churn within backoff window must be throttled.
@@ -144,7 +145,7 @@ suite('Test Discovery Backoff (#697), Lazy Source Locations (#563), and Test Sig
       await api.testController.discover(true);
       await api.testController.whenIdle();
       assert.strictEqual(
-        vsTestRuns(logPath).length,
+        vsTestRuns(logs).length,
         afterFirstChurn,
         'rapid repeated failing churn must be throttled by exponential backoff',
       );

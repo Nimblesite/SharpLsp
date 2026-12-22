@@ -41,6 +41,12 @@ fn two_roots_in_one_process_share_nothing() -> anyhow::Result<()> {
     };
 
     // The same document, settings and question, on one root only.
+    anyhow::ensure!(
+        !one.workspace_trusted.get(),
+        "trust fails closed by default"
+    );
+    one.set_workspace_trusted(true);
+    anyhow::ensure!(one.workspace_trusted.get() && !other.workspace_trusted.get());
     one.vfs.open(uri.clone(), 3, "class One {}".to_owned());
     one.configure(&configured());
     let _answer = one

@@ -128,6 +128,15 @@ pub fn find_symbol<'a>(symbols: &'a Value, name: &str) -> Option<&'a Value> {
     })
 }
 
+/// Ask for `uri`'s lenses, again while the open document's diagnostics preempt them,
+/// as an editor does. [SHARPLSP-FEATURES-CODE-LENS]
+pub fn settled_lenses(client: &mut LspClient, uri: &str) -> Value {
+    let deadline = Instant::now() + Duration::from_mins(1);
+    workspace_diagnostic_support::settled(deadline, || {
+        document_request(client, "textDocument/codeLens", uri)
+    })
+}
+
 /// Pull diagnostics for `uri` and return every item.
 pub fn pull_diagnostics(client: &mut LspClient, uri: &str, label: &str) -> Vec<Value> {
     // [DIAG-TRUTH-GUARANTEES] supersession is retriable (-32802); a reload storm

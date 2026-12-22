@@ -65,7 +65,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
 /// Response budget for `workspace/open`, which legitimately runs a full
 /// `MSBuild` design-time build (minutes on a cold `NuGet` cache).
 const WORKSPACE_OPEN_TIMEOUT: Duration = Duration::from_mins(10);
-/// Legacy facade pending `[SIDECAR-ARCHITECTURE-OWNERSHIP]`.
+/// Owns one compiler process and its connection. Implements [SIDECAR-ARCHITECTURE-OWNERSHIP].
 pub struct SidecarManager {
     /// The root of the host state this compiler serves. [SHARPLSP-ARCHITECTURE-STATE]
     host: Host,
@@ -445,6 +445,10 @@ impl SidecarManager {
 #[cfg(test)]
 #[path = "manager_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "manager_request_tests.rs"]
+mod request_tests;
 
 #[cfg(test)]
 #[path = "manager_path_tests.rs"]

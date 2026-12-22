@@ -15,6 +15,17 @@ A date and commit name the run a flake was last seen in. *Cause unknown* means t
 - [ ] **`transitive_pin_under_central_management_follows_the_pinning_setting` still sees NU1903 after the pin** (Linux, once, 9 December, `734c2497`). Cause unknown.
 - [ ] **F# MTP project compiled again by the first Run after discovery** (seen locally under load, not in these logs). Tracked in #733.
 
+## Fixed in v0.42.0
+
+- [x] **"MSBuild did not finish in time" after an F# load of 197 s instead of 15 s** (Linux tooling job, once, 22 December, `f7a9f901`). A product fault: a compiler, and every `dotnet` it or the host ran, held the host's own input, which is the editor's connection, and could wait on it forever or take messages from it. Background processes now read nothing ([SIDECAR-STARTUP-SPAWN]). That it caused this hang is likely but not proven by the log; it may also explain some of the *cause unknown* entries above.
+- [x] **Proofs folder stays empty, or keeps a deleted proof, for 20 s** (Linux, twice, 22 December, `f7a9f901` and `2d7bb268`). A product fault: on Linux VS Code starts to watch a new folder without looking at what is already in it, so nothing below it is ever announced. A new folder is now searched, and the folders on show are checked for entries that came or went ([VERIFY-UI-SOLUTION-EXPLORER]).
+- [x] **"proofs come and go in folders the editor never watches" times out** (Linux and Windows, every run, 22 December, `9083bbd3`). A test fault, reproduced in a Linux container: a `files.watcherExclude` added while VS Code runs is not applied there. The test host now starts with the exclusion ([VERIFY-UI-SOLUTION-EXPLORER]).
+- [x] **Rider plugin: Maven Central answers 429** (Linux, 22 December, `2d7bb268`). The build leg cached everything but the test classpath, so every test run downloaded it again. The build leg now fetches it too ([DIST-CI-BUILD-CACHE]).
+- [x] **A request sent as the compiler dies fails with `Broken pipe`** (Linux, 22 December, `84cbaa81`). A request the dying compiler never received goes to its replacement ([SIDECAR-RECOVERY-EXITED]).
+- [x] **Code lens test answered -32802** (Linux, 22 December, `84cbaa81`). Another request may take the compiler from a lens, and an editor then asks again; the test now does too ([SHARPLSP-FEATURES-CODE-LENS]).
+- [x] **Test Explorer, two projects writing one VSTest log** (Windows, 22 December, `84cbaa81`). Each project has its own log.
+- [x] **Windows `workspace` shard stops responding after a 120-project solution is deleted** (22 December, `84cbaa81`). Each project outside the workspace had an editor file watcher; now none has ([VSCODE-REACTIVITY-WATCHERS]).
+
 ## Fixed in v0.41.1
 
 - [x] **Real repository, F# `GlobTests`, 600 s timeout** (Windows, twice on 14 December, `a5bc5a1c`, and 16 December, `a3bbf6e2`). A product fault: NUnit refuses a filter naming a test with a space, and SharpLsp then ran the whole project on all four frameworks, and that run never ended. Which unselected test hung is not known. The retry now runs the selected tests only ([TEST-FILTER-ESCAPE]). #705, #367.

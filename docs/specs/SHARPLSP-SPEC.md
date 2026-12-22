@@ -1,5 +1,7 @@
 # [SHARPLSP-SPEC] SHARPLSP
 
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+
 **TECHNICAL SPECIFICATION v0.1**
 
 ## [SHARPLSP-MISSION] Mission
@@ -91,6 +93,42 @@ Unix socket relocation uses UTF-8 byte length and a 103-byte ceiling, fitting ma
 
 Code implementing this section cites `[SHARPLSP-ARCHITECTURE-PATHS]`.
 
+### [SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS] Config yes, feature flags never
+
+| | Verdict |
+|---|---|
+| Configuration so a user can turn something **off** (`sharplsp.toml`, editor settings: which verifiers run, code lenses, a timeout) | 👍 Allowed |
+| A flag that keeps **backwards compatibility** or **legacy behaviour** alive (old option names, compatibility modes, deprecated paths, migration shims) | ❌ Burned with max prejudice, together with the code it guards |
+
+There is no backwards compatibility in SharpLsp. A change replaces the old behaviour outright; it never ships beside it behind a switch. Nothing decides at build or run time whether code exists: no cargo `[features]`, `optional = true` dependency, `#[cfg(feature = …)]` or `--features`/`--all-features`, no `features = [...]` on an lspkit dependency, no `#if` build symbol in the sidecars, no setting that hides unfinished code. Every module is compiled in and always on; unfinished code is finished or deleted. Breaking the build is mandated: a change replaces the old code outright, lets the compiler find every caller and fixes them all in the same change. No change ever adds a flag, shim or alias to keep the build compiling.
+
+### [SHARPLSP-ARCHITECTURE-NO-LEGACY] Legacy code is illegal
+
+Legacy code is illegal in SharpLsp, and building on it is illegal too. Legacy code is SharpLsp functionality or logic that was decided against at some point: it does not match the specs, survives only for backwards compatibility, or is superseded by a newer path. It is deleted on sight, and removing a flag removes the legacy code behind it. Formats and tools that .NET users have today, such as `.sln` solutions and MVC Razor, are not legacy and are never described that way. A change that touches legacy code replaces or deletes it first, in the same change, and never adds a feature, fix, test or caller on top of it. Nobody copies, wraps, adapts to or routes around legacy code.
+
+### [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL] Nothing is experimental
+
+"Experimental" is banned as a description of any SharpLsp feature, setting, command or API, and so is every synonym: beta, preview, unstable, work in progress. A feature works, with tests that prove it, or it does not go into the pull request. The ban covers code, UI text, specs, plans, docs, release notes and pull requests.
+
+The one exemption is the LSP protocol's own field name: `ServerCapabilities.experimental` is where the protocol puts capabilities it does not define, and says nothing about their quality.
+
+### [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED] No half-baked features
+
+A feature is finished and proven, or it does not go into the pull request. There are no stubs, buttons that do nothing, settings nothing reads, or gaps left for a follow-up. New features and the UI meet the same bar as the core.
+
+Every workflow of a feature needs all of these before it merges:
+
+| Requirement | What it means |
+|---|---|
+| Assertions | Each step of the workflow asserts all of its visible state: results, UI text, icons, enablement, files on disk, diagnostics and messages sent |
+| Input permutations | Every input and setting is exercised in F# and C#: valid, empty, malformed, missing tool, untrusted workspace, cancelled, stale, repeated, symlinked and non-ASCII paths, on every OS |
+| Formal verification | State machines, ordering, bounds and parsing rules are modelled and proved in `src/proofs`, and tests tie the shipped code to the model. What a view shows for each state is a function, so UI state is proved too |
+| End-to-end UI | Every command, menu, button, prompt, dismissal and error path is driven in a real editor, as a user drives it |
+
+### [SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES] No new packages
+
+SharpLsp and lspkit publish no new packages. New functionality becomes a module of a crate or npm package that already ships: lspkit's verification engine is `lspkit_server::verify` and its UI is the `verify` export of `@nimblesite/lsp-profiler-ui` (lspkit's spec states the same rule as `CRATE-LAYOUT-NO-NEW-PACKAGES`). SharpLsp depends only on lspkit's existing crates, `lspkit`, `lspkit-server` and `lsp-profiler`, and its one npm package.
+
 ### [SHARPLSP-ARCHITECTURE-STATE] State
 
 No tier has global state. Every piece of mutable state is a signal in ONE root object per tier. The entry point builds the root and passes it down; code reaches state only through the root it was handed.
@@ -177,7 +215,7 @@ Project evaluation MUST handle SDK-style and legacy `.csproj`/`.fsproj` files, m
 - **C# projects:** [MSBuildWorkspace](https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.msbuild.msbuildworkspace) ([Microsoft.CodeAnalysis.Workspaces.MSBuild](https://www.nuget.org/packages/Microsoft.CodeAnalysis.Workspaces.MSBuild) + [Microsoft.Build.Locator](https://github.com/microsoft/MSBuildLocator)) performs design-time builds to extract source files, references, and compiler options.
 - **F# projects:** MSBuild's design-time build reports the F# compiler's own command line per target framework — defines, references and sources in compile order, which is semantically significant in F# ([NETFX-PROJECTS-FSHARP]). No third-party project cracker is involved.
 - **Mixed solutions:** Both sidecars load their respective projects from the same `.sln` or `.slnx` solution file. Cross-language project references are resolved via binary reference (compiled DLL), not source-level.
-- **Solution files:** SharpLsp treats legacy `.sln` and XML `.slnx` as first-class solution inputs. Shared sidecar code reads both formats through `Microsoft.VisualStudio.SolutionPersistence` and exposes a neutral `solution/read` DTO so host/editor code does not parse solution text.
+- **Solution files:** SharpLsp treats `.sln` and XML `.slnx` as first-class solution inputs. Shared sidecar code reads both formats through `Microsoft.VisualStudio.SolutionPersistence` and exposes a neutral `solution/read` DTO so host/editor code does not parse solution text.
 - **File watching:** The Rust host watches .csproj, .fsproj, .sln, .slnx, Directory.Build.props, Directory.Packages.props, NuGet.config, and global.json for changes. On change, the affected sidecar is notified to reload the project model.
 - **Multi-targeting:** Projects targeting multiple TFMs (e.g., `net8.0;net48;netstandard2.0`) present multiple analysis contexts. SharpLsp exposes a custom LSP extension for users to select the active TFM, defaulting to the first.
 - **Project-less files:** A `.cs` [file-based app](https://learn.microsoft.com/en-us/dotnet/core/sdk/file-based-apps), a `.csx` Roslyn script, and a `.fsx` F# script are all first-class editing targets with no owning project. Their compilation closure is derived from the root file — `#:include` for file-based apps, `#load` for scripts — and never from the containing directory. See [SCRIPTING-FILEBASED-SPEC.md](SCRIPTING-FILEBASED-SPEC.md).
@@ -789,7 +827,7 @@ SharpLsp does **not** provide document formatting. Use dedicated formatters:
 
 Compiler-backed lens requests run outside the foreground protocol loop and share its request cancellation registry. Cancellation reaches the compiler checks across the complete reference-query scope, returns the standard cancellation error, and leaves later diagnostics and reference counts available in the same compiler process. Obsolete requests must not become successful empty lens lists.
 
-A lens never holds up the user. Each compiler answers one request at a time, and a cold lens counts references across every project, so every other document request preempts the lenses queued or in flight on its compiler before it waits its own turn: the user waits on it, or, for a forwarded edit, the host's main loop does. The compiler observes the cancellation while it checks and while it counts. The preempted lens is answered `ServerCancelled` (`-32802`) with `retriggerRequest`, retryable exactly like superseded work, and the host asks the client to request lenses again (`workspace/codeLens/refresh`, when the client declared it); the compiler keeps the checks it finished, so each attempt gets further, and lenses settle once edits pause. Diagnostic pulls, which reach the compiler as workspace requests, and the host's own polling never preempt a lens.
+A lens never holds up the user. Each compiler answers one request at a time, and a cold lens counts references across every project, so every other document request preempts the lenses queued or in flight on its compiler before it waits its own turn: the user waits on it, or, for a forwarded edit, the host's main loop does. The compiler observes the cancellation while it checks and while it counts. The preempted lens is answered `ServerCancelled` (`-32802`) with `retriggerRequest`, retryable exactly like superseded work, and the host asks the client to request lenses again (`workspace/codeLens/refresh`, when the client declared it); the compiler keeps the checks it finished, so each attempt gets further, and lenses settle once edits pause. An open document's diagnostics preempt a lens too, so errors never wait behind a count after an edit (#692). A background scan of whole projects and the host's own polling never do.
 
 | Feature | LSP Method | C# API | F# API | Priority |
 |---|---|---|---|---|
@@ -945,6 +983,7 @@ Sidecars flush project notifications before answering `workspace/open`. The host
 | A lazy listing can proceed once the model is published, with any number of outstanding read-aheads | Lean model, `src/proofs/ExplorerReadAhead.lean` |
 | A failed restore blocks exactly the projects that reference it, transitively, and no others | Lean model, `src/proofs/RestoreFailureClosure.lean` |
 | At most one live compiler workspace; reloads clear stale actions and entities; the memory budget stays within bounds or exits | Lean model, `src/proofs/MemoryBounds.lean` ([SIDECAR-PROCESS-MEMORY]) |
+| A project build whose files keep arriving within their quiet time is announced exactly once, and no build goes unannounced | Lean model, `src/proofs/BuildSettling.lean` ([TEST-REACTIVITY-BUILD]) |
 | Failed `noBuild` test discovery skips unchanged outputs, applies bounded exponential backoff (5 s–60 s) on repeated churn, recovers on build/manual refresh, and lazy source-location resolution selects only test projects | Lean model, `src/proofs/TestDiscoveryBackoff.lean` ([TEST-REACTIVITY-BUILD], [TEST-GOTO-SOURCE]) |
 | Progressive explorer batches preserve existing node identities, lazy cache updates isolate target keys, edits during loading supersede stale replies, icon-only progress never wakes reveal, terminal fetch failure settles idle pending languages, and refresh prunes removed progress projects | Lean model, `src/proofs/ProgressiveExplorer.lean` ([SE-LOADING-FEEDBACK], [SE-ACTIVE-EDITOR-SYNC], [VSCODE-REACTIVITY-STATE]) |
 

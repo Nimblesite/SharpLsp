@@ -297,6 +297,8 @@ suite('Context Menu — Context Values on Tree Nodes', () => {
       'dependencyFolder',
       'nugetPackage',
       'projectReference',
+      'proofFolder',
+      'proofFile',
     ];
     const symbols = collectNodes(tree.getChildren()).filter(
       (node) => (node.contextValue ?? '') !== '' && !structural.includes(node.contextValue ?? ''),

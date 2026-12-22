@@ -14,6 +14,18 @@ public sealed class DotnetRestoreTests : IDisposable
     private readonly string _root = NativePaths.Temp($"slsp-dotnet-restore-{Guid.NewGuid():N}");
 
     [Fact]
+    public void Dotnet_child_disables_MSBuild_server_and_node_reuse()
+    {
+        new DirectoryInfo(_root).Create();
+        var startInfo = DotnetProcess.StartInfo(_root);
+        Assert.Equal("1", startInfo.Environment["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"]);
+        Assert.Equal("1", startInfo.Environment["MSBUILDDISABLENODEREUSE"]);
+        Assert.False(startInfo.Environment.ContainsKey("MSBUILD_EXE_PATH"));
+        Assert.False(startInfo.Environment.ContainsKey("MSBuildExtensionsPath"));
+        Assert.False(startInfo.Environment.ContainsKey("MSBuildSDKsPath"));
+    }
+
+    [Fact]
     public async Task Restore_child_does_not_inherit_the_hosts_MSBuild_registration()
     {
         var project = WriteProject("Clean.csproj");

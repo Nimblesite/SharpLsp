@@ -107,6 +107,8 @@ pub mod navigation_latency;
 pub mod navigation_session;
 pub mod nuget_project_contract;
 pub mod nuget_restore;
+#[path = "../support/nuget_target.rs"]
+mod nuget_target;
 pub mod nuget_unused_full_stack;
 pub mod performance_budgets;
 pub mod profiler_shared;
@@ -141,6 +143,7 @@ pub mod tokens_session;
 pub mod type_hierarchy_tests;
 pub mod user_session_csharp;
 pub mod user_session_fsharp;
+pub mod verify_add;
 pub mod version;
 pub mod watched_reload_selection;
 pub mod workspace_diagnostic_interruption;

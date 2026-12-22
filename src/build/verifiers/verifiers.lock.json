@@ -1,0 +1,71 @@
+{
+  "muro": {
+    "version": "0.28.23",
+    "platforms": {
+      "linux-x64": {
+        "url": "https://github.com/murolang/muro/releases/download/v0.28.23/muro-0.28.23-linux-x86_64",
+        "sha256": "9490cffc871293f39f3707906ccd565f891edbe7aefe9e44b1943167184dc8b3"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/murolang/muro/releases/download/v0.28.23/muro-0.28.23-linux-aarch64",
+        "sha256": "e2af4b69a092c47695f5a10568306e7dad93db9993d6caf05b23c1f85bb16bf6"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/murolang/muro/releases/download/v0.28.23/muro-0.28.23-macos-aarch64",
+        "sha256": "2d8c055a07d613fb36778486409a56f279e477f02928a9cc2f03167ef0948959"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/murolang/muro/releases/download/v0.28.23/muro-0.28.23-macos-x86_64",
+        "sha256": "e7e82d6537b2d709501371e6ecf5874062970c042f69c27c99dc3f4fe173e68e"
+      }
+    }
+  },
+  "osprey": {
+    "version": "0.51.2",
+    "platforms": {
+      "linux-x64": {
+        "url": "https://github.com/Nimblesite/osprey/releases/download/v0.51.2/osprey-0.51.2-linux-x64.tar.gz",
+        "sha256": "f3219d8115cd94eda5b01cd39731a626d0b4f7060ad6ce4d460d9277ae059bc0"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/Nimblesite/osprey/releases/download/v0.51.2/osprey-0.51.2-darwin-arm64.tar.gz",
+        "sha256": "69e529ab67d9ca5b4fc82b521c6f39a09906194dd7dbb3e654e261a547721907"
+      },
+      "win32-x64": {
+        "url": "https://github.com/Nimblesite/osprey/releases/download/v0.51.2/osprey-0.51.2-win32-x64.tar.gz",
+        "sha256": "5bbbe7aac5f01a29cde6af8a02c62d111883d5ab473582b9d4944b156608da33"
+      }
+    }
+  },
+  "lean": {
+    "version": "4.25.0",
+    "platforms": {
+      "linux-x64": {
+        "url": "https://github.com/leanprover/lean4/releases/download/v4.25.0/lean-4.25.0-linux.zip",
+        "sha256": "d70a102ba043d45f52d513139343397888e6b7f2b15749662b5664fd66fa0335"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/leanprover/lean4/releases/download/v4.25.0/lean-4.25.0-linux_aarch64.zip",
+        "sha256": "acecb27cca0da58d6602e0500c9ef4dceded26b62a4dfa8ca17f1b7ec50da6e7"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/leanprover/lean4/releases/download/v4.25.0/lean-4.25.0-darwin_aarch64.zip",
+        "sha256": "001071c6d81684e562b5a9486240f12080cdae4c94ac3b08f3667cd451700d52"
+      },
+      "darwin-x64": {
+        "url": "https://github.com/leanprover/lean4/releases/download/v4.25.0/lean-4.25.0-darwin.zip",
+        "sha256": "3028cdad3ddb343f2f51f8962d30415deb20c543e20d23e698c400f3ab8d86ed"
+      },
+      "win32-x64": {
+        "url": "https://github.com/leanprover/lean4/releases/download/v4.25.0/lean-4.25.0-windows.zip",
+        "sha256": "f81f0597bd7c8e4d49cb66674a7c84397fc6a1fe1cc051ddceb3416399d9ad15"
+      }
+    }
+  },
+  "leantesting": {
+    "package": "Soltes.LeanTesting.Tool",
+    "version": "0.2.0",
+    "url": "https://api.nuget.org/v3-flatcontainer/soltes.leantesting.tool/0.2.0/soltes.leantesting.tool.0.2.0.nupkg",
+    "sha256": "60e3fbccfea99e42f0fe3318d6ae75f2d3b1f50f06d2c9ca12b79f9cc8c329f3"
+  }
+}

@@ -1,0 +1,17 @@
+-- Ledger.muro: the upper-bound model behind Ledger.Core's clamp.
+data Bound : Type where
+  low : Bound
+  high : Bound
+
+def clamp-upper : run Π (%1 x : Nat) → Nat :=
+  λ (%1 x : Nat) → x
+
+def in-range : evidence {clamp-upper 3 ≡ 3 : Nat} := refl
+
+def end-of-day : evidence {clamp-upper 4 ≡ 4 : Nat} := ?
+
+doc clamp-upper "Clamp at the upper bound.\n"
+
+def step : run Nat->Nat := λ (n : Nat) -> suc n
+def keep-only : run Nat := 1
+def use-only : run Nat := step keep-only

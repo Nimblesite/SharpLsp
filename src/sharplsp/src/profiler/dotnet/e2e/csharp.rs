@@ -8,12 +8,13 @@
 //! fails the suite rather than skipping it.
 
 mod availability;
+mod errors;
 mod graph_retention;
 
 use std::path::PathBuf;
 
 use super::support::{
-    Fixture, assert_only_busy_threads_count, call, completed, cpu_samples_exceed,
+    LiveFixture, assert_only_busy_threads_count, call, completed, cpu_samples_exceed,
     cpu_session_ended, engine, memory_count_exceed, service,
 };
 use lsp_profiler::ProfilerService;
@@ -30,11 +31,9 @@ const LEAK_LIST: &str = "System.Collections.Generic.List`1[HotLeakApp.LeakedPayl
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fixture_is_recognised_as_an_attachable_dotnet_process() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
+    let live = LiveFixture::start(FIXTURE);
     let list = call(
-        &service,
+        &live.service,
         methods::PROCESSES,
         json!({ "workspace_roots": [] }),
     )
@@ -43,9 +42,9 @@ async fn the_fixture_is_recognised_as_an_attachable_dotnet_process() {
         .as_array()
         .expect("processes")
         .iter()
-        .find(|p| p["pid"] == fixture.pid)
+        .find(|p| p["pid"] == live.fixture.pid)
         .cloned()
-        .unwrap_or_else(|| panic!("fixture pid {} missing from {list}", fixture.pid));
+        .unwrap_or_else(|| panic!("fixture pid {} missing from {list}", live.fixture.pid));
     assert_eq!(entry["runtime"], "dotnet");
     assert_eq!(entry["attachable"], true, "{entry}");
     assert!(
@@ -54,15 +53,13 @@ async fn the_fixture_is_recognised_as_an_attachable_dotnet_process() {
             .is_some_and(|e| e.contains("HotLeakApp")),
         "{entry}"
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cpu_profiling_finds_the_hot_function_and_its_lines() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
+    let live = LiveFixture::start(FIXTURE);
+    let started = live.start_cpu().await;
     let session_id = started["session_id"]
         .as_str()
         .expect("session_id")
@@ -70,9 +67,9 @@ async fn cpu_profiling_finds_the_hot_function_and_its_lines() {
     assert_eq!(started["runtime"], "dotnet");
     // The hot function needs samples on record before the report can name it:
     // watch the live session until the count the report asserts exists.
-    cpu_samples_exceed(&service, &session_id, 100).await;
+    cpu_samples_exceed(&live.service, &session_id, 100).await;
     let report = call(
-        &service,
+        &live.service,
         methods::CPU_STOP,
         json!({ "session_id": session_id }),
     )
@@ -113,31 +110,26 @@ async fn cpu_profiling_finds_the_hot_function_and_its_lines() {
             .is_some_and(|files| !files.is_empty()),
         "{report}"
     );
-    assert!(service.all_diagnostics().is_empty(), "retained after stop");
+    assert!(
+        live.service.all_diagnostics().is_empty(),
+        "retained after stop"
+    );
     for key in ["speedscope_path", "flamegraph_path", "cpuprofile_path"] {
         let path = report["artifacts"][key]
             .as_str()
             .unwrap_or_else(|| panic!("{key} missing: {report}"));
         assert!(PathBuf::from(path).is_file(), "{key} not written: {path}");
     }
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn memory_profiling_sees_the_leak_its_root_and_the_collection() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(
-        &service,
-        methods::MEMORY_START,
-        json!({ "pid": fixture.pid }),
-    )
-    .await;
+    let live = LiveFixture::start(FIXTURE);
+    let (started, session) = live.start_memory().await;
     assert_eq!(started["mode"]["kind"], "Direct", "{started}");
-    let session = json!({ "memory_session_id": started["memory_session_id"] });
 
-    let first = call(&service, methods::MEMORY_SNAPSHOT, session.clone()).await;
+    let first = call(&live.service, methods::MEMORY_SNAPSHOT, session.clone()).await;
     let snapshot = &completed(&first)["outcome"]["snapshot"];
     let site = snapshot["sites"]
         .as_array()
@@ -179,8 +171,8 @@ async fn memory_profiling_sees_the_leak_its_root_and_the_collection() {
     // The diff needs the leak to have grown since `first`: the fixture never
     // stops allocating, so watch its count through the service until it has.
     let first_count = site["count"].as_i64().unwrap_or(0);
-    memory_count_exceed(&service, &session, FIXTURE_TYPE, first_count).await;
-    let diff = call(&service, methods::MEMORY_DIFF, session.clone()).await;
+    memory_count_exceed(&live.service, &session, FIXTURE_TYPE, first_count).await;
+    let diff = call(&live.service, methods::MEMORY_DIFF, session.clone()).await;
     let grown = completed(&diff)["outcome"]["diff"]["grown"]
         .as_array()
         .expect("grown")
@@ -190,7 +182,7 @@ async fn memory_profiling_sees_the_leak_its_root_and_the_collection() {
         .unwrap_or_else(|| panic!("growth of {FIXTURE_TYPE} absent: {diff}"));
     assert!(grown["count_diff"].as_i64().unwrap_or(0) > 0, "{grown}");
 
-    let refs = call(&service, methods::MEMORY_REFERENCES, json!({ "memory_session_id": started["memory_session_id"], "type_name": FIXTURE_TYPE, "limit": 40, "max_depth": 6 })).await;
+    let refs = call(&live.service, methods::MEMORY_REFERENCES, json!({ "memory_session_id": started["memory_session_id"], "type_name": FIXTURE_TYPE, "limit": 40, "max_depth": 6 })).await;
     let graph = &completed(&refs)["outcome"]["graph"];
     let nodes = graph["nodes"].as_array().expect("nodes");
     assert!(
@@ -210,23 +202,18 @@ async fn memory_profiling_sees_the_leak_its_root_and_the_collection() {
         "{graph}"
     );
 
-    let objects = call(&service, methods::MEMORY_OBJECTS_BY_TYPE, json!({ "memory_session_id": started["memory_session_id"], "type_name": FIXTURE_TYPE, "limit": 3 })).await;
+    let objects = call(&live.service, methods::MEMORY_OBJECTS_BY_TYPE, json!({ "memory_session_id": started["memory_session_id"], "type_name": FIXTURE_TYPE, "limit": 3 })).await;
     let list = &completed(&objects)["outcome"]["objects"];
     assert!(list["total_count"].as_i64().unwrap_or(0) > 0, "{list}");
     assert_eq!(list["objects"].as_array().map(Vec::len), Some(3), "{list}");
 
-    let gc = call(&service, methods::MEMORY_GC_COLLECT, session.clone()).await;
+    let gc = call(&live.service, methods::MEMORY_GC_COLLECT, session.clone()).await;
     assert_eq!(completed(&gc)["outcome"]["gc"]["collected"], 1, "{gc}");
 
-    let stopped = call(&service, methods::MEMORY_STOP, session).await;
+    let stopped = call(&live.service, methods::MEMORY_STOP, session).await;
     assert_eq!(completed(&stopped)["outcome"]["kind"], "Ack", "{stopped}");
-    service.shutdown().await;
+    live.shutdown().await;
 }
-
-/// The engine's refusal when the target has no diagnostics endpoint. Only the
-/// pre-connect check reports it; a failed connection reports the runtime's own
-/// error ([PROF-DOTNET-ENGINE-ENDPOINT]).
-const NO_ENDPOINT: &str = "has no .NET diagnostics endpoint";
 
 async fn error_code(service: &ProfilerService, method: &str, params: Value) -> i64 {
     match service.handle(method, params).await {
@@ -235,154 +222,74 @@ async fn error_code(service: &ProfilerService, method: &str, params: Value) -> i
     }
 }
 
-/// A PID that names no process is `PROCESS_NOT_FOUND` on every PID-taking method —
-/// never "no runtime recognises it", which is the answer for a live process of
-/// another kind ([PROF-ERRORS], [PROF-PROCESSES-KILL]).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_pid_that_names_no_process_is_process_not_found_everywhere() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let missing = json!({ "pid": 999_999 });
-    assert_eq!(
-        error_code(&service, methods::KILL, missing.clone()).await,
-        -32001
-    );
-    assert_eq!(
-        error_code(&service, methods::CPU_START, missing.clone()).await,
-        -32001
-    );
-    assert_eq!(
-        error_code(&service, methods::MEMORY_START, missing).await,
-        -32001
-    );
-    service.shutdown().await;
-}
-
-/// A live process no runtime recognises (this test binary) is `UNSUPPORTED_RUNTIME`
-/// for every PID-taking command ([PROF-ERRORS]); the engine-level test below proves
-/// the refusal comes before any connection ([PROF-DOTNET-ENGINE-ENDPOINT]). Kill refuses it — kill can never reach a
-/// process outside the profiler's reach.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_live_process_no_runtime_recognises_is_unsupported_and_never_killed() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let own = json!({ "pid": std::process::id() });
-    assert_eq!(
-        error_code(&service, methods::KILL, own.clone()).await,
-        -32002
-    );
-    assert_eq!(
-        error_code(&service, methods::MEMORY_START, own.clone()).await,
-        -32002
-    );
-    assert_eq!(error_code(&service, methods::CPU_START, own).await, -32002);
-    service.shutdown().await;
-}
-
-/// The engine itself refuses a live process with no .NET diagnostics endpoint as
-/// `UnsupportedRuntime` before any connection attempt
-/// ([PROF-DOTNET-ENGINE-ENDPOINT]). Drives the engine binary directly so the
-/// endpoint decision is proven at the engine boundary, not through the service.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_engine_refuses_a_process_without_a_dotnet_endpoint_before_connecting() {
-    let output = std::process::Command::new(engine())
-        .args(["cpu", "--pid", &std::process::id().to_string()])
-        .output()
-        .expect("run the engine");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let last: Value = serde_json::from_str(stdout.lines().last().unwrap_or_default())
-        .unwrap_or_else(|error| panic!("one protocol line expected ({error}): {stdout}"));
-    assert_eq!(output.status.code(), Some(1), "{stdout}");
-    assert_eq!(last["kind"], "failure", "{last}");
-    assert_eq!(last["error_kind"], "UnsupportedRuntime", "{last}");
-    assert!(
-        last["message"]
-            .as_str()
-            .is_some_and(|m| m.contains(NO_ENDPOINT)),
-        "decided before any connection attempt: {last}"
-    );
-}
-
 /// `cpu.start` resolves the runtime before anything else ([PROF-CPU-START]
 /// step 1): naming a runtime that cannot profile the PID is
 /// `UNSUPPORTED_RUNTIME` even while the PID has a CPU session, and only a
 /// start that could attach is `ALREADY_PROFILING`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_named_runtime_is_resolved_before_the_pid_is_found_busy() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
-    let named = json!({ "pid": fixture.pid, "runtime": "python" });
+    let live = LiveFixture::start(FIXTURE);
+    let started = live.start_cpu().await;
+    let named = json!({ "pid": live.fixture.pid, "runtime": "python" });
     assert_eq!(
-        error_code(&service, methods::CPU_START, named).await,
+        error_code(&live.service, methods::CPU_START, named).await,
         -32002
     );
-    let again = json!({ "pid": fixture.pid });
+    let again = json!({ "pid": live.fixture.pid });
     assert_eq!(
-        error_code(&service, methods::CPU_START, again).await,
+        error_code(&live.service, methods::CPU_START, again).await,
         -32004
     );
     drop(
         call(
-            &service,
+            &live.service,
             methods::CPU_STOP,
             json!({ "session_id": started["session_id"] }),
         )
         .await,
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 /// A memory step on a program that has exited is `PROCESS_NOT_FOUND`, the
 /// engine's classified cause, never a bare `OTHER` ([PROF-ERRORS]).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_memory_step_on_an_exited_program_is_process_not_found() {
-    let mut fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(
-        &service,
-        methods::MEMORY_START,
-        json!({ "pid": fixture.pid }),
-    )
-    .await;
-    let session = json!({ "memory_session_id": started["memory_session_id"] });
-    drop(fixture.child.kill());
-    drop(fixture.child.wait());
+    let mut live = LiveFixture::start(FIXTURE);
+    let (_, session) = live.start_memory().await;
+    drop(live.fixture.child.kill());
+    drop(live.fixture.child.wait());
     assert_eq!(
-        error_code(&service, methods::MEMORY_SNAPSHOT, session).await,
+        error_code(&live.service, methods::MEMORY_SNAPSHOT, session).await,
         -32001
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 /// A target that exits mid-session keeps the samples taken while it lived: the
 /// recorded trace is still symbolized and reported on stop ([PROF-CPU-STOP]).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_target_that_exits_mid_session_keeps_its_samples() {
-    let mut fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
+    let mut live = LiveFixture::start(FIXTURE);
+    let started = live.start_cpu().await;
     // Samples must exist before the exit for the kept report to hold any.
     cpu_samples_exceed(
-        &service,
+        &live.service,
         started["session_id"].as_str().expect("session_id"),
         0,
     )
     .await;
-    drop(fixture.child.kill());
-    drop(fixture.child.wait());
+    drop(live.fixture.child.kill());
+    drop(live.fixture.child.wait());
     // The session ends itself once the engine notices the exit; only a session
     // that ended keeps its recording for the stop below ([PROF-CPU-SESSIONS]).
     cpu_session_ended(
-        &service,
+        &live.service,
         started["session_id"].as_str().expect("session_id"),
     )
     .await;
     let report = call(
-        &service,
+        &live.service,
         methods::CPU_STOP,
         json!({ "session_id": started["session_id"] }),
     )
@@ -391,60 +298,56 @@ async fn a_target_that_exits_mid_session_keeps_its_samples() {
         report["total_samples"].as_i64().unwrap_or(0) > 0,
         "samples taken before the exit are reported: {report}"
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 /// `cpu.start` reports the same runtime version the process listing resolved,
 /// never an empty string ([PROF-CPU-START]).
 #[tokio::test(flavor = "multi_thread")]
 async fn cpu_start_reports_the_runtime_version_the_listing_knows() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
+    let live = LiveFixture::start(FIXTURE);
     let list = call(
-        &service,
+        &live.service,
         methods::PROCESSES,
         json!({ "workspace_roots": [] }),
     )
     .await;
     let listed = list["processes"]
         .as_array()
-        .and_then(|all| all.iter().find(|p| p["pid"] == fixture.pid))
+        .and_then(|all| all.iter().find(|p| p["pid"] == live.fixture.pid))
         .map_or_else(Value::default, |p| p["runtime_version"].clone());
     assert!(listed.as_str().is_some_and(|v| !v.is_empty()), "{list}");
-    let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
+    let started = live.start_cpu().await;
     assert_eq!(started["runtime_version"], listed, "{started}");
     drop(
         call(
-            &service,
+            &live.service,
             methods::CPU_STOP,
             json!({ "session_id": started["session_id"] }),
         )
         .await,
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 /// A duration ends the session by itself: the kept report records the
 /// requested time, not the wait until `stop` ([PROF-CPU-SESSIONS]).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_duration_caps_the_recorded_time() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
+    let live = LiveFixture::start(FIXTURE);
     let started = call(
-        &service,
+        &live.service,
         methods::CPU_START,
-        json!({ "pid": fixture.pid, "duration_secs": 1.0 }),
+        json!({ "pid": live.fixture.pid, "duration_secs": 1.0 }),
     )
     .await;
     // [PROF-CPU-SESSIONS] the duration ended the session: it is no longer active.
     cpu_session_ended(
-        &service,
+        &live.service,
         started["session_id"].as_str().expect("session_id"),
     )
     .await;
-    let listed = call(&service, methods::CPU_LIST, json!({})).await;
+    let listed = call(&live.service, methods::CPU_LIST, json!({})).await;
     assert!(
         !listed["sessions"]
             .as_array()
@@ -455,7 +358,7 @@ async fn a_duration_caps_the_recorded_time() {
     );
     // Its report is kept for the next stop.
     let report = call(
-        &service,
+        &live.service,
         methods::CPU_STOP,
         json!({ "session_id": started["session_id"] }),
     )
@@ -469,7 +372,7 @@ async fn a_duration_caps_the_recorded_time() {
         report["total_samples"].as_i64().unwrap_or(0) > 0,
         "{report}"
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 /// `cpu.snapshot` reports the data so far without ending the session
@@ -477,25 +380,23 @@ async fn a_duration_caps_the_recorded_time() {
 /// mid-session snapshot has nothing to report: this test pins that defect.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mid_session_snapshot_reports_the_samples_so_far() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(&service, methods::CPU_START, json!({ "pid": fixture.pid })).await;
+    let live = LiveFixture::start(FIXTURE);
+    let started = live.start_cpu().await;
     let session = json!({ "session_id": started["session_id"] });
     // The snapshot the test asserts on needs samples on record first.
     cpu_samples_exceed(
-        &service,
+        &live.service,
         session["session_id"].as_str().expect("session_id"),
         0,
     )
     .await;
-    let snapshot = call(&service, methods::CPU_SNAPSHOT, session.clone()).await;
-    drop(call(&service, methods::CPU_STOP, session).await);
+    let snapshot = call(&live.service, methods::CPU_SNAPSHOT, session.clone()).await;
+    drop(call(&live.service, methods::CPU_STOP, session).await);
     assert!(
         snapshot["total_samples"].as_i64().unwrap_or(0) > 0,
         "two seconds in, the snapshot has samples: {snapshot}"
     );
-    service.shutdown().await;
+    live.shutdown().await;
 }
 
 /// Objects of a type too small to rank among the largest types still get their
@@ -504,24 +405,16 @@ async fn a_mid_session_snapshot_reports_the_samples_so_far() {
 /// twenty largest types.
 #[tokio::test(flavor = "multi_thread")]
 async fn objects_of_a_small_type_keep_its_own_summary_row() {
-    let fixture = Fixture::start(FIXTURE);
-    let dir = tempfile::tempdir().expect("tempdir");
-    let service = service(dir.path().to_path_buf());
-    let started = call(
-        &service,
-        methods::MEMORY_START,
-        json!({ "pid": fixture.pid }),
-    )
-    .await;
-    let session = json!({ "memory_session_id": started["memory_session_id"] });
-    let snapshot = call(&service, methods::MEMORY_SNAPSHOT, session.clone()).await;
+    let live = LiveFixture::start(FIXTURE);
+    let (started, session) = live.start_memory().await;
+    let snapshot = call(&live.service, methods::MEMORY_SNAPSHOT, session.clone()).await;
     assert_eq!(
         completed(&snapshot)["outcome"]["kind"],
         "Snapshot",
         "{snapshot}"
     );
     let params = json!({ "memory_session_id": started["memory_session_id"], "type_name": LEAK_LIST, "limit": 1 });
-    let objects = call(&service, methods::MEMORY_OBJECTS_BY_TYPE, params).await;
+    let objects = call(&live.service, methods::MEMORY_OBJECTS_BY_TYPE, params).await;
     let list = &completed(&objects)["outcome"]["objects"];
     let rows = list["type_summary"].as_array().expect("type summary");
     let own: Vec<&Value> = rows
@@ -543,6 +436,6 @@ async fn objects_of_a_small_type_keep_its_own_summary_row() {
         sizes.is_sorted_by(|larger, smaller| larger >= smaller),
         "still largest first: {sizes:?}"
     );
-    drop(call(&service, methods::MEMORY_STOP, session).await);
-    service.shutdown().await;
+    drop(call(&live.service, methods::MEMORY_STOP, session).await);
+    live.shutdown().await;
 }

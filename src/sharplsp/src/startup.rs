@@ -28,6 +28,24 @@ pub(crate) fn initialize_connection(
         .context("deserialize InitializeParams")?;
     let server_capabilities = capabilities::build(&init_params.capabilities);
     target_framework::remember_client(host, &init_params.capabilities);
+    let active_file = init_params
+        .initialization_options
+        .as_ref()
+        .and_then(|options| options.get("activeFile"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    host.set_active_document(active_file);
+    let trusted = init_params
+        .initialization_options
+        .as_ref()
+        .and_then(|options| options.get("workspaceTrusted"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    host.set_workspace_trusted(trusted);
+    info!(
+        workspace_trusted = host.workspace_trusted.get(),
+        "Workspace trust initialized"
+    );
     let capabilities_json = serde_json::json!({
         "capabilities": serde_json::to_value(server_capabilities).context("serialize capabilities")?,
     });
@@ -217,8 +235,8 @@ pub(crate) fn start_eager_opens(
     );
 }
 
-/// Mount the host services: the profiler under the configuration root, else
-/// the fallback root in single-file mode.
+/// Mount the host services: the profiler and the verification engine under the
+/// configuration root, else the fallback root in single-file mode.
 pub(crate) fn start_host_services(
     session: SessionConfig,
     solution: workspace_open::SolutionChoice,
@@ -227,6 +245,7 @@ pub(crate) fn start_host_services(
 ) -> HostServices {
     let profiler_root = session.root.as_deref().unwrap_or(&session.fallback_root);
     host_services(
+        handles.state,
         profiler_root,
         session.configuration,
         solution,

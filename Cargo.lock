@@ -1090,9 +1090,9 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lsp-profiler"
-version = "0.13.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e29f8f0e8b6c8ae8197929f15736e8b02d6c7f53e84d750d1ee88c7908150abb"
+checksum = "a0d586d0c9e0ced9493494e44ef410f9d8a897db2bc115c9f91531b924b4e9ed"
 dependencies = [
  "async-trait",
  "inferno",
@@ -1136,9 +1136,9 @@ dependencies = [
 
 [[package]]
 name = "lspkit"
-version = "0.13.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74078b03bd3c32df0d31e8c63d5258d7afb9b06b6330d1c1cf4cae7e0e9f2a22"
+checksum = "5743464596090d4aec25f982d112e83a72380259214ccf29dc5f2f97eb0c30eb"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1149,19 +1149,22 @@ dependencies = [
  "tokio-util",
  "toml",
  "tracing",
+ "tracing-subscriber",
+ "tree-sitter",
  "unicode-ident",
 ]
 
 [[package]]
 name = "lspkit-server"
-version = "0.13.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1e988c21216833c00f9040a07fb165d4378616e3631258cfc56e9ee1e582711"
+checksum = "fefac39884874c182f4268eac648e64d4826c50881fab61d84cbd7cfcd369f3c"
 dependencies = [
  "async-trait",
  "lsp-types",
  "lspkit",
  "notify",
+ "rustix",
  "salsa",
  "serde",
  "serde_json",
@@ -2251,6 +2254,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "toml_edit",
  "tracing",
  "tracing-appender",
  "tracing-opentelemetry",
@@ -2625,10 +2629,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "toml_parser"
-version = "1.1.5+spec-1.1.0"
+name = "toml_edit"
+version = "0.25.22+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
+dependencies = [
+ "indexmap",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
+name = "toml_parser"
+version = "1.1.7+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
@@ -3262,6 +3279,9 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "wit-bindgen"

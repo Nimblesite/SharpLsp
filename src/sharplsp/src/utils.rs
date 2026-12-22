@@ -211,34 +211,86 @@ pub fn map_text_edits(edits: &[SidecarTextEdit]) -> Vec<TextEdit> {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Suppress the child's console window on Windows. No-op elsewhere.
-pub fn hide_console_window_tokio(command: &mut tokio::process::Command) {
+/// Make `command` a background process of the host: it opens no console window, and reads
+/// nothing. The host's own input is the editor's connection, whose messages a child would
+/// take, or wait on forever. Implements [SIDECAR-STARTUP-SPAWN].
+pub fn run_in_background(command: &mut tokio::process::Command) {
+    let _ = command.stdin(std::process::Stdio::null());
     #[cfg(windows)]
-    {
-        let _ = command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = command;
+    let _ = command.creation_flags(CREATE_NO_WINDOW);
+}
+
+/// Warnings, errors, and lifecycle events only (#564). [SIDECAR-OBSERVABILITY]
+pub const QUIET_LOG_FILTER: &str = "warn,sharplsp::sidecar::manager=info,sharplsp::workspace_open=info,salsa=error,lsp_profiler::process=error";
+
+/// The level when `RUST_LOG` is unset, `normal`, or bare `info`: lifecycle and
+/// problems, never per-request IPC, Salsa's revision and query lines (#564) or
+/// the profiler's process-list polling (#666). [SIDECAR-OBSERVABILITY]
+pub const DEFAULT_LOG_FILTER: &str = "info,salsa=warn,lsp_profiler::process=warn";
+
+/// Per-request IPC and sidecar router logging without Salsa query spam (#564).
+/// [SIDECAR-OBSERVABILITY]
+pub const VERBOSE_LOG_FILTER: &str = "debug,salsa=warn,lsp_profiler::process=warn";
+
+/// Full trace including Salsa and router internals (#564). [SIDECAR-OBSERVABILITY]
+pub const TRACE_LOG_FILTER: &str = "trace";
+
+/// True when `spec` is unset, empty, `info`, or `normal` (the default mode).
+/// [SIDECAR-OBSERVABILITY]
+pub fn is_default_log_spec(spec: Option<&str>) -> bool {
+    match spec.map(str::trim) {
+        None | Some("") => true,
+        Some(raw) => raw.eq_ignore_ascii_case("info") || raw.eq_ignore_ascii_case("normal"),
     }
 }
 
-/// The level when `RUST_LOG` is unset or bare `info`: lifecycle and problems,
-/// never per-request IPC, Salsa's revision and query lines (#564) or the
-/// profiler's process-list polling (#666).
-/// [SIDECAR-OBSERVABILITY]
-pub const DEFAULT_LOG_FILTER: &str = "info,salsa=warn,lsp_profiler::process=warn";
-
-/// Resolve the tracing filter from `RUST_LOG`.
+/// Resolve the tracing filter from `RUST_LOG` or `[server] log_level`.
 ///
-/// Unset, empty, or bare `info` (what editors pass for their default logging
-/// level) quiets Salsa's revision and query chatter unless the caller explicitly
-/// names `salsa` (#564). [SIDECAR-OBSERVABILITY]
+/// Named modes `quiet`, `normal` (default, alias `info`), `verbose`, and `trace`
+/// expand to curated filters that keep Salsa and profiler polling quiet unless
+/// explicitly requested (#564). Custom tracing directives pass through unchanged.
+/// [SIDECAR-OBSERVABILITY]
 pub fn log_filter_directive(rust_log: Option<&str>) -> String {
     match rust_log.map(str::trim).filter(|raw| !raw.is_empty()) {
         None => DEFAULT_LOG_FILTER.to_owned(),
-        Some(raw) if raw.eq_ignore_ascii_case("info") => DEFAULT_LOG_FILTER.to_owned(),
+        Some(raw) if raw.eq_ignore_ascii_case("info") || raw.eq_ignore_ascii_case("normal") => {
+            DEFAULT_LOG_FILTER.to_owned()
+        }
+        Some(raw) if raw.eq_ignore_ascii_case("quiet") => QUIET_LOG_FILTER.to_owned(),
+        Some(raw) if raw.eq_ignore_ascii_case("verbose") => VERBOSE_LOG_FILTER.to_owned(),
+        Some(raw) if raw.eq_ignore_ascii_case("trace") => TRACE_LOG_FILTER.to_owned(),
         Some(raw) => raw.to_owned(),
+    }
+}
+
+/// Map a host logging mode or `RUST_LOG` directive to the Serilog minimum level
+/// name that both C# and F# sidecars consume (#564). A named mode has its own
+/// level (`src/proofs/LoggingModes.lean`); any other directive gives sidecars the
+/// host filter's most verbose enabled level, wherever it is named.
+/// [SIDECAR-OBSERVABILITY]
+pub fn sidecar_log_level_for(spec: &str) -> &'static str {
+    match spec.trim().to_ascii_lowercase().as_str() {
+        "" | "normal" | "info" => "Information",
+        "quiet" | "warning" => "Warning",
+        "verbose" => "Debug",
+        "trace" => "Verbose",
+        "fatal" => "Fatal",
+        directive => tracing_subscriber::EnvFilter::try_new(directive)
+            .ok()
+            .and_then(|filter| filter.max_level_hint())
+            .map_or("Information", serilog_level),
+    }
+}
+
+/// The Serilog name of a tracing level filter. [SIDECAR-OBSERVABILITY]
+fn serilog_level(max: tracing::level_filters::LevelFilter) -> &'static str {
+    match max.into_level() {
+        Some(tracing::Level::TRACE) => "Verbose",
+        Some(tracing::Level::DEBUG) => "Debug",
+        Some(tracing::Level::INFO) => "Information",
+        Some(tracing::Level::WARN) => "Warning",
+        Some(tracing::Level::ERROR) => "Error",
+        None => "Fatal",
     }
 }
 
@@ -312,6 +364,46 @@ mod tests {
         assert_eq!(
             log_filter_directive(Some("info,salsa=debug")),
             "info,salsa=debug"
+        );
+        assert_eq!(log_filter_directive(Some("normal")), DEFAULT_LOG_FILTER);
+        assert_eq!(log_filter_directive(Some("quiet")), QUIET_LOG_FILTER);
+        assert_eq!(log_filter_directive(Some("verbose")), VERBOSE_LOG_FILTER);
+        assert_eq!(log_filter_directive(Some("trace")), TRACE_LOG_FILTER);
+        assert!(is_default_log_spec(None));
+        assert!(is_default_log_spec(Some("info")));
+        assert!(is_default_log_spec(Some("normal")));
+        assert!(!is_default_log_spec(Some("verbose")));
+    }
+
+    #[test]
+    fn sidecar_log_level_maps_every_mode_to_serilog_level() {
+        assert_eq!(sidecar_log_level_for("quiet"), "Warning");
+        assert_eq!(sidecar_log_level_for("warn"), "Warning");
+        assert_eq!(sidecar_log_level_for("normal"), "Information");
+        assert_eq!(sidecar_log_level_for("info"), "Information");
+        assert_eq!(sidecar_log_level_for(""), "Information");
+        assert_eq!(sidecar_log_level_for("verbose"), "Debug");
+        assert_eq!(sidecar_log_level_for("debug"), "Debug");
+        assert_eq!(sidecar_log_level_for("trace"), "Verbose");
+        assert_eq!(sidecar_log_level_for("error"), "Error");
+        assert_eq!(sidecar_log_level_for("off"), "Fatal");
+        assert_eq!(sidecar_log_level_for("debug,salsa=warn"), "Debug");
+    }
+
+    /// A custom `RUST_LOG` directive gives sidecars the host's most verbose
+    /// enabled level, wherever in the directive it is named.
+    #[test]
+    fn custom_directive_gives_sidecars_the_most_verbose_host_level() {
+        assert_eq!(sidecar_log_level_for("sharplsp=debug"), "Debug");
+        assert_eq!(sidecar_log_level_for("warn,sharplsp=trace"), "Verbose");
+        assert_eq!(
+            sidecar_log_level_for("error,sharplsp::sidecar=info"),
+            "Information"
+        );
+        assert_eq!(sidecar_log_level_for("WARN"), "Warning");
+        assert_eq!(
+            sidecar_log_level_for("not a [valid directive"),
+            "Information"
         );
     }
 }

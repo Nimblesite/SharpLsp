@@ -143,7 +143,9 @@ pub(crate) fn select_workspace_with_generation(host: &Host, target: &str) -> Res
             return Ok((session.workspace_generation, Vec::new()));
         }
         if let Some(inbound) = &session.inbound {
-            session.inputs.replace(target, &session.runtime, inbound)?;
+            session
+                .inputs
+                .replace(target, host, &session.runtime, inbound)?;
         }
         session.workspace = Some(target.to_owned());
         session.workspace_generation = session.workspace_generation.wrapping_add(1);
@@ -176,7 +178,9 @@ pub fn connect_inputs(
     with_session(host, |session| {
         session.cancellation = Some(cancellation);
         if let Some(target) = &session.workspace {
-            session.inputs.replace(target, &session.runtime, &inbound)?;
+            session
+                .inputs
+                .replace(target, host, &session.runtime, &inbound)?;
         }
         session.inbound = Some(inbound);
         Ok(())
@@ -324,7 +328,9 @@ pub(super) fn watch_documents(
         }
         if let Some(inbound) = &session.inbound {
             let roots = super::document_roots(documents);
-            session.inputs.follow(roots, &session.runtime, inbound)?;
+            session
+                .inputs
+                .follow(roots, host, &session.runtime, inbound)?;
         }
         Ok(())
     })

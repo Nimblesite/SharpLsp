@@ -62,6 +62,15 @@ suite('Project-deps node watcher survives project dir deletion', () => {
     const first = project('First');
     const shared = project('Shared');
     const second = project('Second');
+    const workspace = vscode.workspace as {
+      createFileSystemWatcher: typeof vscode.workspace.createFileSystemWatcher;
+    };
+    const originalCreateWatcher = workspace.createFileSystemWatcher;
+    let ipcWatchersCreated = 0;
+    workspace.createFileSystemWatcher = (...args) => {
+      ipcWatchersCreated += 1;
+      return originalCreateWatcher(...args);
+    };
     const provider = new SolutionExplorerProvider(app);
     let fullRebuilds = 0;
     const renders = provider.onDidChangeTreeData((node) => {
@@ -70,6 +79,11 @@ suite('Project-deps node watcher survives project dir deletion', () => {
     try {
       prepareSolutionSwitch(app, path.join(dir, 'Selected.slnx'));
       app.symbolsState.value = { kind: 'loaded', response: { projects: [first, shared] } };
+      assert.strictEqual(
+        ipcWatchersCreated,
+        0,
+        'external projects never spawn per-project VS Code IPC FileSystemWatchers',
+      );
       const snapshot = app.projectDependencies.peek().get(shared.path);
       assert.ok(snapshot !== undefined);
       assert.ok(app.projectDependencies.peek().has(first.path));
@@ -102,6 +116,7 @@ suite('Project-deps node watcher survives project dir deletion', () => {
       assert.ok(!app.projectDependencies.peek().has(shared.path));
       assert.ok(!app.projectDependencies.peek().has(second.path));
     } finally {
+      workspace.createFileSystemWatcher = originalCreateWatcher;
       clear(app);
       renders.dispose();
       provider.dispose();
