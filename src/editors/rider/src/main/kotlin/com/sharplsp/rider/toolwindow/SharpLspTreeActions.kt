@@ -11,6 +11,7 @@ import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.sharplsp.rider.lsp.NuGetTarget
 import com.sharplsp.rider.lsp.NuGetUninstallParams
 import com.sharplsp.rider.toolwindow.nodes.DependenciesNode
 import com.sharplsp.rider.toolwindow.nodes.LspBridge
@@ -164,7 +165,7 @@ private class UninstallNuGetAction(
                 LspBridge.call(project, timeoutMs = 120_000) { lsp ->
                     lsp.nugetUninstall(
                         NuGetUninstallParams(
-                            projectPath = node.owningProjectPath,
+                            target = NuGetTarget.ofProject(node.owningProjectPath),
                             packageId = node.id,
                         ),
                     )

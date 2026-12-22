@@ -13,7 +13,7 @@ use tracing::{debug, info};
 use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 
-use super::installed::{list_installed_for_target, resolve_target};
+use super::installed::list_installed_for_target;
 use super::restore_job::{Engines, spawn_restore};
 use super::{consolidate, edit, lanes, parse, search, targets, types, unused, update};
 
@@ -37,7 +37,7 @@ pub fn handle_search(
 ) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/search");
     let params: types::SearchParams = serde_json::from_value(req.params)?;
-    let target = resolve_target(params.target, params.project_path.clone())?;
+    let target = params.target;
 
     let (mut packages, total_hits) = runtime.block_on(search::search_packages(
         host,
@@ -86,7 +86,7 @@ pub fn handle_installed(
 ) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/installed");
     let params: types::InstalledParams = serde_json::from_value(req.params)?;
-    let target = resolve_target(params.target, params.project_path)?;
+    let target = params.target;
     let lane = lanes::lane(host, &target.path)?;
     let packages = runtime.block_on(async {
         let _listing = lane.lock().await;
@@ -124,7 +124,7 @@ pub(super) async fn install_async(
     sender: Sender<Message>,
     [csharp, fsharp]: Engines<'_>,
 ) -> Result<serde_json::Value> {
-    let target = resolve_target(params.target, params.project_path.clone())?;
+    let target = params.target;
     update::ensure_current_async(
         host,
         &target,
@@ -212,7 +212,7 @@ pub fn handle_uninstall(
 ) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/uninstall");
     let params: types::UninstallParams = serde_json::from_value(req.params)?;
-    let target = resolve_target(params.target, params.project_path.clone())?;
+    let target = params.target;
 
     let Some(sidecar) = csharp else {
         return no_editor_response();

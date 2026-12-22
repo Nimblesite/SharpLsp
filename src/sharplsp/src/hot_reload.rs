@@ -18,10 +18,6 @@ struct HotReloadParams {
     session_id: Option<String>,
     /// C# project whose built output forms the baseline.
     project_path: Option<String>,
-    /// Changed source file for update.
-    file_path: Option<String>,
-    /// Complete saved source text for update.
-    new_text: Option<String>,
     /// Capabilities reported by the debug runtime.
     capabilities: Option<Vec<String>>,
     /// Saved documents included in one atomic update batch.
@@ -95,8 +91,6 @@ mod tests {
         String,
         Option<String>,
         Option<String>,
-        Option<String>,
-        Option<String>,
         Option<Vec<String>>,
         Option<Vec<(String, String)>>,
     );
@@ -107,8 +101,6 @@ mod tests {
             action: "update".into(),
             session_id: Some("session".into()),
             project_path: Some("App.csproj".into()),
-            file_path: Some("Program.cs".into()),
-            new_text: Some("class C {}".into()),
             capabilities: Some(vec!["Baseline".into()]),
             documents: Some(vec![HotReloadDocument {
                 file_path: "Other.cs".into(),
@@ -126,11 +118,9 @@ mod tests {
         assert_eq!(decoded.0, "update");
         assert_eq!(decoded.1.as_deref(), Some("session"));
         assert_eq!(decoded.2.as_deref(), Some("App.csproj"));
-        assert_eq!(decoded.3.as_deref(), Some("Program.cs"));
-        assert_eq!(decoded.4.as_deref(), Some("class C {}"));
-        assert_eq!(decoded.5, Some(vec!["Baseline".into()]));
+        assert_eq!(decoded.3, Some(vec!["Baseline".into()]));
         assert_eq!(
-            decoded.6,
+            decoded.4,
             Some(vec![("Other.cs".into(), "class Other {}".into())])
         );
     }

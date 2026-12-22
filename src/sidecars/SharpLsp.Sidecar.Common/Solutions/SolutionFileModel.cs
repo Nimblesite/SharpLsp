@@ -20,7 +20,7 @@ public sealed record SolutionFileModel(
 );
 
 /// <summary>
-/// Project entry declared by a legacy <c>.sln</c> or XML <c>.slnx</c> solution.
+/// Project entry declared by a <c>.sln</c> or XML <c>.slnx</c> solution.
 /// </summary>
 /// <param name="DisplayName">Project display name from the solution model.</param>
 /// <param name="Path">Absolute project file path.</param>
@@ -43,7 +43,7 @@ public sealed record SolutionProjectEntry(
 );
 
 /// <summary>
-/// Solution folder entry declared by a legacy <c>.sln</c> or XML <c>.slnx</c> solution.
+/// Solution folder entry declared by a <c>.sln</c> or XML <c>.slnx</c> solution.
 /// </summary>
 /// <param name="Name">Display name of the solution folder.</param>
 /// <param name="Path">Slash-delimited solution-folder path, such as <c>/src/</c>.</param>

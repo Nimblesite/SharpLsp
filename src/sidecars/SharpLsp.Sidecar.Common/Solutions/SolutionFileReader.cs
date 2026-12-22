@@ -8,7 +8,7 @@ using SolutionReadResult = Outcome.Result<
 namespace SharpLsp.Sidecar.Common.Solutions;
 
 /// <summary>
-/// Reads legacy <c>.sln</c> and XML <c>.slnx</c> files through Microsoft's
+/// Reads <c>.sln</c> and XML <c>.slnx</c> files through Microsoft's
 /// shared solution persistence model.
 /// </summary>
 public static class SolutionFileReader

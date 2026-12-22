@@ -5,6 +5,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.SimpleTextAttributes
 import com.sharplsp.rider.lsp.NuGetInstalledParams
+import com.sharplsp.rider.lsp.NuGetTarget
 import com.sharplsp.rider.lsp.ProjectNode
 import java.io.File
 
@@ -27,7 +28,7 @@ class DependenciesNode(
     override fun loadChildren(project: Project, callback: (List<SharpLspTreeNode>) -> Unit) {
         LspBridge.call(project) { lsp ->
             lsp.nugetInstalled(
-                NuGetInstalledParams(projectPath = projectNode.path),
+                NuGetInstalledParams(target = NuGetTarget.ofProject(projectNode.path)),
             )
         }.whenComplete { response, err ->
             val children = mutableListOf<SharpLspTreeNode>()

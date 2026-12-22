@@ -107,6 +107,8 @@ pub mod navigation_latency;
 pub mod navigation_session;
 pub mod nuget_project_contract;
 pub mod nuget_restore;
+#[path = "../support/nuget_target.rs"]
+mod nuget_target;
 pub mod nuget_unused_full_stack;
 pub mod performance_budgets;
 pub mod profiler_shared;

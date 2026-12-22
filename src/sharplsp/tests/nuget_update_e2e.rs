@@ -16,7 +16,10 @@ use tempfile::TempDir;
 
 #[path = "support/lsp_client.rs"]
 mod lsp_client;
+#[path = "support/nuget_target.rs"]
+mod nuget_target;
 use lsp_client::{LspClient, require_dotnet};
+use nuget_target::project_target;
 use serde_json::{Value, json};
 
 const PACKAGE: &str = "SharpLsp.Controlled";
@@ -102,7 +105,7 @@ fn write(path: &Path, text: &str) {
 fn preview(client: &mut LspClient, path: &Path) -> Value {
     client.request(
         "sharplsp/nuget/updatePreview",
-        json!({"projectPath": path.to_string_lossy(), "packageId": PACKAGE}),
+        json!({"target": project_target(path), "packageId": PACKAGE}),
     )
 }
 
@@ -213,7 +216,7 @@ fn cpm_preview_and_install_update_only_the_owning_props_version() {
     let install = client.request(
         "sharplsp/nuget/install",
         json!({
-            "projectPath": path.to_string_lossy(), "packageId": PACKAGE,
+            "target": project_target(&path), "packageId": PACKAGE,
             "version": "1.2.0", "expectedVersion": "1.0.0"
         }),
     );
@@ -471,7 +474,7 @@ fn explicit_version_picker_can_replace_a_range_only_after_preview() {
         let explicit = client.request(
             "sharplsp/nuget/updatePreview",
             json!({
-                "projectPath": path, "packageId": PACKAGE, "selectedVersion": "2.0.0"
+                "target": project_target(&path), "packageId": PACKAGE, "selectedVersion": "2.0.0"
             }),
         );
         assert!(
@@ -488,14 +491,14 @@ fn explicit_version_picker_can_replace_a_range_only_after_preview() {
             "preview preserves the range"
         );
         let install = client.request("sharplsp/nuget/install", json!({
-            "projectPath": path, "packageId": PACKAGE, "version": "2.0.0",
+            "target": project_target(&path), "packageId": PACKAGE, "version": "2.0.0",
             "expectedVersion": "1.0.0", "expectedRequestedVersion": explicit["result"]["requestedVersion"]
         }));
         assert_eq!(install["result"]["success"], true, "{install}");
         let updated = std::fs::read_to_string(&path).unwrap();
         assert!(updated.contains("Version=\"2.0.0\""), "{updated}");
         let stale = client.request("sharplsp/nuget/install", json!({
-            "projectPath": path, "packageId": PACKAGE, "version": "1.2.0",
+            "target": project_target(&path), "packageId": PACKAGE, "version": "1.2.0",
             "expectedVersion": "1.0.0", "expectedRequestedVersion": explicit["result"]["requestedVersion"]
         }));
         assert!(stale.get("error").is_some(), "{stale}");
@@ -522,7 +525,7 @@ fn stale_preview_is_rejected_before_install_or_sidecar_edit() {
     let install = client.request(
         "sharplsp/nuget/install",
         json!({
-            "projectPath": path.to_string_lossy(),
+            "target": project_target(&path),
             "packageId": PACKAGE,
             "version": "1.2.0",
             "expectedVersion": "1.0.0"
