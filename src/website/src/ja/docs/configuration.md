@@ -82,13 +82,10 @@ extensions = []
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
-default_fuel = 2000
 generate_tests_on_verify = false
 
 [verify.paths]
-muro = ""
-lean = ""
-lake = ""
+# 任意の検証ツール名を実行ファイルパスへマップします。未指定のツールは PATH から解決されます。
 ```
 
 すべてのフィールドは任意です。省略したフィールドには、上記の値が使われます。
@@ -145,7 +142,7 @@ extensions = [".nwui"]
 次のフィールドは互換性のために解析および保持されますが、値を変更しても現在は該当する動作が変わりません。
 
 - すべての `profiler.*` 既定値（`max_concurrent_sessions` を除く）
-- `verify.*`。実行中の検証器に即座に適用されます（`verifiers` は `muro` と `lean` を受け付け、`timeout_secs` と `default_fuel` は正の値が必要）。[形式検証](/ja/docs/formal-verification/) を参照してください
+- `verify.*`。登録されたすべての証明システムに即座に適用されます（`verifiers` は登録済みシステム識別子を受け付け、`timeout_secs` は正の値が必要。システム固有のオプションは `[verify.options.<id>]` に記述します）。[形式検証](/ja/docs/formal-verification/) を参照してください
 
 VS Code のログでは、`sharplsp.logging.level` が再起動なしで `[server] log_level` をライブ反映します（`quiet`、`normal`/`info`、`verbose`、`trace`、またはトレースレベル）。既定の `normal`/`info`（`info,salsa=warn,lsp_profiler::process=warn`）ではヘルスチェックの ping、文書ごとのイベント、リクエスト単位のログ、プロファイラーのプロセス一覧ポーリングは `debug`／`warn` に抑えられており、調査時は `verbose` でリクエスト単位の IPC とサイドカールーターを、`trace` で Salsa 内部を表示できます。現在、プロファイラーコマンドは各リクエストの既定値を使用し、`.sharplsp/profiles` 以下へ書き込みます。
 

@@ -97,23 +97,19 @@ export function templateExtensions(): readonly string[] {
   return section().get<string[]>('templates.extensions') ?? [];
 }
 
-/** The `[verify]` TOML key of each `sharplsp.verify.*` setting ([VERIFY-CONFIG]). */
+/** The `[verify]` TOML key of each shared `sharplsp.verify.*` setting ([VERIFY-GENERIC-SETTINGS]). */
 const VERIFY_SETTINGS = [
   ['verifiers', 'verifiers'],
   ['verifyOnSave', 'verify_on_save'],
   ['timeoutSecs', 'timeout_secs'],
-  ['defaultFuel', 'default_fuel'],
   ['generateTestsOnVerify', 'generate_tests_on_verify'],
 ] as const;
-
-/** Every `sharplsp.verify.paths.*` tool, trust-restricted in `package.json` ([VERIFY-INVARIANTS-SAFETY]). */
-const VERIFY_TOOLS = ['muro', 'lean', 'lake'] as const;
 
 /**
  * The `[verify]` layer the user set explicitly, keyed as `sharplsp.toml` keys it.
  * Unset settings are left out so they never shadow the workspace's `sharplsp.toml`;
- * values come from `get`, which already drops a restricted path an untrusted
- * workspace tried to set. Implements [VERIFY-CONFIG].
+ * `paths` is a generic map of tool name -> executable path and is ignored in
+ * untrusted workspaces ([VERIFY-GENERIC-SETTINGS], [VERIFY-INVARIANTS-SAFETY]).
  */
 export function verifySettings(): Record<string, unknown> {
   const verify = workspace.getConfiguration(`${CONFIG_SECTION}.verify`);
@@ -123,12 +119,25 @@ export function verifySettings(): Record<string, unknown> {
       (value) => value !== undefined,
     );
   };
-  const layer = (keys: readonly (readonly [string, string])[]): Record<string, unknown> =>
-    Object.fromEntries(
-      keys
-        .filter(([setting]) => explicit(setting))
-        .map(([setting, toml]) => [toml, verify.get(setting)]),
-    );
-  const paths = layer(VERIFY_TOOLS.map((tool) => [`paths.${tool}`, tool] as const));
-  return { ...layer(VERIFY_SETTINGS), ...(Object.keys(paths).length > 0 ? { paths } : {}) };
+  const shared = Object.fromEntries(
+    VERIFY_SETTINGS.filter(([setting]) => explicit(setting)).map(([setting, toml]) => [
+      toml,
+      verify.get(setting),
+    ]),
+  );
+  const paths = explicit('paths') && workspace.isTrusted ? readVerifyPaths(verify) : {};
+  return { ...shared, ...(Object.keys(paths).length > 0 ? { paths } : {}) };
+}
+
+function readVerifyPaths(
+  verify: ReturnType<typeof workspace.getConfiguration>,
+): Record<string, string> {
+  const raw = verify.get<Record<string, unknown>>('paths');
+  if (raw === undefined || typeof raw !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(raw).filter(
+      (entry): entry is [string, string] =>
+        entry[0].trim() !== '' && typeof entry[1] === 'string' && entry[1].trim() !== '',
+    ),
+  );
 }

@@ -33,8 +33,6 @@ interface SyntaxToken {
   readonly t: string;
 }
 
-const TOOLS = ['muro', 'lean', 'lake'] as const;
-
 /** The scopes the grammar gives the first token whose text is `text`. */
 function scopesOf(tokens: readonly SyntaxToken[], text: string): string {
   return mustHave(
@@ -179,16 +177,14 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
 
   test('sharplsp.verify.* settings default like sharplsp.toml, restrict tool paths and reach the host', async function () {
     this.timeout(30_000);
-    // Interaction 1 — a fresh install: every default equals the host's `[verify]` default.
+    // Interaction 1 — a fresh install: every shared setting equals the host's `[verify]` default,
+    // `paths` is a generic trust-restricted map, and no single-verifier option is contributed.
     assertContributedSetting('sharplsp.verify.verifiers', []);
     assertContributedSetting('sharplsp.verify.verifyOnSave', true);
     assertContributedSetting('sharplsp.verify.timeoutSecs', 30);
-    assertContributedSetting('sharplsp.verify.defaultFuel', 2000);
     assertContributedSetting('sharplsp.verify.generateTestsOnVerify', false);
-    for (const tool of TOOLS) {
-      assertContributedSetting(`sharplsp.verify.paths.${tool}`, '');
-      assertTrustRestricted(`sharplsp.verify.paths.${tool}`);
-    }
+    assertContributedSetting('sharplsp.verify.paths', {});
+    assertTrustRestricted('sharplsp.verify.paths');
     assert.deepEqual(verifySettings(), {}, 'nothing set: sharplsp.toml stays in charge');
     assert.deepEqual(buildInitializationOptions([], undefined, verifySettings()), {
       solutionPicker: true,
@@ -217,18 +213,23 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
       sharplsp: {},
     });
 
-    // Interaction 2 — the user turns Muro on with a budget and a pinned binary.
+    // Interaction 2 — the user enables verifiers and configures arbitrary tool paths generically.
     try {
-      await setVerify('verifiers', ['muro', 'lean']);
-      await setVerify('defaultFuel', 64);
+      await setVerify('verifiers', ['lean', 'muro']);
       await setVerify('verifyOnSave', false);
-      await setVerify('paths.muro', '/opt/muro/bin/muro');
+      await setVerify('paths', {
+        customVerifier: '/opt/custom/bin/verifier',
+        otherTool: '/opt/other/bin/tool',
+        blankIgnored: '   ',
+      });
       const layer = verifySettings();
       assert.deepEqual(layer, {
-        verifiers: ['muro', 'lean'],
+        verifiers: ['lean', 'muro'],
         verify_on_save: false,
-        default_fuel: 64,
-        paths: { muro: '/opt/muro/bin/muro' },
+        paths: {
+          customVerifier: '/opt/custom/bin/verifier',
+          otherTool: '/opt/other/bin/tool',
+        },
       });
       assert.deepEqual(buildInitializationOptions(['razorx'], undefined, layer), {
         solutionPicker: true,
@@ -241,7 +242,7 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
       );
     } finally {
       // Interaction 3 — clearing them leaves no residue.
-      for (const key of ['verifiers', 'defaultFuel', 'verifyOnSave', 'paths.muro']) {
+      for (const key of ['verifiers', 'verifyOnSave', 'paths']) {
         await setVerify(key, undefined);
       }
     }

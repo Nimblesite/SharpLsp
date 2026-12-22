@@ -58,9 +58,7 @@
         "sharplsp.server.extraArgs",
         "sharplsp.fsi.extraArgs",
         "sharplsp.debug.netcoredbgPath",
-        "sharplsp.verify.paths.muro",
-        "sharplsp.verify.paths.lean",
-        "sharplsp.verify.paths.lake"
+        "sharplsp.verify.paths"
       ]
     }
   },
@@ -328,11 +326,7 @@
         "sharplsp.verify.verifiers": {
           "type": "array",
           "items": {
-            "type": "string",
-            "enum": [
-              "muro",
-              "lean"
-            ]
+            "type": "string"
           },
           "uniqueItems": true,
           "default": [],
@@ -355,41 +349,22 @@
           "scope": "resource",
           "order": 32
         },
-        "sharplsp.verify.defaultFuel": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 2000,
-          "markdownDescription": "%setting.verify.defaultFuel%",
-          "scope": "resource",
-          "order": 33
-        },
         "sharplsp.verify.generateTestsOnVerify": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "%setting.verify.generateTestsOnVerify%",
           "scope": "resource",
+          "order": 33
+        },
+        "sharplsp.verify.paths": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "markdownDescription": "%setting.verify.paths%",
+          "scope": "machine-overridable",
           "order": 34
-        },
-        "sharplsp.verify.paths.muro": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%setting.verify.paths.muro%",
-          "scope": "machine-overridable",
-          "order": 35
-        },
-        "sharplsp.verify.paths.lean": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%setting.verify.paths.lean%",
-          "scope": "machine-overridable",
-          "order": 36
-        },
-        "sharplsp.verify.paths.lake": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%setting.verify.paths.lake%",
-          "scope": "machine-overridable",
-          "order": 37
         },
         "sharplsp.profiler.sampleRate": {
           "type": "number",
@@ -1359,12 +1334,12 @@
         },
         {
           "command": "sharplsp.verify.file",
-          "when": "editorLangId == muro || editorLangId == lean4 || editorLangId == lean",
+          "when": "sharplsp.verify.canVerify",
           "group": "navigation@1"
         },
         {
           "command": "sharplsp.verify.generateTests",
-          "when": "editorLangId == muro",
+          "when": "sharplsp.verify.canGenerateTests",
           "group": "navigation@2"
         }
       ],

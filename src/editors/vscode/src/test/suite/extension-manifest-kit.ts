@@ -59,10 +59,8 @@ export const TRUST_RESTRICTED_SETTINGS = [
   'sharplsp.server.extraArgs',
   'sharplsp.fsi.extraArgs',
   'sharplsp.debug.netcoredbgPath',
-  // [VERIFY-INVARIANTS-SAFETY]: every verifier binary SharpLsp may spawn.
-  'sharplsp.verify.paths.muro',
-  'sharplsp.verify.paths.lean',
-  'sharplsp.verify.paths.lake',
+  // [VERIFY-INVARIANTS-SAFETY] [VERIFY-GENERIC-SETTINGS]: generic verifier tool path map.
+  'sharplsp.verify.paths',
 ] as const;
 
 /**

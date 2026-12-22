@@ -8,6 +8,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { buildProofFileGlob } from '../../proof-files.js';
 import { activeExplorerProvider, type ExplorerProvider } from './explorer-kit';
 import { useLspTestSuite } from './lsp-suite-kit';
 import { mustHave, pollUntilResult, requireWorkspaceRoot, writeFileWithDirs } from './test-helpers';
@@ -94,6 +95,33 @@ async function expectProofs(
 
 suite('Solution Explorer — Proofs folder', () => {
   useLspTestSuite('proofs-');
+
+  test('buildProofFileGlob derives patterns solely from host VerifierInfo', () => {
+    assert.equal(buildProofFileGlob([]), undefined, 'empty capabilities watch nothing');
+    assert.equal(
+      buildProofFileGlob([
+        { extensions: ['.cs', '.fs', '.csproj', '.fsproj'], manifest_files: [] },
+      ]),
+      undefined,
+      '.NET source/project extensions are never duplicated into the Proofs folder',
+    );
+    assert.equal(
+      buildProofFileGlob([{ extensions: ['proof'], manifest_files: [] }]),
+      '**/*.proof',
+      'a single extension produces a clean single-pattern glob',
+    );
+    assert.equal(
+      buildProofFileGlob([
+        { extensions: ['.muro', '.cs'], manifest_files: ['verified.json'] },
+        {
+          extensions: ['.LEAN', '.muro', '../bad'],
+          manifest_files: ['laws-manifest.json', 'sub/ignored.json', '  '],
+        },
+      ]),
+      '**/{*.lean,*.muro,laws-manifest.json,verified.json}',
+      'multiple verifiers merge, deduplicate, sort, skip .NET sources and reject paths',
+    );
+  });
 
   test('proof files appear under their own project, follow the disk and open from the tree', async function () {
     this.timeout(LSP_RESPONSE_MS + 4 * POLL_MS);

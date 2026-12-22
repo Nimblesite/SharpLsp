@@ -81,13 +81,10 @@ extensions = []
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
-default_fuel = 2000
 generate_tests_on_verify = false
 
 [verify.paths]
-muro = ""
-lean = ""
-lake = ""
+# Map any verification tool name to an explicit executable path; omitted tools resolve from PATH.
 ```
 
 Every field is optional. Omitted fields use the values shown above.
@@ -144,7 +141,7 @@ Disabling a language prevents its sidecar from starting. Syntax-only host behavi
 The following fields are parsed and retained for compatibility, but changing them does not currently change the named behavior:
 
 - all `profiler.*` defaults except `max_concurrent_sessions`;
-- `verify.*`, which applies to the running verifiers at once (`verifiers` accepts `muro` and `lean`; `timeout_secs` and `default_fuel` must be positive). See [Formal Verification](/docs/formal-verification/).
+- `verify.*`, which applies to all registered proof systems at once (`verifiers` accepts registered system identifiers; `timeout_secs` must be positive; system-specific options live under `[verify.options.<id>]`). See [Formal Verification](/docs/formal-verification/).
 
 For VS Code logging, `sharplsp.logging.level` mirrors `[server] log_level` live without a restart (`quiet`, `normal`/`info`, `verbose`, `trace`, or a tracing level). At the default `normal`/`info` level (`info,salsa=warn,lsp_profiler::process=warn`), the host keeps health-check pings, per-document events, per-request lines, and profiler process polling quiet at `debug`/`warn`; switch to `verbose` for per-request IPC and sidecar router logs or `trace` for Salsa internals. Profiler commands currently use their request defaults and write under `.sharplsp/profiles`.
 

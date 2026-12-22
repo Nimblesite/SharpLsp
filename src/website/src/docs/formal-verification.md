@@ -1,32 +1,67 @@
 ---
 layout: layouts/docs.njk
 title: Formal Verification
-description: "Formal verification for F# and C# in SharpLsp: check Muro v0.28.23 books and Lean 4 proofs in your editor, see honest verdicts, and generate xUnit tests."
+description: "One generic formal verification UI for F# and C# in SharpLsp: add formal guarantees and proofs with Lean 4, LeanTesting, Muro, Osprey, and more—favouring none."
 ---
 
 # Formal Verification
 
-SharpLsp brings multi-provider formal verification to **F# and C#** projects without proprietary dependencies or lock-in. F# comes first across workflows, scaffolding, and generated test linkage, while every core verdict and diagnostic projects over standard LSP so any editor benefits alongside VS Code.
+SharpLsp provides **one generic UI** for adding formal guarantees and proofs to **F# and C#** projects with no proprietary dependencies or lock-in. It supports multiple proof languages and systems and **favours none**: every system shares the same wizard, Proof Explorer, Solution Explorer `Proofs` folder, diagnostics, CodeLens verdicts, and **Go to Proof Definition** workflow ([#717](https://github.com/Nimblesite/SharpLsp/issues/717)).
 
-SharpLsp runs **Muro** and **Lean 4** for you ([#717](https://github.com/Nimblesite/SharpLsp/issues/717)). In every editor you get:
+In every LSP editor you get:
 
-- diagnostics for refuted proofs, holes and protocol mismatches
-- a CodeLens on each declaration showing its verdict
-- code actions to verify the file and to generate F# or C# tests
-- re-verification on save, with old results marked stale as soon as you edit
+- diagnostics for refuted proofs, unsolved holes, custom axioms, drift, and protocol mismatches
+- CodeLens verdicts on declarations and links between code and proofs
+- code actions to verify a file and, where a system supports it, generate F# or C# tests
+- re-verification on save, with cached results marked `Stale` the moment you edit
 
-VS Code adds the Proof Explorer, file badges, the `Proofs` folder in Solution Explorer, **Go to Proof Definition** from generated tests, `.muro` syntax highlighting and the **Add Formal Verification** wizard.
+VS Code adds the Proof Explorer, file badges, the `Proofs` folder in Solution Explorer, **Go to Proof Definition** from Test Explorer, and the **Add Formal Verification** wizard.
 
-## Supported Verifiers
+## Supported Proof Systems (A–Z)
 
-| Tool | Role | Languages | Artifacts & CLI |
+The first release treats four proof systems equally, listed alphabetically. **Coq (Rocq)** is next, followed by LeanCIL, Sizzle, Dafny, F\*, CsVerify, and others — adding a system requires one host backend and **no editor changes**.
+
+| System | Role | F# & C# Integration | Files & CLI |
 | --- | --- | --- | --- |
-| **[Muro](https://github.com/murolang/muro/releases/tag/v0.28.23) (`v0.28.23`)** | Spec, executable `run`, explicit `evidence`, and session/choreography protocols | **F# and C#** (emits xUnit tests for both + Lean 4) | `.muro`, `muro check --json [--fuel N]`, `muro emit --backend fsharp-test` / `--backend csharp-test` / `--backend lean` |
-| **Lean 4** | Batch theorem checking + `sorry` / `admit` / custom-axiom soundness audit | Standalone `.lean` models | `.lean`, `lakefile.toml`, `lean --json`, `lake build` |
+| **[Lean 4](https://lean-lang.org/)** | Standalone dependently typed theorem prover with batch checking and soundness audit | Standalone `.lean` models beside F# or C# projects (labeled *model only* unless bridged) | `.lean`, `lakefile.toml`, `lean --json`, `lake build` |
+| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | Code-bridge and differential conformance provider linking .NET methods to Lean 4 theorems | C# method proof coverage, `LT0001`–`LT0004` drift diagnostics, and xUnit conformance tests (inventory reads `*.cs` only) | `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json` |
+| **[Muro](https://muro-lang.dev)** | Standalone spec, executable `run`, explicit `evidence`, and session/choreography protocol verifier | F# and C# xUnit test emission (`DisplayName` links back to proof lines) and Lean 4 cross-check (model proofs labeled *model only*) | `.muro`, `muro.toml`, `muro check --json`, `muro emit --backend fsharp-test` / `csharp-test` / `lean` |
+| **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | Language with built-in formal guarantees and machine-checked proofs | Formal guarantee and proof models alongside F# and C# projects, surfacing verdicts through the same LSP pipeline | `.osp`, Osprey verification CLI |
 
-### Model-Only Proofs
+### Lean 4
 
-A `.muro` book or `.lean` file proves properties of a formal model, not of your compiled .NET code. SharpLsp therefore labels every proof **model only, not linked to code**. Passing generated xUnit tests **never** counts as a proof.
+- **Role:** Batch theorem checking with `sorry`, `admit`, and custom-axiom soundness auditing.
+- **.NET integration:** Proves standalone models and state machines alongside F# and C# projects; pairs with code bridges to bind theorems to .NET implementations.
+- **Files & CLI:** `.lean`, `lakefile.toml` / `lakefile.lean`, checked via `lean --json` and `lake build`.
+
+### LeanTesting
+
+- **Role:** Code-bridge and differential conformance provider synchronizing .NET code with a Lean 4 proof suite.
+- **.NET integration:** Tracks C# method proof coverage via `[LeanLaw]`, `[LeanVectors]`, and `[VerifiesLaw]`, surfaces `LT0001`–`LT0004` drift diagnostics, and links conformance tests in Test Explorer (its inventory reads `*.cs` only).
+- **Files & CLI:** `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`.
+
+### Muro
+
+- **Role:** Standalone specification, executable `run`, explicit `evidence`, and multi-party session/choreography protocol checker.
+- **.NET integration:** Emits F# and C# xUnit tests with `DisplayName = "<file>:<line> <def>"` so Test Explorer jumps straight back to the originating proof line; ships `.muro` syntax highlighting, `--` comments, and folding.
+- **Files & CLI:** `.muro`, `muro.toml`, `muro check --json` (with `MURO_NO_UPDATE_CHECK=1`), `muro emit --backend fsharp-test` / `csharp-test` / `lean`.
+
+### Osprey
+
+- **Role:** Built-in [guarantees](https://www.ospreylang.dev/docs/guarantees/) and [formal verification proofs](https://www.ospreylang.dev/docs/proofs/formal-verification/) checked directly by the Osprey toolchain.
+- **.NET integration:** Participates in the same Proof Explorer, Solution Explorer `Proofs` folder, diagnostics, and CodeLens workflow alongside F# and C# projects.
+- **Files & CLI:** `.osp` proof and guarantee modules verified via the Osprey CLI.
+
+## One Workflow Across Every System
+
+1. Run **SharpLsp: Add Formal Verification…** from the Command Palette, Proof Explorer, or Solution Explorer.
+2. Pick an F# project, a C# project, or a workspace root (F# projects are listed first).
+3. Choose one or more proof systems from the neutral, alphabetically sorted list (installed tools float up; nothing is preselected).
+4. SharpLsp scaffolds starter proof files without overwriting existing files, updates `[verify]` in `sharplsp.toml`, and runs the initial check.
+
+### Model-Only Proofs vs. Code Bridges
+
+Standalone proof files prove properties of a formal model, not of compiled .NET code. SharpLsp labels unlinked proofs **model only, not linked to code**. Passing generated tests **never** counts as a formal proof or increments .NET method proof coverage.
 
 ## Soundness-First Verdict and Freshness
 
@@ -38,31 +73,20 @@ SharpLsp keeps **verdict** strictly separate from **freshness**:
 - **Freshness:** `Current`, `Running`, or `Stale`.
   - Editing a file immediately retires its cached freshness to `Stale`. A `Stale` or `Running` proof is never shown or counted as currently proved.
 
-## Muro Workflow (F# First)
-
-SharpLsp ships built-in syntax highlighting, `--` comment toggling, and off-side folding for `.muro` files (derived from Muro `v0.28.23`).
-
-1. Write a specification and proof in a `.muro` book beside your `.fsproj` or `.csproj` project.
-2. Check it with Muro (`muro check --json --fuel 2000`, running with `MURO_NO_UPDATE_CHECK=1`). Multi-party protocol disagreements map both endpoints into diagnostic related information.
-3. Emit xUnit tests for F# (`muro emit Ledger.muro --backend fsharp-test`) or C# (`--backend csharp-test`), or double-check against Lean 4 (`--backend lean`). Each generated test embeds `DisplayName = "<file>:<line> <def>"` so Test Explorer jumps straight back to the originating `.muro` equation.
-
 ## Configuration and Workspace Trust
 
-Configure verifiers in `sharplsp.toml` (see [Configuration](/docs/configuration/)) or VS Code `sharplsp.verify.*` settings:
+Shared settings in `sharplsp.toml` (see [Configuration](/docs/configuration/)) and VS Code `sharplsp.verify.*` apply equally to every registered proof system. System-specific options belong in that system's own config file or under `[verify.options.<id>]`.
 
 ```toml
 [verify]
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
-default_fuel = 2000
 generate_tests_on_verify = false
 
 [verify.paths]
-muro = ""
-lean = ""
-lake = ""
+# Map any tool name to an explicit executable path; omitted tools resolve from PATH.
 ```
 
-- **Zero-footprint default:** When `verifiers` is empty and no proof or manifest files exist in the workspace, SharpLsp spawns zero verifier processes.
-- **Workspace Trust:** Every `sharplsp.verify.paths.*` executable setting is restricted in untrusted workspaces and rejected with `-32015` (`UNTRUSTED_WORKSPACE`) if supplied by an untrusted repo.
+- **Zero-footprint default:** When `verifiers` is empty and no matching proof or manifest files exist in the workspace, SharpLsp spawns zero verifier processes.
+- **Workspace Trust:** `sharplsp.verify.paths` is restricted in untrusted workspaces and rejected with `-32015` (`UNTRUSTED_WORKSPACE`) if supplied by an untrusted repository.
