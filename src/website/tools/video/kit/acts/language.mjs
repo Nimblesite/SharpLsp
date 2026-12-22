@@ -86,7 +86,7 @@ export const prepareCode = (file, probe) => async ({ page }) => {
  */
 export const settingsEditor = {
   open: async (page, query) => {
-    await page.keyboard.press('Meta+Comma');
+    await page.keyboard.press('ControlOrMeta+Comma');
     await page.locator('.settings-editor').waitFor();
     await sleep(1000);
     await typeText(page, query, 100);
@@ -101,7 +101,7 @@ export const settingsEditor = {
 export async function showLog(page, text) {
   await runCommand(page, 'SharpLsp: Show Output Channel');
   await page.locator('.part.panel input[placeholder^="Filter"]').first().click();
-  await page.keyboard.press('Meta+A');
+  await page.keyboard.press('ControlOrMeta+A');
   await typeText(page, text, 60);
   await sleep(1200);
 }
@@ -171,7 +171,7 @@ export async function typeThroughCompletion(page, line, opening, steps) {
 /** Open the quick fixes at `spot` (Cmd+.) and apply the one titled `title`. */
 export async function quickFix(page, cues, spot, title) {
   await clickOn(page, spot);
-  await page.keyboard.press('Meta+.');
+  await page.keyboard.press('ControlOrMeta+.');
   const action = page.locator(`${ACTIONS} .monaco-list-row`, { hasText: title }).first();
   await action.waitFor({ timeout: 20_000 });
   await sleep(1500);
@@ -186,7 +186,7 @@ export async function renameTo(page, spot, name) {
   const box = page.locator(RENAME);
   await box.waitFor({ timeout: 20_000 });
   await sleep(900);
-  await page.keyboard.press('Meta+A');
+  await page.keyboard.press('ControlOrMeta+A');
   await typeText(page, name, 80);
   await sleep(700);
   await page.keyboard.press('Enter');

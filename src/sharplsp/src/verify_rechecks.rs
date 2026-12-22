@@ -15,6 +15,7 @@ use tracing::warn;
 use super::lifecycle::retire_unsaved;
 use crate::host_state::Host;
 use crate::signal::Signal;
+use crate::verifiers::install::Installer;
 
 /// The checks still running.
 #[derive(Default)]
@@ -34,6 +35,7 @@ impl Rechecks {
         &mut self,
         mut files: BTreeSet<PathBuf>,
         service: &Arc<VerificationService>,
+        installer: &Arc<Installer>,
         state: &Host,
         runtime: &tokio::runtime::Runtime,
     ) {
@@ -49,7 +51,8 @@ impl Rechecks {
             return;
         }
         let left = Arc::new(Signal::new(files.clone()));
-        let work = check(files, Arc::clone(&left), Arc::clone(service), state.clone());
+        let tools = (Arc::clone(service), Arc::clone(installer));
+        let work = check(files, Arc::clone(&left), tools, state.clone());
         let task = runtime.spawn(work);
         self.0.push(Batch { left, task });
     }
@@ -60,7 +63,7 @@ impl Rechecks {
 async fn check(
     files: BTreeSet<PathBuf>,
     left: Arc<Signal<BTreeSet<PathBuf>>>,
-    service: Arc<VerificationService>,
+    (service, installer): (Arc<VerificationService>, Arc<Installer>),
     state: Host,
 ) {
     for file in files {
@@ -69,6 +72,7 @@ async fn check(
             Err(VerifyError::VerifierNotFound(_)) => {}
             Err(error) => warn!(%error, "verify on save failed"),
         }
+        installer.tell(false);
         let _ = left.update(|left| left.remove(&file));
     }
 }

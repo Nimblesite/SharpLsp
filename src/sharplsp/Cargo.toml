@@ -66,7 +66,8 @@ async-trait = "0.1"
 
 # HTTP client (NuGet API)
 # gzip: nuget.org serves its VulnerabilityInfo blobs gzip-encoded unconditionally (#578).
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
+# Native roots as well: a company proxy signs with a certificate only the machine trusts.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots", "gzip"] }
 
 # Utilities
 dashmap = "6"
@@ -79,14 +80,16 @@ quick-xml = "0.41"
 # Read a folder feed package's manifest: a `.nupkg` is a zip archive. [PKG-VULN-FIX]
 zip = { version = "9.6", default-features = false, features = ["deflate"] }
 toml_edit = "0.25.22"
+# Install a proof system's checker: hash, unpack and stage its pinned archive. [VERIFY-INSTALL]
+sha2 = "0.10"
+flate2 = "1"
+tar = "0.4"
 
 [target.'cfg(unix)'.dependencies]
 # Signal only the process group of the compiler child still owned by this host.
 rustix = { version = "1.1.6", features = ["process"] }
 
 [dev-dependencies]
-# The advisory fixture serves gzip, as nuget.org does (#578).
-flate2 = "1"
 tempfile = "3"
 wait-timeout = "0.2"
 # Parse the Rust sources, so a test refuses every `static`. [SHARPLSP-ARCHITECTURE-STATE]

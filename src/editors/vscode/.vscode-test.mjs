@@ -80,6 +80,9 @@ function writeUserSettings(userDataDir) {
   fs.writeFileSync(path.join(userDataDir, 'User', 'settings.json'), JSON.stringify(settings));
 }
 
+/** Loopback port the test host's workbench page is debugged on. */
+const WORKBENCH_PORT = '9239';
+
 /** One editor start: the same extension and dependency, its own workspace shape. */
 function testConfig(label, workspaceFolder, userDataDir) {
   writeUserSettings(userDataDir);
@@ -91,7 +94,8 @@ function testConfig(label, workspaceFolder, userDataDir) {
     extensionDevelopmentPath: '.',
     workspaceFolder,
     // Read by src/test/suite/index.ts, which runs only the suites of this shape.
-    env: { SHARPLSP_WORKSPACE_SHAPE: label },
+    // The port lets a suite read what the workbench PAINTS (painted-tree-kit.ts).
+    env: { SHARPLSP_WORKSPACE_SHAPE: label, SHARPLSP_WORKBENCH_PORT: WORKBENCH_PORT },
     // The extension declares ms-dotnettools.vscode-dotnet-runtime as an
     // extensionDependency ([DIST-RUNTIME-ACQUIRE]); VS Code refuses to activate
     // SharpLsp unless it is installed AND enabled in the test host.
@@ -100,7 +104,7 @@ function testConfig(label, workspaceFolder, userDataDir) {
     skipExtensionDependencies: true,
     launchArgs: [
       `--user-data-dir=${userDataDir}`,
-      ...(process.env.SHARPLSP_SCREENSHOTS ? ['--remote-debugging-port=9239'] : []),
+      `--remote-debugging-port=${WORKBENCH_PORT}`,
     ],
   };
 }

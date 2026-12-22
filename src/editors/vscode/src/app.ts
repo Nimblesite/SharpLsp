@@ -13,7 +13,7 @@ import type { BlazorWasmHost, LaunchRegistry } from './blazor-wasm-launch.js';
 import type { DapRouter } from './dap-router.js';
 import type { ActiveFrameworkReader } from './launch-framework-run.js';
 import type { ProjectDependencies } from './dependencies.js';
-import type { ExplorerInvalidation, ExplorerTreeSnapshot } from './explorer-state.js';
+import type { ExplorerTreeSnapshot } from './explorer-state.js';
 import type { ProgressBar } from './load-progress-bar-state.js';
 import type { LoadPhase, LoadProgressLanguage, SolutionLoadProgress } from './load-progress.js';
 import type { NuGetBrowserPanel } from './nuget-browser.js';
@@ -188,7 +188,7 @@ export class App {
   /** Whether the solution explorer nests namespaces on `.` ([SE-TREE-NAMESPACE-NEST]). */
   public readonly nestNamespaces = new Signal<boolean>(true);
 
-  /** Single source of truth for the rendered Solution Explorer tree. */
+  /** Single source of truth for the rendered Solution Explorer tree. A new snapshot repaints it whole. */
   public readonly explorerTree = new Signal<ExplorerTreeSnapshot>({
     roots: [],
     projectNodes: new Map(),
@@ -198,8 +198,11 @@ export class App {
     proofFiles: [],
   });
 
-  /** Latest invalidation emitted whenever `explorerTree` or project load icons change. */
-  public readonly explorerInvalidation = new Signal<ExplorerInvalidation>({ kind: 'all' });
+  /** Rows changed in place by the newest load progress. Only that derivation writes it (#743). */
+  public readonly explorerProgressRows = new Signal<readonly ExplorerNode[]>([]);
+
+  /** Rows changed in place by the newest project symbols. Only that derivation writes it (#743). */
+  public readonly explorerSymbolRows = new Signal<readonly ExplorerNode[]>([]);
 
   /** Bumped ONLY on structural rebuilds or loaded symbol arrivals — never icon-only ticks (pi13 #3). */
   public readonly explorerRevealTick = new Signal<number>(0);

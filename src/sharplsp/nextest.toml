@@ -9,6 +9,11 @@ filter = 'test(full_stack)'
 slow-timeout = { period = "120s", terminate-after = 3 }
 
 [[profile.default.overrides]]
+# Each of these downloads a real pinned checker, up to 400 MB. [VERIFY-INSTALL-TESTING]
+filter = 'test(verify_install)'
+slow-timeout = { period = "120s", terminate-after = 5 }
+
+[[profile.default.overrides]]
 # Latency and memory budgets are measurements, so each of these runs alone: a
 # neighbouring test's compilers would be measured with it. [SHARPLSP-PERFORMANCE]
 filter = 'test(navigation_latency) | test(performance_budgets)'

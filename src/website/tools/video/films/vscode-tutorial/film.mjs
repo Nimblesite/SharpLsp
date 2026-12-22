@@ -24,7 +24,7 @@ import { clickSharpLspIcon, openFile, sleep } from '../../kit/workbench.mjs';
 
 /** Quick Open (Cmd+P) with `name` typed key by key, then opened. */
 const quickOpen = (name) => async ({ page }) => {
-  await page.keyboard.press('Meta+P');
+  await page.keyboard.press('ControlOrMeta+P');
   await page.locator('.quick-input-widget input').waitFor();
   await sleep(600);
   await typeText(page, name, 110);

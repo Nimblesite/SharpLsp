@@ -207,13 +207,13 @@ fn removed_non_input(change: &FileEvent) -> bool {
             .is_ok_and(|path| !paths::is_diagnostic_input(path))
 }
 
-/// Restore outputs are consumed by this reload; only other inputs can request
+/// Build output is consumed by this reload; only other inputs can request
 /// another restore. A restore after outputs were rewritten or removed rewrites
 /// them again and feeds the next batch. [DIAG-RESTORE] [DIAG-LSP-REFRESH]
 fn restore_required(rescan: bool, changes: &[FileEvent]) -> Result<bool> {
     changes.iter().try_fold(rescan, |required, change| {
         let path = paths::uri_to_path(change.uri.as_str())?;
-        Ok(required || !paths::diagnostic_restore_output(path))
+        Ok(required || !paths::is_build_output(path))
     })
 }
 

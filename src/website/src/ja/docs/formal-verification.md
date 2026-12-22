@@ -1,94 +1,159 @@
 ---
 layout: layouts/docs.njk
 title: 形式検証
-description: "SharpLsp における F#・C# 向けの単一の汎用形式検証 UI：Lean 4、LeanTesting、Muro、Osprey など複数の証明システムを平等にサポートします。"
+description: ".NET 開発者のための形式検証：C# や F# のルールがすべての入力で成り立つことを証明し、結果をテストやエラーと並べてエディターで確認できます。"
 lang: ja
 ---
 
 # 形式検証
 
-SharpLsp は、プロプライエタリな依存関係やロックインなしで、**F# と C#** プロジェクトに形式保証と証明を追加するための**単一の汎用 UI** を提供します。複数の証明言語・システムをサポートし、**特定のシステムを優遇しません**。すべてのシステムが同じウィザード、証明エクスプローラー、ソリューションエクスプローラーの `Proofs` フォルダー、診断、CodeLens 判定、**証明の定義へ移動** ワークフローを共有します（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）。
+単体テストが確かめるのは、思いついた入力だけです。**証明**は、ありうるすべての入力を確かめます。SharpLsp を使うと、C# や F# のソリューションに証明を追加し、その結果をコンパイラーのエラーやテストと並べてエディターで確認できます。
 
 {% video "formal-verification" %}
 
-すべての LSP エディターで利用できる機能：
+## テストにはなく、証明にあるもの
 
-- 反証された証明、未解決のホール、カスタム公理、ドリフト、プロトコル不一致の診断
-- 宣言ごとの判定を示す CodeLens とコード・証明間のジャンプ
-- ファイルの検証、および対応システム向けの F# / C# テスト生成コードアクション
-- 保存時の再検証（編集するとキャッシュ済み結果は即座に `Stale` になります）
+F# で書いた割引のルールと、ふだん書くような xUnit テストです。
 
-VS Code ではさらに、証明エクスプローラー、ファイルバッジ、ソリューションエクスプローラーの `Proofs` フォルダー、テストエクスプローラーからの **証明の定義へ移動**、**保証を追加…** ウィザードを利用できます。
+```fsharp
+let discounted (price: uint64) (percent: uint64) =
+    price - price * min percent 100UL / 100UL
 
-## 対応する証明システム（A–Z）
+[<Theory>]
+[<InlineData(1000UL, 10UL)>]
+[<InlineData(1000UL, 100UL)>]
+let ``a discount never raises a price`` price percent =
+    Assert.True(discounted price percent <= price)
+```
 
-初回リリースでは 4 つの証明システムをアルファベット順・完全平等に扱います。次は **Coq（Rocq）**、続いて LeanCIL、Sizzle、Dafny、F\*、CsVerify などが同じホストバックエンド契約で追加され、**エディター側の変更は不要**です。
+テストは成功しますが、試した数の組は 2 つだけです。ほかの価格や割引率にバグがあっても気づけません。
 
-| システム | 役割 | F#・C# 連携 | ファイル・CLI |
-| --- | --- | --- | --- |
-| **[Lean 4](https://lean-lang.org/)** | バッチ定理検証と健全性監査を備えた依存型定理証明器 | F# / C# プロジェクト横の独立 `.lean` モデル（未連携時は *モデルのみ* と表示） | `.lean`、`lakefile.toml`、`lean --json`、`lake build` |
-| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | .NET メソッドと Lean 4 定理を結ぶコードブリッジおよび差分適合性プロバイダー | F#・C# メソッドを Lean 定理へ連携。C# メソッド証明カバレッジ、`LT0001`–`LT0004` ドリフト診断、xUnit 適合性テスト（インベントリは `*.cs` のみ対象） | `leantesting.json`、`laws-manifest.json`、`method_inventory.json`、`conformance_vectors.json` |
-| **[Muro](https://muro-lang.dev)** | 独立した仕様・実行可能 `run`・明示的 `evidence`・セッション／コレオグラフィプロトコル検証器 | F# / C# 向け xUnit テスト生成（`DisplayName` で証明行へ逆引き）および Lean 4 クロスチェック（モデル証明は *モデルのみ* と表示） | `.muro`、`muro.toml`、`muro check --json`、`muro emit --backend fsharp-test` / `csharp-test` / `lean` |
-| **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | `@bound` / `@requires` / `@ensures` 保証（`types=bounded`）および `theorem` 証明（`types=dependent`） | F#・C# プロジェクト横の独立した Osprey 証明（*コード未連携* として表示、テスト生成は未対応） | `.osp`、`.ospml`、`osprey.toml`、`osprey <project> --check` |
+証明は、同じことをすべての組について主張します。*どんな価格とどんな割引率でも、割引後の価格が元の価格を超えることはない*、という主張です。主張を書くと、**証明チェッカー**というプログラムが、それがルールから導かれることを確認します。コンパイラーの型チェックに似ています。コードを実行せずに、間違いが起こりえないことを突き止めるのです。
+
+このようにコードを確かめることを**形式検証**と呼びます。お金、権限、上限、注文の状態など、決して間違えてはならない小さなルールに向いています。アプリケーション全体に使う必要はなく、テストの代わりになるものでもありません。
+
+## UI の役割
+
+証明チェッカーは、独自の言語とコマンドラインを持つ別々のツールです。SharpLsp がそれらを代わりに実行するので、コードから離れずに証明を追加し、成り立つかを確かめ、変更で崩れたことに気づけます。VS Code での流れは次のとおりです。
+
+### 1. 保証を追加する
+
+C# または F# のファイルを右クリックし、**保証を追加…** を選びます。同じコマンドは、ソリューションエクスプローラーのプロジェクトとコマンドパレットにもあります。
+
+<img src="/assets/screenshots/docs/guarantee-menu.webp" alt="Pricing.fs の F# 関数 discounted の右クリックメニュー。Add a Guarantee… が選択されている" width="2400" height="1500">
+
+### 2. 証明システムを選ぶ
+
+**証明システム**とは、証明を書くための言語と、それを読むチェッカーのことです。一覧はアルファベット順で、それぞれの得意分野と、インストール済みかどうかが表示されます。インストールされていないものを選ぶと、SharpLsp がインストールします。
+
+<img src="/assets/screenshots/docs/guarantee-systems.webp" alt="アルファベット順の証明システム一覧。Lean 4、LeanTesting、Muro、Osprey がすべてインストール済み" width="2400" height="1500">
+
+### 3. ルールを書く
+
+小さなひな形の証明が、チェック済みの状態でコードの横に開きます。自分のルールと、それについて約束したいことに書き換えて保存します。この例では Lean 4 を使います。
+
+```lean
+/-- The rule in Pricing.fs. -/
+def discounted (price percent : Nat) : Nat :=
+  price - price * min percent 100 / 100
+
+/-- No discount ever raises a price. -/
+theorem never_more (price percent : Nat) :
+    discounted price percent <= price := Nat.sub_le _ _
+```
+
+`def` は F# から写したルールです。`theorem` は約束で、割引後の価格は元の価格以下である、という内容です。最後の `:=` の後ろは理由です。ここでは、引き算で数が大きくなることはない、という Lean がすでに知っている事実を使っています。
+
+<img src="/assets/screenshots/docs/guarantee-proved.webp" alt="Pricing.fs の横に開いた Lean の証明。Proved と表示され、Proofs フォルダーと証明エクスプローラーにも載っている" width="2400" height="1500">
+
+結果は 4 か所に表示されます。
+
+- **約束の上**：`✓ Proved` または `✗ Failed`。
+- **ソリューションエクスプローラー**：プロジェクトの `Proofs` フォルダーにある証明ファイル。
+- **証明エクスプローラー**：ソリューション内のすべての約束を、平易な言葉で一覧表示します。
+- **ステータスバー**：証明済み、失敗、不明の数。
+
+### 4. ルールが間違っているときの失敗を見る
+
+`-` の代わりに `+` と入力して保存します。割引で価格が上がるようになったため、証明は失敗し、コンパイラーのエラーと同じように**問題**パネルにエラーが表示されます。
+
+<img src="/assets/screenshots/docs/guarantee-failed.webp" alt="マイナスをプラスに変えて失敗した証明。問題パネルにチェッカーのエラーが表示されている" width="2400" height="1500">
+
+### それぞれの結果の意味
+
+- **Proved（証明済み）：** 約束はすべての入力で成り立ちます。
+- **Failed（失敗）：** チェッカーが証明を退けました。ルールが間違っているか、書いた理由ではルールの正しさを示せていません。
+- **Unknown（不明）：** まだ答えがありません。証明に抜けがあるか、チェッカーが時間切れになりました。SharpLsp がこれを証明済みに数えることはありません。
+- **Stale（古い）：** 最後のチェックの後にファイルを編集しました。保存すると、もう一度チェックします。
+
+## SharpLsp が C#・F# と証明システムをつなぐ仕組み
+
+ほとんどの証明システムは .NET を知りません。`Pricing.fs` や `Orders.cs` は読めず、自分の言語のファイルだけをチェックします。そのため、コードと証明の間にはすき間ができます。SharpLsp は 3 つの方法でこれに対処します。
+
+```mermaid
+flowchart TD
+    code["C# または F# のルール"] -->|ルールを書き写す| proof["証明ファイル"]
+    proof -->|SharpLsp が実行| checker["証明チェッカー"]
+    checker -->|SharpLsp が結果を表示| editor["エディター"]
+    code -.->|リンクが変更を知らせる| editor
+```
+
+### チェッカーの出力をエディターの結果に変える
+
+証明を保存すると、SharpLsp が適切なチェッカーを実行し、その出力を見慣れたエラー、チェックマーク、一覧に変えます。どの証明システムも同じ画面を使います。エラーとコードの上の結果は、SharpLsp を使うほかのエディターでも表示されます。
+
+### 写しについての証明にすぎないことを知らせる
+
+証明ファイルのルールは、手で書いた写しで、**モデル**と呼ばれます。証明の対象はモデルであり、コンパイルされたコードではありません。F# を変更して証明を直し忘れても、証明は成功したままです。SharpLsp はこうした証明に **model only, not linked to code**（モデルのみ、コード未連携）と表示するので、チェックマークが確認した以上のことを主張することはありません。
+
+モデルが実物より単純なこともあります。たとえば Lean の `Nat` には最大値がありませんが、`uint64` はオーバーフローします。
+
+### 証明をメソッドにリンクする
+
+LeanTesting は、このすき間の一部を埋めます。証明がどの C# または F# のメソッドについてのものかを指定すると、SharpLsp がそのメソッドに保証を表示します。
+
+<img src="/assets/screenshots/docs/guarantee-linked.webp" alt="Proved と表示された C# の返金メソッド。証明エクスプローラーにもメソッドが載っている" width="2400" height="1500">
+
+後で誰かがメソッドを変更すると、証明が見直されるまで、保証は証明済みに数えられなくなります。リンクはコードの変更を見つけるもので、C# や F# を証明に翻訳するものではありません。
+
+<img src="/assets/screenshots/docs/guarantee-linked-failed.webp" alt="編集後の同じメソッド。証明の見直し後にコードが変わったため Failed と表示されている" width="2400" height="1500">
+
+## 証明システム
+
+どれを使ってもよく、1 つのソリューションで複数を使うこともできます。SharpLsp は特定のシステムを優遇しないため、アルファベット順に並べています。
 
 ### Lean 4
 
-- **役割：** `sorry`・`admit`・カスタム公理の健全性監査を伴うバッチ定理検証。
-- **.NET 連携：** F# / C# プロジェクト横の独立モデルや状態機械を証明し、コードブリッジと組み合わせて .NET 実装へ結び付けます。
-- **ファイル・CLI：** `.lean`、`lakefile.toml` / `lakefile.lean`（`lean --json`、`lake build` で検証）。
+大きなコミュニティとライブラリを持つ、汎用の証明言語です。ルールのモデルを書き、それについての約束を証明します。証明はモデルのみが対象です。
+
+詳しくは [Lean の公式サイト](https://lean-lang.org/)と [Theorem Proving in Lean](https://lean-lang.org/theorem_proving_in_lean4/) をご覧ください。
 
 ### LeanTesting
 
-- **役割：** .NET コードと Lean 4 証明スイートを同期させるコードブリッジおよび差分適合性プロバイダー。
-- **.NET 連携：** `[LeanLaw]`・`[LeanVectors]`・`[VerifiesLaw]` を通じて C# メソッドの証明カバレッジを追跡し、`LT0001`–`LT0004` ドリフト診断を表示し、テストエクスプローラーで適合性テストを連携します（インベントリは `*.cs` のみ読み取ります）。
-- **ファイル・CLI：** `leantesting.json`、`laws-manifest.json`、`method_inventory.json`、`conformance_vectors.json`。
+C# と F# のメソッドを Lean 4 の証明にリンクし、コードが変わると知らせます。C# では、証明のあるメソッドの数も表示します。
+
+詳しくは [GitHub の LeanTesting](https://github.com/wieslawsoltes/LeanTesting) をご覧ください。
 
 ### Muro
 
-- **役割：** 独立した仕様、実行可能 `run`、明示的 `evidence`、マルチパーティセッション／コレオグラフィプロトコル検証器。
-- **.NET 連携：** `DisplayName = "<file>:<line> <def>"` を持つ F# / C# の xUnit テストを生成してテストエクスプローラーから元の証明行へ直接移動でき、`.muro` の構文ハイライト・`--` コメント・フォールディングを同梱します。
-- **ファイル・CLI：** `.muro`、`muro.toml`、`muro check --json`（`MURO_NO_UPDATE_CHECK=1`）、`muro emit --backend fsharp-test` / `csharp-test` / `lean`。
+ルールと、どちらが次にどのメッセージを送るかといったプログラム間のやり取りのための言語です。証明から xUnit テストを生成でき、それには xUnit を参照するテストプロジェクトが必要です。生成されたテストは証明自体の例を繰り返すもので、あなたのメソッドは呼び出しません。証明はモデルのみが対象です。
+
+詳しくは [Muro の公式サイト](https://muro-lang.dev)をご覧ください。
 
 ### Osprey
 
-- **役割：** Osprey の証明カーネルで検証される組み込みの[保証](https://www.ospreylang.dev/docs/guarantees/)（`types=bounded` の `@bound`・`@requires`・`@ensures`）と[形式検証証明](https://www.ospreylang.dev/docs/proofs/formal-verification/)（`types=dependent` の `theorem`）。
-- **.NET 連携：** F# / C# プロジェクトと同じ証明エクスプローラー、ソリューションエクスプローラーの `Proofs` フォルダー、診断、CodeLens ワークフローに参加します（現時点では*コード未連携*として表示され、テスト生成は未対応です）。
-- **ファイル・CLI：** `.osp`・`.ospml` および最も近い `osprey.toml`（`osprey <project> --check` で検証）。
+「結果は 0 から 100 の間に収まる」といった約束を、ふつうの関数の上に書くプログラミング言語です。約束が成り立つこと、関数が終了すること、副作用がないことを証明します。証明はモデルのみが対象です。
 
-## すべてのシステムで共通のワークフロー
+詳しくは [Osprey の形式検証ガイド](https://www.ospreylang.dev/docs/proofs/formal-verification/)をご覧ください。
 
-1. コマンドパレット、C#・F# エディターの右クリック、ソリューションエクスプローラー、または証明エクスプローラーから **SharpLsp: 保証を追加…** を実行します。
-2. プロジェクトや開いているファイルから起動していない場合（かつ複数プロジェクトがある場合）、F# または C# プロジェクトを選択します（F# プロジェクトを先頭に表示）。
-3. アルファベット順の中立な一覧から証明システムを **1 つ** 選択します（**Installed** または **Set up** と表示され、事前選択はありません）。
-4. ホストが既存ファイルを上書きせずにそのプロジェクトのフォルダーへスターター証明を作成し、`sharplsp.toml` の `[verify]` を更新してコードの横に開き、初回検証を実行します（ツール未導入の場合は **Set Up** アクションを 1 つ提示します）。
+## 設定
 
-### モデルのみの証明とコードブリッジ
-
-独立した証明ファイルが証明するのは形式モデルの性質であり、コンパイル済み .NET コードの性質ではありません。未連携の証明は **モデルのみ（コード未連携）** と表示されます。生成されたテストが通っても、形式証明や .NET メソッド証明カバレッジとしては**決して**計上されません。
-
-## 健全性優先の判定（Verdict）と鮮度（Freshness）
-
-SharpLsp は **判定（Verdict）** と **鮮度（Freshness）** を厳密に分離します。
-
-- **Verdict：** `Proved`、`Failed`、または `Unknown(reason)`（`MissingEvidence`、`Hole`、`AxiomDependency`、`OutOfFuel`、`Timeout`、`Unsupported`、`ToolError`）。
-  - 未解決のホール（`?`、`sorry`、`admit`）、カスタム公理、タイムアウト、fuel 不足は**決して** `Proved` になりません。
-  - `OutOfFuel` と `Timeout` は集計・カバレッジ・CI ゲートのすべてにおいて `Unknown` として計上されます。
-- **Freshness：** `Current`、`Running`、`Stale`。
-  - ファイルを編集すると、キャッシュされた鮮度は即座に `Stale` になります。`Stale` または `Running` の証明は現在証明済みとして表示・計上されません。
-
-## 設定とワークスペースの信頼
-
-`sharplsp.toml`（[設定](/ja/docs/configuration/) を参照）と VS Code の `sharplsp.verify.*` の共有設定は、登録されたすべての証明システムに等しく適用されます。特定システム専用のオプションは各システム独自の設定ファイルまたは `[verify.options.<id>]` に記述します。
+SharpLsp は保存時に証明をチェックし、30 秒でチェックを打ち切ります。どちらも `sharplsp.toml` で変更できます。
 
 ```toml
 [verify]
-verifiers = []
 verify_on_save = true
 timeout_secs = 30
-
-[verify.paths]
-# 任意のツール名を実行ファイルパスへマップします。未指定のツールは PATH から解決されます。
 ```
 
-- **ゼロフットプリント規定：** `verifiers` が空で、対応する証明ファイルやマニフェストがワークスペースに存在しない場合、検証プロセスは一切起動されません。
-- **Workspace Trust：** `sharplsp.verify.paths` は信頼されていないワークスペースでは制限され、信頼されていないリポジトリから指定された場合は `-32015`（`UNTRUSTED_WORKSPACE`）で拒否されます。
+ソリューションに証明がなければ、SharpLsp はチェッカーを実行しません。証明の中には、チェック中にコードを実行できるものがあります。SharpLsp は、ワークスペースを信頼するまでそれらをチェックしません。すべての設定は[設定](/ja/docs/configuration/)をご覧ください。

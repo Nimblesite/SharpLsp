@@ -87,7 +87,7 @@ impl VerifyHost {
     fn recheck(&mut self, files: BTreeSet<PathBuf>, runtime: &tokio::runtime::Runtime) {
         if self.verify_on_save {
             self.rechecks
-                .start(files, &self.service, &self.state, runtime);
+                .start(files, &self.service, &self.installer, &self.state, runtime);
         }
     }
 

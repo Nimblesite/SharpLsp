@@ -261,15 +261,26 @@ async function runGenerateTests(app: App, host: verify.VerifyHost, target: unkno
     target_language: targetLanguage,
   };
   await runSafe(app, 'Generate Tests from Proof', async () => {
-    await host.executeCommand('sharplsp.lspVerify.generateTests', params);
+    const report = await host.executeCommand('sharplsp.lspVerify.generateTests', params);
     const label =
       targetLanguage.kind === 'FSharp'
         ? 'F# tests'
         : targetLanguage.kind === 'CSharp'
           ? 'C# tests'
           : 'proof artifacts';
-    void vscode.window.showInformationMessage(`Generated ${label} from proof.`);
+    void vscode.window.showInformationMessage(
+      `Generated ${label} from proof${generatedFile(report)}.`,
+    );
   });
+}
+
+/** Where the host wrote the tests, for the success message ([VERIFY-UI-GENERATE-TESTS]). */
+export function generatedFile(report: unknown): string {
+  const artifacts: unknown = isRecord(report) ? report.artifacts : undefined;
+  const first: unknown = Array.isArray(artifacts) ? artifacts[0] : undefined;
+  return isRecord(first) && typeof first.file_path === 'string'
+    ? `: ${vscode.workspace.asRelativePath(first.file_path)}`
+    : '';
 }
 
 function resolveTargetFile(target: unknown): string | undefined {

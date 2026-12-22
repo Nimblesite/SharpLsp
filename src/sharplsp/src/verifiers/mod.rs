@@ -6,24 +6,44 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use lspkit_server::verify::adapters::{LeanBackend, MuroBackend};
 use lspkit_server::verify::wire::{
     DiagnosticSeverityKind, Freshness, ObligationKind, SourceLocation, SourceRange, UnknownReason,
     Verdict, VerificationObligation, VerifyDiagnostic, VerifyFileParams,
 };
-use lspkit_server::verify::{VerificationService, VerifyError};
+use lspkit_server::verify::{VerifierBackend, VerifyError};
 
 use crate::config_verify::VerifierId;
 use crate::proof_origin::TestOrigin;
 
+pub mod generated_tests;
+pub mod install;
 pub mod leantesting;
 mod muro;
 pub mod osprey;
 pub mod starter;
 
-/// Mount every system the engine does not ship itself.
-pub fn register(service: &VerificationService) {
-    service.register_backend(Arc::new(leantesting::LeanTestingBackend));
-    service.register_backend(Arc::new(osprey::OspreyBackend));
+/// Every system's backend.
+pub fn backends() -> [(VerifierId, Arc<dyn VerifierBackend>); 4] {
+    [
+        (VerifierId::Lean, Arc::new(LeanBackend::new())),
+        (
+            VerifierId::LeanTesting,
+            Arc::new(leantesting::LeanTestingBackend),
+        ),
+        (VerifierId::Muro, Arc::new(MuroBackend::new())),
+        (VerifierId::Osprey, Arc::new(osprey::OspreyBackend)),
+    ]
+}
+
+/// Whether checking `file` with `system` runs code the workspace holds, which only a
+/// trusted workspace may ([VERIFY-INVARIANTS-SAFETY]).
+pub fn runs_workspace_code(system: VerifierId, file: &Path) -> bool {
+    match system {
+        VerifierId::Lean | VerifierId::LeanTesting => true,
+        VerifierId::Muro => false,
+        VerifierId::Osprey => osprey::project_of(file).is_some(),
+    }
 }
 
 /// How to find what a test checks, for every system that writes tests. No two systems mark

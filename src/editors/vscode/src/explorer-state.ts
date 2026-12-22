@@ -3,7 +3,11 @@
  * granular invalidations ([VSCODE-REACTIVITY-STATE], [SE-LOADING-FEEDBACK]).
  *
  * `SolutionExplorerProvider` stays a thin stateless VS Code `TreeDataProvider`
- * adapter over `explorerTree` and `explorerInvalidation`.
+ * adapter over `explorerTree`, `explorerProgressRows` and `explorerSymbolRows`.
+ *
+ * A signal holds one value, so two derivations writing one signal in one batch lose
+ * the first write. Each repaint source therefore has ONE writer, and each derivation
+ * reruns for its own input alone (#743).
  */
 import {
   commands,
@@ -30,7 +34,7 @@ import {
   normalizePath,
   samePath,
 } from './paths';
-import { effect } from './signals.js';
+import { effect, untracked } from './signals.js';
 import * as state from './state.js';
 import {
   applyProjectLoadState,
@@ -63,9 +67,6 @@ export interface ExplorerTreeSnapshot {
   readonly proofFiles: readonly string[];
 }
 
-export type ExplorerInvalidation =
-  { readonly kind: 'all' } | { readonly kind: 'nodes'; readonly nodes: readonly ExplorerNode[] };
-
 /**
  * Mount the centralized explorer derivation effects with reference-counted
  * disposal so tests and activation share one derivation and tear it down cleanly.
@@ -78,10 +79,16 @@ export function mountExplorerDerivation(app: App): () => void {
       rebuildExplorerTree(app);
     });
     const stopProgress = effect(() => {
-      applyProgressUpdate(app, app.loadProgressView.value);
+      const update = app.loadProgressView.value;
+      untracked(() => {
+        applyProgressUpdate(app, update);
+      });
     });
     const stopProjectSymbols = effect(() => {
-      applyProjectSymbolsUpdate(app, app.projectSymbolsView.value);
+      const update = app.projectSymbolsView.value;
+      untracked(() => {
+        applyProjectSymbolsUpdate(app, update);
+      });
     });
     const stopDependencies = app.projectDependencies.subscribe(() => {
       refreshChangedDependencies(app);
@@ -235,7 +242,6 @@ function rebuildExplorerTree(app: App): void {
     dependencies,
     proofFiles,
   };
-  app.explorerInvalidation.value = { kind: 'all' };
   app.explorerRevealTick.value = app.explorerRevealTick.peek() + 1;
 }
 
@@ -259,7 +265,7 @@ function applyProjectSymbolsUpdate(app: App, update: state.ProjectSymbolsUpdate)
     changed.push(node);
   }
   if (changed.length > 0) {
-    app.explorerInvalidation.value = { kind: 'nodes', nodes: changed };
+    app.explorerSymbolRows.value = changed;
     app.explorerRevealTick.value = app.explorerRevealTick.peek() + 1;
   }
 }
@@ -293,11 +299,11 @@ function applyProgressUpdate(app: App, update: state.LoadProgressViewUpdate): vo
   const changed = updateProjectLoadIcons(snapshot.projectNodes, matched, update.dirtyProjects);
   if (appended) {
     const root = snapshot.roots[0];
-    if (root !== undefined) app.explorerInvalidation.value = { kind: 'nodes', nodes: [root] };
+    if (root !== undefined) app.explorerProgressRows.value = [root];
     return;
   }
   if (changed.length > 0) {
-    app.explorerInvalidation.value = { kind: 'nodes', nodes: changed };
+    app.explorerProgressRows.value = changed;
   }
 }
 

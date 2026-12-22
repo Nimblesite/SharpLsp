@@ -14,6 +14,7 @@ Proves:
    `n + 1` simultaneous watcher overflows.
 5. A burst of `n + 1` simultaneous watcher overflows within one quiet window
    coalesces into exactly one rescan pass.
+6. One change to an input reloads once, however often it is announced (#743).
 -/
 
 namespace SharpLsp.WatcherRescan
@@ -218,5 +219,46 @@ theorem retainedIdsBounded (newestId maxPending : Nat) :
         simp only [hstep, List.filter_cons, hlast, List.filter_nil]
         exact Nat.add_le_add_right (ih k') 1
   exact hsub newestId maxPending
+
+-- ── #743: one change reloads once, however often it is announced ──
+
+/-- An input as an open or the disk holds it: absent, or present with its content. -/
+abbrev Held (Content : Type) := Option Content
+
+/-- Matches `LoadedGraph::unread` in `relevance.rs` once an open has settled: an
+    announcement concerns the compiler only when the disk differs from what its
+    last open ran with. Absence is recorded too, so a removal is consumed. -/
+def concerns {Content : Type} [DecidableEq Content] (opened disk : Held Content) : Bool :=
+  decide (opened ≠ disk)
+
+/-- One announcement: a reload opens what is on disk. Yields the record and the
+    reloads so far. -/
+def announce {Content : Type} [DecidableEq Content]
+    (disk : Held Content) (state : Held Content × Nat) : Held Content × Nat :=
+  if concerns state.1 disk then (disk, state.2 + 1) else state
+
+/-- `count` announcements of the same state of the disk. -/
+def announceTimes {Content : Type} [DecidableEq Content]
+    (disk : Held Content) : Nat → Held Content × Nat → Held Content × Nat
+  | 0, state => state
+  | count + 1, state => announceTimes disk count (announce disk state)
+
+/-- What an open already ran with, or without, never reloads again. -/
+theorem consumedInputNeverReloads {Content : Type} [DecidableEq Content]
+    (disk : Held Content) (count reloads : Nat) :
+    announceTimes disk count (disk, reloads) = (disk, reloads) := by
+  induction count with
+  | zero => rfl
+  | succ count ih => simpa [announceTimes, announce, concerns] using ih
+
+/-- An edit, arrival or removal reloads exactly once for any positive number of
+    announcements: no event is lost, and no repeat reloads. -/
+theorem oneChangeReloadsOnce {Content : Type} [DecidableEq Content]
+    (opened disk : Held Content) (repeats reloads : Nat) (changed : opened ≠ disk) :
+    announceTimes disk (repeats + 1) (opened, reloads) = (disk, reloads + 1) := by
+  have first : announce disk (opened, reloads) = (disk, reloads + 1) := by
+    simp [announce, concerns, changed]
+  rw [announceTimes, first]
+  exact consumedInputNeverReloads disk repeats (reloads + 1)
 
 end SharpLsp.WatcherRescan

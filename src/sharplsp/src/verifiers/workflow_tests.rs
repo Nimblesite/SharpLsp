@@ -59,8 +59,8 @@ fn write(path: &Path, text: &str) -> anyhow::Result<()> {
 
 /// The engine as the host mounts it, in a trusted or untrusted workspace.
 fn engine(root: &Path, trusted: bool) -> VerificationService {
-    let service = VerificationService::with_default_backends(Arc::new(NoopEvents));
-    super::register(&service);
+    let backends = super::backends().map(|(_, backend)| backend);
+    let service = VerificationService::new(backends.to_vec(), Arc::new(NoopEvents));
     service.set_workspace_root(Some(root.to_path_buf()));
     service.update_config(VerifyConfig {
         timeout_secs: 240,

@@ -12,14 +12,14 @@ import { centre, pointAt, ringClick } from '../../kit/overlay.mjs';
 import { GUARANTEES } from '../../kit/set.mjs';
 import { clickSharpLspIcon, goTo, openFile, sleep } from '../../kit/workbench.mjs';
 
-const PRICING = 'Pricing.fs';
+export const PRICING = 'Pricing.fs';
 const ORDERS = 'Orders.cs';
-const DISCOUNTED = { line: 4, word: 'discounted' };
+export const DISCOUNTED = { line: 4, word: 'discounted' };
 const COUNT = { line: 8, word: 'Count' };
 const VERDICT = '.codelens-decoration';
 
 /** The rule of Pricing.fs, and what must hold for every price and percent. */
-const RULE = `namespace Pricing
+export const RULE = `namespace Pricing
 
 /-- The rule in Pricing.fs. -/
 def discounted (price percent : Nat) : Nat :=
@@ -36,23 +36,23 @@ end Pricing
 const MINUS = [5, 9];
 
 /** Wait until the status bar counts exactly what `text` says. */
-const counted = (page, text) => page.locator('.statusbar-item', { hasText: text }).first().waitFor({ timeout: 45_000 });
+export const counted = (page, text) => page.locator('.statusbar-item', { hasText: text }).first().waitFor({ timeout: 45_000 });
 
 /** Focus the editor showing `name`, whichever side it is on. */
-async function focusTab(page, name) {
+export async function focusTab(page, name) {
   await page.locator('.tab', { hasText: name }).first().click();
   await sleep(500);
 }
 
 /** Right-click `spot`, and hold on the menu it opens. */
-async function contextMenu(page, spot) {
+export async function contextMenu(page, spot) {
   const at = await findWord(page, spot);
   await pointAt(page, at);
   await page.mouse.click(at.x, at.y, { button: 'right' });
   await page.locator('.monaco-menu').first().waitFor();
 }
 
-const systemRow = (page, name) =>
+export const systemRow = (page, name) =>
   page.locator('.quick-input-list .monaco-list-row').filter({ has: page.locator('.label-name', { hasText: new RegExp(`^${name}$`) }) });
 
 /** Point at `locator` and hold there. */
@@ -60,6 +60,9 @@ async function show(page, locator, hold, reach) {
   await pointAt(page, centre(await locator.boundingBox(), reach));
   await sleep(hold);
 }
+
+/** Wait until a verdict above a promise says `text`. */
+export const verdict = (page, text) => page.locator(VERDICT, { hasText: text }).first().waitFor({ timeout: 30_000 });
 
 /** Point just past the first verdict that says `text`, and hold: the verdict itself stays readable. */
 async function showVerdict({ page, set }, text, hold) {
@@ -100,25 +103,25 @@ async function proved({ page, set }) {
 /** The starter replaced with the discount rule, saved and proved. */
 async function write({ page, set }) {
   await clickOn(page, { line: 5, word: 'keep' });
-  await page.keyboard.press('Meta+A');
+  await page.keyboard.press('ControlOrMeta+A');
   await sleep(500);
   set.cues.mark('typing');
   await page.keyboard.type(RULE, { delay: 32 });
   set.cues.mark('typed');
   await sleep(500);
-  await page.keyboard.press('Meta+S');
+  await page.keyboard.press('ControlOrMeta+S');
   await showVerdict({ page, set }, 'Proved', 3500);
 }
 
 /** One sign typed over, and saved. */
-async function sign({ page, set }, text) {
+export async function sign({ page, set }, text) {
   await goTo(page, ...MINUS);
   await page.keyboard.press('Shift+ArrowRight');
   await sleep(700);
   set.cues.mark(text);
   await page.keyboard.type(text);
   await sleep(700);
-  await page.keyboard.press('Meta+S');
+  await page.keyboard.press('ControlOrMeta+S');
 }
 
 /** Minus typed as plus: the proof fails where it is stated. Then mended. */
@@ -163,7 +166,7 @@ async function explorer({ page, set }) {
 }
 
 /** Drag the side bar's edge right, so the Proof Explorer shows each proof's system and project. */
-async function widenSideBar(page) {
+export async function widenSideBar(page) {
   const { x, width, y, height } = await page.locator('.part.sidebar').boundingBox();
   await page.mouse.move(x + width, y + height / 2);
   await page.mouse.down();
@@ -176,7 +179,7 @@ async function widenSideBar(page) {
 const clip = ([name, act]) => ({ clip: name, act });
 
 /** Off camera: both engines answering, and only the Solution and Proof Explorers beside the code. */
-async function ready({ page }) {
+export async function ready({ page }) {
   await sleep(4000);
   await runCommand(page, 'Notifications: Toggle Do Not Disturb Mode');
   await clickSharpLspIcon(page);

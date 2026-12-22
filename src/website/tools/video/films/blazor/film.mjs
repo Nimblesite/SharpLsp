@@ -38,11 +38,11 @@ async function mistake({ page }) {
   await hoverOn(page, { line: 21, word: 'Totl' });
   await sleep(3500);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Meta+Shift+M');
+  await page.keyboard.press('ControlOrMeta+Shift+M');
   await sleep(3500);
   await hidePanel(page);
   await goTo(page, 21);
-  await page.keyboard.press('Meta+Shift+K');
+  await page.keyboard.press('ControlOrMeta+Shift+K');
   await sleep(2500);
 }
 
@@ -72,12 +72,12 @@ async function fromCSharp({ page }) {
 async function linkedAndFolded({ page }) {
   await openFile(page, BASKET);
   await clickOn(page, { line: 8, word: 'ul' });
-  await page.keyboard.press('Meta+D');
+  await page.keyboard.press('ControlOrMeta+D');
   await sleep(600);
   await typeText(page, 'ol', 220);
   await sleep(2500);
   await clickOn(page, { line: 22, word: 'code' });
-  await page.keyboard.press('Meta+Alt+BracketLeft');
+  await page.keyboard.press('ControlOrMeta+Alt+BracketLeft');
   await sleep(3000);
 }
 

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://wieslawsoltes.github.io/LeanTesting/schema/leantesting.schema.json",
+  "leanDirectory": "formal",
+  "leanSources": ["formal"],
+  "sources": {
+    "roots": ["."],
+    "include": ["**/*.cs"],
+    "exclude": ["**/obj/**", "**/bin/**"]
+  },
+  "inventory": "formal/method_inventory.json",
+  "lawsManifest": "formal/laws-manifest.json",
+  "contracts": "formal/contracts.json"
+}

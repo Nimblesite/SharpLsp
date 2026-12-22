@@ -77,6 +77,9 @@ fn drop_retired(mut value: Value) -> Value {
     value
 }
 
+/// The setting that turns installing checkers off.
+const INSTALL_TOOLS: &str = "/verify/install_tools";
+
 /// Resolve layers in precedence order and validate the complete typed configuration.
 pub(crate) fn resolve(
     root: &Path,
@@ -94,11 +97,19 @@ pub(crate) fn resolve(
         .map(Path::to_path_buf)
         .into_iter()
         .chain(find_config_file(root));
-    for file in files {
-        merge(&mut value, read_layer(&file)?);
+    let files = files.map(|file| read_layer(&file));
+    let layers = files.chain([Ok(client.clone()), Ok(overrides)]);
+    let mut installs = true;
+    for layer in layers {
+        let layer = layer?;
+        installs &= layer.pointer(INSTALL_TOOLS) != Some(&json!(false));
+        merge(&mut value, layer);
     }
-    merge(&mut value, client.clone());
-    merge(&mut value, overrides);
+    // Whoever turns installing off means it: a repository's file must not turn it on again
+    // ([VERIFY-INSTALL-RULES]).
+    if let Some(allowed) = value.pointer_mut(INSTALL_TOOLS).filter(|_| !installs) {
+        *allowed = json!(false);
+    }
     let typed: SharpLspConfig =
         serde_json::from_value(drop_retired(value)).context("invalid SharpLsp configuration")?;
     validate(&typed)?;

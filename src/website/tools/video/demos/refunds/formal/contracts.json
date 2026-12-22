@@ -1,0 +1,10 @@
+{
+  "contracts": [
+    {
+      "id": "refunds.capped",
+      "file": "Refunds.cs",
+      "pattern": "requested > paid \\? paid : requested",
+      "law": "Refunds.never_more_than_paid"
+    }
+  ]
+}

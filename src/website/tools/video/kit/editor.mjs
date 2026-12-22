@@ -3,7 +3,7 @@
 // PACKAGED SharpLsp VSIX installed (the extension users get, not a dev host), and
 // a CDP port of its own that Playwright drives, so shoots run side by side. It
 // never touches the user's own VS Code.
-// Prerequisite: `make _build-vsix VSIX_PREBUILT=1` (writes dist/sharplsp.vsix).
+// Prerequisite: `make _build-vsix VSIX_PREBUILT=1` (writes target/dist/sharplsp.vsix).
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -14,7 +14,7 @@ import { chromium } from '@playwright/test';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const repoRoot = path.resolve(here, '../../../../..');
 const testHome = path.join(repoRoot, 'src/editors/vscode/.vscode-test');
-export const vsix = path.join(repoRoot, 'dist/sharplsp.vsix');
+export const vsix = path.join(repoRoot, 'target/dist/sharplsp.vsix');
 const RUNTIME_EXTENSION = 'ms-dotnettools.vscode-dotnet-runtime';
 
 /**
@@ -24,19 +24,22 @@ const RUNTIME_EXTENSION = 'ms-dotnettools.vscode-dotnet-runtime';
  */
 export const SCRATCH = fs.realpathSync('/tmp');
 
+/** `cp`'s flags for a recursive copy that shares the blocks where the file system can. */
+const COPY_ON_WRITE = process.platform === 'darwin' ? ['-cR'] : ['-R', '--reflink=auto'];
+
 /**
  * The .NET install the editor runs on: a copy-on-write clone of the real one
  * at `<SCRATCH>/sharplsp-film-dotnet`, first on its PATH and its DOTNET_ROOT.
  * The extension reports the SDK it finds, and terminals print the `dotnet` they
  * run; both read this neutral path, never a home folder and the account name in
- * it. The clone is made once (`cp -c` shares the blocks) and reused.
+ * it. The clone is made once (sharing the blocks) and reused.
  */
 function neutralDotnet() {
   const real = spawnSync('which', ['dotnet'], { encoding: 'utf8' }).stdout.trim();
   if (!real) throw new Error('dotnet is not on PATH');
   const root = path.join(SCRATCH, 'sharplsp-film-dotnet');
   if (!fs.existsSync(path.join(root, 'dotnet'))) {
-    const clone = spawnSync('cp', ['-cR', path.dirname(fs.realpathSync(real)), root], { encoding: 'utf8' });
+    const clone = spawnSync('cp', [...COPY_ON_WRITE, path.dirname(fs.realpathSync(real)), root], { encoding: 'utf8' });
     if (clone.status !== 0) throw new Error(`cloning the .NET install failed: ${clone.stderr}`);
   }
   return root;

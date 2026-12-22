@@ -75,10 +75,41 @@ fn container(path: &Path) -> bool {
     !is_diagnostic_input(path) && !path.ancestors().any(is_unwalked_directory)
 }
 
-/// Restore outputs reload without recursively restoring. [DIAG-RESTORE] [DIAG-LSP-REFRESH]
+/// What a restore writes: the assets file, and the `.props`/`.targets` `MSBuild`
+/// imports from `obj` by the project file's name. Any other project or
+/// configuration file there was copied or unpacked by a build, and no project
+/// reads it (#743). [DIAG-RESTORE] [DIAG-LSP-REFRESH]
 pub fn diagnostic_restore_output(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
-    diagnostic_requires_reload(&path.to_string_lossy()) && in_output_directory(path)
+    let imported = || {
+        path.file_name().is_some_and(|name| {
+            let name = name.to_string_lossy().to_lowercase();
+            [".nuget.g.", ".csproj.", ".fsproj."]
+                .iter()
+                .any(|part| name.contains(part))
+        })
+    };
+    in_output_directory(path)
+        && (has_file_name(path, "project.assets.json")
+            || (has_extension(path, &["props", "targets"]) && imported()))
+}
+
+/// Whether `path` lies in an SDK `bin` or `obj` directory.
+pub fn is_build_output(path: impl AsRef<Path>) -> bool {
+    in_output_directory(path.as_ref())
+}
+
+/// Whether a walk of `directory` reaches `path`, entering no unwalked directory.
+pub fn walk_reaches(directory: &str, path: &str) -> bool {
+    path_within(directory, path)
+        && !Path::new(path)
+            .ancestors()
+            .skip(1)
+            .take_while(|parent| {
+                let parent = parent.to_string_lossy();
+                path_within(directory, &parent) && !super::native_paths_equal(directory, &parent)
+            })
+            .any(is_unwalked_directory)
 }
 
 /// Generated outputs never become standalone compiler inputs. [DIAG-ARCHITECTURE-SCOPE]
@@ -170,6 +201,39 @@ mod tests {
         assert!(is_project_graph_file("/repo/App/App.csproj"));
         assert!(is_project_graph_file("/repo/All.slnx"));
         assert!(!is_project_graph_file("/repo/Directory.Build.props"));
+    }
+
+    /// Only what a restore writes is a restore output; a walk of a folder that
+    /// itself lies in a `bin` still reaches its projects. [DIAG-LSP-REFRESH] (#743)
+    #[test]
+    fn restore_outputs_and_walks_exclude_what_a_build_unpacks() {
+        for output in [
+            "/repo/App/obj/project.assets.json",
+            "/repo/App/obj/App.csproj.nuget.g.props",
+            "/repo/App/obj/App.fsproj.nuget.g.targets",
+            "/repo/App/obj/App.csproj.EntityFrameworkCore.targets",
+            "/repo/App/obj/Debug/net10.0/App.nuget.g.props",
+        ] {
+            assert!(diagnostic_restore_output(output), "{output}");
+            assert!(is_build_output(output), "{output}");
+        }
+        for copied in [
+            "/repo/App/obj/pinned/Directory.Build.props",
+            "/repo/App/obj/pinned/Core.fsproj",
+            "/repo/App/bin/Debug/Microsoft.FSharp.Targets",
+        ] {
+            assert!(!diagnostic_restore_output(copied), "{copied}");
+            assert!(is_build_output(copied), "{copied}");
+            assert!(!walk_reaches("/repo", copied), "{copied}");
+        }
+        assert!(!diagnostic_restore_output(
+            "/repo/App/App.csproj.nuget.g.props"
+        ));
+        assert!(walk_reaches(
+            "/home/bin/repo",
+            "/home/bin/repo/App/App.csproj"
+        ));
+        assert!(!walk_reaches("/repo/App", "/repo/Lib/Lib.csproj"));
     }
 
     /// An inherited `nuget.config` is a restore input ([DIAG-RESTORE]): editing it

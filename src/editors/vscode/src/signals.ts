@@ -1,7 +1,7 @@
 /** Reactive signals: the only holder of mutable extension state ([SHARPLSP-ARCHITECTURE-STATE]). */
 import { Signal as CoreSignal } from '@preact/signals-core';
 
-export { effect } from '@preact/signals-core';
+export { effect, untracked } from '@preact/signals-core';
 
 /**
  * A value whose readers re-run when it changes.

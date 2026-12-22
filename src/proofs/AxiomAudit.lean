@@ -4,6 +4,7 @@ import BuildSettling
 import ExplorerReadAhead
 import FSharpReaderCache
 import FixAllBatching
+import GeneratedTests
 import HeapBufferWalk
 import LoadProgressOrdering
 import LoggingModes
@@ -16,6 +17,7 @@ import SidecarProtocol
 import SolutionSelection
 import «SharpLsp.Sidecar.Common»
 import TestDiscoveryBackoff
+import ToolInstall
 import VerificationState
 import VerifierVerdicts
 import VerifyUiState

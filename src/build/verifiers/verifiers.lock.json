@@ -1,5 +1,8 @@
 {
   "muro": {
+    "name": "Muro",
+    "kind": "file",
+    "executable": "muro",
     "version": "0.28.23",
     "platforms": {
       "linux-x64": {
@@ -21,6 +24,9 @@
     }
   },
   "osprey": {
+    "name": "Osprey",
+    "kind": "tar.gz",
+    "executable": "osprey",
     "version": "0.51.2",
     "platforms": {
       "linux-x64": {
@@ -38,6 +44,9 @@
     }
   },
   "lean": {
+    "name": "Lean 4",
+    "kind": "zip",
+    "executable": "bin/lean",
     "version": "4.25.0",
     "platforms": {
       "linux-x64": {
@@ -63,6 +72,10 @@
     }
   },
   "leantesting": {
+    "name": "LeanTesting",
+    "kind": "dotnet-tool",
+    "executable": "leantesting",
+    "requires": ["lean"],
     "package": "Soltes.LeanTesting.Tool",
     "version": "0.2.0",
     "url": "https://api.nuget.org/v3-flatcontainer/soltes.leantesting.tool/0.2.0/soltes.leantesting.tool.0.2.0.nupkg",

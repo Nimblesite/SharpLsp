@@ -58,7 +58,7 @@ The extension maintains these **global signals** (module-level exports). Every U
 | `refreshRevision` | [state.ts](../../src/editors/vscode/src/state.ts) | Debounced workspace refresh revision written by source and solution file watchers |
 | `sortOrder` | [state.ts](../../src/editors/vscode/src/state.ts) | Solution Explorer sort cycle |
 | `explorerTree` | [explorer-state.ts](../../src/editors/vscode/src/explorer-state.ts) | Centralized Solution Explorer tree snapshot (`roots`, `projectNodes`) derived from state signals |
-| `explorerInvalidation` | [explorer-state.ts](../../src/editors/vscode/src/explorer-state.ts) | Full or granular single-node invalidations consumed by the stateless `SolutionExplorerProvider` adapter |
+| `explorerProgressRows`, `explorerSymbolRows` | [explorer-state.ts](../../src/editors/vscode/src/explorer-state.ts) | Rows changed in place by load progress and by project symbols, repainted by the stateless `SolutionExplorerProvider` adapter. Each has one writer |
 | `activeEditorUri`, `explorerVisible`, `autoRevealEnabled`, `treeSelection` | [activation-state.ts](../../src/editors/vscode/src/activation-state.ts) | Centralized workbench view state driving auto-reveal and F# selection context via `effect()` |
 | `shownFramework`, `frameworkRead` | [activation-state.ts](../../src/editors/vscode/src/activation-state.ts) | The focused document's target framework, with a generation and retry that prevent an older response from repainting the status item ([NETFX-CONTEXT]) |
 | `fsiTerminal` | [activation-state.ts](../../src/editors/vscode/src/activation-state.ts) | The live F# Interactive terminal. Start, send, and terminal-close events share this reference |
@@ -98,12 +98,15 @@ After an external `.csproj` or `.fsproj` write, every surface that reads `projec
 
 Implementations: [`explorer-state.ts`](../../src/editors/vscode/src/explorer-state.ts) and [`tree.ts`](../../src/editors/vscode/src/tree.ts).
 
-Centralized derivation in `explorer-state.ts` derives `explorerTree` and `explorerInvalidation`, and `SolutionExplorerProvider` is a stateless VS Code `TreeDataProvider` adapter over them:
+Centralized derivation in `explorer-state.ts` derives `explorerTree`, `explorerProgressRows` and `explorerSymbolRows`, and `SolutionExplorerProvider` is a stateless VS Code `TreeDataProvider` adapter over them:
 
-- `symbolsState`, `sortOrder`, `nestNamespaces`, `loadPhase`, `solutionChoices`, `projectDependencies` → rebuild `explorerTree` and emit full invalidation
+- `symbolsState`, `sortOrder`, `nestNamespaces`, `loadPhase`, `solutionChoices`, `projectDependencies` → rebuild `explorerTree`, which repaints the whole tree
 - `loadProgressView` → O(changed) granular single-node refreshes (`onDidChangeTreeData(projectNode)`) preserving `ExplorerNode` identity and user expansions (only rebuilding early placeholder rows before `symbolsState` arrives)
+- `projectSymbolsView` → rebuild and repaint only the named projects' rows
 - `activeEditorUri`, `explorerVisible`, `autoRevealEnabled`, `explorerTree` → reactive `treeView.reveal` effect
 - `treeSelection` → reactive `sharplsp.fsProjectSelected` context key effect
+
+A repaint MUST NOT be lost. A signal holds one value, so two derivations that write one signal in the same batch deliver only the last write: a row repaint that replaced a whole-tree repaint left VS Code showing rows no later event could reach ([#743](https://github.com/Nimblesite/SharpLsp/issues/743)). Each repaint source therefore has exactly one writer, and the progress and symbols derivations rerun for their own input alone. [Repaint delivery proof](../../src/proofs/ProgressiveExplorer.lean)
 
 `SharpLspStatusBar` ([status.ts](../../src/editors/vscode/src/status.ts)) and the Solution Explorer progress bar ([load-progress.ts](../../src/editors/vscode/src/load-progress.ts)) subscribe to `loadPhase` and `loadProgress` so background solution progress updates reactively and clears automatically when loading completes.
 

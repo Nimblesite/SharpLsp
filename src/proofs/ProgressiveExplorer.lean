@@ -136,4 +136,38 @@ theorem updatesAreMonotonicWithinOneBar (bar : NativeBar) (percent : Nat) :
     bar.percent ≤ (updateBar bar bar.token percent).percent := by
   simpa [updateBar] using Nat.le_max_left bar.percent percent
 
+/-- What a derivation asks VS Code to repaint (#743). -/
+inductive Repaint (Row : Type) where
+  | whole
+  | rows (changed : List Row)
+  deriving Repr, DecidableEq
+
+/-- A signal written twice in one batch reaches its readers once, with the last value. -/
+def sharedSignal {Row : Type} (writes : List (Repaint Row)) : List (Repaint Row) :=
+  writes.getLast?.toList
+
+/-- One signal per writer, as `explorerTree`, `explorerProgressRows` and
+    `explorerSymbolRows` are: each delivers its own last write. -/
+def ownedSignals {Row : Type} (tree progress symbols : Option (Repaint Row)) :
+    List (Repaint Row) :=
+  tree.toList ++ progress.toList ++ symbols.toList
+
+/-- The defect: a rebuild and a row change in one batch, through one signal, lose the
+    rebuild, so VS Code keeps rows nothing repaints again. -/
+theorem sharedSignalLosesTheRebuild {Row : Type} (changed : List Row) :
+    Repaint.whole ∉ sharedSignal [.whole, .rows changed] := by
+  simp [sharedSignal]
+
+/-- With one writer per signal every write of a batch is delivered. -/
+theorem ownedSignalsDeliverEveryWrite {Row : Type}
+    (tree progress symbols : Option (Repaint Row)) (write : Repaint Row)
+    (written : tree = some write ∨ progress = some write ∨ symbols = some write) :
+    write ∈ ownedSignals tree progress symbols := by
+  rcases written with h | h | h <;> simp [ownedSignals, h]
+
+/-- So a rebuild always repaints the whole tree, whatever else its batch changed. -/
+theorem rebuildAlwaysRepaintsWhole {Row : Type} (progress symbols : Option (Repaint Row)) :
+    Repaint.whole ∈ ownedSignals (some .whole) progress symbols :=
+  ownedSignalsDeliverEveryWrite _ _ _ _ (Or.inl rfl)
+
 end SharpLsp.ProgressiveExplorer

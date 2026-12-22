@@ -21,18 +21,18 @@ pub use cone::cone_owner;
 pub use family::family_siblings;
 pub use inherited::{
     diagnostic_input_in_scope, diagnostic_watch_scopes, folder_project_files, holds_unknown_source,
-    project_ambient_inputs,
+    project_ambient_inputs, project_configuration,
 };
 pub use inputs::{
-    arrived_inputs, diagnostic_requires_reload, diagnostic_restore_output, exists,
+    arrived_inputs, diagnostic_requires_reload, diagnostic_restore_output, exists, is_build_output,
     is_diagnostic_input, is_diagnostic_source, is_directory, is_fsharp_diagnostic_input,
     is_project_graph_file, is_unwalked_directory, is_user_diagnostic_source, output_owner,
-    path_within, vanished_container,
+    path_within, vanished_container, walk_reaches,
 };
 pub use nuget::{SourceLocation, nuget_config_chain, source_location};
 pub use runtime::{
-    beside_current_exe, find_upward, has_name_suffix, has_stem, real_path_of_missing,
-    resolve_against, resolve_within,
+    beside_current_exe, dotnet_command, find_upward, has_name_suffix, has_stem, make_executable,
+    real_path_of_missing, resolve_against, resolve_within, tools_folder,
 };
 
 /// Convert a `file://` URI string to a native filesystem path string.

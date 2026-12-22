@@ -88,6 +88,7 @@ A failed shoot leaves `out/<film>/failure.png` and the editor's logs in `out/<fi
 | `nuget` | walkthrough | `nuget` | NuGet Package Manager |
 | `blazor` | walkthrough | `blazor` | Blazor |
 | `formal-verification` | composite | `formal-verification` | Formal Verification |
+| `guarantee-stills`, `guarantee-link-stills` | stills | (the page's stills) | Formal Verification |
 | `csharp` | walkthrough | `profiler-csharp` | Profiler |
 | `fsharp` | walkthrough | `profiler-fsharp` | Profiling F# |
 | `leak` | walkthrough | `profiler-fix-memory-leak` | Fix a Memory Leak |
@@ -96,7 +97,7 @@ A failed shoot leaves `out/<film>/failure.png` and the editor's logs in `out/<fi
 | `profiler` | composite | `profiler-film`, `profiler-cpu-recording`, `profiler-memory-timelapse` | Home page, Profiler |
 | `doc-stills` | stills | (each feature page's still) | Every docs page, the launch post |
 
-Every film except `profiler` and `doc-stills` is narrated. Zed has no film: it is a native app, and filming it would mean recording the real desktop.
+Every film except `profiler` and the stills is narrated. Zed has no film: it is a native app, and filming it would mean recording the real desktop.
 
 ## Make a walkthrough
 
@@ -192,7 +193,8 @@ A set is a demo from `demos/`, declared in `kit/set.mjs`. `onSet` stages it besi
 | `FS_STOREFRONT` | `demos/fs-storefront`: its F# twin | the F# profiler film |
 | `SHOP` | `demos/Shop.slnx`: both storefronts in one solution, nothing running | the language films |
 | `BLAZOR_STOREFRONT` | `demos/blazor-storefront`: a Blazor Web App | `blazor` |
-| `GUARANTEES` | `demos/guarantees`: an F# pricing rule and a C# order total, with no proofs yet. Shot with no window; needs `lean`, `leantesting`, `muro` and `osprey` on PATH | `formal-verification` |
+| `GUARANTEES` | `demos/guarantees`: an F# pricing rule and a C# order total, with no proofs yet. Shot with no window; needs `lean`, `leantesting`, `muro` and `osprey` on PATH | `formal-verification`, `guarantee-stills` |
+| `REFUNDS` | `demos/refunds`: a C# refund rule linked to a LeanTesting proof. Shot with no window; needs `lean` and `leantesting` on PATH | `guarantee-link-stills` |
 | `REPO` | a clean copy of this repository, without the extension | `configuration`, `contributing` |
 
 To add a demo, put one project and an empty `Directory.Build.props` in `demos/<folder>/`, and declare it in `kit/set.mjs`. A demo that runs must print a line to stdout once it has started. A set must hold exactly one solution, or SharpLsp may load the wrong one.

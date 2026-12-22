@@ -81,6 +81,7 @@ extensions = []
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
+install_tools = true
 
 [verify.paths]
 # 任意の検証ツール名を実行ファイルパスへマップします。未指定のツールは PATH から解決されます。
