@@ -108,7 +108,7 @@ async function fixScene(page, step, story) {
   await caption(page, step, story.captions.fix);
   await sleep(2000);
   for (const edit of story.fix) await typeAt(page, edit);
-  await page.keyboard.press('Meta+S');
+  await page.keyboard.press('ControlOrMeta+S');
   await sleep(3000);
 }
 

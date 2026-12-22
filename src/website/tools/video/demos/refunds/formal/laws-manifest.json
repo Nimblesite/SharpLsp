@@ -1,0 +1,14 @@
+{
+  "suite": "Laws",
+  "laws": [
+    {
+      "theorem": "Refunds.never_more_than_paid",
+      "kind": "impl",
+      "leanModule": "Laws",
+      "leanFile": "formal/Laws.lean",
+      "sourceFile": "Refunds.cs",
+      "sourceLines": "L6-L7",
+      "summary": "A refund is never more than the customer paid."
+    }
+  ]
+}

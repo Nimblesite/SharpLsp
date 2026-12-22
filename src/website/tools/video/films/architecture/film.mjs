@@ -22,7 +22,7 @@ async function routing({ page }) {
 
 async function folding({ page }) {
   await page.keyboard.press('Escape');
-  for (const chord of [['Meta+K', 'Meta+0'], ['Meta+K', 'Meta+J']]) {
+  for (const chord of [['ControlOrMeta+K', 'ControlOrMeta+0'], ['ControlOrMeta+K', 'ControlOrMeta+J']]) {
     for (const key of chord) await page.keyboard.press(key);
     await sleep(3500);
   }

@@ -53,7 +53,7 @@ const fixing = (file, line, text, spot) => async ({ page }) => {
   await page.keyboard.press('Escape');
   await sleep(2500);
   await clickOn(page, spot);
-  await page.keyboard.press('Meta+.');
+  await page.keyboard.press('ControlOrMeta+.');
   await page.locator(ACTIONS).first().waitFor({ timeout: 30_000 });
   await sleep(1500);
 };
@@ -72,7 +72,7 @@ async function problems({ page }) {
   await typeAt(page, { line: 12, append: true, text: '\n        int items = "twelve";' });
   await page.keyboard.press('Escape');
   await sleep(4000);
-  await page.keyboard.press('Meta+Shift+M');
+  await page.keyboard.press('ControlOrMeta+Shift+M');
   await sleep(2000);
 }
 
@@ -139,11 +139,11 @@ export default {
     take('code-folding', async ({ page }) => {
       await page.keyboard.press('Escape');
       await reopen('CheckoutPipeline.cs')({ page });
-      for (const key of ['Meta+K', 'Meta+0']) await page.keyboard.press(key);
+      for (const key of ['ControlOrMeta+K', 'ControlOrMeta+0']) await page.keyboard.press(key);
       await sleep(1500);
     }),
     take('architecture', async ({ page }) => {
-      for (const key of ['Meta+K', 'Meta+J']) await page.keyboard.press(key);
+      for (const key of ['ControlOrMeta+K', 'ControlOrMeta+J']) await page.keyboard.press(key);
       await showLog(page, 'method=textDocument/hover');
       await openFile(page, 'Checkout.fs');
       await hoverOn(page, { line: 13, word: 'pickBasket' });

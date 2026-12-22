@@ -84,7 +84,7 @@ async function callersFollow({ page, set }) {
 async function refused({ page }) {
   await openFile(page, 'Orders.cs');
   await clickOn(page, SPOT.totals);
-  await page.keyboard.press('Meta+.');
+  await page.keyboard.press('ControlOrMeta+.');
   await page.locator(`${ACTIONS} .monaco-list-row`).first().waitFor({ timeout: 20_000 });
   await sleep(3500);
   const titles = await page.locator(`${ACTIONS} .monaco-list-row`).allInnerTexts();

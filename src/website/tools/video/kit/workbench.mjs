@@ -59,7 +59,7 @@ export async function clickSharpLspIcon(page) {
 export async function openFile(page, name) {
   const active = await page.locator('.tabs-container .tab.active .label-name').allInnerTexts();
   if (active.some((label) => label.trim() === name)) return;
-  await page.keyboard.press('Meta+P');
+  await page.keyboard.press('ControlOrMeta+P');
   await page.locator('.quick-input-widget input').fill(name);
   await sleep(700);
   await page.keyboard.press('Enter');

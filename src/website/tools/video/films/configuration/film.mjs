@@ -54,7 +54,7 @@ async function monorepo({ page }) {
   await openFile(page, 'sharplsp.toml');
   await sleep(1500);
   await typeAt(page, { line: MONOREPO, text: 'monorepo = true' });
-  await page.keyboard.press('Meta+S');
+  await page.keyboard.press('ControlOrMeta+S');
   await sleep(2000);
 }
 
@@ -68,7 +68,7 @@ async function restart({ page }) {
 async function deadCode({ page }) {
   await sleep(3000);
   await hoverEach(page, [{ line: 17, word: 'SnapshotBytes' }], { hold: 4500 });
-  await page.keyboard.press('Meta+Shift+M');
+  await page.keyboard.press('ControlOrMeta+Shift+M');
   await sleep(4000);
 }
 

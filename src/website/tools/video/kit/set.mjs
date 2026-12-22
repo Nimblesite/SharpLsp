@@ -55,6 +55,12 @@ export const MOVETYPE = { folder: 'movetype', project: 'MoveType', runs: false }
  */
 export const GUARANTEES = { folder: 'guarantees', project: 'Guarantees', runs: false, headless: true };
 
+/**
+ * The linked-proof stills' set: a C# refund rule with a LeanTesting proof about it,
+ * reviewed and pinned by a contract. Nothing runs, and no window opens.
+ */
+export const REFUNDS = { folder: 'refunds', project: 'Refunds', runs: false, headless: true };
+
 /** `git archive` of HEAD in `repo`, unpacked into `into`: the committed tree, nothing local. */
 function unpackHead(repo, into) {
   fs.mkdirSync(into, { recursive: true });

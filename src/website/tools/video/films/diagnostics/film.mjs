@@ -51,7 +51,7 @@ export default {
       flag('CheckoutPipeline.cs', [{ line: 15, append: true, text: '\n\n    private static decimal Unused() => 0m;' }], [{ line: 17, word: 'Unused' }]),
     ),
     scene('problems', 4, 'Errors and warnings in the Problems panel', async ({ page }) => {
-      await page.keyboard.press('Meta+Shift+M');
+      await page.keyboard.press('ControlOrMeta+Shift+M');
       await sleep(5500);
     }),
   ],

@@ -31,7 +31,7 @@ async function prepare({ page }) {
 
 /** Save, and let the engine see the saved file. */
 async function save(page) {
-  await page.keyboard.press('Meta+S');
+  await page.keyboard.press('ControlOrMeta+S');
   await sleep(1500);
 }
 
