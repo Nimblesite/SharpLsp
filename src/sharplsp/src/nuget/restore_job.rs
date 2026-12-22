@@ -95,7 +95,7 @@ const RESTORE_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
 async fn run_restore(dir: &std::path::Path, target_id: &str) -> (types::RestorePhase, String) {
     let mut command = tokio::process::Command::new("dotnet");
     let _ = command.arg("restore").current_dir(dir);
-    crate::utils::hide_console_window_tokio(&mut command);
+    crate::utils::run_in_background(&mut command);
     run_bounded(command, target_id, RESTORE_TIMEOUT).await
 }
 

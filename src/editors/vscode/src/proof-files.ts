@@ -18,6 +18,7 @@ import {
   isProjectFile,
   isWithin,
   normalizePath,
+  sameFileName,
   samePath,
 } from './paths.js';
 import { effect } from './signals.js';
@@ -26,6 +27,9 @@ import type { App } from './app.js';
 
 /** Build output, package caches and hidden dot-directories never hold the user's proofs. */
 const PROOF_FILE_EXCLUDE = '**/{bin,obj,node_modules,.*}/**';
+
+/** The same folders in a path below the workspace. */
+const EXCLUDED_FOLDER = /(^|\/)(bin|obj|node_modules|\.[^/]*)(\/|$)/u;
 
 /** Standard .NET source/project extensions already shown directly in Solution Explorer. */
 const DOTNET_SOURCE_EXTENSIONS: readonly string[] = [
@@ -86,13 +90,13 @@ export function proofDocumentFilters(
 
 /** True when `filePath` matches any extension or manifest file advertised by `verifier`. */
 export function verifierMatchesFile(verifier: ProofFileSource, filePath: string): boolean {
-  const baseName = fileNameOf(filePath).toLowerCase();
+  const baseName = fileNameOf(filePath);
   const extMatch = (verifier.extensions ?? []).some((rawExt) => {
     const ext = normalizeExtension(rawExt);
     return ext !== undefined && hasExtension(filePath, ext);
   });
   if (extMatch) return true;
-  return (verifier.manifest_files ?? []).some((name) => name.trim().toLowerCase() === baseName);
+  return (verifier.manifest_files ?? []).some((name) => sameFileName(name.trim(), baseName));
 }
 
 /**
@@ -137,7 +141,9 @@ export async function fetchVerifierCapabilities(
   });
   if (app.client.peek() !== client || client.state === State.Stopped) return [];
   const verifiers = parseVerifierCapabilities(raw);
-  app.verifiers.value = verifiers;
+  // An unchanged answer rebuilds no watcher and scans nothing again.
+  const same = JSON.stringify(verifiers) === JSON.stringify(app.verifiers.peek());
+  if (!same) app.verifiers.value = verifiers;
   return verifiers;
 }
 
@@ -200,11 +206,15 @@ export function watchProofFiles(app: App): vscode.Disposable {
       app.proofFiles.value = [];
       return;
     }
-    const watcher = vscode.workspace.createFileSystemWatcher(glob, false, true, false);
-    const refresh = watchProofChanges(app, glob, watcher);
+    const files = vscode.workspace.createFileSystemWatcher(glob, false, true, false);
+    // A folder that arrives whole, as a checkout brings it, can hold files no event names:
+    // they were there before anything watched it.
+    const folders = vscode.workspace.createFileSystemWatcher('**/*', false, true, true);
+    const refresh = watchProofChanges(app, glob, files, folders);
     return () => {
       refresh.dispose();
-      watcher.dispose();
+      files.dispose();
+      folders.dispose();
     };
   });
   return new vscode.Disposable(stop);
@@ -220,7 +230,8 @@ function cancelProofScan(app: App): void {
 function watchProofChanges(
   app: App,
   glob: string,
-  watcher: vscode.FileSystemWatcher,
+  files: vscode.FileSystemWatcher,
+  folders: vscode.FileSystemWatcher,
 ): vscode.Disposable {
   const refresh = (): void => {
     cancelProofScan(app);
@@ -232,14 +243,31 @@ function watchProofChanges(
         log.warn(app, `proof file discovery failed: ${getErrorMessage(error)}`);
     });
   };
+  let disposed = false;
   refresh();
   return vscode.Disposable.from(
-    watcher.onDidCreate(refresh),
-    watcher.onDidDelete(refresh),
+    files.onDidCreate(refresh),
+    files.onDidDelete(refresh),
+    folders.onDidCreate((uri) => {
+      void isProofFolder(uri).then((folder) => {
+        if (folder && !disposed) refresh();
+      });
+    }),
     new vscode.Disposable(() => {
+      disposed = true;
       cancelProofScan(app);
     }),
   );
+}
+
+/** Whether `uri` is a folder that may hold the user's proofs; one already gone is not. */
+async function isProofFolder(uri: vscode.Uri): Promise<boolean> {
+  if (EXCLUDED_FOLDER.test(vscode.workspace.asRelativePath(uri, false))) return false;
+  try {
+    return (await vscode.workspace.fs.stat(uri)).type === vscode.FileType.Directory;
+  } catch {
+    return false;
+  }
 }
 
 /** All verification views use the closest containing project. [VERIFY-GENERIC-CODE] */

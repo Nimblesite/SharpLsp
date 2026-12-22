@@ -14,7 +14,7 @@ use tracing::{debug, warn};
 
 use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::{SidecarFileReq, with_sidecar};
+use crate::utils::SidecarFileReq;
 
 /// Handle `textDocument/codeLens` — returns reference/implementation count lenses.
 pub fn handle_code_lens(
@@ -25,21 +25,44 @@ pub fn handle_code_lens(
     cancel: &lspkit_server::CancellationToken,
     sender: &crossbeam_channel::Sender<Message>,
 ) -> Result<serde_json::Value> {
-    with_sidecar(req, sidecar, |sidecar, params: CodeLensParams| {
-        let file_path = crate::paths::uri_to_path(params.text_document.uri.as_str())?;
-        let items =
-            request_lenses(runtime, sidecar, file_path.clone(), cancel).map_err(|error| {
-                preempted_or(error, cancel, || {
-                    crate::target_framework::refresh(host, sender, "workspace/codeLens/refresh")
-                })
-            })?;
-        debug!(count = items.len(), "code lenses from sidecar");
-        let proofs = host.verification.get();
-        let proofs = crate::verify_host::lsp::method_lenses(proofs.as_deref(), &file_path);
-        let counts = items.iter().map(map_code_lens);
-        let lenses: Vec<CodeLens> = proofs.into_iter().chain(counts).collect();
-        Ok(serde_json::to_value(lenses)?)
-    })
+    let params: CodeLensParams = serde_json::from_value(req.params)?;
+    let file_path = crate::paths::uri_to_path(params.text_document.uri.as_str())?;
+    let proofs = host.verification.get();
+    let proofs = crate::verify_host::lsp::method_lenses(proofs.as_deref(), &file_path);
+    let counts = sidecar.map_or(Ok(Vec::new()), |sidecar| {
+        request_lenses(runtime, sidecar, file_path, cancel).map_err(|error| {
+            preempted_or(error, cancel, || {
+                crate::target_framework::refresh(host, sender, "workspace/codeLens/refresh")
+            })
+        })
+    });
+    Ok(serde_json::to_value(beside_proofs(proofs, counts)?)?)
+}
+
+/// The proofs' lenses, then the compiler's. A compiler that fails hides no proof: its error
+/// is the answer only when there is nothing else to show, or when the client, told to, or
+/// having cancelled, asks again. Implements [VERIFY-UI-DECORATIONS].
+fn beside_proofs(
+    proofs: Vec<CodeLens>,
+    counts: Result<Vec<SidecarCodeLens>>,
+) -> Result<Vec<CodeLens>> {
+    let counts = match counts {
+        Ok(counts) => counts,
+        Err(error)
+            if proofs.is_empty()
+                || error.is::<LensPreempted>()
+                || error.is::<RequestCancelled>() =>
+        {
+            return Err(error);
+        }
+        Err(error) => {
+            warn!(%error, "Reference counts are unavailable; showing proofs alone");
+            Vec::new()
+        }
+    };
+    debug!(count = counts.len(), "code lenses from sidecar");
+    let counts = counts.iter().map(map_code_lens);
+    Ok(proofs.into_iter().chain(counts).collect())
 }
 
 /// A lens another document request took the compiler from: the server
@@ -125,7 +148,56 @@ mod tests {
     use lspkit::sidecar::cancellation::RequestCancelled;
     use lspkit_server::CancellationToken;
 
-    use super::{LensPreempted, preempted_or};
+    use super::{LensPreempted, SidecarCodeLens, beside_proofs, map_code_lens, preempted_or};
+
+    /// A reference count.
+    fn count(title: &str) -> SidecarCodeLens {
+        SidecarCodeLens {
+            line: 1,
+            character: 0,
+            title: title.to_owned(),
+        }
+    }
+
+    /// What the lenses say, or the error.
+    fn titles(
+        proofs: &[&str],
+        counts: anyhow::Result<Vec<SidecarCodeLens>>,
+    ) -> anyhow::Result<String> {
+        let proofs = proofs.iter().map(|title| map_code_lens(&count(title)));
+        let lenses = beside_proofs(proofs.collect(), counts)?;
+        let titles = lenses.into_iter().filter_map(|lens| lens.command);
+        Ok(titles
+            .map(|command| command.title)
+            .collect::<Vec<_>>()
+            .join(","))
+    }
+
+    #[test]
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "test code — panics name the failed case"
+    )]
+    fn a_failing_compiler_hides_no_proof() -> anyhow::Result<()> {
+        assert_eq!(titles(&["proved"], Ok(vec![count("2")]))?, "proved,2");
+        assert_eq!(titles(&[], Ok(vec![count("2")]))?, "2");
+        assert_eq!(titles(&[], Ok(Vec::new()))?, "", "no compiler, no proof");
+        assert_eq!(
+            titles(&["proved"], Ok(Vec::new()))?,
+            "proved",
+            "no compiler"
+        );
+        assert_eq!(titles(&["proved"], Err(anyhow!("died")))?, "proved");
+        assert!(
+            titles(&[], Err(anyhow!("died"))).is_err(),
+            "nothing to show"
+        );
+        let again = titles(&["proved"], Err(LensPreempted.into()));
+        assert!(again.is_err_and(|error| error.is::<LensPreempted>()));
+        let cancelled = titles(&["proved"], Err(RequestCancelled.into()));
+        assert!(cancelled.is_err_and(|error| error.is::<RequestCancelled>()));
+        Ok(())
+    }
 
     /// What `error` became under `cancel`, and how many refreshes it asked for
     /// when each one `succeeds`.

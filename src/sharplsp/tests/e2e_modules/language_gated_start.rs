@@ -5,6 +5,8 @@
 //! Implements [SCRIPT-ROUTE-LAZY] and [SIDECAR-LANGUAGE-GATE].
 
 use super::lazy_routing::{hover_answered, open_loose, running};
+#[cfg(unix)]
+use super::workspace_diagnostic_protocol::recovery::{owned_apphosts, published_apphost_uri};
 use super::*;
 
 const CSHARP: &str = "SHARPLSP_CSHARP_SIDECAR_PATH";
@@ -42,6 +44,29 @@ pub(super) fn opened(root: &Path) -> LspClient {
     client
 }
 
+/// No compiler holds the host's own input, the editor's connection: it, or the `dotnet` it
+/// runs, would take messages meant for the host or wait on them forever.
+/// Implements [SIDECAR-STARTUP-SPAWN].
+#[cfg(unix)]
+fn reads_nothing_of_the_editors(client: &LspClient) {
+    let compilers = owned_apphosts(client, &published_apphost_uri(CSHARP, CSHARP));
+    assert_eq!(compilers.len(), 1, "one compiler to ask");
+    for compiler in compilers {
+        let linked = std::fs::read_link(format!("/proc/{compiler}/fd/0"));
+        let input = linked.map_or_else(
+            |_| {
+                let listed = std::process::Command::new("lsof")
+                    .args(["-a", "-p", &compiler.to_string(), "-d", "0", "-Fn"])
+                    .output()
+                    .expect("ask what the compiler reads");
+                String::from_utf8_lossy(&listed.stdout).into_owned()
+            },
+            |path| path.display().to_string(),
+        );
+        assert!(input.contains("/dev/null"), "{compiler} reads {input:?}");
+    }
+}
+
 pub(super) fn close(mut client: LspClient) {
     client.shutdown_and_exit();
     client.wait_with_timeout();
@@ -65,6 +90,8 @@ fn a_csharp_only_folder_never_starts_fcs_until_an_fsharp_document_opens() {
     let text = hover_answered(&mut client, &uri, 1, 48);
     assert!(text.contains("Value"), "Roslyn answers the C#: {text}");
     assert_eq!(running(&client, CSHARP), 1, "Roslyn serves the C# folder");
+    #[cfg(unix)]
+    reads_nothing_of_the_editors(&client);
     std::thread::sleep(SETTLE);
     assert_eq!(running(&client, FSHARP), 0, "#662: no F# code, no FCS");
 

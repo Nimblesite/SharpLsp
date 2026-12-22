@@ -20,7 +20,7 @@ import {
   VIEW_VERIFY_EXPLORER,
 } from './constants.js';
 import * as log from './log.js';
-import { fileStemOf, hasExtension } from './paths.js';
+import { filePathFromUri, fileStemOf, hasExtension } from './paths.js';
 import {
   fetchVerifierCapabilities,
   openProof,
@@ -188,7 +188,7 @@ function wireVerifyContextKeys(app: App): vscode.Disposable {
       editorUri?.scheme === 'file'
         ? editorUri.fsPath
         : activeUri?.startsWith('file:') === true
-          ? vscode.Uri.parse(activeUri).fsPath
+          ? filePathFromUri(activeUri)
           : undefined;
     const actions = activeVerifyActions(filePath, verifiers);
     void vscode.commands.executeCommand('setContext', CONTEXT_VERIFY_CAN_VERIFY, actions.canVerify);

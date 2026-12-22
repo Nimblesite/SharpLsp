@@ -80,7 +80,7 @@ async fn run_list_json(project_path: &str, extra: &[&str]) -> Result<serde_json:
     let mut command = tokio::process::Command::new("dotnet");
     let _ = command.args(["list", project_path, "package", "--format", "json"]);
     let _ = command.args(extra);
-    crate::utils::hide_console_window_tokio(&mut command);
+    crate::utils::run_in_background(&mut command);
     let _ = command.kill_on_drop(true);
     let output = tokio::time::timeout(LIST_TIMEOUT, command.output())
         .await

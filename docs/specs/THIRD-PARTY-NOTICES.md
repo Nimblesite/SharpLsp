@@ -138,6 +138,15 @@ reproducibly with `cargo about generate` (see below).
 
 ---
 
+### Editor grammars
+
+Copied unmodified into `src/editors/vscode/syntaxes/` and `language-configuration/`.
+
+| Grammar | License | Source |
+|---|---|---|
+| Lean 4 (`lean4`) | Apache-2.0 | https://github.com/leanprover/vscode-lean4, 0.0.247 |
+| Osprey (`osprey`, `osprey-ml`) | MIT, © Nimblesite Pty Ltd | https://github.com/Nimblesite/osprey, 0.51.1 |
+
 ## 5. Runtime-acquired tools (not redistributed)
 
 These are required for some features but downloaded/invoked from the user's
@@ -194,6 +203,6 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Apache License 2.0
 
-Applies to Serilog and Serilog.Sinks.File. Full text:
+Applies to Serilog, Serilog.Sinks.File and the Lean 4 grammar. Full text:
 https://www.apache.org/licenses/LICENSE-2.0. Its attribution/NOTICE obligations
-are satisfied by this file; no NOTICE file is distributed by those packages.
+are satisfied by this file; none of them distributes a NOTICE file.

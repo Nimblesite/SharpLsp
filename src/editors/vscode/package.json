@@ -90,6 +90,17 @@
         "configuration": "./language-configuration/fsharp.json"
       },
       {
+        "id": "lean4",
+        "aliases": [
+          "Lean 4",
+          "lean4"
+        ],
+        "extensions": [
+          ".lean"
+        ],
+        "configuration": "./language-configuration/lean4.json"
+      },
+      {
         "id": "muro",
         "aliases": [
           "Muro",
@@ -99,13 +110,50 @@
           ".muro"
         ],
         "configuration": "./language-configuration/muro.json"
+      },
+      {
+        "id": "osprey",
+        "aliases": [
+          "Osprey",
+          "osprey"
+        ],
+        "extensions": [
+          ".osp"
+        ],
+        "configuration": "./language-configuration/osprey.json"
+      },
+      {
+        "id": "osprey-ml",
+        "aliases": [
+          "Osprey ML",
+          "osprey-ml"
+        ],
+        "extensions": [
+          ".ospml"
+        ],
+        "configuration": "./language-configuration/osprey-ml.json"
       }
     ],
     "grammars": [
       {
+        "language": "lean4",
+        "scopeName": "source.lean4",
+        "path": "./syntaxes/lean4.tmLanguage.json"
+      },
+      {
         "language": "muro",
         "scopeName": "source.muro",
         "path": "./syntaxes/muro.tmLanguage.json"
+      },
+      {
+        "language": "osprey",
+        "scopeName": "source.osprey",
+        "path": "./syntaxes/osprey.tmLanguage.json"
+      },
+      {
+        "language": "osprey-ml",
+        "scopeName": "source.osprey-ml",
+        "path": "./syntaxes/osprey-ml.tmLanguage.json"
       }
     ],
     "configuration": {

@@ -377,7 +377,6 @@ export class App {
   public readonly fixAllViolations = new Signal<ReadonlyMap<string, number>>(new Map());
 
   /** Whether a Fix All operation is currently computing/applying. */
-  public readonly fixAllBusy = new Signal<boolean>(false);
 
   constructor() {
     trackExplorerProjects(this);

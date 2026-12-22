@@ -211,16 +211,13 @@ pub fn map_text_edits(edits: &[SidecarTextEdit]) -> Vec<TextEdit> {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Suppress the child's console window on Windows. No-op elsewhere.
-pub fn hide_console_window_tokio(command: &mut tokio::process::Command) {
+/// Make `command` a background process of the host: it opens no console window, and reads
+/// nothing. The host's own input is the editor's connection, whose messages a child would
+/// take, or wait on forever. Implements [SIDECAR-STARTUP-SPAWN].
+pub fn run_in_background(command: &mut tokio::process::Command) {
+    let _ = command.stdin(std::process::Stdio::null());
     #[cfg(windows)]
-    {
-        let _ = command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = command;
-    }
+    let _ = command.creation_flags(CREATE_NO_WINDOW);
 }
 
 /// Warnings, errors, and lifecycle events only (#564). [SIDECAR-OBSERVABILITY]

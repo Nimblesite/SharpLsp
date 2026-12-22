@@ -125,7 +125,7 @@ impl SidecarManager {
             .stderr(std::process::Stdio::inherit());
         #[cfg(unix)]
         let _ = command.process_group(0);
-        crate::utils::hide_console_window_tokio(&mut command);
+        crate::utils::run_in_background(&mut command);
         let mut child = command.spawn().with_context(|| {
             format!(
                 "failed to spawn {} sidecar: command={:?} args={:?}",

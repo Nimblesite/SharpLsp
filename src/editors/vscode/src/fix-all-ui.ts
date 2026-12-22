@@ -226,11 +226,7 @@ export async function runFixAllCommand(app: App, raw: unknown): Promise<void> {
     await reportCodeActionFailure(app, argument.title, 'the language server is not running');
     return;
   }
-  const setBusy = (busy: boolean): void => {
-    app.fixAllBusy.value = busy;
-  };
   const state = { cancelled: false };
-  setBusy(true);
   try {
     const payload = { ...argument, scope: chosen.scope, enforce: chosen.enforce };
     const outcome = await vscode.window.withProgress(
@@ -262,7 +258,5 @@ export async function runFixAllCommand(app: App, raw: unknown): Promise<void> {
     } else {
       await reportCodeActionFailure(app, argument.title, getErrorMessage(error));
     }
-  } finally {
-    setBusy(false);
   }
 }

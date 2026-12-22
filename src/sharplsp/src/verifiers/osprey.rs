@@ -183,10 +183,15 @@ struct Osprey {
 }
 
 impl Osprey {
-    /// Run `osprey <target> <action>`.
+    /// Run `osprey <target> <action>` where `target` is, so no other folder's project can
+    /// have a say in it: an untrusted workspace must not ([VERIFY-INVARIANTS-SAFETY]).
     async fn run(&self, target: &str, action: &str) -> Result<ProcessOutput, VerifyError> {
         let args = [target, action, "--no-warnings"].map(str::to_owned);
-        run_command_bounded(&self.program, &args, None, &[], self.timeout).await
+        let path = Path::new(target);
+        let folder = Some(path.to_path_buf())
+            .filter(|path| path.is_dir())
+            .or_else(|| paths::directory_of(path));
+        run_command_bounded(&self.program, &args, folder.as_deref(), &[], self.timeout).await
     }
 
     /// Check `file` as part of `project`. A file no project reads is checked alone, which

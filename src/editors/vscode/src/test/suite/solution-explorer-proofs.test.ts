@@ -173,6 +173,14 @@ suite('Solution Explorer — Proofs folder', () => {
       );
       for (const book of burst.slice(5)) fs.rmSync(path.join(tests, book));
 
+      // A folder that arrives whole, as a checkout brings it, is announced as one folder.
+      const staged = path.join(ledger, 'bin', 'Arrived');
+      writeFileWithDirs(path.join(staged, 'deep', 'Moved.muro'), 'def moved : run Nat := 4\n');
+      const arrived = path.join(tests, 'Arrived');
+      fs.renameSync(staged, arrived);
+      await expectProofs(provider, 'Ledger.Tests', ['Moved.muro']);
+      fs.rmSync(path.join(arrived, 'deep', 'Moved.muro'));
+
       // Interaction 3 — click a proof row: it opens that file.
       const rows = await expectProofs(provider, 'Ledger', ['Rounding.muro', 'Clamp.lean']);
       const command = mustHave(rows[0]?.command, 'the Rounding.muro row command');

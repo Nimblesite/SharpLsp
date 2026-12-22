@@ -1,0 +1,543 @@
+{
+  "name": "Osprey",
+  "scopeName": "source.osprey",
+  "fileTypes": ["osp"],
+  "patterns": [
+    { "include": "#contracts" },
+    { "include": "#directives" },
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#handler-arms" },
+    { "include": "#numbers" },
+    { "include": "#booleans" },
+    { "include": "#lambdas" },
+    { "include": "#type-arguments" },
+    { "include": "#calls" },
+    { "include": "#operators" },
+    { "include": "#type-names" },
+    { "include": "#identifiers" }
+  ],
+  "repository": {
+    "contracts": {
+      "comment": "A contract line of spec 0058 ([VERIFY-SURFACE]): `// @law …`, `// @demands …`, `// @requires …`, `// @bound …`. It is a comment to the compiler and a specification to the reader, so it is coloured as code under a contract keyword, never as a comment. Listed before the comment rules, which would otherwise claim the line; `///` documentation is excluded. Only single-line rules are included, so the contract always ends with its line.",
+      "name": "meta.contract.osprey",
+      "begin": "(?<!/)(//)(?!/)\\s*(@(?:law|demands|requires|ensures|recommends|decreases|invariant|type|opaque|reveal|broadcast_group|broadcast|use_group|trigger|coinductive|assert|calc|spec|proof|lemma|ghost|tracked|protocol|bound))\\b",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.contract.osprey"
+        },
+        "2": {
+          "name": "keyword.other.contract.osprey"
+        }
+      },
+      "end": "$",
+      "patterns": [{ "include": "#contract-body" }]
+    },
+    "contract-body": {
+      "comment": "Shared contract expression grammar ([VERIFY-SURFACE]) included by Default, ML, Python, TypeScript and Dart contract grammars so there is one canonical copy.",
+      "patterns": [
+        {
+          "comment": "Single-line strings matched first so `//` or `#` inside a string stays text.",
+          "name": "string.quoted.double.osprey",
+          "match": "\"(?:[^\"\\\\]|\\\\.)*\""
+        },
+        {
+          "name": "string.quoted.single.osprey",
+          "match": "'(?:[^'\\\\]|\\\\.)*'"
+        },
+        {
+          "name": "keyword.control.contract.osprey",
+          "match": "\\b(?:when|in|from|forall|exists|perform|if|else|match|and|or|not)\\b"
+        },
+        {
+          "name": "keyword.other.contract.osprey",
+          "match": "@(?:old|by)\\b"
+        },
+        {
+          "name": "variable.language.result.osprey",
+          "match": "\\bresult\\b"
+        },
+        {
+          "name": "constant.language.boolean.osprey",
+          "match": "\\b(?:true|false|True|False)\\b"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#calls"
+        },
+        {
+          "name": "keyword.operator.range.osprey",
+          "match": "\\.\\."
+        },
+        {
+          "include": "#operators"
+        },
+        {
+          "include": "#type-names"
+        },
+        {
+          "include": "#identifiers"
+        }
+      ]
+    },
+    "directives": {
+      "comment": "The header that chooses how a file is read ([TYPES-DISCIPLINE-SELECT]): `// osprey: types=bounded flavor=ml`. It selects the module's checker, so it is coloured as a directive, never as a comment. Listed before the comment rules.",
+      "name": "meta.directive.osprey",
+      "begin": "(?<!/)(//)(?!/)\\s*(osprey)(:)(?=\\s*[a-z]+=)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.directive.osprey" },
+        "2": { "name": "keyword.other.directive.osprey" },
+        "3": { "name": "punctuation.separator.directive.osprey" }
+      },
+      "end": "$",
+      "patterns": [
+        {
+          "match": "([a-z]+)(=)([A-Za-z0-9_@/.-]+)",
+          "captures": {
+            "1": { "name": "variable.parameter.directive.osprey" },
+            "2": { "name": "keyword.operator.assignment.osprey" },
+            "3": { "name": "entity.name.type.discipline.osprey" }
+          }
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "comment": "/// documentation comment — matched before // so it is not swallowed by the plain line comment",
+          "name": "comment.line.documentation.osprey",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.osprey",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "strings": {
+      "comment": "Every double-quoted string interpolates `${…}`, so there is one string rule; a second plain rule on the same `\"` shadowed it and no interpolation was ever highlighted.",
+      "patterns": [
+        {
+          "name": "string.quoted.double.osprey",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.osprey" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.osprey" }
+          },
+          "patterns": [
+            {
+              "name": "meta.embedded.expression.osprey",
+              "begin": "\\$\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.definition.template-expression.begin.osprey"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.template-expression.end.osprey"
+                }
+              },
+              "patterns": [{ "include": "#interpolated-braces" }, { "include": "$self" }]
+            },
+            {
+              "name": "constant.character.escape.osprey",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "interpolated-braces": {
+      "comment": "A block inside `${…}` (a match, a record pattern) keeps its own braces balanced, so its first `}` does not end the interpolation.",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": { "0": { "name": "punctuation.section.block.begin.osprey" } },
+      "endCaptures": { "0": { "name": "punctuation.section.block.end.osprey" } },
+      "patterns": [{ "include": "#interpolated-braces" }, { "include": "$self" }]
+    },
+    "declarations": {
+      "comment": "Matched before #keywords: a declaration rule and the bare keyword start at the same column, and the first rule listed wins a tie, so a declaration listed after #keywords never names what it declares.",
+      "patterns": [
+        { "include": "#type-declaration" },
+        { "include": "#effect-declaration" },
+        { "include": "#handle-head" },
+        { "include": "#function-declaration" },
+        { "include": "#modules" }
+      ]
+    },
+    "type-declaration": {
+      "comment": "A declaration runs until a line that does not continue it with `|`, so a multi-line union or record keeps its colours.",
+      "name": "meta.type.declaration.osprey",
+      "begin": "\\b(type)\\s+([A-Z][a-zA-Z0-9_]*)",
+      "end": "(?=^\\s*[^\\s|])|(?=;)",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.type.osprey" },
+        "2": { "name": "entity.name.type.osprey" }
+      },
+      "patterns": [
+        { "include": "#type-parameters" },
+        { "include": "#type-expression" }
+      ]
+    },
+    "effect-declaration": {
+      "name": "meta.effect.declaration.osprey",
+      "begin": "\\b(effect)\\s+([A-Z][a-zA-Z0-9_]*)",
+      "end": "(?<=\\})",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.effect.osprey" },
+        "2": { "name": "entity.name.type.effect.osprey" }
+      },
+      "patterns": [
+        { "include": "#type-parameters" },
+        {
+          "name": "meta.effect.body.osprey",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.block.begin.osprey" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.block.end.osprey" }
+          },
+          "patterns": [
+            { "include": "#comments" },
+            {
+              "name": "meta.effect.operation.osprey",
+              "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(:)(?!:)",
+              "captures": {
+                "1": { "name": "entity.name.function.effect.osprey" },
+                "2": { "name": "punctuation.separator.type.osprey" }
+              }
+            },
+            { "include": "#type-expression" }
+          ]
+        }
+      ]
+    },
+    "handle-head": {
+      "comment": "The discharged effect's name, then its type arguments when `<` follows it directly; ends at anything else.",
+      "name": "meta.handle.osprey",
+      "begin": "\\b(handle|handler)\\s+(?:(static)\\s+)?([A-Z][a-zA-Z0-9_]*(?:::[A-Z][a-zA-Z0-9_]*)*)",
+      "end": "(?=[^<])|$",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.osprey" },
+        "2": { "name": "storage.modifier.static.osprey" },
+        "3": { "name": "entity.name.type.effect.osprey" }
+      },
+      "patterns": [{ "include": "#type-parameters" }]
+    },
+    "function-declaration": {
+      "name": "meta.function.declaration.osprey",
+      "begin": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=[<(])",
+      "end": "(?<=\\))",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.function.osprey" },
+        "2": { "name": "entity.name.function.osprey" }
+      },
+      "patterns": [
+        { "include": "#type-parameters" },
+        { "include": "#parameter-list" }
+      ]
+    },
+    "modules": {
+      "patterns": [
+        {
+          "name": "meta.namespace.declaration.osprey",
+          "match": "\\b(namespace)\\s+(\\\"(?:\\\\.|[^\\\"\\\\])*\\\"|[a-zA-Z_][a-zA-Z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.namespace.osprey" },
+            "2": { "name": "entity.name.namespace.osprey" }
+          }
+        },
+        {
+          "name": "meta.module.declaration.osprey",
+          "match": "\\b(?:(state)\\s+)?(module)\\s+([a-zA-Z_][a-zA-Z0-9_]*(?:::[a-zA-Z_][a-zA-Z0-9_]*)*)(?:\\s*(:)\\s*([a-zA-Z_][a-zA-Z0-9_]*(?:::[a-zA-Z_][a-zA-Z0-9_]*)*))?",
+          "captures": {
+            "1": { "name": "storage.modifier.state.osprey" },
+            "2": { "name": "keyword.declaration.module.osprey" },
+            "3": { "name": "entity.name.type.module.osprey" },
+            "4": { "name": "punctuation.separator.type.osprey" },
+            "5": { "name": "entity.name.type.interface.osprey" }
+          }
+        },
+        {
+          "name": "meta.signature.declaration.osprey",
+          "match": "\\b(signature)\\s+([A-Z][a-zA-Z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.signature.osprey" },
+            "2": { "name": "entity.name.type.interface.osprey" }
+          }
+        },
+        {
+          "name": "meta.import.osprey",
+          "match": "\\b(import)\\s+(\\\"(?:\\\\.|[^\\\"\\\\])*\\\"|[a-zA-Z_][a-zA-Z0-9_]*(?:(?:::|\\.)[a-zA-Z_][a-zA-Z0-9_]*)*)(?:(::)(\\*|\\{[^}]*\\}))?(?:\\s+(as)\\s+([a-zA-Z_][a-zA-Z0-9_]*))?",
+          "captures": {
+            "1": { "name": "keyword.control.import.osprey" },
+            "2": { "name": "entity.name.type.module.osprey" },
+            "3": { "name": "keyword.operator.qualifier.osprey" },
+            "4": {
+              "patterns": [
+                { "include": "#type-names" },
+                { "include": "#operators" },
+                { "include": "#identifiers" }
+              ]
+            },
+            "5": { "name": "keyword.control.import.alias.osprey" },
+            "6": { "name": "entity.name.namespace.alias.osprey" }
+          }
+        },
+        {
+          "name": "meta.path.qualified.osprey",
+          "match": "\\b[a-zA-Z_][a-zA-Z0-9_]*(?:::[a-zA-Z_][a-zA-Z0-9_]*)+\\b",
+          "captures": {
+            "0": { "name": "entity.name.namespace.osprey" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "meta.effect.multiplicity.osprey",
+          "match": "^\\s*(once|many|replayable)\\s+([a-z_][a-zA-Z0-9_]*)\\s*(?=:)",
+          "captures": {
+            "1": { "name": "storage.modifier.multiplicity.osprey" },
+            "2": { "name": "entity.name.function.effect.osprey" }
+          }
+        },
+        {
+          "name": "storage.modifier.static.osprey",
+          "match": "\\b(static)\\b(?=\\s+(?:effect\\b|[A-Z]))"
+        },
+        {
+          "name": "keyword.control.osprey",
+          "match": "\\b(match|if|else|loop|select|where|handle|in|perform|resume|do|use)\\b"
+        },
+        {
+          "name": "keyword.declaration.osprey",
+          "match": "\\b(fn|let|mut|effect|handler|type|import|extern|namespace|module|signature|export|opaque|state|as|extra)\\b"
+        },
+        {
+          "name": "keyword.fiber.osprey",
+          "match": "\\b(spawn|await|yield|channel|send|recv)\\b"
+        },
+        {
+          "name": "keyword.other.osprey",
+          "match": "\\b(return)\\b"
+        }
+      ]
+    },
+    "handler-arms": {
+      "comment": "`op params =>` at the start of a line or a `{`: an operation a handler answers and the values it binds. A match arm never starts with a lowercase name other than a boolean or `_`, both excluded.",
+      "name": "meta.handler.arm.osprey",
+      "match": "(?:^|(?<=\\{))\\s*(?!(?:true|false)\\b)([a-z][a-zA-Z0-9_]*)((?:\\s+[a-z_][a-zA-Z0-9_]*)*)\\s*(?==>)",
+      "captures": {
+        "1": { "name": "entity.name.function.effect.osprey" },
+        "2": { "name": "variable.parameter.osprey" }
+      }
+    },
+    "numbers": {
+      "comment": "Float before integer: the integer rule matches the whole-number part of a float at the same column.",
+      "patterns": [
+        {
+          "name": "constant.numeric.float.osprey",
+          "match": "\\b[0-9]+\\.[0-9]+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.osprey",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "booleans": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.osprey",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "lambdas": {
+      "comment": "`fn(…)` is a lambda or a function type; its list holds parameters or types and #parameter-items tells them apart.",
+      "patterns": [
+        {
+          "name": "meta.function.lambda.osprey",
+          "begin": "\\b(fn)\\s*(?=\\()",
+          "end": "(?<=\\))",
+          "beginCaptures": {
+            "1": { "name": "keyword.declaration.function.osprey" }
+          },
+          "patterns": [{ "include": "#parameter-list" }]
+        },
+        {
+          "name": "meta.function.lambda.osprey",
+          "match": "(\\|)([^|]*)(\\|)(?=\\s*=>)",
+          "captures": {
+            "1": { "name": "punctuation.definition.parameters.begin.osprey" },
+            "2": { "patterns": [{ "include": "#parameter-items" }] },
+            "3": { "name": "punctuation.definition.parameters.end.osprey" }
+          }
+        }
+      ]
+    },
+    "parameter-list": {
+      "begin": "\\(",
+      "end": "\\)",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.parameters.begin.osprey" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.parameters.end.osprey" }
+      },
+      "patterns": [{ "include": "#parameter-items" }]
+    },
+    "parameter-items": {
+      "patterns": [
+        { "include": "#comments" },
+        {
+          "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(:)(?!:)",
+          "captures": {
+            "1": { "name": "variable.parameter.osprey" },
+            "2": { "name": "punctuation.separator.type.osprey" }
+          }
+        },
+        { "include": "#lambdas" },
+        { "include": "#type-arguments" },
+        { "include": "#type-names" },
+        { "include": "#modules" },
+        {
+          "name": "variable.parameter.osprey",
+          "match": "\\b[a-z_][a-zA-Z0-9_]*\\b"
+        },
+        { "include": "#operators" }
+      ]
+    },
+    "type-parameters": {
+      "name": "meta.type.parameters.osprey",
+      "begin": "<",
+      "end": ">",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.typeparameters.begin.osprey" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.typeparameters.end.osprey" }
+      },
+      "patterns": [{ "include": "#type-expression" }]
+    },
+    "type-arguments": {
+      "comment": "`Name<…>` with no space before `<`: a generic type, never a comparison.",
+      "name": "meta.type.arguments.osprey",
+      "begin": "\\b([A-Z][a-zA-Z0-9_]*)(<)",
+      "end": ">",
+      "beginCaptures": {
+        "1": { "name": "entity.name.type.osprey" },
+        "2": { "name": "punctuation.definition.typeparameters.begin.osprey" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.typeparameters.end.osprey" }
+      },
+      "patterns": [{ "include": "#type-expression" }]
+    },
+    "type-expression": {
+      "patterns": [
+        { "name": "punctuation.separator.union.osprey", "match": "\\|" },
+        { "include": "#comments" },
+        {
+          "name": "meta.type.record.osprey",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.block.begin.osprey" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.block.end.osprey" }
+          },
+          "patterns": [
+            { "include": "#comments" },
+            {
+              "name": "meta.type.field.osprey",
+              "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(:)(?!:)",
+              "captures": {
+                "1": { "name": "variable.other.member.osprey" },
+                "2": { "name": "punctuation.separator.type.osprey" }
+              }
+            },
+            { "include": "#type-expression" }
+          ]
+        },
+        { "include": "#lambdas" },
+        { "include": "#keywords" },
+        { "include": "#type-arguments" },
+        { "include": "#modules" },
+        { "include": "#type-names" },
+        { "include": "#operators" },
+        { "include": "#identifiers" }
+      ]
+    },
+    "calls": {
+      "name": "meta.function.call.osprey",
+      "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=\\()",
+      "captures": {
+        "1": { "name": "entity.name.function.call.osprey" }
+      }
+    },
+    "operators": {
+      "comment": "Longest first: the first rule listed wins a tie at the same column, so `=` before `==` or `-` before `->` split every compound operator.",
+      "patterns": [
+        { "name": "keyword.operator.qualifier.osprey", "match": "::" },
+        {
+          "name": "keyword.operator.error-propagation.osprey",
+          "match": "\\?:"
+        },
+        { "name": "keyword.operator.arrow.osprey", "match": "=>|->" },
+        { "name": "keyword.operator.pipe.osprey", "match": "\\|>" },
+        {
+          "name": "keyword.operator.comparison.osprey",
+          "match": "==|!=|<=|>="
+        },
+        { "name": "keyword.operator.logical.osprey", "match": "&&|\\|\\|" },
+        { "name": "keyword.operator.comparison.osprey", "match": "<|>" },
+        { "name": "keyword.operator.assignment.osprey", "match": "=" },
+        { "name": "keyword.operator.logical.osprey", "match": "!" },
+        { "name": "keyword.operator.arithmetic.osprey", "match": "[+\\-*/%]" },
+        { "name": "keyword.operator.ternary.osprey", "match": "\\?" },
+        { "name": "keyword.operator.pattern.osprey", "match": "\\|" },
+        { "name": "punctuation.separator.osprey", "match": "[,;:]" },
+        {
+          "name": "punctuation.definition.group.osprey",
+          "match": "[(){}\\[\\]]"
+        },
+        { "name": "punctuation.accessor.osprey", "match": "\\." }
+      ]
+    },
+    "type-names": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.osprey",
+          "match": "\\b(int8|int16|int32|int|uint8|uint16|uint32|float16|float32|float|string|bool|any|Unit)\\b"
+        },
+        {
+          "name": "entity.name.type.osprey",
+          "match": "\\b[A-Z][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "variable.other.osprey",
+          "match": "\\b[a-z_][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}

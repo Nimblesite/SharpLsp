@@ -331,9 +331,13 @@ The host owns the starter and any `sharplsp.toml` edit, so every editor offers t
 - Generated F# (`--backend fsharp-test`) and C# (`--backend csharp-test`) xUnit test files and LeanTesting `[LeanVectors]`/`[VerifiesLaw]` tests are discovered by `SharpLspTestController`.
 - Each generated Muro test parses `DisplayName = "<file>:<line> <def>"` to provide **Go to Proof Definition** directly back to the `.muro` equation line. Passing generated tests never increment formal proof counts.
 
-### Muro Language Support `[VERIFY-UI-MURO-LANG]`
+### Proof Language Support `[VERIFY-UI-PROOF-LANG]`
 
-A grammar, not a preference: Lean 4 has its own VS Code extension that colours `.lean` files; Muro has none, so SharpLsp registers one. Registers the `muro` language ID (`.muro`), language configuration (`--` comments, brackets), and TextMate grammar for Muro keywords and dependent-type syntax (`def`, `data`, `spec`, `run`, `evidence`, `session`, `conform`, `meet`, `choreography`, `family`, `temporal`, `axiom`, `param`, `import`, `match`, `rewrite`, `refl`, `?`, `Π`, `λ`, `→`, `≡`).
+Every supported proof language opens coloured, so no system looks better supported than another ([VERIFY-GENERIC-NEUTRAL]). Lean 4 (`lean4`) and Osprey (`osprey`, `osprey-ml`) use the language IDs and the unmodified grammars of their own VS Code extensions, so installing those changes no colour. Muro publishes no grammar, so SharpLsp has its own.
+
+#### Muro `[VERIFY-UI-MURO-LANG]`
+
+Registers the `muro` language ID (`.muro`), language configuration (`--` comments, brackets), and TextMate grammar for Muro keywords and dependent-type syntax (`def`, `data`, `spec`, `run`, `evidence`, `session`, `conform`, `meet`, `choreography`, `family`, `temporal`, `axiom`, `param`, `import`, `match`, `rewrite`, `refl`, `?`, `Π`, `λ`, `→`, `≡`).
 
 ### Status Bar Indicator `[VERIFY-UI-STATUS]`
 
