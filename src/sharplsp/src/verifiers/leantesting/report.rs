@@ -18,6 +18,7 @@ use super::kernel::Proof;
 use super::project::{Law, Method, Project, theorem_line};
 use super::tool::Checks;
 use crate::document_kind::Engine;
+use crate::paths;
 use crate::verifiers::{Finding, count, lines, problem, unknown, zero_based};
 
 /// Where the settings file's own diagnostics go.
@@ -93,6 +94,18 @@ pub fn build(
     report
 }
 
+/// Whether two of the project's files name one source: the tool prints them as the system
+/// it runs on spells them, and people write them as they please.
+fn same_source(left: &str, right: &str) -> bool {
+    paths::native_paths_equal(&paths::slashed(left), &paths::slashed(right))
+}
+
+/// The methods of `source`, when it was reviewed.
+fn reviewed_methods<'a>(project: &'a Project, source: &str) -> Option<&'a Vec<Method>> {
+    let mut files = project.inventory.iter();
+    files.find_map(|(file, methods)| same_source(file, source).then_some(methods))
+}
+
 /// The source file `law` names, unless it is only a model.
 fn source_of(law: &Law) -> Option<&str> {
     Some(law.source_file.trim()).filter(|file| !file.is_empty())
@@ -116,11 +129,13 @@ fn link_of(project: &Project, checks: &Checks, law: &Law) -> (Link, Option<Strin
     if !project.path(source).is_file() {
         return (Link::Drifted, Some(format!("{source} no longer exists.")));
     }
-    if checks.stale.iter().any(|stale| stale == source) {
+    if checks.stale.iter().any(|stale| same_source(stale, source)) {
         let why = format!("{source} changed since this proof was reviewed.");
         return (Link::Drifted, Some(why));
     }
-    if project.inventory.contains_key(source) || contracts.any(|found| found.file == source) {
+    if reviewed_methods(project, source).is_some()
+        || contracts.any(|found| same_source(&found.file, source))
+    {
         return (Link::Current, None);
     }
     let why = format!("Nothing checks that {source} still matches this proof.");
@@ -196,7 +211,7 @@ fn symbol_name(project: &Project, law: &Law, source: &str) -> String {
         let overlap = end.min(method.end).saturating_sub(start.max(method.start));
         (overlap >= 0).then_some(overlap)
     };
-    let methods = project.inventory.get(source).into_iter().flatten();
+    let methods = reviewed_methods(project, source).into_iter().flatten();
     let best = methods
         .filter_map(|method| shared(method).map(|lines| (lines, method)))
         .max_by_key(|(lines, _)| *lines);
@@ -301,3 +316,7 @@ fn diagnostics(project: &Project, checks: &Checks) -> Vec<VerifyDiagnostic> {
     });
     broken.chain(stale).collect()
 }
+
+#[cfg(test)]
+#[path = "report_tests.rs"]
+mod tests;

@@ -153,7 +153,12 @@ pub(crate) fn settings_changed(
     }
     match services.configuration.update(settings) {
         Ok(()) => reconfigure(host, services, compilers, runtime, client),
-        Err(error) => warn!("Configuration change rejected: {error:#}"),
+        // Trust is not a setting: withdrawing it stands whatever else was wrong.
+        Err(error) => {
+            warn!("Configuration change rejected: {error:#}");
+            let trusted = host.workspace_trusted.get();
+            services.verify.configure(&services.applied.verify, trusted);
+        }
     }
 }
 

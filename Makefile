@@ -905,6 +905,7 @@ _proofs-kani:
 _proofs-lean:
 	cd src/proofs && lake build --wfail && lake env lean AxiomAudit.lean
 	(cd src/proofs && lean --run VerificationState.lean) | diff -u docs/models/dotnet-verification-coverage-conformance.json -
+	(cd src/proofs && printf 'import VerifierVerdicts\n#eval VerifierVerdicts.printTables\n' | lake env lean --stdin) | diff -u docs/models/verifier-verdicts-conformance.json -
 
 lint: build _lint-rust _lint-zed _lint-vsix _lint-dotnet
 	@echo "==> All lints passed."

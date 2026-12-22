@@ -17,6 +17,7 @@ use crate::config_verify::VerifierId;
 use crate::paths;
 
 mod kernel;
+pub mod origin;
 pub mod project;
 mod report;
 mod tool;

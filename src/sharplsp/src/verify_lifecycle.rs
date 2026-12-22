@@ -8,24 +8,50 @@ use std::path::{Path, PathBuf};
 
 use lsp_server::{Message, Notification};
 use lsp_types::{DidChangeWatchedFilesParams, FileChangeType};
-use lspkit_server::verify::wire::{VerificationFileReport, VerifyFileParams};
-use lspkit_server::verify::{VerificationService, VerifyError};
+use lspkit_server::verify::VerificationService;
+use lspkit_server::verify::wire::VerificationFileReport;
 use tracing::warn;
 
-use super::{Arc, VerifyHost, document_path, is_proof_file, lsp};
+use super::{VerifyHost, document_path, is_proof_file, lsp};
 use crate::host_state::Host;
 use crate::paths;
 use crate::verifiers::shares_project;
 
+/// The host's own watcher saw files change that shown results rest on. It has the shape of
+/// `workspace/didChangeWatchedFiles`, and is no compiler's business.
+pub const PROOF_FILES_CHANGED: &str = "sharplsp/proofFilesChanged";
+
+/// What a change of `path` on disk, of LSP kind `typ`, is to the shown results: nothing, a
+/// change of a file they rest on, or the end of every reported file that went with it.
+pub fn proof_changes(state: &Host, path: &Path, typ: i32) -> Vec<(PathBuf, i32)> {
+    let deleted = 3;
+    if path.exists() {
+        let matters = !reports_resting_on(state, path).is_empty();
+        return matters
+            .then(|| (path.to_path_buf(), typ))
+            .into_iter()
+            .collect();
+    }
+    let path = paths::real_path_of_missing(path).unwrap_or_else(|| path.to_path_buf());
+    let gone = |file: &PathBuf| paths::relative_to(file, &path).is_some() && !file.exists();
+    let mut found: BTreeSet<PathBuf> = reported(state, |file| {
+        Some(PathBuf::from(&file.file_path)).filter(gone)
+    });
+    if !reports_resting_on(state, &path).is_empty() {
+        let _ = found.insert(path);
+    }
+    found.into_iter().map(|file| (file, deleted)).collect()
+}
+
 impl VerifyHost {
     /// Follow a document or file notification; others are ignored.
     pub fn observe(
-        &self,
+        &mut self,
         notif: &Notification,
         runtime: &tokio::runtime::Runtime,
         sender: &crossbeam_channel::Sender<Message>,
     ) {
-        if notif.method == "workspace/didChangeWatchedFiles" {
+        if ["workspace/didChangeWatchedFiles", PROOF_FILES_CHANGED].contains(&&*notif.method) {
             self.files_changed(notif, runtime, sender);
             return;
         }
@@ -57,21 +83,11 @@ impl VerifyHost {
         }
     }
 
-    /// Check `files` again when `verify_on_save` is set; those no system handles are
-    /// ignored.
-    fn recheck(&self, files: BTreeSet<PathBuf>, runtime: &tokio::runtime::Runtime) {
-        if !self.verify_on_save {
-            return;
-        }
-        for file in files {
-            let (service, state) = (Arc::clone(&self.service), self.state.clone());
-            drop(runtime.spawn(async move {
-                match service.verify_file(&on_disk(&file)).await {
-                    Ok(_) => retire_unsaved(&service, &state, None),
-                    Err(VerifyError::VerifierNotFound(_)) => {}
-                    Err(error) => warn!(%error, "verify on save failed"),
-                }
-            }));
+    /// Check `files` again when `verify_on_save` is set.
+    fn recheck(&mut self, files: BTreeSet<PathBuf>, runtime: &tokio::runtime::Runtime) {
+        if self.verify_on_save {
+            self.rechecks
+                .start(files, &self.service, &self.state, runtime);
         }
     }
 
@@ -88,7 +104,7 @@ impl VerifyHost {
     /// Files changed outside the editor. An open document's changes arrive as edits and
     /// saves, so its own save is not counted twice.
     fn files_changed(
-        &self,
+        &mut self,
         notif: &Notification,
         runtime: &tokio::runtime::Runtime,
         sender: &crossbeam_channel::Sender<Message>,
@@ -143,10 +159,13 @@ pub fn retire_unsaved(service: &VerificationService, state: &Host, checked: Opti
         .filter_map(|document| paths::uri_to_path(document.key().as_str()).ok())
         .map(PathBuf::from)
         .collect();
-    for path in open.iter().filter(|path| unsaved(state, path)) {
-        let files = reports_resting_on(state, path);
-        for file in files.iter().filter(|file| Some(file.as_path()) != checked) {
-            let _generation = service.on_document_changed(file);
+    for path in open {
+        let mut files = reports_resting_on(state, &path);
+        files.retain(|file| Some(file.as_path()) != checked);
+        if !files.is_empty() && unsaved(state, &path) {
+            for file in &files {
+                let _generation = service.on_document_changed(file);
+            }
         }
     }
 }
@@ -159,6 +178,9 @@ fn unsaved(state: &Host, path: &Path) -> bool {
 
 /// The reported files whose results rest on `path`.
 fn reports_resting_on(state: &Host, path: &Path) -> BTreeSet<PathBuf> {
+    if state.verification.read(Option::is_none) {
+        return BTreeSet::new();
+    }
     let spelt = path.to_string_lossy();
     let real = paths::canonical_path(&spelt);
     let keys =
@@ -167,12 +189,20 @@ fn reports_resting_on(state: &Host, path: &Path) -> BTreeSet<PathBuf> {
         let key = paths::native_path_key(file);
         keys.iter().flatten().any(|wanted| *wanted == key)
     };
+    reported(state, |file| {
+        let proof = Path::new(&file.file_path);
+        (names(file, &is_it) || shares_project(proof, path)).then(|| proof.to_path_buf())
+    })
+}
+
+/// What `pick` takes from each reported file.
+fn reported(
+    state: &Host,
+    pick: impl Fn(&VerificationFileReport) -> Option<PathBuf>,
+) -> BTreeSet<PathBuf> {
     state.verification.read(|report| {
         let files = report.iter().flat_map(|report| &report.files);
-        files
-            .filter(|file| names(file, &is_it) || shares_project(Path::new(&file.file_path), path))
-            .map(|file| PathBuf::from(&file.file_path))
-            .collect()
+        files.filter_map(pick).collect()
     })
 }
 
@@ -190,14 +220,6 @@ fn names(report: &VerificationFileReport, is_it: &impl Fn(&str) -> bool) -> bool
         || uncovered.into_iter().any(|place| is_it(&place.file_path))
 }
 
-/// The request to verify `file` as it is on disk.
-fn on_disk(file: &Path) -> VerifyFileParams {
-    VerifyFileParams {
-        file_path: file.to_string_lossy().into_owned(),
-        verifier_id: None,
-        content: None,
-        fuel: None,
-        timeout_secs: None,
-        generate_tests: None,
-    }
-}
+#[cfg(test)]
+#[path = "verify_lifecycle_tests.rs"]
+mod tests;

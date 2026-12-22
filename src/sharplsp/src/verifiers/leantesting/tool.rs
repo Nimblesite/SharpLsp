@@ -48,8 +48,8 @@ pub async fn check(tool: &Path, settings: &Path, timeout: u64) -> Result<Checks,
     let contracts = run(tool, &["contracts"], settings, timeout).await?;
     let coverage = run(tool, &["coverage", "--format", "json"], settings, timeout).await?;
     Ok(Checks {
-        stale: stale_sources(&inventory.stdout),
-        violations: violations(&contracts.stdout),
+        stale: findings(&inventory, stale_sources(&inventory.stdout))?,
+        violations: findings(&contracts, violations(&contracts.stdout))?,
         coverage: coverage_of(&coverage.stdout)?,
     })
 }
@@ -73,6 +73,18 @@ async fn run(
         return Ok(output);
     }
     Err(VerifyError::Other(refusal(&output.stderr)))
+}
+
+/// `found` in `output`. A command that says it found something and prints nothing readable
+/// has not been understood, which is no clean result.
+fn findings<T>(output: &ProcessOutput, found: Vec<T>) -> Result<Vec<T>, VerifyError> {
+    if output.success || !found.is_empty() {
+        return Ok(found);
+    }
+    let said = output.stdout.lines().next().unwrap_or_default();
+    Err(VerifyError::Other(format!(
+        "unreadable leantesting answer: {said}"
+    )))
 }
 
 /// The tool's own words for why it could not run.
@@ -109,3 +121,7 @@ fn coverage_of(stdout: &str) -> Result<Coverage, VerifyError> {
     serde_json::from_str(document)
         .map_err(|error| VerifyError::Other(format!("unreadable leantesting coverage: {error}")))
 }
+
+#[cfg(test)]
+#[path = "tool_tests.rs"]
+mod tests;

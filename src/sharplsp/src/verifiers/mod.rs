@@ -13,8 +13,10 @@ use lspkit_server::verify::wire::{
 use lspkit_server::verify::{VerificationService, VerifyContext, VerifyError};
 
 use crate::config_verify::VerifierId;
+use crate::proof_origin::TestOrigin;
 
 pub mod leantesting;
+mod muro;
 pub mod osprey;
 pub mod starter;
 
@@ -23,6 +25,10 @@ pub fn register(service: &VerificationService) {
     service.register_backend(Arc::new(leantesting::LeanTestingBackend));
     service.register_backend(Arc::new(osprey::OspreyBackend));
 }
+
+/// How to find what a test checks, for every system that writes tests. No two systems mark
+/// their tests alike, so the order decides nothing.
+pub const TEST_ORIGINS: [TestOrigin; 2] = [leantesting::origin::test_origin, muro::test_origin];
 
 /// Whether an edit to `edited` can change a verdict about `proof` although no reported
 /// location names it: both are sources of one project its system checks as a whole.
@@ -137,6 +143,12 @@ fn saved_text(file: &Path, params: &VerifyFileParams) -> Result<String, VerifyEr
     }
     Ok(disk)
 }
+
+/// The verdict tables `src/proofs/VerifierVerdicts.lean` proves, for the tests that hold the
+/// shipped functions to them ([VERIFY-PROOFS]).
+#[cfg(test)]
+const PROVED_TABLES: &str =
+    include_str!("../../../../docs/models/verifier-verdicts-conformance.json");
 
 #[cfg(test)]
 #[path = "workflow_tests.rs"]

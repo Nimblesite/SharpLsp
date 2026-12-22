@@ -9,7 +9,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use lspkit_server::verify::service::NoopEvents;
 use lspkit_server::verify::wire::{
-    TargetLanguage, Verdict, VerificationFileReport, VerifyFileParams,
+    TargetLanguage, UnknownReason, Verdict, VerificationFileReport, VerifyFileParams,
 };
 use lspkit_server::verify::{VerificationService, VerifyConfig, VerifyError};
 
@@ -298,5 +298,50 @@ async fn code_the_workspace_supplies_never_runs_untrusted() -> anyhow::Result<()
         matches!(refused, Err(VerifyError::UntrustedWorkspace(_))),
         "{refused:?}"
     );
+    Ok(())
+}
+
+/// osprey#781: a lone file's compiler may say `ok` for a promise it never checked. `SharpLsp`
+/// never repeats that, whichever Osprey is installed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_promise_nobody_checks_is_never_shown_as_kept() -> anyhow::Result<()> {
+    let root = solution()?;
+    let service = engine(root.path(), true);
+    let call = "\nfn main() = print(\"${half(101)}\")\n";
+    for (name, text, promised) in [
+        (
+            "Lone Größe.osp",
+            "// osprey: types=bounded\n\n// @bound p in 0..100\nfn half(p) = p\n",
+            2,
+        ),
+        (
+            "Headless.osp",
+            "\n\n// @bound p in 0..100\nfn half(p) = p\n",
+            2,
+        ),
+        (
+            "Unknown.osp",
+            "// osprey: types=nosuch\n\n// @bound p in 0..100\nfn half(p) = p\n",
+            2,
+        ),
+    ] {
+        let file = root.path().join(name);
+        write(&file, &format!("{text}{call}"))?;
+        let report = verify(&service, &file).await?;
+        let unsupported = Verdict::Unknown {
+            reason: UnknownReason::Unsupported,
+        };
+        anyhow::ensure!(report.verdict == unsupported, "{name}: {report:?}");
+        let row = report.obligations.first().context("the promise is shown")?;
+        anyhow::ensure!(
+            row.verdict == unsupported && row.range.start_line == promised,
+            "{row:?}"
+        );
+        let mut lines = report
+            .diagnostics
+            .iter()
+            .map(|found| found.range.start_line);
+        anyhow::ensure!(lines.any(|line| line == promised), "in silence: {report:?}");
+    }
     Ok(())
 }

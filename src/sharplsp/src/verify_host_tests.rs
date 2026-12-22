@@ -152,8 +152,8 @@ fn verify_commands_are_advertised_routed_and_validated() -> anyhow::Result<()> {
         .as_array()
         .map_or_default(|all| all.iter().filter_map(|v| v["id"].as_str()).collect());
     anyhow::ensure!(
-        ids.contains(&"muro") && ids.contains(&"lean"),
-        "{capabilities}"
+        ids == ["lean", "leantesting", "muro", "osprey"],
+        "every system, in the order of its name: {capabilities}"
     );
 
     anyhow::ensure!(!host.dispatch(&command(2, "sharplsp.build", &json!([])), &runtime, &sender));
@@ -359,7 +359,6 @@ fn save_verifies_edit_retires_and_close_keeps_the_result() -> anyhow::Result<()>
             .is_some_and(|f| f.freshness == Freshness::Stale),
         "an edit retires the proof: {edited:?}"
     );
-    let _shown = published(&receiver)?;
 
     host.observe(
         &document("textDocument/didClose", &book)?,
@@ -368,7 +367,7 @@ fn save_verifies_edit_retires_and_close_keeps_the_result() -> anyhow::Result<()>
     );
     anyhow::ensure!(
         receiver.recv_timeout(Duration::from_millis(300)).is_err(),
-        "closing a tab changes nothing: its proof is still the project's"
+        "the edit re-sent problems nobody changed, or closing a tab changed something"
     );
     std::fs::remove_file(&book)?;
     host.observe(
@@ -423,7 +422,7 @@ fn refuted_meet_at(root: &Path) -> anyhow::Result<()> {
     let (sender, receiver) = crossbeam_channel::unbounded();
     let muro = refuting_muro(root)?;
     let state = trusted_host();
-    let host = VerifyHost::mount(&state, root, &with_muro(&muro.to_string_lossy()), &sender);
+    let mut host = VerifyHost::mount(&state, root, &with_muro(&muro.to_string_lossy()), &sender);
     let book = root.join("Book.muro");
     let text = "client\nserver\nmeet handshake\n";
     std::fs::write(&book, text)?;
@@ -488,7 +487,7 @@ fn untracked_source_files_emit_no_verify_notifications_on_edit_or_close() -> any
     let runtime = runtime()?;
     let root = tempfile::tempdir()?;
     let (sender, receiver) = crossbeam_channel::unbounded();
-    let host = VerifyHost::mount(
+    let mut host = VerifyHost::mount(
         &trusted_host(),
         root.path(),
         &config_verify::VerifyConfig::default(),

@@ -20,9 +20,11 @@ use tracing::{info, warn};
 use crate::command_host::{self, Call, CommandError, InFlight};
 
 #[path = "verify_lifecycle.rs"]
-mod lifecycle;
+pub mod lifecycle;
 #[path = "verify_lsp.rs"]
 pub mod lsp;
+#[path = "verify_rechecks.rs"]
+mod rechecks;
 use crate::config_verify;
 use crate::host_state::Host;
 use crate::paths;
@@ -36,13 +38,59 @@ struct Events {
     host: Host,
     /// The LSP connection's outbound channel.
     sender: crossbeam_channel::Sender<Message>,
+    /// The workspace folder, when the editor opened it through a link.
+    folder: Option<Linked>,
 }
+
+/// A folder the editor opened through a link. The engine reports real paths, and an editor
+/// marks only the files it knows by name.
+struct Linked {
+    /// The folder as the editor spells it.
+    opened: PathBuf,
+    /// Where it really is.
+    real: PathBuf,
+}
+
+impl Linked {
+    /// The link `root` is, if it is one.
+    fn of(root: &Path) -> Option<Self> {
+        let real = paths::canonical_buf(root)?;
+        (!paths::same_native_path(root, &real)).then(|| Self {
+            opened: root.to_path_buf(),
+            real,
+        })
+    }
+
+    /// Spell every file in `report` that lies in the folder as the editor does.
+    fn respell(&self, report: &mut Value) {
+        match report {
+            Value::Array(items) => items.iter_mut().for_each(|item| self.respell(item)),
+            Value::Object(fields) => {
+                for (name, value) in fields {
+                    match value {
+                        Value::String(path) if FILE_FIELDS.contains(&name.as_str()) => {
+                            if let Some(rest) = paths::relative_to(Path::new(path), &self.real) {
+                                *path = self.opened.join(rest).to_string_lossy().into_owned();
+                            }
+                        }
+                        _ => self.respell(value),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The report fields that hold a path.
+const FILE_FIELDS: [&str; 3] = ["file_path", "source_file", "proof_file"];
 
 impl VerifyEvents for Events {
     fn on_state_changed(&self, report: &VerificationWorkspaceReport) {
         let latest = Some(Arc::new(report.clone()));
         let previous = self.host.verification.set(latest);
-        if lsp::linked(previous.as_deref()) != lsp::linked(Some(report))
+        let previous = previous.as_deref();
+        if lsp::shown_on_methods(previous) != lsp::shown_on_methods(Some(report))
             && let Err(error) = crate::target_framework::refresh(
                 &self.host,
                 &self.sender,
@@ -51,15 +99,19 @@ impl VerifyEvents for Events {
         {
             warn!(%error, "code lenses not refreshed");
         }
-        let Ok(params) = serde_json::to_value(report) else {
+        let Ok(mut params) = serde_json::to_value(report) else {
             warn!("verify state change dropped: report did not serialise");
             return;
         };
+        if let Some(folder) = &self.folder {
+            folder.respell(&mut params);
+        }
         let notice = Notification::new(methods::STATE_CHANGED.to_owned(), params);
         let published = report
             .files
             .iter()
             .filter(|file| is_proof_file(Path::new(&file.file_path)))
+            .filter(|file| lsp::problems_changed(previous, file))
             .filter_map(|file| lsp::publication(file, &|path| self.uri_of(path)));
         let sent = std::iter::once(Message::Notification(notice))
             .chain(published)
@@ -100,6 +152,8 @@ pub struct VerifyHost {
     service: Arc<VerificationService>,
     /// In-flight commands, cancellable by `$/cancelRequest`.
     in_flight: InFlight,
+    /// The checks saves started.
+    rechecks: rechecks::Rechecks,
     /// `[verify].verify_on_save`.
     verify_on_save: bool,
     /// Verifiers that generate tests: fixed for the engine's lifetime, read once
@@ -118,6 +172,7 @@ impl VerifyHost {
         let events = Arc::new(Events {
             host: state.clone(),
             sender: sender.clone(),
+            folder: Linked::of(root),
         });
         let service = Arc::new(VerificationService::with_default_backends(events));
         crate::verifiers::register(&service);
@@ -126,6 +181,7 @@ impl VerifyHost {
             state: state.clone(),
             service,
             in_flight: InFlight::default(),
+            rechecks: rechecks::Rechecks::default(),
             verify_on_save: config.verify_on_save,
             generators: Arc::default(),
         };
@@ -174,7 +230,7 @@ impl VerifyHost {
         let (state, checked) = (self.state.clone(), buffer_checked(&params));
         let work = async move {
             let answer = service.dispatch_command(COMMAND_PREFIX, &command, params);
-            let answer = answer.await.map_err(|e| error(&e));
+            let answer = answer.await.map(lsp::by_name).map_err(|e| error(&e));
             lifecycle::retire_unsaved(&service, &state, checked.as_deref());
             answer
         };

@@ -244,15 +244,20 @@ fn string_length(text: &str) -> usize {
         .map_or(text.len(), |(at, _)| at + 1)
 }
 
-/// Zero-based line of `theorem <name>` or `lemma <name>` in a `.lean` file, ignoring comments.
+/// Zero-based line of `theorem <name>` or `lemma <name>` in a `.lean` file, ignoring
+/// comments. `None` when two namespaces declare that short name: no line beats a wrong one.
 pub fn theorem_line(lean_file: &Path, theorem: &str) -> Option<u32> {
     let short_name = theorem.rsplit('.').next().unwrap_or(theorem);
     let content = read_bounded(lean_file).ok()?;
     let mut depth = 0usize;
-    content
+    let mut declared = content
         .lines()
-        .position(|line| declares(&without_comments(line, &mut depth), theorem, short_name))
-        .and_then(|line| u32::try_from(line).ok())
+        .enumerate()
+        .filter(|(_, line)| declares(&without_comments(line, &mut depth), theorem, short_name));
+    match (declared.next(), declared.next()) {
+        (Some((line, _)), None) => u32::try_from(line).ok(),
+        _ => None,
+    }
 }
 
 /// Strip Lean `--` line comments, nested `/- ... -/` block comments, and string literals.
@@ -313,3 +318,7 @@ fn declares(line: &str, full_theorem: &str, short_name: &str) -> bool {
     }
     false
 }
+
+#[cfg(test)]
+#[path = "project_tests.rs"]
+mod tests;

@@ -77,6 +77,17 @@ pub(crate) struct HostState {
 #[derive(Clone, Default)]
 pub(crate) struct Host(Arc<HostState>);
 
+/// A [`Host`] that lets go of the root.
+#[derive(Clone)]
+pub(crate) struct WeakHost(std::sync::Weak<HostState>);
+
+impl WeakHost {
+    /// The root, while its connection lasts.
+    pub(crate) fn host(&self) -> Option<Host> {
+        self.0.upgrade().map(Host)
+    }
+}
+
 impl Host {
     /// A root measured with `instruments`, a live log reloader, and the initial
     /// Serilog level for spawned sidecars ([SIDECAR-OBSERVABILITY], #564).
@@ -91,6 +102,11 @@ impl Host {
             sidecar_log_level: Signal::new(initial_sidecar_log_level.to_owned()),
             ..HostState::default()
         }))
+    }
+
+    /// A handle for a task the root itself owns: it never keeps the root alive.
+    pub(crate) fn weak(&self) -> WeakHost {
+        WeakHost(Arc::downgrade(&self.0))
     }
 
     /// The current Serilog minimum level name for sidecar spawns and live updates (#564).

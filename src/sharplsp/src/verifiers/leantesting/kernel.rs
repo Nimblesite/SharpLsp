@@ -268,3 +268,7 @@ fn message(line: &str) -> Option<VerifyDiagnostic> {
         related: Vec::new(),
     })
 }
+
+#[cfg(test)]
+#[path = "kernel_tests.rs"]
+mod tests;

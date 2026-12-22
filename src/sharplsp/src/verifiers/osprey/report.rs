@@ -8,10 +8,10 @@ use lspkit_server::verify::paths::normalize_string;
 use lspkit_server::verify::state::aggregate_verdicts;
 use lspkit_server::verify::wire::{
     DiagnosticSeverityKind, ObligationKind, SourceLocation, SourceRange, UnknownReason, Verdict,
-    VerificationFileReport, VerifyDiagnostic,
+    VerificationFileReport, VerificationObligation, VerifyDiagnostic,
 };
 
-use super::promises::{Kind, Promise, Source};
+use super::promises::{Ignored, Kind, Promise, Source};
 use super::{Check, Refusal, SYSTEM, same_file};
 use crate::verifiers::{Finding, lines, problem, unknown};
 
@@ -54,14 +54,11 @@ pub fn build(file: &Path, source: &Source, check: &Check) -> VerificationFileRep
         .map(|promise| judge(&path, promise, source, check, &own).into_obligation(SYSTEM))
         .collect();
     let mut verdicts: Vec<Verdict> = rows.iter().map(|row| row.verdict.clone()).collect();
-    // `bounded/unknown` means the checker found no bound, not that one is broken.
-    if own
-        .iter()
-        .any(|refusal| !refusal.message.starts_with("bounded/unknown: "))
-    {
+    if own.iter().any(|refusal| disproves(refusal)) {
         verdicts.push(Verdict::Failed);
     }
-    let diagnostics = diagnostics(check, &own);
+    let mut diagnostics = diagnostics(check, &own);
+    diagnostics.extend(rows.iter().filter_map(ignored_promise));
     let verdict = aggregate_verdicts(&verdicts);
     current_file_report(&path, SYSTEM.name(), verdict, 0, rows, diagnostics)
 }
@@ -88,9 +85,11 @@ fn judge(
             .iter()
             .find(|found| breaks_range(found, promise)),
     };
-    let named = source.names_checker_of(promise) && !promise.ignored;
-    // A failed check says nothing about which files it would have read.
-    let ran = promise.needs.is_none() || check.disciplined || !check.passed;
+    let named = source.names_checker_of(promise) && promise.ignored.is_none();
+    // A failed check says nothing about which files it would have read, unless it failed
+    // because nothing reads this one.
+    let unread = own.iter().any(|refusal| finds_no_checker(refusal));
+    let ran = promise.needs.is_none() || check.disciplined || !(check.passed || unread);
     let verdict = promise_verdict(Facts {
         checked: named && ran,
         refuted: refusal.is_some(),
@@ -116,15 +115,21 @@ fn judge(
     }
 }
 
-/// Why no checker read `promise`.
+/// Why no checker read `promise`, and what makes one read it.
 fn unchecked(promise: &Promise, named: bool) -> String {
     let needs = promise.needs.unwrap_or_default();
-    if promise.ignored {
-        "Osprey does not check what a control operation answers.".to_owned()
-    } else if named {
-        "Osprey checks this only for files its project's `source_roots` include.".to_owned()
-    } else {
-        format!("Osprey ignores this until the file starts with `// osprey: types={needs}`.")
+    match promise.ignored {
+        Some(Ignored::Control) => {
+            "Nothing checks this: Osprey does not check what a control operation answers."
+                .to_owned()
+        }
+        Some(Ignored::Homeless) => "Nothing checks this: no function stands below it.".to_owned(),
+        None if named => format!(
+            "Nothing checks this: Osprey reads it only in a project whose `osprey.toml` depends on `@osprey/{needs}` and whose `source_roots` include this file."
+        ),
+        None => format!(
+            "Nothing checks this: Osprey ignores it until the file starts with `// osprey: types={needs}`."
+        ),
     }
 }
 
@@ -184,6 +189,21 @@ fn is_name(qualified: &str, name: &str) -> bool {
     qualified.rsplit([':', '.']).next() == Some(name)
 }
 
+/// The warning on a promise nothing checked: it reads as guaranteed and is not, so it is
+/// never left to a grey icon ([osprey#781](https://github.com/Nimblesite/osprey/issues/781)).
+fn ignored_promise(row: &VerificationObligation) -> Option<VerifyDiagnostic> {
+    let ignored = row.verdict == unknown(UnknownReason::Unsupported);
+    let reason = row.reason.clone().filter(|_| ignored)?;
+    let warning = DiagnosticSeverityKind::Warning;
+    Some(problem(
+        SYSTEM,
+        warning,
+        reason,
+        row.range.clone(),
+        Vec::new(),
+    ))
+}
+
 /// The refusals in this file, or the one elsewhere that stopped the check.
 fn diagnostics(check: &Check, own: &[&Refusal]) -> Vec<VerifyDiagnostic> {
     let error = |message: String, at: SourceRange, related: Vec<SourceLocation>| {
@@ -205,6 +225,20 @@ fn diagnostics(check: &Check, own: &[&Refusal]) -> Vec<VerifyDiagnostic> {
         .collect()
 }
 
+/// Whether `refusal` shows the file to be wrong, rather than that nothing could tell:
+/// `bounded/unknown` means the checker found no bound, not that one is broken.
+fn disproves(refusal: &Refusal) -> bool {
+    !refusal.message.starts_with("bounded/unknown: ") && !finds_no_checker(refusal)
+}
+
+/// Osprey 0.51.2 and later refuse a file whose discipline nothing provides
+/// ([osprey#781](https://github.com/Nimblesite/osprey/issues/781)); earlier ones say `ok`.
+fn finds_no_checker(refusal: &Refusal) -> bool {
+    ["Nothing checks the `", "discipline-error: "]
+        .iter()
+        .any(|start| refusal.message.starts_with(start))
+}
+
 /// The place of `refusal`.
 const fn at(refusal: &Refusal) -> SourceRange {
     SourceRange {
@@ -214,3 +248,7 @@ const fn at(refusal: &Refusal) -> SourceRange {
         end_col: refusal.column,
     }
 }
+
+#[cfg(test)]
+#[path = "report_tests.rs"]
+mod tests;

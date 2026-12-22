@@ -91,6 +91,16 @@ pub fn publication(
     Some(publish(&json!(uri), &diagnostics))
 }
 
+/// A command's `answer`, the systems in it in the order of their names, never of their
+/// registration: no system comes first for being built in ([VERIFY-GENERIC-NEUTRAL]).
+pub fn by_name(mut answer: Value) -> Value {
+    let systems = answer.get_mut("verifiers").and_then(Value::as_array_mut);
+    if let Some(systems) = systems {
+        systems.sort_by_key(|system| system["display_name"].as_str().map(str::to_lowercase));
+    }
+    answer
+}
+
 /// The publication that clears the diagnostics of `uri`.
 pub fn clearance(uri: &str) -> Message {
     publish(&json!(uri), &json!([]))
@@ -105,6 +115,28 @@ pub fn linked(
         .flat_map(|file| &file.obligations)
         .filter_map(|row| Some((row, row.bridge.as_ref()?)))
         .collect()
+}
+
+/// Everything the lenses on C# and F# methods show, how long a check took aside.
+pub fn shown_on_methods(
+    report: Option<&VerificationWorkspaceReport>,
+) -> Vec<(&str, String, Option<&String>, &CodeBridgeLink)> {
+    linked(report)
+        .into_iter()
+        .map(|(row, link)| (&*row.name, obligation_badge(row), row.detail.as_ref(), link))
+        .collect()
+}
+
+/// Whether `file` has other problems than it had in `previous`.
+pub fn problems_changed(
+    previous: Option<&VerificationWorkspaceReport>,
+    file: &VerificationFileReport,
+) -> bool {
+    let files = previous.into_iter().flat_map(|report| &report.files);
+    let before = files
+        .filter(|known| known.file_path == file.file_path)
+        .flat_map(|known| &known.diagnostics);
+    !before.eq(&file.diagnostics)
 }
 
 /// One lens per guarantee on a method of the C# or F# file `path`: its verdict and what it

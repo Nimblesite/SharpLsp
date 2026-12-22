@@ -25,6 +25,15 @@ pub enum Kind {
     Theorem,
 }
 
+/// Why Osprey never checks a promise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ignored {
+    /// It is about what a control operation answers.
+    Control,
+    /// No declaration stands below it.
+    Homeless,
+}
+
 /// One promise.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Promise {
@@ -38,8 +47,8 @@ pub struct Promise {
     pub kind: Kind,
     /// The discipline that must run for it to be checked; `None` when Osprey always does.
     pub needs: Option<&'static str>,
-    /// Osprey never checks it, whatever runs.
-    pub ignored: bool,
+    /// Why Osprey never checks it, whatever runs.
+    pub ignored: Option<Ignored>,
 }
 
 impl Promise {
@@ -112,7 +121,7 @@ fn fact_promise(line: usize, text: &str, stated: &str, needs: &'static str) -> P
         text: text.to_owned(),
         kind: Kind::Theorem,
         needs: Some(needs),
-        ignored: false,
+        ignored: None,
     }
 }
 
@@ -190,11 +199,13 @@ fn pure_promise(name: &str, line: i64) -> Promise {
         text: "Always finishes and has no side effects.".to_owned(),
         kind: Kind::Effects,
         needs: None,
-        ignored: false,
+        ignored: None,
     }
 }
 
-/// The promise in the comment `note`, made by the next declaration below it.
+/// The promise in the comment `note`, made by the next declaration below it. One with
+/// nothing below it is still a promise its author relies on, so it is kept and never
+/// checked.
 fn contract(note: &Comment, declared: &[Declared]) -> Option<Promise> {
     let text = note.text.trim_start_matches('/').trim();
     let kind = match text.split_whitespace().next()? {
@@ -202,14 +213,18 @@ fn contract(note: &Comment, declared: &[Declared]) -> Option<Promise> {
         "@ensures" => Kind::Answer,
         _ => return None,
     };
-    let owner = declared.iter().find(|found| found.line > note.line)?;
+    let owner = declared.iter().find(|found| found.line > note.line);
     Some(Promise {
-        name: owner.name.clone(),
+        name: owner.map_or(text, |found| &found.name).to_owned(),
         line: crate::verifiers::zero_based(note.line),
         text: text.to_owned(),
         kind,
         needs: Some(BOUNDED),
-        ignored: owner.control && kind == Kind::Answer,
+        ignored: match owner {
+            None => Some(Ignored::Homeless),
+            Some(found) if found.control && kind == Kind::Answer => Some(Ignored::Control),
+            Some(_) => None,
+        },
     })
 }
 
@@ -364,3 +379,7 @@ impl<'de> Deserialize<'de> for Scope {
         input.deserialize_any(Statements)
     }
 }
+
+#[cfg(test)]
+#[path = "promises_tests.rs"]
+mod tests;

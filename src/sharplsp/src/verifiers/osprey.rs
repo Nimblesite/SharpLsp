@@ -307,3 +307,7 @@ fn extension(file: &Path) -> &'static str {
 fn unreadable(error: &serde_json::Error) -> VerifyError {
     VerifyError::Other(format!("unreadable osprey output: {error}"))
 }
+
+#[cfg(test)]
+#[path = "osprey_tests.rs"]
+mod tests;
