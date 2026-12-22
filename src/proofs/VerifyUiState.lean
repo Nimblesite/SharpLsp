@@ -9,7 +9,7 @@ command routing rule, and wizard guard is formally verified
 1. **Target language selection (`verify-host.ts`):** explicit CodeAction
    `target_language` always wins; otherwise F# is first unless the solution
    contains only C# projects.
-2. **Wizard target ordering (`verify-scaffold.ts`):** `discoverWizardTargets`
+2. **Wizard target ordering (`verify-wizard.ts`):** `discoverWizardTargets`
    strictly orders F# projects before C# projects before workspace roots.
 3. **Proof folder ownership (`proof-files.ts`):** project-owned proofs and
    solution-root proofs are disjoint and partition every proof inside the
@@ -47,7 +47,7 @@ theorem empty_solution_defaults_fsharp :
 theorem csharp_only_picks_csharp :
     effectiveTargetLanguage none false true = .csharp := rfl
 
-/-- Wizard target kind (`verify-scaffold.ts`). -/
+/-- Wizard target kind (`verify-wizard.ts`). -/
 inductive TargetKind where
   | fsharp
   | csharp

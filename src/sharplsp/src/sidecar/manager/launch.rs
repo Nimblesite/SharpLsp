@@ -15,7 +15,7 @@ use crate::sidecar::transport::{FramedTransport, ProgressOutput};
 /// Resolution order:
 ///   1. `dotnet tool` shim on `PATH` (e.g. `sharplsp-sidecar-csharp`).
 ///      This is the production distribution path.
-///   2. Legacy installed layouts (VSIX bundle, `make install`, dev target).
+///   2. Installed layouts (VSIX bundle, `make install`, dev target).
 ///      Kept as a transitional fallback while the distribution spec
 ///      migrates away from bundled sidecars; see
 ///      `docs/specs/BINARY-DEPLOYMENT.md`.

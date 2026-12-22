@@ -171,6 +171,18 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
       await vscode.commands.executeCommand('editor.action.commentLine');
       assert.equal(doc.lineAt(0).text, 'def one : run Nat := 1', 'uncomments first line');
       assert.equal(doc.lineAt(1).text, 'def two : run Nat := 2', 'uncomments second line');
+
+      // Interaction 3 — a selection that is only partly commented comments every line, and
+      // toggling it again takes back exactly that, keeping the author's own comment.
+      editor.selection = new vscode.Selection(0, 0, 0, 0);
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      editor.selection = new vscode.Selection(0, 0, 1, doc.lineAt(1).text.length);
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      assert.equal(doc.lineAt(0).text, '-- -- def one : run Nat := 1', 'mixed: the first line');
+      assert.equal(doc.lineAt(1).text, '-- def two : run Nat := 2', 'mixed: the second line');
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      assert.equal(doc.lineAt(0).text, '-- def one : run Nat := 1', 'its own comment stays');
+      assert.equal(doc.lineAt(1).text, 'def two : run Nat := 2', 'code is code again');
     } finally {
       await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
       await closeAllEditors();

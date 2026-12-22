@@ -47,7 +47,7 @@ Depends on published `lspkit_server::verify` crate from Phase 1:
 
 The UI adds formal guarantees and proofs to C# and F# code through many systems and favours none ([VERIFY-GENERIC]). LeanTesting, Muro and Osprey ship together with equal treatment; Coq is next. Blocks the release.
 
-- [x] Delete every verifier ID, name, version, extension and install hint from `verify-wizard.ts`, `verify-scaffold.ts` and `verify-host.ts`; the wizard reads the host's `VerifierInfo` ([VERIFY-GENERIC-NO-IDS])
+- [x] Delete every verifier ID, name, version, extension and install hint from `verify-wizard.ts` and `verify-host.ts`; the wizard reads the host's `VerifierInfo` ([VERIFY-GENERIC-NO-IDS])
 - [x] Remove Muro's preselection, order lists by display name, and offer test generation by capability instead of `.muro` ([VERIFY-GENERIC-NEUTRAL], [VERIFY-GENERIC-CAPABILITIES])
 - [x] Replace `paths.{muro,lean,lake}` with one `paths` map and move `defaultFuel` to `[verify.options.muro]` ([VERIFY-GENERIC-SETTINGS])
 - [x] Backends own their starter proofs, supported languages and set-up step (lspkit `VerifierInfo` + `VerifierBackend`)

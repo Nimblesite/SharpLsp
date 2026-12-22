@@ -292,7 +292,7 @@ async fn engine_documents_inner(
     Ok(documents)
 }
 
-/// Reuse metadata-only enumeration for the legacy gated push fallback.
+/// Reuse metadata-only enumeration for editors that take pushed diagnostics.
 pub async fn paths_for_sidecar(
     sidecar: &SidecarManager,
     patterns: &[String],
