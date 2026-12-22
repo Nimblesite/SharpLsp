@@ -53,9 +53,16 @@
     },
     {
       "scene": "write",
-      "en": "Now make it yours. Write your rule. Then make a promise: no discount ever raises a price. Save, and it's proved.",
-      "ja": "次は、自分のコードに合わせます。まず規則を書き、次に約束を書きます。割引で価格が上がることは決してない、という約束です。保存すると、証明されます。",
-      "zh": "现在把它改成你自己的。先写下规则，再写下承诺：任何折扣都不会让价格变高。保存，它就得到了证明。"
+      "en": "Now make it yours. Write your rule. Then make a promise: no discount ever raises a price.",
+      "ja": "次は、自分のコードに合わせます。まず規則を書き、次に約束を書きます。割引で価格が上がることは決してない、という約束です。",
+      "zh": "现在把它改成你自己的。先写下规则，再写下承诺：任何折扣都不会让价格变高。"
+    },
+    {
+      "scene": "write",
+      "from": 8.5,
+      "en": "Save, and it's proved.",
+      "ja": "保存すると、証明されます。",
+      "zh": "保存，它就得到了证明。"
     },
     {
       "scene": "break",

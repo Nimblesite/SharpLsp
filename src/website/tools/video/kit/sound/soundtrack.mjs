@@ -24,7 +24,7 @@ const sound = {
 /** Place `spoken` after the scene's cut and after the line before it; returns the placed lines. */
 function placeLines(spoken, cut, lead, before, pacing) {
   return spoken.reduce((lines, line) => {
-    const start = Math.max(cut + lead, ((lines.at(-1) ?? before)?.end ?? 0) + pacing.gap);
+    const start = Math.max(cut + Math.max(lead, line.from ?? 0), ((lines.at(-1) ?? before)?.end ?? 0) + pacing.gap);
     return [...lines, { ...line, start, end: start + line.length }];
   }, []);
 }

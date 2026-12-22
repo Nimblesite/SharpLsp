@@ -90,7 +90,7 @@ function drawField(ctx, project, { t, waves = [], reach = 1e9, doubt = 0, alpha 
       const { colour, lift, heat } = waved(distance, waves, INK.idle);
       const up = lift > 0.02 ? project(i, lift, j) : at;
       const flicker = doubt > 0 && hash(i, j) > 0.988 ? doubt * (0.5 + 0.5 * Math.sin(t * 5 + hash(j, i) * 40)) : 0;
-      const fog = Math.min(1, 48 / at.d);
+      const fog = Math.min(1, 48 / at.d) * clamp((FIELD.deep - j) / 70) * clamp((FIELD.half - Math.abs(i)) / 25);
       const tone = flicker > 0 ? blend(colour, INK.amber, flicker) : colour;
       const strength = alpha * shown * Math.max(fog, flicker * 0.9) * (0.6 + 0.4 * heat);
       if (lift > 0.25) stalk(ctx, at, up, rgba(tone, strength * 0.4 * Math.min(1, lift / 2)));
@@ -228,13 +228,13 @@ function drawAxis(ctx, project, from, to, text, alpha) {
   ctx.restore();
 }
 
-/** A word beside the part of the drawing it names. */
-function note(ctx, at, text, colour, alpha) {
+/** A word `drop` pixels below the part of the drawing it names. */
+function note(ctx, at, text, colour, alpha, drop = 0) {
   if (!at || alpha <= 0) return;
   ctx.font = '700 34px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = rgba(colour, alpha);
-  ctx.fillText(text, at.x, at.y);
+  ctx.fillText(text, at.x, at.y + drop);
   ctx.textAlign = 'left';
 }
 
@@ -245,6 +245,8 @@ function drawRule(ctx, project, { sign, build, proved, broken, alpha }) {
   drawAxis(ctx, project, place(1, 0, 0).map((v, n) => (n === 0 ? v + 0.4 : v)), place(1, 1, 0).map((v, n) => (n === 0 ? v + 0.4 : v)), 'percent off', alpha);
   const layers = [() => drawSurface(ctx, project, { sign, build, proved, alpha }), () => drawCeiling(ctx, project, { broken, alpha, build })];
   for (const draw of sign < 0 ? layers.reverse() : layers) draw();
-  note(ctx, project(...place(1, 0.06, 1.05)), 'the price', INK.glass, alpha * clamp(build * 3 - 1.6) * clamp(1 - broken * 3));
-  note(ctx, project(...place(0.62, 1, charged(0.62, 1, sign) - 0.1)), 'what you pay', sign < 0 ? INK.red : INK.green, alpha * clamp(proved * 3 - 1));
+  note(ctx, project(...place(1, 0.06, 1.05)), 'the price', INK.glass, alpha * clamp(build * 3 - 1.6) * clamp(sign * 2));
+  const paid = alpha * clamp(proved * 3 - 1);
+  note(ctx, project(...place(0.6, 1, 0)), 'what you pay', INK.green, paid * clamp(sign * 4 - 3), 62);
+  note(ctx, project(...place(1, 1, charged(1, 1, sign))), 'what you pay', INK.red, paid * clamp(-sign * 4 - 3), -26);
 }

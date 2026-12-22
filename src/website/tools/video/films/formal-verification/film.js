@@ -189,8 +189,8 @@ const draw = {
 function rule(t, state) {
   const yaw = 0.5 + 0.14 * Math.sin((t - SHOTS.write.start) * 0.3);
   const up = clamp((1 - state.sign) / 2);
-  const [far, pitch] = [17.5 + 3.5 * up, 0.36];
-  const eye = { x: -Math.sin(yaw) * far * Math.cos(pitch), y: 1.6 + 1.9 * up + Math.sin(pitch) * far, z: -Math.cos(yaw) * far * Math.cos(pitch), yaw, pitch, fov: 1400, cx: 1450, cy: 610 };
+  const [far, pitch] = [20 + 3.5 * up, 0.36];
+  const eye = { x: -Math.sin(yaw) * far * Math.cos(pitch), y: 1.6 + 1.9 * up + Math.sin(pitch) * far, z: -Math.cos(yaw) * far * Math.cos(pitch), yaw, pitch, fov: 1400, cx: 1420, cy: 610 };
   drawRule(world, camera(eye), state);
 }
 

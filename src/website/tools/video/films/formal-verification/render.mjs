@@ -105,7 +105,7 @@ export async function publish(out) {
   let posterAt = 0;
   const length = await narrated(NAME, script, shots, async (film) => {
     const film_ = data(film);
-    posterAt = film_.moments.broken + 0.75;
+    posterAt = film_.moments.broken + 1.1;
     await renderMaster(HTML, 'FILM_DATA', film_, master);
     return master;
   });
