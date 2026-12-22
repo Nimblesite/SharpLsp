@@ -1,18 +1,19 @@
 /**
  * Generating C# tests as a user does, with the real host and generator: a library without
  * xUnit is never given a file it cannot compile, and the message says where the tests went
- * or what they need. Implements [VERIFY-UI-GENERATE-TESTS] (#742).
+ * or what they need. It needs a workspace no project encloses, which the single-folder
+ * fixture is not: its root project covers every folder beneath it. Implements [VERIFY-UI-GENERATE-TESTS] (#742).
  */
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { CMD_VERIFY_GENERATE_TESTS } from '../../constants.js';
-import { fetchVerifierCapabilities } from '../../proof-files.js';
-import { liveApp } from './app-kit.js';
-import { removeDirRecursive, requireWorkspaceRoot } from './test-helpers';
-import { DOTNET_CLI_MS } from './test-timeouts';
-import { installUiStubs, type PromptLog } from './ui-stubs';
+import { CMD_VERIFY_GENERATE_TESTS } from '../../../constants.js';
+import { fetchVerifierCapabilities } from '../../../proof-files.js';
+import { liveApp } from '../app-kit.js';
+import { removeDirRecursive, requireWorkspaceRoot } from '../test-helpers';
+import { DOTNET_CLI_MS } from '../test-timeouts';
+import { installUiStubs, type PromptLog } from '../ui-stubs';
 
 const SDK = '<Project Sdk="Microsoft.NET.Sdk">';
 const TESTS = `${SDK}<ItemGroup><PackageReference Include="xunit" Version="2.9.3" /><ProjectReference Include="..\\Orders\\Orders.csproj" /></ItemGroup></Project>\n`;
