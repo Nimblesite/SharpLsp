@@ -1143,12 +1143,6 @@
         "icon": "$(beaker)"
       },
       {
-        "command": "sharplsp.verify.detectTools",
-        "title": "%cmd.verify.detectTools%",
-        "category": "%category%",
-        "icon": "$(search)"
-      },
-      {
         "command": "sharplsp.fixAll",
         "title": "%cmd.fixAll%",
         "category": "%category%"
@@ -1333,6 +1327,11 @@
           "group": "navigation@2"
         },
         {
+          "command": "sharplsp.verify.add",
+          "when": "editorLangId == csharp || editorLangId == fsharp",
+          "group": "navigation@3"
+        },
+        {
           "command": "sharplsp.verify.file",
           "when": "sharplsp.verify.canVerify",
           "group": "navigation@1"
@@ -1398,11 +1397,6 @@
           "command": "sharplsp.verify.add",
           "when": "view == sharplsp.verify.explorer",
           "group": "navigation@2"
-        },
-        {
-          "command": "sharplsp.verify.detectTools",
-          "when": "view == sharplsp.verify.explorer",
-          "group": "navigation@3"
         },
         {
           "command": "sharplsp.profiler.profileCurrentFileCpu",

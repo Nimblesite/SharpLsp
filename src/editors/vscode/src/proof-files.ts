@@ -1,17 +1,19 @@
 /**
  * The proof files beside each `.fsproj`/`.csproj`, shown in the Solution
- * Explorer's Proofs folder. Extensions and manifest names come strictly from
- * the host's `VerifierInfo` (`sharplsp.lspVerify.capabilities`); discovery only
- * reads the workspace and spawns no verifier process.
+ * Explorer's Proofs folder, plus generic host `VerifierInfo` parsing and file
+ * matching. Extensions and manifest names come strictly from the host's
+ * `VerifierInfo` (`sharplsp.lspVerify.capabilities`); discovery only reads the
+ * workspace and spawns no verifier process.
  *
  * Implements [VERIFY-UI-SOLUTION-EXPLORER], [VERIFY-GENERIC-NO-IDS], [VERIFY-INVARIANTS-FOOTPRINT].
  */
 import * as vscode from 'vscode';
 import { type LanguageClient, State } from 'vscode-languageclient/node';
+import type { verify } from '@nimblesite/lsp-profiler-ui';
 import * as log from './log.js';
-import { directoryOf, isWithin, normalizePath } from './paths.js';
+import { directoryOf, fileNameOf, hasExtension, isWithin, normalizePath } from './paths.js';
 import { effect } from './signals.js';
-import { getErrorMessage } from './utils.js';
+import { getErrorMessage, isRecord } from './utils.js';
 import type { App } from './app.js';
 
 /** Build output, package caches and hidden dot-directories never hold the user's proofs. */
@@ -34,14 +36,14 @@ const DOTNET_SOURCE_EXTENSIONS: readonly string[] = [
   '.cshtml',
 ];
 
-/** Minimal host `VerifierInfo` fields used to discover proof files generically. */
+/** Minimal host `VerifierInfo` fields used to discover and match proof files generically. */
 export interface ProofFileSource {
   readonly extensions?: readonly string[];
   readonly manifest_files?: readonly string[];
 }
 
-/** Build a workspace file glob from host-advertised verifier extensions and manifests. */
-export function buildProofFileGlob(verifiers: readonly ProofFileSource[]): string | undefined {
+/** Collect unique sorted non-.NET file globs advertised by host verifiers. */
+export function proofFilePatterns(verifiers: readonly ProofFileSource[]): readonly string[] {
   const patterns = new Set<string>();
   for (const verifier of verifiers) {
     for (const rawExt of verifier.extensions ?? []) {
@@ -55,10 +57,83 @@ export function buildProofFileGlob(verifiers: readonly ProofFileSource[]): strin
       }
     }
   }
-  const sorted = [...patterns].sort();
+  return [...patterns].sort();
+}
+
+/** Build a workspace file glob from host-advertised verifier extensions and manifests. */
+export function buildProofFileGlob(verifiers: readonly ProofFileSource[]): string | undefined {
+  const sorted = proofFilePatterns(verifiers);
   const [first] = sorted;
   if (first === undefined) return undefined;
   return sorted.length === 1 ? `**/${first}` : `**/{${sorted.join(',')}}`;
+}
+
+/** Build VS Code document filters for non-.NET proof files advertised by the host. */
+export function proofDocumentFilters(
+  verifiers: readonly ProofFileSource[],
+): readonly vscode.DocumentFilter[] {
+  const glob = buildProofFileGlob(verifiers);
+  return glob === undefined ? [] : [{ scheme: 'file', pattern: glob }];
+}
+
+/** True when `filePath` matches any extension or manifest file advertised by `verifier`. */
+export function verifierMatchesFile(verifier: ProofFileSource, filePath: string): boolean {
+  const baseName = fileNameOf(filePath).toLowerCase();
+  const extMatch = (verifier.extensions ?? []).some((rawExt) => {
+    const ext = normalizeExtension(rawExt);
+    return ext !== undefined && hasExtension(filePath, ext);
+  });
+  if (extMatch) return true;
+  return (verifier.manifest_files ?? []).some((name) => name.trim().toLowerCase() === baseName);
+}
+
+/** Parse a `sharplsp.lspVerify.capabilities` response into typed `VerifierInfo` entries. */
+export function parseVerifierCapabilities(raw: unknown): readonly verify.Wire.VerifierInfo[] {
+  if (!isRecord(raw) || !Array.isArray(raw.verifiers)) return [];
+  return raw.verifiers.flatMap((entry: unknown) => {
+    const parsed = parseVerifierInfo(entry);
+    return parsed === undefined ? [] : [parsed];
+  });
+}
+
+/** Query `sharplsp.lspVerify.capabilities` on `client` and update `app.verifiers`. */
+export async function fetchVerifierCapabilities(
+  app: App,
+  client: LanguageClient,
+): Promise<readonly verify.Wire.VerifierInfo[]> {
+  const raw: unknown = await client.sendRequest('workspace/executeCommand', {
+    command: 'sharplsp.lspVerify.capabilities',
+    arguments: [{}],
+  });
+  const verifiers = parseVerifierCapabilities(raw);
+  app.verifiers.value = verifiers;
+  return verifiers;
+}
+
+function parseVerifierInfo(entry: unknown): verify.Wire.VerifierInfo | undefined {
+  if (!isRecord(entry)) return undefined;
+  if (typeof entry.id !== 'string' || typeof entry.display_name !== 'string') return undefined;
+  const caps = isRecord(entry.capabilities) ? entry.capabilities : {};
+  const version = typeof entry.version === 'string' ? entry.version : undefined;
+  return {
+    id: entry.id,
+    display_name: entry.display_name,
+    summary: typeof entry.summary === 'string' ? entry.summary : '',
+    extensions: toStringArray(entry.extensions),
+    manifest_files: toStringArray(entry.manifest_files),
+    capabilities: {
+      batch_check: caps.batch_check === true,
+      counterexamples: caps.counterexamples === true,
+      code_generation: caps.code_generation === true,
+      code_bridge: caps.code_bridge === true,
+      axiom_audit: caps.axiom_audit === true,
+    },
+    available: entry.available === true,
+    ...(version !== undefined ? { version } : {}),
+    install_hint: typeof entry.install_hint === 'string' ? entry.install_hint : '',
+    homepage: typeof entry.homepage === 'string' ? entry.homepage : '',
+    enabled: entry.enabled === true,
+  };
 }
 
 function normalizeExtension(raw: string): string | undefined {
@@ -67,22 +142,10 @@ function normalizeExtension(raw: string): string | undefined {
   return trimmed.startsWith('.') ? trimmed : `.${trimmed}`;
 }
 
-function toStringArray(value: unknown): readonly string[] {
+function toStringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
     : [];
-}
-
-function extractProofSources(raw: unknown): ProofFileSource[] {
-  if (typeof raw !== 'object' || raw === null || !('verifiers' in raw)) return [];
-  const entries = raw.verifiers;
-  if (!Array.isArray(entries)) return [];
-  return entries.flatMap((entry: unknown): ProofFileSource[] => {
-    if (typeof entry !== 'object' || entry === null) return [];
-    const extensions = 'extensions' in entry ? toStringArray(entry.extensions) : [];
-    const manifests = 'manifest_files' in entry ? toStringArray(entry.manifest_files) : [];
-    return [{ extensions, manifest_files: manifests }];
-  });
 }
 
 async function refreshProofFiles(app: App, glob: string): Promise<void> {
@@ -112,19 +175,6 @@ function singleFlight(task: () => Promise<void>): () => void {
   return run;
 }
 
-async function loadProofGlob(app: App, client: LanguageClient): Promise<string | undefined> {
-  try {
-    const raw: unknown = await client.sendRequest('workspace/executeCommand', {
-      command: 'sharplsp.lspVerify.capabilities',
-      arguments: [{}],
-    });
-    return buildProofFileGlob(extractProofSources(raw));
-  } catch (error) {
-    log.warn(app, `proof file capability query failed: ${getErrorMessage(error)}`);
-    return undefined;
-  }
-}
-
 function startWatcher(app: App, glob: string): vscode.Disposable {
   const watcher = vscode.workspace.createFileSystemWatcher(glob, false, true, false);
   const refresh = singleFlight(async () => {
@@ -145,35 +195,40 @@ function startWatcher(app: App, glob: string): vscode.Disposable {
 /** Keep `app.proofFiles` current using patterns advertised by the running host. */
 export function watchProofFiles(app: App): vscode.Disposable {
   let activeWatcher: vscode.Disposable | undefined;
+  let activeGlob: string | undefined;
   let clientStateSub: { dispose(): void } | undefined;
-  let generation = 0;
   const stopWatcher = (): void => {
     activeWatcher?.dispose();
     activeWatcher = undefined;
+    activeGlob = undefined;
   };
-  const syncFor = (client: LanguageClient, runId: number): void => {
-    void loadProofGlob(app, client).then((glob) => {
-      if (runId !== generation || glob === undefined) return;
-      stopWatcher();
-      activeWatcher = startWatcher(app, glob);
-    });
-  };
-  const stopEffect = effect(() => {
-    generation += 1;
+  const stopGlob = effect(() => {
+    const glob = buildProofFileGlob(app.verifiers.value);
+    if (glob === activeGlob) return;
+    stopWatcher();
+    if (glob === undefined) return;
+    activeGlob = glob;
+    activeWatcher = startWatcher(app, glob);
+  });
+  const stopClient = effect(() => {
     clientStateSub?.dispose();
     clientStateSub = undefined;
-    stopWatcher();
     const client = app.client.value;
-    if (client === undefined) return;
-    const runId = generation;
+    if (client === undefined || app.verifiers.peek().length > 0) return;
+    const ensure = (): void => {
+      if (app.verifiers.peek().length > 0) return;
+      void fetchVerifierCapabilities(app, client).catch((error: unknown) => {
+        log.warn(app, `proof file capability query failed: ${getErrorMessage(error)}`);
+      });
+    };
     clientStateSub = client.onDidChangeState((event) => {
-      if (event.newState === State.Running) syncFor(client, runId);
+      if (event.newState === State.Running) ensure();
     });
-    if (client.state === State.Running) syncFor(client, runId);
+    if (client.state === State.Running) ensure();
   });
   return new vscode.Disposable(() => {
-    generation += 1;
-    stopEffect();
+    stopGlob();
+    stopClient();
     clientStateSub?.dispose();
     stopWatcher();
   });

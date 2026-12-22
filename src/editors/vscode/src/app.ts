@@ -7,6 +7,7 @@
  */
 import type * as fs from 'node:fs';
 import type * as vscode from 'vscode';
+import type { verify } from '@nimblesite/lsp-profiler-ui';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import type { BlazorWasmHost, LaunchRegistry } from './blazor-wasm-launch.js';
 import type { DapRouter } from './dap-router.js';
@@ -340,6 +341,9 @@ export class App {
 
   /** Active formal verification UI host handle ([VERIFY-UI-EXPLORER]). */
   public readonly verifyUi = new Signal<SharpLspVerifyUi | undefined>(undefined);
+
+  /** Registered formal verifiers advertised by the running host ([VERIFY-GENERIC-NO-IDS]). */
+  public readonly verifiers = new Signal<readonly verify.Wire.VerifierInfo[]>([]);
 
   /** Active Test Explorer controller. */
   public readonly testController = new Signal<SharpLspTestController | undefined>(undefined);

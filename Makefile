@@ -159,7 +159,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
         _test-rust _prepare-rust-tests _build-rust-fixtures _archive-rust-fixtures _test-rust-shard \
         _test-zed _test-rider \
         _gate-rust-coverage _test-vsix _run-vsix-suite _test-vsix-shard \
-        _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations \
+        _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations _check-no-favoured-verifier \
         _verify-vsix-payload _verify-staged-vsix-payload _rebuild-vsix-binaries _copy-vsix-binaries \
         _test-dotnet _test-dotnet-shard _gate-dotnet-coverage _test-dotnet-win-transport _test-tooling _test-website \
         _lint-rust _lint-zed _lint-vsix _lint-dotnet _check-workspace-diagnostics \
@@ -912,7 +912,7 @@ _lint-zed:
 	cargo fmt --manifest-path $(ZED_DIR)/Cargo.toml --check
 	cargo clippy --manifest-path $(ZED_DIR)/Cargo.toml --all-targets -- -D warnings
 
-_lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-structured-writes _check-memory-invariants
+_lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-structured-writes _check-memory-invariants _check-no-favoured-verifier
 	# The profiler contributions ([PROFILER-SHARED-LIBRARY-VSCODE]) and the tutorial's types
 	# ([TUTORIAL-MODEL]) are generated; the test checks both committed models on this
 	# platform, here where the extension's dependencies are installed.
@@ -920,7 +920,7 @@ _lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-struc
 	node --test src/build/ci/security-gates.test.mjs src/build/ci/changed-files.test.mjs src/build/ci/vsix-coverage.test.mjs \
 		src/build/ci/spec-citations.test.mjs src/build/ci/test-host-download.test.mjs src/build/vsix/signals-bundle.test.mjs \
 		src/build/vsix/profiler-webview-bundle.test.mjs \
-		src/build/ci/structured-file-writes.test.mjs src/build/ci/no-module-state.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
+		src/build/ci/structured-file-writes.test.mjs src/build/ci/no-module-state.test.mjs src/build/ci/no-favoured-verifier.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
 		src/build/debug/fix-diagnostics.test.mjs
 	npm run lint:eslint --prefix $(VSCODE_DIR)
 	npm run typecheck --prefix $(VSCODE_DIR)
@@ -946,6 +946,11 @@ _check-structured-writes:
 # ([SIDECAR-PROCESS-MEMORY]).
 _check-memory-invariants:
 	node src/build/ci/memory-invariants.mjs
+
+# Editor source never names a proof system; everything comes from VerifierInfo
+# ([VERIFY-GENERIC-NO-IDS]).
+_check-no-favoured-verifier:
+	node src/build/ci/no-favoured-verifier.mjs
 
 # Dash-form MSBuild switches only: Git Bash (MSYS) mangles slash-form switches
 # like `/p:...` on Windows (strips the `/`, MSBuild then reads it as a project

@@ -86,12 +86,14 @@ export const CMD_RUN_PROGRAM = 'sharplsp.runProgram';
 export const CMD_TEST_RUN_AT_CURSOR = 'sharplsp.test.runAtCursor';
 export const CMD_TEST_DEBUG_AT_CURSOR = 'sharplsp.test.debugAtCursor';
 
-// Formal verification ([VERIFY-UI-WIZARD], [VERIFY-UI-EXPLORER])
+// Formal verification ([VERIFY-UI-WIZARD], [VERIFY-UI-EXPLORER], [VERIFY-GENERIC-CAPABILITIES])
 export const CMD_VERIFY_ADD = 'sharplsp.verify.add';
 export const CMD_VERIFY_FILE = 'sharplsp.verify.file';
 export const CMD_VERIFY_WORKSPACE = 'sharplsp.verify.workspace';
 export const CMD_VERIFY_GENERATE_TESTS = 'sharplsp.verify.generateTests';
-export const CMD_VERIFY_DETECT_TOOLS = 'sharplsp.verify.detectTools';
+export const CMD_VERIFY_OPEN_PROOF = 'sharplsp.verify.openProof';
+export const CONTEXT_VERIFY_CAN_VERIFY = 'sharplsp.verify.canVerify';
+export const CONTEXT_VERIFY_CAN_GENERATE_TESTS = 'sharplsp.verify.canGenerateTests';
 
 // Fix All & Code Style Rules ([FIXALL-VSCODE])
 export const CMD_FIX_ALL = 'sharplsp.fixAll';

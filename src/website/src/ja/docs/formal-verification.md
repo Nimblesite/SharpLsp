@@ -16,7 +16,7 @@ SharpLsp は、プロプライエタリな依存関係やロックインなし�
 - ファイルの検証、および対応システム向けの F# / C# テスト生成コードアクション
 - 保存時の再検証（編集するとキャッシュ済み結果は即座に `Stale` になります）
 
-VS Code ではさらに、証明エクスプローラー、ファイルバッジ、ソリューションエクスプローラーの `Proofs` フォルダー、テストエクスプローラーからの **証明の定義へ移動**、**形式検証を追加** ウィザードを利用できます。
+VS Code ではさらに、証明エクスプローラー、ファイルバッジ、ソリューションエクスプローラーの `Proofs` フォルダー、テストエクスプローラーからの **証明の定義へ移動**、**保証を追加…** ウィザードを利用できます。
 
 ## 対応する証明システム（A–Z）
 
@@ -25,7 +25,7 @@ VS Code ではさらに、証明エクスプローラー、ファイルバッジ
 | システム | 役割 | F#・C# 連携 | ファイル・CLI |
 | --- | --- | --- | --- |
 | **[Lean 4](https://lean-lang.org/)** | バッチ定理検証と健全性監査を備えた依存型定理証明器 | F# / C# プロジェクト横の独立 `.lean` モデル（未連携時は *モデルのみ* と表示） | `.lean`、`lakefile.toml`、`lean --json`、`lake build` |
-| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | .NET メソッドと Lean 4 定理を結ぶコードブリッジおよび差分適合性プロバイダー | C# メソッド証明カバレッジ、`LT0001`–`LT0004` ドリフト診断、xUnit 適合性テスト（インベントリは `*.cs` のみ対象） | `leantesting.json`、`laws-manifest.json`、`method_inventory.json`、`conformance_vectors.json` |
+| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | .NET メソッドと Lean 4 定理を結ぶコードブリッジおよび差分適合性プロバイダー | F#・C# メソッドを Lean 定理へ連携。C# メソッド証明カバレッジ、`LT0001`–`LT0004` ドリフト診断、xUnit 適合性テスト（インベントリは `*.cs` のみ対象） | `leantesting.json`、`laws-manifest.json`、`method_inventory.json`、`conformance_vectors.json` |
 | **[Muro](https://muro-lang.dev)** | 独立した仕様・実行可能 `run`・明示的 `evidence`・セッション／コレオグラフィプロトコル検証器 | F# / C# 向け xUnit テスト生成（`DisplayName` で証明行へ逆引き）および Lean 4 クロスチェック（モデル証明は *モデルのみ* と表示） | `.muro`、`muro.toml`、`muro check --json`、`muro emit --backend fsharp-test` / `csharp-test` / `lean` |
 | **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | `@bound` / `@requires` / `@ensures` 保証（`types=bounded`）および `theorem` 証明（`types=dependent`） | F#・C# プロジェクト横の独立した Osprey 証明（*コード未連携* として表示、テスト生成は未対応） | `.osp`、`.ospml`、`osprey.toml`、`osprey <project> --check` |
 
@@ -55,10 +55,10 @@ VS Code ではさらに、証明エクスプローラー、ファイルバッジ
 
 ## すべてのシステムで共通のワークフロー
 
-1. コマンドパレット、証明エクスプローラー、またはソリューションエクスプローラーから **SharpLsp: 形式検証を追加…** を実行します。
-2. F# プロジェクト、C# プロジェクト、またはワークスペースルートを選択します（F# プロジェクトを先頭に表示）。
-3. アルファベット順の中立な一覧から 1 つ以上の証明システムを選択します（インストール済みツールが上位に表示され、事前選択はありません）。
-4. 既存ファイルを上書きせずにスターター証明ファイルを生成し、`sharplsp.toml` の `[verify]` を更新して初回検証を実行します。
+1. コマンドパレット、C#・F# エディターの右クリック、ソリューションエクスプローラー、または証明エクスプローラーから **SharpLsp: 保証を追加…** を実行します。
+2. プロジェクトや開いているファイルから起動していない場合（かつ複数プロジェクトがある場合）、F# または C# プロジェクトを選択します（F# プロジェクトを先頭に表示）。
+3. アルファベット順の中立な一覧から証明システムを **1 つ** 選択します（**Installed** または **Set up** と表示され、事前選択はありません）。
+4. ホストが既存ファイルを上書きせずにそのプロジェクトのフォルダーへスターター証明を作成し、`sharplsp.toml` の `[verify]` を更新してコードの横に開き、初回検証を実行します（ツール未導入の場合は **Set Up** アクションを 1 つ提示します）。
 
 ### モデルのみの証明とコードブリッジ
 

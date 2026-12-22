@@ -15,7 +15,7 @@ In every LSP editor you get:
 - code actions to verify a file and, where a system supports it, generate F# or C# tests
 - re-verification on save, with cached results marked `Stale` the moment you edit
 
-VS Code adds the Proof Explorer, file badges, the `Proofs` folder in Solution Explorer, **Go to Proof Definition** from Test Explorer, and the **Add Formal Verification** wizard.
+VS Code adds the Proof Explorer, file badges, the `Proofs` folder in Solution Explorer, **Go to Proof Definition** from Test Explorer, and the **Add a Guarantee…** wizard.
 
 ## Supported Proof Systems (A–Z)
 
@@ -24,7 +24,7 @@ The first release treats four proof systems equally, listed alphabetically. **Co
 | System | Role | F# & C# Integration | Files & CLI |
 | --- | --- | --- | --- |
 | **[Lean 4](https://lean-lang.org/)** | Standalone dependently typed theorem prover with batch checking and soundness audit | Standalone `.lean` models beside F# or C# projects (labeled *model only* unless bridged) | `.lean`, `lakefile.toml`, `lean --json`, `lake build` |
-| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | Code-bridge and differential conformance provider linking .NET methods to Lean 4 theorems | C# method proof coverage, `LT0001`–`LT0004` drift diagnostics, and xUnit conformance tests (inventory reads `*.cs` only) | `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json` |
+| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | Code-bridge and differential conformance provider linking .NET methods to Lean 4 theorems | Links F# and C# methods to Lean theorems; C# method proof coverage, `LT0001`–`LT0004` drift diagnostics, and xUnit conformance tests (inventory reads `*.cs` only) | `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json` |
 | **[Muro](https://muro-lang.dev)** | Standalone spec, executable `run`, explicit `evidence`, and session/choreography protocol verifier | F# and C# xUnit test emission (`DisplayName` links back to proof lines) and Lean 4 cross-check (model proofs labeled *model only*) | `.muro`, `muro.toml`, `muro check --json`, `muro emit --backend fsharp-test` / `csharp-test` / `lean` |
 | **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | `@bound` / `@requires` / `@ensures` promises (`types=bounded`) and `theorem` proofs (`types=dependent`) | Standalone Osprey proofs alongside F# or C# projects (listed under *Not linked to code*; no test generation yet) | `.osp`, `.ospml`, `osprey.toml`, `osprey <project> --check` |
 
@@ -54,10 +54,10 @@ The first release treats four proof systems equally, listed alphabetically. **Co
 
 ## One Workflow Across Every System
 
-1. Run **SharpLsp: Add Formal Verification…** from the Command Palette, Proof Explorer, or Solution Explorer.
-2. Pick an F# project, a C# project, or a workspace root (F# projects are listed first).
-3. Choose one or more proof systems from the neutral, alphabetically sorted list (installed tools float up; nothing is preselected).
-4. SharpLsp scaffolds starter proof files without overwriting existing files, updates `[verify]` in `sharplsp.toml`, and runs the initial check.
+1. Run **SharpLsp: Add a Guarantee…** from the Command Palette, right-click in a C# or F# editor, Solution Explorer, or Proof Explorer.
+2. When not already invoked on a project or open file (and the solution has more than one project), pick an F# or C# project (F# projects are listed first).
+3. Choose **one** proof system from the neutral, strictly alphabetical list (**Installed** or **Set up**; nothing is preselected).
+4. The host writes that system's starter proof into the project's folder without overwriting existing files, updates `[verify]` in `sharplsp.toml`, opens the proof beside your code, and runs the initial check (or offers one **Set Up** action if the tool is not installed yet).
 
 ### Model-Only Proofs vs. Code Bridges
 

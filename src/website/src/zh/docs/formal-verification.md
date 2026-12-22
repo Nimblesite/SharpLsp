@@ -16,7 +16,7 @@ SharpLsp 为 **F# 与 C#** 项目提供**统一的通用形式化验证 UI**，�
 - 验证文件以及（在系统支持时）生成 F# 或 C# 测试的代码操作
 - 保存时重新验证，一旦编辑即将缓存结果立即标记为 `Stale`
 
-VS Code 还提供证明资源管理器、文件徽章、解决方案资源管理器中的 `Proofs` 文件夹、测试资源管理器中的**转到证明定义**以及**添加形式化验证**向导。
+VS Code 还提供证明资源管理器、文件徽章、解决方案资源管理器中的 `Proofs` 文件夹、测试资源管理器中的**转到证明定义**以及**添加保证…**向导。
 
 ## 支持的证明系统（A–Z）
 
@@ -25,7 +25,7 @@ VS Code 还提供证明资源管理器、文件徽章、解决方案资源管理
 | 系统 | 定位 | F# 与 C# 集成 | 文件与 CLI |
 | --- | --- | --- | --- |
 | **[Lean 4](https://lean-lang.org/)** | 支持批量定理检查与健全性审计的依值类型定理证明器 | F# / C# 项目旁的独立 `.lean` 模型（未桥接时标注为*仅模型*） | `.lean`、`lakefile.toml`、`lean --json`、`lake build` |
-| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | 连接 .NET 方法与 Lean 4 定理的代码桥接与差分一致性提供程序 | C# 方法证明覆盖率、`LT0001`–`LT0004` 漂移诊断与 xUnit 一致性测试（清单仅扫描 `*.cs`） | `leantesting.json`、`laws-manifest.json`、`method_inventory.json`、`conformance_vectors.json` |
+| **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | 连接 .NET 方法与 Lean 4 定理的代码桥接与差分一致性提供程序 | 将 F# 与 C# 方法关联到 Lean 定理；提供 C# 方法证明覆盖率、`LT0001`–`LT0004` 漂移诊断与 xUnit 一致性测试（清单仅扫描 `*.cs`） | `leantesting.json`、`laws-manifest.json`、`method_inventory.json`、`conformance_vectors.json` |
 | **[Muro](https://muro-lang.dev)** | 独立规范、可执行 `run`、显式 `evidence` 与会话／编排协议验证器 | 生成 F# / C# xUnit 测试（通过 `DisplayName` 跳回证明行）与 Lean 4 交叉检查（模型证明标注为*仅模型*） | `.muro`、`muro.toml`、`muro check --json`、`muro emit --backend fsharp-test` / `csharp-test` / `lean` |
 | **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | `@bound` / `@requires` / `@ensures` 保证（`types=bounded`）与 `theorem` 证明（`types=dependent`） | 与 F# / C# 项目并列的独立 Osprey 证明（归于*未关联到代码*，暂不支持测试生成） | `.osp`、`.ospml`、`osprey.toml`、`osprey <project> --check` |
 
@@ -55,10 +55,10 @@ VS Code 还提供证明资源管理器、文件徽章、解决方案资源管理
 
 ## 所有系统统一的通用工作流
 
-1. 从命令面板、证明资源管理器或解决方案资源管理器运行 **SharpLsp: 添加形式化验证…**。
-2. 选择 F# 项目、C# 项目或工作区根目录（F# 项目排在前面）。
-3. 从按字母排序的中立列表中选择一个或多个证明系统（已安装的工具靠前展示，不预选任何系统）。
-4. SharpLsp 在不覆盖现有文件的前提下生成起始证明文件，更新 `sharplsp.toml` 中的 `[verify]` 并执行首次验证。
+1. 从命令面板、C# 或 F# 编辑器右键菜单、解决方案资源管理器或证明资源管理器运行 **SharpLsp: 添加保证…**。
+2. 若未在项目或已打开文件上触发（且解决方案包含多个项目），选择一个 F# 或 C# 项目（F# 项目排在前面）。
+3. 从按字母顺序严格排列的中立列表中选择 **1 个**证明系统（标注 **Installed** 或 **Set up**，不预选任何系统）。
+4. 宿主在不覆盖现有文件的前提下将起始证明写入该项目目录，更新 `sharplsp.toml` 中的 `[verify]`，在代码旁打开证明并运行首次检查（工具未安装时仅提供一个 **Set Up** 操作）。
 
 ### 仅模型证明与代码桥接
 

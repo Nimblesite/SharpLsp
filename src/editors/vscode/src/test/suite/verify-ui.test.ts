@@ -1,11 +1,14 @@
 /**
  * End-to-end verification of `@nimblesite/lsp-profiler-ui`'s `verify` UI and
- * `VerifyHost` LSP wiring on SharpLsp: manifest & command registration, live
- * Rust host `sharplsp.lspVerify.*` round-trips over real `.muro`/`.lean` files,
- * soundness across every verdict × freshness permutation, CodeLens/CodeAction
- * command remapping + `target_language` honouring, and store reset on stop.
+ * generic `VerifyHost` LSP wiring on SharpLsp: stripped toolbar & command
+ * manifest (no superfluous `detectTools`), live Rust host `sharplsp.lspVerify.*`
+ * round-trips, capability-driven `canVerify`/`canGenerateTests` context keys,
+ * driving Proof Explorer + badges + globs with an UNKNOWN proof system,
+ * soundness across verdict × freshness permutations, CodeLens/CodeAction
+ * command remapping + `target_language`, and store reset on stop.
  * Covers [VERIFY-UI-EXPLORER], [VERIFY-UI-DECORATIONS], [VERIFY-UI-STATUS],
- * [VERIFY-ARCHITECTURE-LSP], [VERIFY-INVARIANTS-SOUNDNESS], [VERIFY-TESTING].
+ * [VERIFY-GENERIC-OPEN], [VERIFY-GENERIC-CAPABILITIES], [VERIFY-ARCHITECTURE-LSP],
+ * [VERIFY-INVARIANTS-SOUNDNESS], [VERIFY-TESTING].
  */
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -13,17 +16,27 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { verify } from '@nimblesite/lsp-profiler-ui';
-import { DOCUMENT_SELECTOR } from '../../client.js';
 import {
   CMD_VERIFY_ADD,
-  CMD_VERIFY_DETECT_TOOLS,
   CMD_VERIFY_FILE,
   CMD_VERIFY_GENERATE_TESTS,
+  CMD_VERIFY_OPEN_PROOF,
   CMD_VERIFY_WORKSPACE,
   VIEW_VERIFY_EXPLORER,
 } from '../../constants.js';
 import type { SharpLspExtensionApi } from '../../extension.js';
-import { remapVerifyCommand, resolveTargetLanguage } from '../../verify-host.js';
+import {
+  buildProofFileGlob,
+  proofDocumentFilters,
+  verifierMatchesFile,
+} from '../../proof-files.js';
+import { ExplorerNode, NodeType } from '../../tree-nodes.js';
+import { buildNonSymbolTooltip } from '../../tree-tooltip.js';
+import {
+  activeVerifyActions,
+  remapVerifyCommand,
+  resolveTargetLanguage,
+} from '../../verify-host.js';
 import { activeLspClient } from './context-menu-kit';
 import { assertReachableCommand } from './extension-manifest-kit';
 import { authoredPackageJson } from './run-debug-kit';
@@ -73,8 +86,8 @@ function makeFileReport(
   };
 }
 
-suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutations', () => {
-  test('mounts verify UI, round-trips real host commands, enforces soundness permutations, and remaps actions', async function () {
+suite('Formal verification UI — generic host, stripped toolbar, unknown system & soundness', () => {
+  test('mounts verify UI, strips superfluous UI, drives an unknown system, and enforces soundness', async function () {
     this.timeout(LSP_RESPONSE_MS * 3);
     const ext = vscode.extensions.getExtension<SharpLspExtensionApi>(EXTENSION_ID);
     assert.ok(ext !== undefined, 'SharpLsp extension must be installed');
@@ -82,24 +95,41 @@ suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutat
     const mounted = api.verify;
     assert.ok(mounted !== undefined, 'activate() mounts verify UI');
 
-    // Interaction 1: every formal-verification command & Proof Explorer view is contributed cleanly.
+    // Interaction 1: Proof Explorer toolbar has ONLY Verify All & Add a Guarantee (no detectTools).
     const palette = await vscode.commands.getCommands(true);
     for (const command of [
       CMD_VERIFY_ADD,
       CMD_VERIFY_FILE,
       CMD_VERIFY_WORKSPACE,
       CMD_VERIFY_GENERATE_TESTS,
-      CMD_VERIFY_DETECT_TOOLS,
     ]) {
       const entry = assertReachableCommand(command, palette);
       assert.ok(entry.title && entry.title.length > 0, `${command} has a localized title`);
       assert.strictEqual(entry.category, 'SharpLsp', `${command} sits in SharpLsp category`);
     }
-    const views =
+    assert.ok(
+      !palette.includes('sharplsp.verify.detectTools'),
+      'superfluous sharplsp.verify.detectTools command is removed',
+    );
+    const pkg = authoredPackageJson();
+    const viewTitle =
       (
-        authoredPackageJson().contributes?.views as
-          Record<string, readonly { readonly id: string }[]> | undefined
-      )?.['sharplsp-explorer'] ?? [];
+        pkg.contributes?.menus as
+          | Record<string, readonly { readonly command: string; readonly when?: string }[]>
+          | undefined
+      )?.['view/title'] ?? [];
+    const explorerToolbar = viewTitle
+      .filter((entry) => entry.when === `view == ${VIEW_VERIFY_EXPLORER}`)
+      .map((entry) => entry.command);
+    assert.deepStrictEqual(
+      explorerToolbar,
+      [CMD_VERIFY_WORKSPACE, CMD_VERIFY_ADD],
+      'Proof Explorer toolbar has ONLY Verify All and Add a Guarantee ([VERIFY-UI-EXPLORER])',
+    );
+    const views =
+      (pkg.contributes?.views as Record<string, readonly { readonly id: string }[]> | undefined)?.[
+        'sharplsp-explorer'
+      ] ?? [];
     assert.ok(
       views.some((v) => v.id === VIEW_VERIFY_EXPLORER),
       'Proof Explorer view is contributed under sharplsp-explorer',
@@ -120,32 +150,65 @@ suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutat
     const leanCap = caps.verifiers.find((v) => v.id === 'lean');
     assert.strictEqual(leanCap?.capabilities.axiom_audit, true);
 
+    // Interaction 3: an UNKNOWN proof system drives globs, filters, context actions, explorer & badges with zero editor changes.
+    const unknownVerifier: verify.Wire.VerifierInfo = {
+      id: 'zproof',
+      display_name: 'ZProof',
+      summary: 'Unknown third-party proof checker',
+      extensions: ['.zpf'],
+      manifest_files: ['zproof.toml'],
+      capabilities: {
+        batch_check: true,
+        counterexamples: false,
+        code_generation: true,
+        code_bridge: false,
+        axiom_audit: true,
+      },
+      available: true,
+      install_hint: 'cargo install zproof',
+      homepage: 'https://example.invalid/zproof',
+      enabled: true,
+    };
+    const readOnlyUnknown: verify.Wire.VerifierInfo = {
+      ...unknownVerifier,
+      id: 'qcheck',
+      display_name: 'QCheck',
+      extensions: ['.qck'],
+      manifest_files: [],
+      capabilities: { ...unknownVerifier.capabilities, code_generation: false },
+    };
+    const customList = [unknownVerifier, readOnlyUnknown];
+    assert.strictEqual(buildProofFileGlob(customList), '**/{*.qck,*.zpf,zproof.toml}');
+    assert.strictEqual(proofDocumentFilters(customList).length, 1);
+    assert.strictEqual(verifierMatchesFile(unknownVerifier, '/w/proofs/Law.zpf'), true);
+    assert.strictEqual(verifierMatchesFile(unknownVerifier, '/w/zproof.toml'), true);
+    assert.deepStrictEqual(activeVerifyActions('/w/proofs/Law.zpf', customList), {
+      canVerify: true,
+      canGenerateTests: true,
+    });
+    assert.deepStrictEqual(activeVerifyActions('/w/proofs/Check.qck', customList), {
+      canVerify: true,
+      canGenerateTests: false,
+    });
+    assert.deepStrictEqual(activeVerifyActions('/w/Program.cs', customList), {
+      canVerify: false,
+      canGenerateTests: false,
+    });
+
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-verify-live-'));
     try {
       const muroFile = path.join(tmpRoot, 'proofs', 'Ledger.muro');
       const leanFile = path.join(tmpRoot, 'proofs', 'Clamp.lean');
+      const unknownFile = path.join(tmpRoot, 'proofs', 'Spec.zpf');
       fs.mkdirSync(path.dirname(muroFile), { recursive: true });
       fs.writeFileSync(muroFile, 'def ok : evidence {1 ≡ 1 : Nat} := refl\n', 'utf8');
       fs.writeFileSync(leanFile, 'theorem ok : 1 = 1 := rfl\n', 'utf8');
+      fs.writeFileSync(unknownFile, 'theorem custom_ok : true\n', 'utf8');
 
-      const detected = await lsp.sendRequest<verify.Wire.ToolDetectionReport>(
-        'workspace/executeCommand',
-        { command: 'sharplsp.lspVerify.detectTools', arguments: [{ workspace_root: tmpRoot }] },
-      );
-      const muroTools = detected.tools.find((t) => t.verifier_id === 'muro');
-      const leanTools = detected.tools.find((t) => t.verifier_id === 'lean');
-      assert.ok(
-        (muroTools?.detected_files.length ?? 0) >= 1,
-        'detectTools discovers real .muro files in workspace',
-      );
-      assert.ok(
-        (leanTools?.detected_files.length ?? 0) >= 1,
-        'detectTools discovers real .lean files in workspace',
-      );
-
-      // Interaction 3: soundness across verdict × freshness permutations on Proof Explorer & badges.
+      // Interaction 4: soundness across verdict × freshness permutations (including the UNKNOWN system).
       const fsProof = vscode.Uri.file(muroFile).fsPath;
       const csProof = vscode.Uri.file(leanFile).fsPath;
+      const customProof = vscode.Uri.file(unknownFile).fsPath;
       const provedCurrentBadge = (() => {
         mounted.ui.store.workspaceReport.value = {
           generation: 1,
@@ -156,11 +219,16 @@ suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutat
           unknown_count: 0,
           stale_count: 0,
           coverage: [],
-          files: [makeFileReport(fsProof, 'muro', { kind: 'Proved' }, { kind: 'Current' })],
+          files: [makeFileReport(customProof, 'zproof', { kind: 'Proved' }, { kind: 'Current' })],
         };
-        return mounted.ui.decorations.provideFileDecoration(vscode.Uri.file(fsProof));
+        assert.strictEqual(
+          mounted.ui.explorer.getChildren().length,
+          1,
+          'Proof Explorer renders the unknown verifier without editor changes',
+        );
+        return mounted.ui.decorations.provideFileDecoration(vscode.Uri.file(customProof));
       })();
-      assert.ok(provedCurrentBadge?.badge, 'Proved + Current gets a badge');
+      assert.ok(provedCurrentBadge?.badge, 'Proved + Current gets a badge for unknown verifier');
 
       const nonProvedPermutations: readonly [verify.Wire.Verdict, verify.Wire.Freshness, string][] =
         [
@@ -189,14 +257,15 @@ suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutat
           files: [
             makeFileReport(fsProof, 'muro', verdict, freshness),
             makeFileReport(csProof, 'lean', { kind: 'Failed' }, { kind: 'Current' }),
+            makeFileReport(customProof, 'zproof', verdict, freshness),
           ],
         };
         assert.strictEqual(
           mounted.ui.explorer.getChildren().length,
-          2,
-          `${label}: Proof Explorer groups both verifiers`,
+          3,
+          `${label}: Proof Explorer groups all verifiers including the unknown one`,
         );
-        const badge = mounted.ui.decorations.provideFileDecoration(vscode.Uri.file(fsProof));
+        const badge = mounted.ui.decorations.provideFileDecoration(vscode.Uri.file(customProof));
         assert.ok(badge?.badge, `${label}: file receives a decoration badge`);
         assert.notStrictEqual(
           badge.badge,
@@ -205,13 +274,7 @@ suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutat
         );
       }
 
-      // Interaction 4: proof document sync, CodeLens/CodeAction remapping, and target_language honouring.
-      assert.ok(
-        DOCUMENT_SELECTOR.some(
-          (entry) => entry.pattern?.includes('muro') && entry.pattern.includes('lean'),
-        ),
-        'DOCUMENT_SELECTOR syncs .muro and .lean proof files to the host',
-      );
+      // Interaction 5: CodeLens/CodeAction remapping, target_language, and generic ProofFolder/ProofFile tooltips.
       assert.strictEqual(
         remapVerifyCommand({
           title: 'Proved',
@@ -246,19 +309,28 @@ suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutat
         resolveTargetLanguage({ file_path: fsProof, target_language: { kind: 'Bogus' } }),
         undefined,
       );
+      const proofFileNode = new ExplorerNode(
+        'Spec.zpf',
+        NodeType.ProofFile,
+        vscode.TreeItemCollapsibleState.None,
+      );
+      proofFileNode.sortName = 'Spec.zpf';
+      const proofFolderNode = new ExplorerNode(
+        'Proofs',
+        NodeType.ProofFolder,
+        vscode.TreeItemCollapsibleState.Collapsed,
+      );
+      proofFolderNode.children = [proofFileNode];
+      assert.match(buildNonSymbolTooltip(api.app, proofFolderNode)?.value ?? '', /1 file\(s\)/);
+      assert.match(buildNonSymbolTooltip(api.app, proofFileNode)?.value ?? '', /Spec\.zpf/);
 
-      // Interaction 5: end-to-end VS Code command invocations (detectTools, verifyFile, generateTests error paths).
+      // Interaction 6: end-to-end command invocations (capability-driven generateTests refusal, verifyWorkspace).
       const prompts = installUiStubs();
       try {
-        await vscode.commands.executeCommand(CMD_VERIFY_DETECT_TOOLS);
-        assert.ok(
-          prompts.log.infoMessages.some((msg) => msg.includes('muro') && msg.includes('lean')),
-          'sharplsp.verify.detectTools reports muro and lean status to the user',
-        );
         await vscode.commands.executeCommand(CMD_VERIFY_GENERATE_TESTS, leanFile);
         assert.ok(
-          prompts.log.infoMessages.some((msg) => msg.includes('.muro')),
-          'sharplsp.verify.generateTests refuses a non-.muro file with guidance',
+          prompts.log.infoMessages.some((msg) => msg.includes('supports test generation')),
+          'sharplsp.verify.generateTests refuses a file whose verifier lacks code_generation',
         );
         await vscode.commands.executeCommand(CMD_VERIFY_WORKSPACE);
         assert.strictEqual(
@@ -266,15 +338,28 @@ suite('Formal verification UI — live LSP, Proof Explorer, badges, and permutat
           0,
           'sharplsp.verify.workspace succeeds cleanly without error toasts',
         );
+        // Bridged C#/F# CodeLens command opens the proof beside at the 0-based line (not in palette).
+        const multiLineProof = path.join(tmpRoot, 'proofs', 'Multi.zpf');
+        fs.writeFileSync(multiLineProof, '-- line 0\n-- line 1\ntheorem target : true\n', 'utf8');
+        await vscode.commands.executeCommand(CMD_VERIFY_OPEN_PROOF, {
+          file_path: multiLineProof,
+          line: 2,
+        });
+        assert.strictEqual(
+          vscode.window.activeTextEditor?.document.uri.fsPath,
+          vscode.Uri.file(multiLineProof).fsPath,
+        );
+        assert.strictEqual(vscode.window.activeTextEditor?.selection.active.line, 2);
+        await vscode.commands.executeCommand('workbench.action.closeAllEditors');
       } finally {
         prompts.restore();
       }
 
-      // Interaction 6: detaching/resetting clears Proof Explorer rows and badges cleanly.
+      // Interaction 7: detaching/resetting clears Proof Explorer rows and badges cleanly.
       mounted.ui.store.reset();
       assert.deepStrictEqual(mounted.ui.explorer.getChildren(), []);
       assert.strictEqual(
-        mounted.ui.decorations.provideFileDecoration(vscode.Uri.file(fsProof)),
+        mounted.ui.decorations.provideFileDecoration(vscode.Uri.file(customProof)),
         undefined,
       );
     } finally {

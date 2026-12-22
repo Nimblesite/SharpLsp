@@ -107,11 +107,10 @@ lang: zh
 | 在光标处运行测试 | `sharplsp.test.runAtCursor` | — |
 | 在光标处调试测试 | `sharplsp.test.debugAtCursor` | — |
 | 转到证明定义 | `sharplsp.test.goToProofDefinition` | — |
-| 添加形式化验证… | `sharplsp.verify.add` | — |
+| 添加保证… | `sharplsp.verify.add` | — |
 | 验证文件 | `sharplsp.verify.file` | — |
-| 验证工作区 | `sharplsp.verify.workspace` | — |
+| 全部验证 | `sharplsp.verify.workspace` | — |
 | 从证明生成测试 | `sharplsp.verify.generateTests` | — |
-| 检测验证工具 | `sharplsp.verify.detectTools` | — |
 
 ## CPU 与内存性能分析器
 

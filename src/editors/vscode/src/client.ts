@@ -98,10 +98,6 @@ export const DOCUMENT_SELECTOR: readonly DocumentFilter[] = [
   // Project and props files, whatever language they open as: the host owns their
   // vulnerable-package diagnostics and update fixes ([PKG-VULN-DIAG], #578).
   { scheme: 'file', pattern: '**/*.{csproj,fsproj,props}' },
-  // Formal verification proof files: the host tracks edit staleness, save re-verify,
-  // diagnostics, CodeLens and code actions ([VERIFY-ARCHITECTURE-LSP]).
-  { scheme: 'file', language: 'muro' },
-  { scheme: 'file', pattern: '**/*.{muro,lean}' },
 ];
 
 /** Build the LSP document selector including any configured `#line`-mapped template extensions (#619). */

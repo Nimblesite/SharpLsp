@@ -200,17 +200,13 @@ def initialPicked (_v : VerifierEntry) : Bool := false
 
 theorem no_system_preselected (v : VerifierEntry) : initialPicked v = false := rfl
 
-/-- Neutral display comparator: installed first, ties by alphabetical `displayKey`
-    (never by verifier `id`). -/
+/-- Neutral display comparator: strict alphabetical `displayKey` (never by verifier `id`
+    or availability, `[VERIFY-GENERIC-NEUTRAL]`). -/
 def comesBefore (a b : VerifierEntry) : Bool :=
-  match a.available, b.available with
-  | true, false => true
-  | false, true => false
-  | _, _ => decide (a.displayKey ≤ b.displayKey)
+  decide (a.displayKey ≤ b.displayKey)
 
 theorem ordering_is_id_blind (a b : VerifierEntry) (idA idB : Nat) :
-    comesBefore (a.renameId idA) (b.renameId idB) = comesBefore a b := by
-  cases a <;> cases b <;> rfl
+    comesBefore (a.renameId idA) (b.renameId idB) = comesBefore a b := rfl
 
 /-- Editor title action enablement (`sharplsp.verify.canVerify`, `sharplsp.verify.canGenerateTests`),
     derived strictly from host `VerifierInfo` (`[VERIFY-GENERIC-CAPABILITIES]`). -/
