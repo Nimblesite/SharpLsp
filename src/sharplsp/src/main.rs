@@ -394,6 +394,7 @@ fn main_loop(
                 if diagnostic_requests.dispatch(host, &req, runtime, settled)? {
                     continue;
                 }
+                let adds_proof = req.method == verify_add::METHOD;
                 dispatch::answer(
                     req,
                     dispatch::RequestContext {
@@ -407,6 +408,12 @@ fn main_loop(
                         explorer: &explorer,
                     },
                 )?;
+                if adds_proof {
+                    // The editor's next request checks the new proof: its system runs by then.
+                    let compilers = [csharp_sidecar, fsharp_sidecar];
+                    let sender = &connection.sender;
+                    configuration_live::reconfigure(host, services, compilers, runtime, sender);
+                }
             }
             Message::Notification(notif) => {
                 let Some(notif) = service_notifications::route(

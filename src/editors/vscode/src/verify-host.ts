@@ -16,6 +16,7 @@ import {
   CMD_VERIFY_WORKSPACE,
   CONTEXT_VERIFY_CAN_GENERATE_TESTS,
   CONTEXT_VERIFY_CAN_VERIFY,
+  CONTEXT_VERIFY_HAS_PROOFS,
   VIEW_VERIFY_EXPLORER,
 } from './constants.js';
 import * as log from './log.js';
@@ -195,11 +196,16 @@ function wireVerifyContextKeys(app: App): vscode.Disposable {
   const stopEffect = effect(() => {
     publish(app.activeEditorUri.value, app.verifiers.value);
   });
+  const stopProofs = effect(() => {
+    const hasProofs = app.proofFiles.value.length > 0;
+    void vscode.commands.executeCommand('setContext', CONTEXT_VERIFY_HAS_PROOFS, hasProofs);
+  });
   const onEditor = vscode.window.onDidChangeActiveTextEditor(() => {
     publish(app.activeEditorUri.peek(), app.verifiers.peek());
   });
   return new vscode.Disposable(() => {
     stopEffect();
+    stopProofs();
     onEditor.dispose();
   });
 }

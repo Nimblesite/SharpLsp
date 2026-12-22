@@ -127,10 +127,7 @@ suite('Add a Guarantee wizard — F# first, neutral single-pick, host-owned scaf
             return { verifiers: [unknownInstalled, unknownMissing] };
           }
           if (method === 'sharplsp/verify/add') {
-            const p = params as { verifier: string };
             const response: AddVerificationResult = {
-              configPath: path.join(root, 'sharplsp.toml'),
-              verifiers: [p.verifier],
               verifyFile: starterPath,
               openFile: starterPath,
               created: [starterPath],
@@ -166,12 +163,39 @@ suite('Add a Guarantee wizard — F# first, neutral single-pick, host-owned scaf
           projectPath: fsProj,
           verifier: 'zproof',
         });
-        assert.ok(
-          stubsInstalled.log.infoMessages.some((msg) => msg.includes('ZProof')),
-          'reports the host-supplied display name',
+        assert.strictEqual(
+          vscode.window.activeTextEditor?.document.uri.fsPath,
+          vscode.Uri.file(starterPath).fsPath,
+          'the proof itself is the confirmation',
         );
+        assert.deepStrictEqual(stubsInstalled.log.infoMessages, [], 'and nothing pops up');
+        assert.deepStrictEqual(stubsInstalled.log.errorMessages, []);
       } finally {
         stubsInstalled.restore();
+      }
+
+      // The new proof is checked at once, and a check that fails is told, never swallowed.
+      const checked: string[] = [];
+      app.verifyUi.value = {
+        ui: {
+          verifyFile: async (file: string): Promise<unknown> => {
+            checked.push(file);
+            throw new Error('no verifier handles it');
+          },
+        },
+      } as never;
+      const stubsFailing = installUiStubs();
+      stubsFailing.queuePick('ZProof');
+      try {
+        const opened = await runAddVerificationWizard(app, { projectFilePath: fsProj } as never);
+        assert.strictEqual(opened, starterPath, 'the proof is still opened');
+        assert.deepStrictEqual(checked, [starterPath]);
+        assert.deepStrictEqual(stubsFailing.log.errorMessages, [
+          'ZProof could not check the new proof: no verifier handles it',
+        ]);
+      } finally {
+        stubsFailing.restore();
+        app.verifyUi.value = undefined;
       }
 
       // Interaction 2: missing unknown system -> offers 1 "Set Up" action that puts cmd in terminal WITHOUT running it.

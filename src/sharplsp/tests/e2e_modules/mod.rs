@@ -143,6 +143,7 @@ pub mod tokens_session;
 pub mod type_hierarchy_tests;
 pub mod user_session_csharp;
 pub mod user_session_fsharp;
+pub mod verify_add;
 pub mod version;
 pub mod watched_reload_selection;
 pub mod workspace_diagnostic_interruption;

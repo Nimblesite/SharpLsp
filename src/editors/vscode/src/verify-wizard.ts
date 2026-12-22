@@ -2,7 +2,7 @@
  * Generic "Add a Guarantee" wizard (`sharplsp.verify.add`).
  * Lists F# projects first, reads every available proof system strictly from the
  * host's `VerifierInfo` (sorted A–Z by display name, nothing preselected),
- * delegates starter proof + `sharplsp.toml` creation to `sharplsp/verify/add`,
+ * delegates the starter proof to `sharplsp/verify/add`,
  * opens the proof beside the editor, and offers one non-executing **Set Up**
  * action when a chosen tool is missing.
  * Implements [VERIFY-UI-WIZARD], [VERIFY-GENERIC-NO-IDS], [VERIFY-GENERIC-NEUTRAL].
@@ -46,8 +46,6 @@ export interface VerifierPickItem extends vscode.QuickPickItem {
 
 /** Response returned by the host's `sharplsp/verify/add` request ([VERIFY-UI-WIZARD]). */
 export interface AddVerificationResult {
-  readonly configPath: string;
-  readonly verifiers: readonly string[];
   readonly verifyFile: string;
   readonly openFile: string;
   readonly created: readonly string[];
@@ -119,7 +117,7 @@ function workspaceRootForTarget(target: WizardTarget): string {
   );
 }
 
-/** Ask the host to write the chosen verifier's starter proof and update `sharplsp.toml`. */
+/** Ask the host to write the chosen verifier's starter proof and see that it runs. */
 export async function addVerification(
   lsp: LanguageClient,
   workspaceRoot: string,
@@ -242,9 +240,7 @@ async function applyWizardSelection(
   chosen: verify.Wire.VerifierInfo,
 ): Promise<string | undefined> {
   if (!vscode.workspace.isTrusted) {
-    void vscode.window.showWarningMessage(
-      'Trust this workspace before enabling formal verification in sharplsp.toml.',
-    );
+    void vscode.window.showWarningMessage('Trust this workspace before adding a guarantee.');
     return undefined;
   }
   const workspaceRoot = workspaceRootForTarget(target);
@@ -264,20 +260,11 @@ async function finishWizardSelection(
   result: AddVerificationResult,
   chosen: verify.Wire.VerifierInfo,
 ): Promise<string> {
-  if (result.openFile !== '') {
-    await openProofBeside(result.openFile);
-  }
-  if (chosen.available) {
-    if (result.verifyFile !== '') await triggerVerifyIfAvailable(app, result.verifyFile);
-    const count = result.created.length;
-    void vscode.window.showInformationMessage(
-      `Added ${chosen.display_name} in sharplsp.toml` +
-        (count > 0 ? ` and created ${String(count)} starter file(s).` : '.'),
-    );
-  } else {
-    await offerVerifierSetup(chosen);
-  }
-  return result.openFile || result.verifyFile || result.configPath;
+  // The proof opening beside the code with its verdict says it all: no message on success.
+  await openProofBeside(result.openFile);
+  if (chosen.available) await checkNewProof(app, result.verifyFile, chosen);
+  else await offerVerifierSetup(chosen);
+  return result.openFile;
 }
 
 async function openProofBeside(filePath: string): Promise<void> {
@@ -285,10 +272,18 @@ async function openProofBeside(filePath: string): Promise<void> {
   await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside });
 }
 
-async function triggerVerifyIfAvailable(app: App, filePath: string): Promise<void> {
-  const mounted = app.verifyUi.peek();
-  if (mounted === undefined) return;
-  await mounted.ui.verifyFile(filePath).catch((error: unknown) => {
-    log.warn(app, `Initial proof verification skipped: ${getErrorMessage(error)}`);
-  });
+async function checkNewProof(
+  app: App,
+  filePath: string,
+  chosen: verify.Wire.VerifierInfo,
+): Promise<void> {
+  try {
+    await app.verifyUi.peek()?.ui.verifyFile(filePath);
+  } catch (error) {
+    const message = getErrorMessage(error);
+    log.warn(app, `New proof not checked: ${message}`);
+    void vscode.window.showErrorMessage(
+      `${chosen.display_name} could not check the new proof: ${message}`,
+    );
+  }
 }

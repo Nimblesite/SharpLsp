@@ -768,7 +768,13 @@
       },
       {
         "view": "sharplsp.verify.explorer",
-        "contents": "%viewWelcome.verifyExplorer.contents%"
+        "contents": "%viewWelcome.verifyExplorer.none%",
+        "when": "!sharplsp.verify.hasProofs"
+      },
+      {
+        "view": "sharplsp.verify.explorer",
+        "contents": "%viewWelcome.verifyExplorer.unchecked%",
+        "when": "sharplsp.verify.hasProofs"
       },
       {
         "view": "sharplsp.profiler.processes",
@@ -1395,7 +1401,7 @@
         },
         {
           "command": "sharplsp.verify.workspace",
-          "when": "view == sharplsp.verify.explorer",
+          "when": "view == sharplsp.verify.explorer && sharplsp.verify.hasProofs",
           "group": "navigation@1"
         },
         {

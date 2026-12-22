@@ -92,6 +92,8 @@ export const CMD_VERIFY_FILE = 'sharplsp.verify.file';
 export const CMD_VERIFY_WORKSPACE = 'sharplsp.verify.workspace';
 export const CMD_VERIFY_GENERATE_TESTS = 'sharplsp.verify.generateTests';
 export const CMD_VERIFY_OPEN_PROOF = 'sharplsp.verify.openProof';
+/** The workspace holds proof files, so there is something to verify. */
+export const CONTEXT_VERIFY_HAS_PROOFS = 'sharplsp.verify.hasProofs';
 export const CONTEXT_VERIFY_CAN_VERIFY = 'sharplsp.verify.canVerify';
 export const CONTEXT_VERIFY_CAN_GENERATE_TESTS = 'sharplsp.verify.canGenerateTests';
 

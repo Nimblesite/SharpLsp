@@ -128,7 +128,6 @@ async fn workflow(
     let root = solution()?;
     let service = engine(root.path(), true);
     let added = first_proof(root.path(), project, system)?;
-    anyhow::ensure!(added.verifiers == [system.name()], "{added:?}");
     anyhow::ensure!(added.created.contains(&added.open_file) && added.open_file.is_file());
 
     let proved = verify(&service, &added.verify_file).await?;
@@ -168,10 +167,7 @@ async fn workflow(
     anyhow::ensure!(fixed.verdict == Verdict::Proved, "{fixed:?}");
 
     let again = first_proof(root.path(), project, system)?;
-    anyhow::ensure!(
-        again.created.is_empty() && again.verifiers == [system.name()],
-        "{again:?}"
-    );
+    anyhow::ensure!(again.created.is_empty(), "{again:?}");
     anyhow::ensure!(std::fs::read_to_string(&added.open_file)?.contains(promise));
     Ok(())
 }

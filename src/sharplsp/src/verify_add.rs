@@ -1,6 +1,10 @@
 //! `sharplsp/verify/add`: give a C# or F# project its first proof in one system. The host
-//! writes the starter and enables the system in `sharplsp.toml`, so every editor offers
-//! the same wizard for every system. Implements [VERIFY-UI-WIZARD], [VERIFY-CONFIG].
+//! writes the starter, so every editor offers the same wizard for every system. Implements
+//! [VERIFY-UI-WIZARD], [VERIFY-CONFIG].
+//!
+//! Systems are automatic until a `sharplsp.toml` lists some, and then only those run: one is
+//! added to such a list and to nothing else, because starting a list would switch the
+//! others off.
 //!
 //! The configuration is edited as a TOML document (`toml_edit`), so comments, ordering and
 //! every other table survive, and the result is validated as a whole before anything is
@@ -12,13 +16,16 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use lsp_server::Request;
 use serde::{Deserialize, Serialize};
-use toml_edit::{Array, DocumentMut, Item, Value};
+use toml_edit::DocumentMut;
 
 use crate::config::{CONFIG_FILE_NAME, find_config_file};
 use crate::config_verify::VerifierId;
 use crate::host_state::Host;
 use crate::paths;
 use crate::verifiers::starter::{Starter, starter};
+
+/// The request this module answers.
+pub const METHOD: &str = "sharplsp/verify/add";
 
 /// Request parameters.
 #[derive(Debug, Deserialize)]
@@ -36,10 +43,6 @@ pub struct AddParams {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AddResult {
-    /// The `sharplsp.toml` that enables the system.
-    pub config_path: PathBuf,
-    /// Every verifier now listed in `[verify] verifiers`.
-    pub verifiers: Vec<String>,
     /// The file to verify.
     pub verify_file: PathBuf,
     /// The file to show the author.
@@ -58,7 +61,7 @@ pub fn handle_request(host: &Host, req: Request) -> Result<serde_json::Value> {
     Ok(serde_json::to_value(add(&params)?)?)
 }
 
-/// Write the starter and enable its system, or change nothing.
+/// Write the starter and see that its system runs, or change nothing.
 pub fn add(params: &AddParams) -> Result<AddResult> {
     let project = &params.project_path;
     anyhow::ensure!(
@@ -70,8 +73,9 @@ pub fn add(params: &AddParams) -> Result<AddResult> {
     let stem = paths::file_stem_of(project).context("the project has no name")?;
     let config_path = find_config_file(&params.workspace_root)
         .unwrap_or_else(|| params.workspace_root.join(CONFIG_FILE_NAME));
-    let (text, verifiers) = with_verifier(&read_existing(&config_path)?, params.verifier)?;
-    crate::configuration::validate_file_text(&text)
+    let existing = read_existing(&config_path)?;
+    let listed = with_verifier(&existing, params.verifier)?;
+    crate::configuration::validate_file_text(listed.as_ref().unwrap_or(&existing))
         .with_context(|| format!("refusing to write {}", config_path.display()))?;
     let starter = starter(params.verifier, &stem);
     let verify_file = folder.join(&starter.verify);
@@ -80,8 +84,10 @@ pub fn add(params: &AddParams) -> Result<AddResult> {
     if !known {
         written.starter(&folder, &starter)?;
     }
-    std::fs::write(&config_path, text)
-        .with_context(|| format!("write {}", config_path.display()))?;
+    if let Some(text) = listed {
+        std::fs::write(&config_path, text)
+            .with_context(|| format!("write {}", config_path.display()))?;
+    }
     let created = written.keep();
     tracing::info!(
         verifier = params.verifier.name(),
@@ -89,8 +95,6 @@ pub fn add(params: &AddParams) -> Result<AddResult> {
         "proof added"
     );
     Ok(AddResult {
-        config_path,
-        verifiers,
         open_file: if known {
             verify_file.clone()
         } else {
@@ -160,35 +164,29 @@ fn read_existing(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))
 }
 
-/// `source` with `added` in `[verify] verifiers`, once, and the resulting list.
-pub fn with_verifier(source: &str, added: VerifierId) -> Result<(String, Vec<String>)> {
+/// `source` with `added` in its `[verify] verifiers`, or `None` when it runs without a change:
+/// it is listed, or nothing is and every system is automatic.
+pub fn with_verifier(source: &str, added: VerifierId) -> Result<Option<String>> {
     let mut doc: DocumentMut = source.parse().context("sharplsp.toml is not valid TOML")?;
-    let verify = doc
-        .entry("verify")
-        .or_insert_with(toml_edit::table)
+    let Some(verify) = doc.get_mut("verify") else {
+        return Ok(None);
+    };
+    let verify = verify
         .as_table_like_mut()
         .context("`verify` must be a table")?;
-    let list = verify
-        .entry("verifiers")
-        .or_insert_with(|| Item::Value(Value::Array(Array::new())))
+    let Some(list) = verify.get_mut("verifiers") else {
+        return Ok(None);
+    };
+    let list = list
         .as_array_mut()
         .context("`verify.verifiers` must be an array")?;
-    if !list
-        .iter()
-        .any(|found| found.as_str() == Some(added.name()))
-    {
-        list.push(added.name());
+    let names: Option<Vec<_>> = list.iter().map(toml_edit::Value::as_str).collect();
+    let names = names.context("`verify.verifiers` entries must be strings")?;
+    if names.is_empty() || names.contains(&added.name()) {
+        return Ok(None);
     }
-    let names = list
-        .iter()
-        .map(|entry| {
-            entry
-                .as_str()
-                .map(str::to_owned)
-                .context("`verify.verifiers` entries must be strings")
-        })
-        .collect::<Result<Vec<_>>>()?;
-    Ok((doc.to_string(), names))
+    list.push(added.name());
+    Ok(Some(doc.to_string()))
 }
 
 #[cfg(test)]

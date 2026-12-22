@@ -21,10 +21,6 @@ fn params(root: &Path, name: &str, verifier: VerifierId) -> anyhow::Result<AddPa
     })
 }
 
-fn names(list: &[&str]) -> Vec<String> {
-    list.iter().map(|name| (*name).to_owned()).collect()
-}
-
 /// Every file under `root`, relative, sorted.
 fn files(root: &Path) -> Vec<String> {
     let mut pending = vec![root.to_path_buf()];
@@ -50,22 +46,18 @@ fn files(root: &Path) -> Vec<String> {
 #[test]
 fn each_system_is_added_beside_the_others_and_nothing_is_overwritten() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
-    let mut expected = Vec::new();
+    std::fs::write(
+        tmp.path().join("sharplsp.toml"),
+        "[verify]\nverifiers = [\"muro\"]\n",
+    )?;
     for system in [Muro, LeanTesting, Osprey, Lean] {
         let request = params(tmp.path(), "Ledger.fsproj", system)?;
         let first = add(&request)?;
-        expected.push(system.name().to_owned());
-        assert_eq!(
-            first.verifiers, expected,
-            "added after the ones already there"
-        );
-        assert_eq!(first.config_path, tmp.path().join("sharplsp.toml"));
         assert!(first.created.contains(&first.open_file) && first.verify_file.is_file());
         assert!(first.created.iter().all(|file| file.is_file()));
 
         std::fs::write(&first.verify_file, "mine")?;
         let again = add(&request)?;
-        assert_eq!(again.verifiers, expected, "listed once");
         assert_eq!(again.created, Vec::<std::path::PathBuf>::new());
         assert_eq!(
             again.open_file, first.verify_file,
@@ -74,7 +66,10 @@ fn each_system_is_added_beside_the_others_and_nothing_is_overwritten() -> anyhow
         assert_eq!(std::fs::read_to_string(&first.verify_file)?, "mine");
     }
     let text = std::fs::read_to_string(tmp.path().join("sharplsp.toml"))?;
-    assert_eq!(text.matches("[verify]").count(), 1, "{text}");
+    assert_eq!(
+        text, "[verify]\nverifiers = [\"muro\", \"leantesting\", \"osprey\", \"lean\"]\n",
+        "each is listed once, after the ones already there"
+    );
     crate::configuration::validate_file_text(&text)?;
     Ok(())
 }
@@ -96,11 +91,17 @@ fn a_request_that_cannot_finish_leaves_nothing_behind() -> anyhow::Result<()> {
         );
         assert_eq!(files(tmp.path()), before, "{}", system.name());
 
-        // The configuration path is a folder: the last write is the one that fails.
-        std::fs::remove_file(tmp.path().join("sharplsp.toml"))?;
-        std::fs::create_dir(tmp.path().join("sharplsp.toml"))?;
-        let before = files(tmp.path());
-        assert!(add(&request).is_err());
+        // The configuration cannot be written: the last write is the one that fails.
+        let config = tmp.path().join("sharplsp.toml");
+        let other = if system == Lean { "muro" } else { "lean" };
+        std::fs::write(&config, format!("[verify]\nverifiers = [\"{other}\"]\n"))?;
+        let mut locked = std::fs::metadata(&config)?.permissions();
+        let writable = locked.clone();
+        locked.set_readonly(true);
+        std::fs::set_permissions(&config, locked)?;
+        let refused = add(&request);
+        std::fs::set_permissions(&config, writable)?;
+        assert!(refused.is_err(), "{refused:?}");
         assert_eq!(files(tmp.path()), before, "{}", system.name());
     }
     let tmp = tempfile::tempdir()?;
@@ -129,10 +130,10 @@ fn only_an_existing_csharp_or_fsharp_project_gets_a_proof() -> anyhow::Result<()
 #[test]
 fn comments_spacing_and_other_tables_survive() -> anyhow::Result<()> {
     let source = "# team settings\n[server]\ndebounce_ms = 200 # tuned\n\n[ verify ]\nverifiers = [\n  \"lean\", # kernel\n]\ntimeout_secs = 60\n\n[fsharp]\nenabled = true\n";
-    let (text, list) = with_verifier(source, Muro)?;
-    assert_eq!(list, names(&["lean", "muro"]));
-    assert_eq!(with_verifier(source, Lean)?.1, names(&["lean"]));
+    assert_eq!(with_verifier(source, Lean)?, None, "listed already");
+    let text = with_verifier(source, Muro)?.unwrap_or_default();
     for kept in [
+        "\"muro\"",
         "# team settings",
         "debounce_ms = 200 # tuned",
         "# kernel",
@@ -151,15 +152,30 @@ fn comments_spacing_and_other_tables_survive() -> anyhow::Result<()> {
 }
 
 #[test]
-fn dotted_and_inline_verify_keys_are_extended_in_place() -> anyhow::Result<()> {
-    let (dotted, list) = with_verifier("verify.verifiers = [\"lean\"]\n", Muro)?;
-    assert_eq!(list, names(&["lean", "muro"]));
-    assert!(!dotted.contains("[verify]"), "{dotted}");
-    crate::configuration::validate_file_text(&dotted)?;
-    let (inline, list) = with_verifier("verify = { verify_on_save = false }\n", Muro)?;
-    assert_eq!(list, names(&["muro"]));
-    crate::configuration::validate_file_text(&inline)?;
-    assert!(inline.contains("verify_on_save = false"), "{inline}");
+fn a_list_is_extended_where_it_stands_and_never_started() -> anyhow::Result<()> {
+    for (source, extended) in [
+        (
+            "verify.verifiers = [\"lean\"]\n",
+            "verify.verifiers = [\"lean\", \"muro\"]\n",
+        ),
+        (
+            "verify = { verifiers = [\"lean\"], verify_on_save = false }\n",
+            "verify = { verifiers = [\"lean\", \"muro\"], verify_on_save = false }\n",
+        ),
+    ] {
+        assert_eq!(with_verifier(source, Muro)?.as_deref(), Some(extended));
+        crate::configuration::validate_file_text(extended)?;
+    }
+    // Every system is automatic: a list of one would switch the others off.
+    for automatic in [
+        "",
+        "[server]\ndebounce_ms = 90\n",
+        "[verify]\nverify_on_save = false\n",
+        "[verify]\nverifiers = []\n",
+        "verify = { verify_on_save = false }\n",
+    ] {
+        assert_eq!(with_verifier(automatic, Muro)?, None, "{automatic:?}");
+    }
     Ok(())
 }
 
@@ -184,14 +200,13 @@ fn the_nearest_ancestor_file_the_host_loads_is_the_one_edited() -> anyhow::Resul
     std::fs::create_dir_all(&nested)?;
     std::fs::write(
         tmp.path().join("sharplsp.toml"),
-        "[server]\ndebounce_ms = 90\n",
+        "[server]\ndebounce_ms = 90\n[verify]\nverifiers = [\"muro\"]\n",
     )?;
-    let result = add(&params(&nested, "Ledger.fsproj", Lean)?)?;
-    assert_eq!(result.config_path, tmp.path().join("sharplsp.toml"));
+    let _added = add(&params(&nested, "Ledger.fsproj", Lean)?)?;
     assert!(!nested.join("sharplsp.toml").exists());
-    let text = std::fs::read_to_string(&result.config_path)?;
+    let text = std::fs::read_to_string(tmp.path().join("sharplsp.toml"))?;
     assert!(
-        text.contains("debounce_ms = 90") && text.contains("verifiers = [\"lean\"]"),
+        text.contains("debounce_ms = 90") && text.contains("verifiers = [\"muro\", \"lean\"]"),
         "{text}"
     );
     Ok(())

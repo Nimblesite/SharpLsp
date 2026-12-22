@@ -294,7 +294,8 @@ Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export) under `sharplsp-exp
 - **Starts from the user's code** ([VERIFY-GENERIC-CODE]): **Project** → **Method** → **Guarantee**, for C# and F# alike. Each guarantee shows its verdict and, in muted text, the system that checked it. Results from several systems for one method sit together under that method.
 - Proofs not linked to code are listed after the projects under **Not linked to code**, so a model proof is never mistaken for a guarantee about the program.
 - Verdict + freshness glyphs: `✓` only when `Verdict::Proved` AND `Freshness::Current`; `✗` for `Failed`; `⏱` for `Unknown(OutOfFuel | Timeout)` (still counted as Unknown); `?` for other `Unknown`; `⟳` for `Running`; dimmed stale state for `Stale`.
-- Toolbar: **Verify All** and **Add a Guarantee…**. Nothing else.
+- Toolbar: **Verify All**, only while the workspace has proof files, and **Add a Guarantee…**. Nothing else.
+- Empty view, one sentence and one button: **Add a Guarantee…** without proof files, **Verify All** when there are some that have not been checked.
 
 ### Solution Explorer Badges & Proof Files `[VERIFY-UI-SOLUTION-EXPLORER]`
 
@@ -312,15 +313,16 @@ Invoked via `sharplsp.verify.add` (Command Palette, right-click in a C# or F# ed
 
 1. **What do you want to guarantee?** Invoked on a method, file or project, that answer is already known and this step is skipped. Otherwise the user picks one of their C# or F# projects.
 2. **How?** One list of the systems that support that language, from the host's `VerifierInfo`: name, one plain sentence on what it is good for, and "Installed" or "Set up". Nothing is preselected ([VERIFY-GENERIC-NEUTRAL]).
-3. **Done.** The host writes that system's starter, enables it, verifies it and opens the proof beside the code. A missing tool gets one **Set Up** action with the backend's own install step, never a dead end.
+3. **Done.** The host writes that system's starter; the editor opens it beside the code and verifies it at once. The proof with its verdict is the confirmation: success shows no message, and a check that could not run says why. A missing tool gets one **Set Up** action with the backend's own install step, never a dead end.
 
-The host owns the starter and the `sharplsp.toml` edit, so every editor offers the same wizard for every system and names none ([VERIFY-GENERIC-NO-IDS]):
+The host owns the starter and any `sharplsp.toml` edit, so every editor offers the same wizard for every system and names none ([VERIFY-GENERIC-NO-IDS]):
 
-`sharplsp/verify/add {workspaceRoot, projectPath, verifier}` → `{configPath, verifiers, verifyFile, openFile, created}`
+`sharplsp/verify/add {workspaceRoot, projectPath, verifier}` → `{verifyFile, openFile, created}`
 
 - `projectPath` is the chosen `.fsproj` or `.csproj`; `verifier` is one `VerifierInfo.id`. The editor then verifies `verifyFile` and opens `openFile` beside the code.
 - The starter goes under the project's folder and is a real, checkable proof. A file that already exists is kept and opened, never overwritten; `created` lists only what this request wrote.
-- It updates the configuration the host actually loads (the nearest `sharplsp.toml` at or above the workspace root, or a new one at the root) as a TOML document, so comments, spacing, dotted or inline `verify` keys and every other table survive. It adds the verifier once and validates the whole result before writing.
+- **Adding a system never switches another off.** With no `verifiers` list, or an empty one, every system is automatic and `sharplsp.toml` is not touched. A list that names some systems gets the new one, once, in the configuration the host actually loads (the nearest `sharplsp.toml` at or above the workspace root). It is edited as a TOML document, so comments, spacing, dotted or inline `verify` keys and every other table survive, and the whole result is validated before writing.
+- The new system runs before the host takes its next request, so checking the new proof straight away works.
 - It is all or nothing: if any write fails, everything this request created is removed and the configuration is unchanged. An untrusted workspace is refused before anything is written ([VERIFY-INVARIANTS-SAFETY]).
 
 ### Test Explorer Linkage `[VERIFY-UI-TEST-EXPLORER]`
