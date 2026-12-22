@@ -33,9 +33,11 @@ install_apt_deps() {
         dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
     done
     [ "${#missing[@]}" -eq 0 ] && return 0
-    export DEBIAN_FRONTEND=noninteractive
     as_root apt-get update -qq
-    as_root apt-get install -y -qq --no-install-recommends "${missing[@]}" >/dev/null
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold \
+        --no-install-recommends "${missing[@]}" >/dev/null
 }
 
 install_rust() {
@@ -166,14 +168,19 @@ fetch_cargo() {
 
 # One prebuilt cargo subcommand: <name> <version> <GitHub release download path> <SHA-256>.
 install_cargo_tool() {
-    local name="$1" version="$2" path="$3" sha="$4" tmp
+    local name="$1" version="$2" path="$3" sha="$4" tmp bin
     grep -qF "$version" <<<"$("$CARGO_BIN/$name" "${name#cargo-}" --version 2>/dev/null || true)" && return 0
     tmp="$(mktemp -d)"
     curl -fsSL --retry 3 "https://github.com/${path}" -o "$tmp/tool.tgz"
     printf '%s  %s\n' "$sha" "$tmp/tool.tgz" | sha256sum -c - >/dev/null
     tar -xzf "$tmp/tool.tgz" -C "$tmp"
-    mkdir -p "$CARGO_BIN"
-    install -m 755 "$(find "$tmp" -type f -name "$name")" "$CARGO_BIN/$name"
+    bin="$(find "$tmp" -type f -name "$name")"
+    if mkdir -p "$CARGO_BIN" 2>/dev/null && [ -w "$CARGO_BIN" ]; then
+        install -m 755 "$bin" "$CARGO_BIN/$name"
+    else
+        as_root mkdir -p "$CARGO_BIN"
+        as_root install -m 755 "$bin" "$CARGO_BIN/$name"
+    fi
     rm -rf "$tmp"
 }
 
