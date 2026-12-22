@@ -9,7 +9,7 @@
  */
 
 import * as fs from 'node:fs';
-import { directoryOf, fileNameOf, isProjectFile, resolvePath } from './paths';
+import { isProjectFile, resolvePath } from './paths';
 import * as vscode from 'vscode';
 import * as deps from './dependencies.js';
 import * as log from './log.js';
@@ -143,16 +143,12 @@ function ensureProjectWatcher(app: App, projectPath: string): void {
   // WATCH_GLOB watcher + async mtimeGuard; skipping per-project FSWatchers avoids
   // leaking 100+ OS file descriptors on large solutions.
   if (vscode.workspace.getWorkspaceFolder(vscode.Uri.file(projectPath)) !== undefined) return;
-  const projectWatcher = vscode.workspace.createFileSystemWatcher(
-    new vscode.RelativePattern(directoryOf(projectPath), fileNameOf(projectPath)),
-  );
+  // External projects use node's fs.watch + the async mtime guard rather than
+  // per-project VS Code FileSystemWatchers: spawning 100+ IPC watchers freezes
+  // the Windows extension host when a large solution tree is deleted.
   const nodeWatcher = watchTrackedProjectWithNode(app, projectPath);
-  const subscription = vscode.Disposable.from(
-    projectWatcher,
-    ...followProjectFiles(app, projectWatcher),
-    ...(nodeWatcher !== undefined ? [nodeWatcher] : []),
-  );
-  running.projectWatchers.set(projectPath, subscription);
+  if (nodeWatcher === undefined) return;
+  running.projectWatchers.set(projectPath, nodeWatcher);
   log.traceInfo(app, `project-deps-store: watching tracked project ${projectPath}`);
 }
 
