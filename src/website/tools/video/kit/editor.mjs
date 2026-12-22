@@ -14,7 +14,7 @@ import { chromium } from '@playwright/test';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const repoRoot = path.resolve(here, '../../../../..');
 const testHome = path.join(repoRoot, 'src/editors/vscode/.vscode-test');
-const vsix = path.join(repoRoot, 'dist/sharplsp.vsix');
+export const vsix = path.join(repoRoot, 'dist/sharplsp.vsix');
 const RUNTIME_EXTENSION = 'ms-dotnettools.vscode-dotnet-runtime';
 
 /**
@@ -43,7 +43,7 @@ function neutralDotnet() {
 }
 
 /** The editor settings every shot is filmed with: one theme, no clutter. */
-const FILM_SETTINGS = {
+export const FILM_SETTINGS = {
   'workbench.colorTheme': 'Default Dark Modern',
   'workbench.startupEditor': 'none',
   'workbench.tips.enabled': false,
@@ -99,7 +99,7 @@ function vscodeApp() {
  * ELECTRON_RUN_AS_NODE, which turns the editor binary into plain Node; the
  * SHARPLSP_* path overrides would point the extension away from the VSIX.
  */
-function editorEnv() {
+export function editorEnv() {
   const dotnet = neutralDotnet();
   const env = { ...process.env, TMPDIR: `${SCRATCH}/`, DOTNET_ROOT: dotnet, PATH: `${dotnet}${path.delimiter}${process.env.PATH}` };
   for (const key of Object.keys(env)) {
@@ -146,7 +146,7 @@ function installExtensions(extensions, userData) {
 }
 
 /** A port no other process listens on, so two shoots never drive each other's editor. */
-function freePort() {
+export function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer().once('error', reject);
     server.listen(0, '127.0.0.1', () => {
@@ -156,19 +156,20 @@ function freePort() {
   });
 }
 
-async function waitForCdp(port) {
+/** Resolves once `url` answers; `what` names what never did. */
+export async function waitForAnswer(url, what) {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    const ok = await fetch(`http://127.0.0.1:${port}/json/version`)
+    const ok = await fetch(url)
       .then((r) => r.ok)
       .catch(() => false);
     if (ok) return;
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
-  throw new Error(`VS Code never opened CDP port ${port}`);
+  throw new Error(`${what} never answered at ${url}`);
 }
 
-async function workbenchPage(browser) {
+export async function workbenchPage(browser) {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     for (const page of browser.contexts().flatMap((context) => context.pages())) {
@@ -184,7 +185,7 @@ async function workbenchPage(browser) {
  * the viewport is emulated: the layout, every screenshot and every screencast
  * frame share this size whatever the OS window does.
  */
-async function frameWindow(page, width, height) {
+export async function frameWindow(page, width, height) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width,
@@ -204,11 +205,11 @@ export async function launchVsCode({ workspace, width = 1600, height = 1000, dis
   const profile = freshProfile();
   const port = await freePort();
   const child = spawnEditor(profile, workspace, port, disabled);
-  await waitForCdp(port);
+  await waitForAnswer(`http://127.0.0.1:${port}/json/version`, 'VS Code');
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const page = await workbenchPage(browser);
   const cdp = await frameWindow(page, width, height);
-  return { page, cdp, logs: path.join(profile.userData, 'logs'), close: () => closeEditor(browser, child, profile) };
+  return { page, cdp, logs: path.join(profile.userData, 'logs'), close: () => closeEditor(browser, child, profile.root) };
 }
 
 function spawnEditor(profile, workspace, port, disabled) {
@@ -229,12 +230,12 @@ function spawnEditor(profile, workspace, port, disabled) {
 }
 
 /** Disconnect, end only the editor this module spawned, then drop its profile. */
-async function closeEditor(browser, child, profile) {
+export async function closeEditor(browser, child, root) {
   await browser.close().catch(() => undefined);
   const exited = new Promise((resolve) => child.once('exit', resolve));
   child.kill();
   await exited;
-  fs.rmSync(profile.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
 
 /** Run a workbench command by its exact palette label (clicks that row; never a fuzzy top hit). */

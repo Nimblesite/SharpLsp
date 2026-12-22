@@ -20,12 +20,12 @@ function success(destination, expected = 'ok') {
 test('invalid arguments and unpinned archives fail before creating or modifying a destination', (t) => {
     const root = scratch(t);
     const destination = childPath(root, 'never-created');
-    const invalid = childPath(root, 'wrong.tar.gz');
+    const invalid = childPath(root, 'wrong.tar');
     writeFileSync(invalid, 'untrusted archive bytes');
     for (const [args, code] of [
         [[], 'usage'], [[archive], 'usage'], [[archive, destination, 'extra'], 'usage'],
-        [['', destination], 'empty-path'], [['relative.tar.gz', destination], 'relative-path'],
-        [[childPath(root, 'missing.tar.gz'), destination], 'missing-path'],
+        [['', destination], 'empty-path'], [['relative.tar', destination], 'relative-path'],
+        [[childPath(root, 'missing.tar'), destination], 'missing-path'],
         [[archive, ''], 'empty-path'], [[archive, 'relative'], 'relative-path'],
         [[invalid, destination], 'hash-mismatch'],
     ]) {
@@ -94,7 +94,7 @@ test('a matching output fingerprint cannot bypass checking the current archive b
     const destination = childPath(root, 'prepared');
     success(destination);
     const fingerprint = assertPrepared(destination);
-    const corrupt = childPath(root, 'corrupt.tar.gz');
+    const corrupt = childPath(root, 'corrupt.tar');
     copyFileSync(archive, corrupt);
     const bytes = readFileSync(corrupt);
     bytes[0] ^= 1;

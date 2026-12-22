@@ -293,7 +293,7 @@ _build-dotnet-tests: _lint-dotnet
 # normal FSharpLint project reference, plus the verified upstream input.
 _build-lint-source-tests: $(if $(DOTNET_TESTS_PREBUILT),,_build-dotnet-tests)
 	$(DOTNET_SDK) publish src/build/fsharp-lint-source/LintSourceBuild.fsproj --configuration $(DOTNET_CFG) --no-build --no-restore --no-self-contained -o target/lint-source-builder
-	cp src/third_party/FSharpLint.Core/obj/pinned-source/upstream.tar.gz target/lint-source-builder/upstream.tar.gz
+	cp src/third_party/FSharpLint.Core/obj/pinned-source/upstream.tar target/lint-source-builder/upstream.tar
 
 _build-coverage-tools:
 	$(DOTNET_SDK) publish src/build/coverage/merge-cobertura.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/merge-cobertura
@@ -905,6 +905,7 @@ _proofs-lean:
 	cd src/proofs && lake build --wfail && lake env lean AxiomAudit.lean
 	(cd src/proofs && lean --run VerificationState.lean) | diff -u docs/models/dotnet-verification-coverage-conformance.json -
 	(cd src/proofs && printf 'import VerifierVerdicts\n#eval VerifierVerdicts.printTables\n' | lake env lean --stdin) | diff -u docs/models/verifier-verdicts-conformance.json -
+	(cd src/proofs && printf 'import «SharpLsp.Sidecar.Common»\n#eval SharpLsp.Sidecar.Common.printTables\n' | lake env lean --stdin) | diff -u docs/models/sidecar-common-conformance.json -
 
 lint: build _lint-rust _lint-zed _lint-vsix _lint-dotnet
 	@echo "==> All lints passed."

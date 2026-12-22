@@ -9,6 +9,8 @@ lang: zh
 
 SharpLsp 为 **F# 与 C#** 项目提供**统一的通用形式化验证 UI**，无任何专有依赖或厂商锁定。它支持多种证明语言与验证系统且**不偏向任何一种**：所有系统共用相同的向导、证明资源管理器、解决方案资源管理器 `Proofs` 文件夹、诊断、CodeLens 判定与**转到证明定义**工作流（[#717](https://github.com/Nimblesite/SharpLsp/issues/717)）。
 
+{% video "formal-verification" %}
+
 所有 LSP 编辑器均可获得：
 
 - 针对被证伪的证明、未填补空洞、自定义公理、漂移与协议不匹配的诊断

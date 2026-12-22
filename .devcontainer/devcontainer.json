@@ -6,7 +6,8 @@
   "features": {
     "ghcr.io/devcontainers/features/node:1": {
       "version": "24"
-    }
+    },
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {}
   },
   "customizations": {
     "vscode": {
@@ -22,6 +23,12 @@
       }
     }
   },
-  "postCreateCommand": "make setup",
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "mounts": [
+    "source=claude-code-config-${devcontainerId},target=/home/vscode/.claude,type=volume"
+  ],
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
+  },
   "remoteUser": "vscode"
 }

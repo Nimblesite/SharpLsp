@@ -17,7 +17,7 @@ video/
   kit/                    all shared code. A film holds only its own words, timings and edits
     acts/                 stories several films tell (the CPU and memory loops, language moves, the Shop demo)
     lesson/               the lesson deck (deck.html, deck.js) and its pipeline (lesson.mjs)
-    sound/                voice, the two scores, and the mix
+    sound/                voice, the two scores, the effects, and the mix
   templates/walkthrough/  copy this to start a walkthrough
   templates/lesson/       copy this to start a lesson
   demos/                  the .NET apps films are shot on
@@ -36,7 +36,7 @@ What a film's `film.mjs` exports decides its kind. `film.mjs` runs each kind the
 | Walkthrough | `scenes` | Scenes are shot as real-time clips, cut through the [camera](#camera), then narrated | `hover`, `blazor` |
 | Stills | `scenes` with no clips | The same shoot, but it publishes only stills | `doc-stills` |
 | Lesson | `lesson` | Slides around footage cut from published walkthroughs. Nothing is shot | `refactoring-lesson` |
-| Composite | `shoot`, `publish`, `preview` | The film shoots its own footage and renders its own page over it | `profiler` |
+| Composite | `shoot`, `publish`, `preview` | The film shoots its own footage and renders its own page over it | `profiler`, `formal-verification` |
 
 ## Commands
 
@@ -87,6 +87,7 @@ A failed shoot leaves `out/<film>/failure.png` and the editor's logs in `out/<fi
 | `context-menus` | walkthrough | `context-menus` | Context Menus |
 | `nuget` | walkthrough | `nuget` | NuGet Package Manager |
 | `blazor` | walkthrough | `blazor` | Blazor |
+| `formal-verification` | composite | `formal-verification` | Formal Verification |
 | `csharp` | walkthrough | `profiler-csharp` | Profiler |
 | `fsharp` | walkthrough | `profiler-fsharp` | Profiling F# |
 | `leak` | walkthrough | `profiler-fix-memory-leak` | Fix a Memory Leak |
@@ -171,13 +172,14 @@ Tune the camera in `CAMERA`. A shoot from before tracks existed has none, so sho
 
 - **Voice.** Kokoro-82M (Apache-2.0) speaks the English lines locally through `kokoro-js`. Never use a speech service or the operating system's voices: their licences forbid publishing.
 - **Pronunciation.** `say` respells words for the voice only. Captions keep the original spelling.
-- **Timing.** Each line starts just after its scene's cut. A scene holds its last frame until its line is spoken, so keep each line about as long as its scene.
+- **Timing.** Each line starts just after its scene's cut. A scene holds its last frame until its line is spoken, so keep each line about as long as its scene. `from` holds a line back until that many seconds into its scene, to land it on what it names.
 - **Pace.** `speed` speeds up the voice, and `pacing` sets the gaps (`kit/sound/voice.mjs` has the defaults).
 - **Music.** `score` picks an original score synthesised in code, so no film carries licensed music:
   - `calm` (`kit/sound/score.mjs`), the default for walkthroughs.
-  - `drive` (`kit/sound/drive.mjs`, 124 BPM), for lessons.
+  - `drive` (`kit/sound/drive.mjs`, 124 BPM), for lessons and `formal-verification`. `entry` names the shot its beat drops in.
 
   The score ducks under the voice, and the mix is normalised to -16 LUFS.
+- **Effects.** A composite's shot can list `sounds: [{ at, kind }]`, struck by `kit/sound/effects.mjs`: `tick`, `proved`, `swing` and `shatter`. `cues.mark(label)` logs when a moment happens as a scene is shot, so the edit and its sounds land on it.
 - **Captions.** Every language under `music` gets `<name>.<lang>.vtt`. List those languages under `captions` in `videos.json`.
 
 ## Sets
@@ -190,6 +192,7 @@ A set is a demo from `demos/`, declared in `kit/set.mjs`. `onSet` stages it besi
 | `FS_STOREFRONT` | `demos/fs-storefront`: its F# twin | the F# profiler film |
 | `SHOP` | `demos/Shop.slnx`: both storefronts in one solution, nothing running | the language films |
 | `BLAZOR_STOREFRONT` | `demos/blazor-storefront`: a Blazor Web App | `blazor` |
+| `GUARANTEES` | `demos/guarantees`: an F# pricing rule and a C# order total, with no proofs yet. Shot with no window; needs `lean`, `leantesting`, `muro` and `osprey` on PATH | `formal-verification` |
 | `REPO` | a clean copy of this repository, without the extension | `configuration`, `contributing` |
 
 To add a demo, put one project and an empty `Directory.Build.props` in `demos/<folder>/`, and declare it in `kit/set.mjs`. A demo that runs must print a line to stdout once it has started. A set must hold exactly one solution, or SharpLsp may load the wrong one.
@@ -206,10 +209,11 @@ To add a demo, put one project and an empty `Directory.Build.props` in `demos/<f
 |---|---|
 | `kit/scenes.mjs` | The walkthrough engine: `shootWalkthrough`, `publishWalkthrough`, and the scene helpers `prepare`, `switchTo`, `restart`, `startOnRow` |
 | `kit/lesson/` | The lesson engine: `deck.js` draws each layout from `t` alone, and `lesson.mjs` cuts the footage, times slides to speech and renders them |
-| `kit/frames.mjs` | Renders a page whose `renderFrame(t)` draws each frame: `renderMaster`, `previewFrames`, and `explode` (footage into numbered frames). Lessons and the profiler film use it |
+| `kit/frames.mjs` | Renders a page whose `renderFrame(t)` draws each frame: `renderMaster`, `previewFrames`, and `explode` (footage into numbered frames). Lessons and composites use it |
 | `kit/timeline.js` | What such a page loads before its own script: `FPS`, `$`, `clamp`, `ease`, `tween` |
 | `kit/set.mjs` | The sets, and `onSet` |
 | `kit/editor.mjs` | The isolated VS Code, and the settings every shot is filmed with |
+| `kit/headless.mjs` | The same editor with no window, for a set marked `headless`: the VS Code server that `code serve-web` downloads, drawn by a headless browser |
 | `kit/camera.mjs` | `record` shoots a clip with its track. `snap` and `still` take stills |
 | `kit/track.mjs`, `kit/zoom.mjs` | The [camera](#camera): what it follows, and how it frames |
 | `kit/captions.mjs`, `kit/overlay.mjs` | Step captions and speed badges. `pointAt` glides the pointer, and `ringClick` marks a click |

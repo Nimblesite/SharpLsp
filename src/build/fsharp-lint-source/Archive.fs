@@ -1,10 +1,9 @@
-/// Streaming SHA-256 hashing and safe tar.gz extraction.
-/// Extraction uses only BCL System.Formats.Tar / GZipStream - never a shell.
+/// Streaming SHA-256 hashing and safe tar extraction.
+/// Extraction uses only BCL System.Formats.Tar - never a shell.
 module LintSourceBuild.Archive
 
 open System.Formats.Tar
 open System.IO
-open System.IO.Compression
 open System.Security.Cryptography
 open LintSourceBuild.SourcePaths
 
@@ -76,15 +75,14 @@ let rec private readAll (reader: TarReader) (destRoot: string) (count: int) (roo
             handleEntry destRoot entry
             |> Result.bind (fun counted -> readAll reader destRoot (if counted then count + 1 else count) (Some r)))
 
-/// Extract the gzip tar archive into destRoot (created if needed).
+/// Extract the tar archive into destRoot (created if needed).
 /// Returns the number of files written and the archive's single top-level
 /// directory name (e.g. "FSharpLint-d2607f5...").
 let extract (archivePath: string) (destRoot: string) : Result<int * string, PrepError> =
     try
         Directory.CreateDirectory(destRoot) |> ignore
         use file = File.OpenRead(archivePath)
-        use gz = new GZipStream(file, CompressionMode.Decompress)
-        use reader = new TarReader(gz)
+        use reader = new TarReader(file)
         readAll reader destRoot 0 None
     with e ->
         Error(err "extract-failed" ("failed to read archive " + archivePath + ": " + e.Message))

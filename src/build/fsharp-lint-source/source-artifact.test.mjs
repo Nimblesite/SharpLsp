@@ -17,7 +17,7 @@ test('the build phase stages the compiled builder and genuine pinned archive tog
     assert.ok(recipe.includes('publish src/build/fsharp-lint-source/LintSourceBuild.fsproj'));
     assert.ok(recipe.includes('--no-build --no-restore'), 'stage the builder already compiled with the sidecars');
     assert.ok(recipe.includes('-o target/lint-source-builder'));
-    assert.ok(recipe.includes('src/third_party/FSharpLint.Core/obj/pinned-source/upstream.tar.gz'));
+    assert.ok(recipe.includes('src/third_party/FSharpLint.Core/obj/pinned-source/upstream.tar'));
     assert.ok(!recipe.includes(' build '), 'do not compile the same source twice in phase 2');
     assert.ok(!recipe.includes('source-build.test.mjs'), 'the producer does not execute consumer tests');
 });

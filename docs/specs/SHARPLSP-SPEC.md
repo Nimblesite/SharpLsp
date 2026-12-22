@@ -463,7 +463,7 @@ The Rust binary MUST have a test that proves:
 | [lsp-types](https://crates.io/crates/lsp-types) | 0.97.0 | LSP 3.17 protocol type definitions |
 | [salsa](https://crates.io/crates/salsa) | 0.24.0 | Incremental computation framework (memoized queries, dependency tracking) |
 | [tree-sitter](https://crates.io/crates/tree-sitter) | 0.27.3 | Incremental parsing runtime |
-| [tree-sitter-c-sharp](https://github.com/tree-sitter/tree-sitter-c-sharp) | 0.24.0+dev (`11b4aa17`) | C# grammar (C# 1–15 including unions and extensions, based on Roslyn grammar) |
+| [tree-sitter-c-sharp](https://github.com/tree-sitter/tree-sitter-c-sharp) | 0.25.0 | C# grammar (C# 1–15 including unions and extensions, based on Roslyn grammar) |
 | [tree-sitter-fsharp](https://github.com/ionide/tree-sitter-fsharp) | 0.3.13 | F# grammar (F# 9+ and `.fsi` signatures) |
 | [interprocess](https://crates.io/crates/interprocess) | latest | Named pipes / Unix domain sockets |
 | [rmp-serde](https://crates.io/crates/rmp-serde) | 1.3.1 | MessagePack serialization with [serde](https://serde.rs/) |

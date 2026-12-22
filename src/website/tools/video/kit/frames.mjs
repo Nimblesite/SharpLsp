@@ -5,11 +5,14 @@
 // numbered JPEGs those pages step through.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { ffmpeg } from './encode.mjs';
 
 export const FPS = 30;
+/** Half the machine: the other half belongs to whoever is using it. */
+const WORKERS = Math.max(1, Math.floor(os.availableParallelism() / 2));
 const VIEWPORT = { width: 1920, height: 1080 };
 
 /** `video` (optionally `filter`ed) as `dir/00001.jpg` onwards at FPS; returns the frame count. */
@@ -40,10 +43,10 @@ function encoder(master) {
   return { stdin: child.stdin, done };
 }
 
-/** Step `page` through `duration` seconds into `master`. */
-async function step(page, duration, master) {
+/** Step `page` through frames `from` up to `to` into `master`. */
+async function step(page, from, to, master) {
   const { stdin, done } = encoder(master);
-  for (let frame = 0; frame < Math.ceil(duration * FPS); frame++) {
+  for (let frame = from; frame < to; frame++) {
     await page.evaluate((t) => window.renderFrame(t), frame / FPS);
     if (!stdin.write(await page.screenshot({ type: 'png' }))) await new Promise((resolve) => stdin.once('drain', resolve));
   }
@@ -51,16 +54,31 @@ async function step(page, duration, master) {
   await done;
 }
 
-/** Render the film page `html`, given `data` as `window[global]`, into the silent `master`; resolves to its length. */
-export async function renderMaster(html, global, data, master) {
+/** Render the film's `part` of `WORKERS` in a browser of its own; resolves to the piece and the film's length. */
+async function renderPart(html, global, data, master, part) {
   const browser = await chromium.launch();
   try {
     const { page, duration } = await openFilm(browser, html, global, data);
-    await step(page, duration, master);
-    return duration;
+    const at = (n) => Math.round((Math.ceil(duration * FPS) * n) / WORKERS);
+    const file = `${master}.${part}.mp4`;
+    await step(page, at(part), at(part + 1), file);
+    return { file, duration };
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * Render the film page `html`, given `data` as `window[global]`, into the silent `master`; resolves to its length.
+ * A frame depends on t alone, so each worker renders its own stretch of the film and the stretches are joined.
+ */
+export async function renderMaster(html, global, data, master) {
+  const parts = await Promise.all(Array.from({ length: WORKERS }, (_, part) => renderPart(html, global, data, master, part)));
+  const list = `${master}.txt`;
+  fs.writeFileSync(list, parts.map(({ file }) => `file '${file}'\n`).join(''));
+  ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', master], path.basename(master));
+  for (const file of [list, ...parts.map((part) => part.file)]) fs.rmSync(file);
+  return parts[0].duration;
 }
 
 /** PNG stills of the film page at each of `times` into `dir`; resolves to the film's length. */

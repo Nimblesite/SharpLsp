@@ -43,6 +43,13 @@ function frameWriter(cdp, dir) {
   return { frames, onFrame };
 }
 
+/**
+ * The frames a constant-rate clip has room for. A headless browser paints more often than `FPS`;
+ * holding every one of those for a whole frame would play the clip slower than it happened.
+ */
+const spaced = (frames) =>
+  frames.reduce((kept, frame) => (kept.length === 0 || frame.at - kept.at(-1).at >= 1 / FPS ? [...kept, frame] : kept), []);
+
 /** One concat-demuxer entry per frame, each held until the next frame (the last until `endAt`). */
 function concatList(frames, endAt) {
   const lines = ['ffconcat version 1.0'];
@@ -57,7 +64,7 @@ function concatList(frames, endAt) {
 function encode(frames, endAt, outFile) {
   if (frames.length === 0) throw new Error(`no screencast frames for ${outFile}`);
   const list = path.join(path.dirname(frames[0].file), 'frames.ffconcat');
-  fs.writeFileSync(list, concatList(frames, endAt));
+  fs.writeFileSync(list, concatList(spaced(frames), endAt));
   const video = ['-vf', `fps=${FPS},format=yuv420p`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '12'];
   ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, ...video, '-movflags', '+faststart', outFile], outFile);
 }

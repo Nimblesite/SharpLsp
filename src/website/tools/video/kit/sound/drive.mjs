@@ -36,7 +36,7 @@ const bassNote = (frequency) => (age) => osc(SAW, frequency * age) * attack(age,
 const pluck = (frequency, decay) => (age) => osc(SOFT, frequency * age) * attack(age, 0.003) * Math.exp(-age / decay);
 const padNote = (frequency, length) => (age) => osc(SOFT, frequency * age) * fade(age, length, { fadeIn: 0.3, fadeOut: 0.4 });
 
-const event = (time, length, level, voice, pan = 0) => ({ time, length, level, voice, pan });
+export const event = (time, length, level, voice, pan = 0) => ({ time, length, level, voice, pan });
 
 /** The chord loop up to the closing line, one bar a chord. */
 function bars(resolve) {
@@ -44,8 +44,8 @@ function bars(resolve) {
 }
 
 /** Kick on every beat, clap on two and four, hats on the offbeats with ghost sixteenths: every bar after the intro. */
-function drums(grid, resolve) {
-  const beats = grid.filter((item) => item.index >= intro).flatMap((item) => [0, 1, 2, 3].map((n) => item.start + n * beat)).filter((time) => time < resolve);
+function drums(grid, resolve, entry) {
+  const beats = grid.filter((item) => item.start >= entry).flatMap((item) => [0, 1, 2, 3].map((n) => item.start + n * beat)).filter((time) => time < resolve);
   return [
     ...beats.map((time) => event(time, 0.4, kit.kick, kick)),
     ...beats.filter((_, n) => n % 2 === 1).map((time) => event(time, 0.3, kit.clap, clap)),
@@ -56,8 +56,8 @@ function drums(grid, resolve) {
 }
 
 /** The bass on every offbeat eighth, from the drums' entry. */
-const bass = (grid) =>
-  grid.filter((item) => item.index >= intro).flatMap((item) => [0, 1, 2, 3].map((n) => event(item.start + n * beat + beat / 2, beat / 2, kit.bass, bassNote(pitch(item.chord[0])))));
+const bass = (grid, entry) =>
+  grid.filter((item) => item.start >= entry).flatMap((item) => [0, 1, 2, 3].map((n) => event(item.start + n * beat + beat / 2, beat / 2, kit.bass, bassNote(pitch(item.chord[0])))));
 
 /** Sixteenth-note plucks over each bar's upper notes, an octave up, accented on the beat. */
 const arpeggio = (grid, resolve) =>
@@ -78,7 +78,7 @@ const strum = ({ resolve }) =>
   resolution.map((note, n) => event(resolve + n * 0.05, 4, arp.level * 1.2, pluck(pitch(note + arp.octave), arp.ring), (n % 2 ? 1 : -1) * arp.pan));
 
 /** Add each event's voice into a stereo buffer of `frames`. */
-function render(events, frames) {
+export function render(events, frames) {
   const out = sides.map(() => new Float32Array(frames));
   for (const item of events) {
     const start = Math.round(item.time * rate);
@@ -102,13 +102,17 @@ function pumping(kicks, frames) {
   });
 }
 
-/** The stereo score for a film of `duration` seconds whose closing line starts at `resolve`. */
+/** The first bar line at or after `time`: where a film can have the drums come in. */
+export const barAfter = (time) => Math.ceil(time / bar) * bar;
+
+/** The stereo score for a film of `duration` seconds whose closing line starts at `resolve`, its drums in at `entry` when that is given. */
 function compose(timeline) {
   const frames = Math.round(timeline.duration * rate);
   const grid = bars(timeline.resolve);
-  const beatEvents = drums(grid, timeline.resolve);
+  const entry = timeline.entry ?? intro * bar;
+  const beatEvents = drums(grid, timeline.resolve, entry);
   const duck = pumping(beatEvents.filter((item) => item.voice === kick), frames);
-  const music = render([...bass(grid), ...arpeggio(grid, timeline.resolve), ...pads(grid, timeline), ...strum(timeline)], frames);
+  const music = render([...bass(grid, entry), ...arpeggio(grid, timeline.resolve), ...pads(grid, timeline), ...strum(timeline)], frames);
   const hits = render(beatEvents, frames);
   return sides.map((_, channel) =>
     Float32Array.from({ length: frames }, (_, index) => Math.tanh(master.drive * (music[channel][index] * duck[index] + hits[channel][index])) * fade(index / rate, timeline.duration, master)));

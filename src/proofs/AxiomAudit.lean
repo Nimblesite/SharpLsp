@@ -14,6 +14,7 @@ import ProjectWatchOwnership
 import RestoreFailureClosure
 import SidecarProtocol
 import SolutionSelection
+import «SharpLsp.Sidecar.Common»
 import TestDiscoveryBackoff
 import VerificationState
 import VerifierVerdicts
@@ -21,7 +22,8 @@ import VerifyUiState
 import WatcherRescan
 
 /-!
-Axiom audit for every model in `src/proofs` ([VERIFY-PROOFS]).
+Axiom audit for every model in `src/proofs`, and those kept beside a project
+([VERIFY-PROOFS]).
 
 `make _proofs-lean` builds the models with `lake build` (warnings are errors,
 so a `sorry` fails) and then runs this file with `lake env lean`. It fails when
@@ -29,7 +31,7 @@ so a `sorry` fails) and then runs this file with `lake env lean`. It fails when
 * a declaration of an imported model rests on an axiom other than Lean's
   standard three (`propext`, `Classical.choice`, `Quot.sound`) — an `axiom`
   declaration or a `sorryAx` dependency is never a proof, or
-* a `.lean` file in this folder is not imported here, so no model escapes the
+* a `.lean` file in one of these folders is not imported here, so no model escapes the
   audit by being added without it.
 -/
 
@@ -55,9 +57,13 @@ partial def collectProofModules (dir : System.FilePath) (modPrefix : Name) : IO 
       | _, _ => pure ()
   return acc
 
-/-- The module names of every `.lean` file beneath this audit, the audit excepted. -/
+/-- This folder, and the `proofs` folders of projects whose guarantees sit beside them. -/
+def proofFolders : List System.FilePath :=
+  [".", "../sidecars/SharpLsp.Sidecar.Common/proofs"]
+
+/-- The module names of every `.lean` file in those folders, the audit excepted. -/
 def proofModules : IO (List Name) :=
-  collectProofModules "." .anonymous
+  proofFolders.flatMapM (collectProofModules · .anonymous)
 
 /-- Every non-standard axiom under `name`, with `name`. -/
 def foreignAxioms (name : Name) : CommandElabM (List (Name × Name)) := do
@@ -72,7 +78,7 @@ elab "#audit_proof_axioms" : command => do
   let imported := env.header.moduleNames.toList
   for model in models do
     unless imported.contains model do
-      throwError "src/proofs/{model}.lean is not imported by AxiomAudit.lean, so it is unaudited"
+      throwError "{model}.lean is not imported by AxiomAudit.lean, so it is unaudited"
   let ours := fun (name : Name) =>
     (env.getModuleIdxFor? name).any fun idx => (env.header.moduleNames[idx.toNat]?).any models.contains
   let decls := env.constants.map₁.toList.map (·.1) |>.filter ours

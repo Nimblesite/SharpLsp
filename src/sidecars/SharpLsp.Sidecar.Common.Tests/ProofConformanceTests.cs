@@ -1,0 +1,106 @@
+using System.Text.Json;
+using SharpLsp.Sidecar.Common.Ipc;
+
+namespace SharpLsp.Sidecar.Common.Tests;
+
+/// <summary>
+/// [VERIFY-PROOFS]: the shipped framing and path rules answer every input as the models
+/// proved in <c>SharpLsp.Sidecar.Common.lean</c> do. The table is written by those models.
+/// </summary>
+public sealed class ProofConformanceTests
+{
+    [Fact]
+    public async Task EveryFrameIsReadAsProved()
+    {
+        var rows = Rows("reads");
+        foreach (var row in rows)
+        {
+            var stream = new MemoryStream(Bytes(row, "wire"));
+            var transport = new FramedTransport(stream);
+            await using var lease = transport.ConfigureAwait(true);
+            if (Text(row, "outcome") == "refused")
+            {
+                _ = await Assert
+                    .ThrowsAsync<InvalidDataException>(() => transport.ReadFrameAsync())
+                    .ConfigureAwait(true);
+                Assert.Equal(4, stream.Position);
+                continue;
+            }
+            var payload = await transport.ReadFrameAsync().ConfigureAwait(true);
+            Assert.Equal(Text(row, "outcome") == "frame" ? Bytes(row, "payload") : null, payload);
+            Assert.Equal(row.GetProperty("rest").GetInt32(), stream.Length - stream.Position);
+        }
+        Assert.Equal(
+            ["ended", "frame", "refused"],
+            rows.Select(row => Text(row, "outcome")).Distinct().Order()
+        );
+    }
+
+    [Fact]
+    public async Task EveryDeliveredFrameIsWrittenBackAsTheSameBytes()
+    {
+        var delivered = Rows("reads").Where(row => Text(row, "outcome") == "frame").ToArray();
+        Assert.NotEmpty(delivered);
+        foreach (var row in delivered)
+        {
+            var stream = new MemoryStream();
+            var transport = new FramedTransport(stream);
+            await using var lease = transport.ConfigureAwait(true);
+            await transport.WriteFrameAsync(Bytes(row, "payload")).ConfigureAwait(true);
+            Assert.Equal(
+                Bytes(row, "wire")[..^row.GetProperty("rest").GetInt32()],
+                stream.ToArray()
+            );
+        }
+    }
+
+    [Fact]
+    public void EveryPathIsSpelledAsProved()
+    {
+        var project = NativePaths.Temp("conformance");
+        Assert.All(Rows("paths"), row =>
+        {
+            Assert.Equal(Text(row, "slashed"), NativePaths.Slashed(Text(row, "path")));
+            Assert.Equal(Text(row, "razor"), NativePaths.ToRazorProjectPath(Text(row, "path")));
+            Assert.Equal(Text(row, "razor"), NativePaths.ToRazorProjectPath(Text(row, "razor")));
+            Assert.Equal(
+                Text(row, "module").Length == 0
+                    ? null
+                    : NativePaths.Resolve(project, Text(row, "module")),
+                NativePaths.FromModulePath(project, Text(row, "path"))
+            );
+        });
+    }
+
+    [Fact]
+    public void EveryNameAndExtendedPathIsCleanedAsProved()
+    {
+        Assert.All(Rows("names"), row =>
+        {
+            Assert.Equal(Text(row, "safe"), NativePaths.SafeName(Text(row, "name")));
+            Assert.Equal(Text(row, "safe"), NativePaths.SafeName(Text(row, "safe")));
+        });
+        Assert.All(Rows("verbatim"), row =>
+            Assert.Equal(Text(row, "stripped"), NativePaths.StripVerbatim(Text(row, "path")))
+        );
+    }
+
+    private static JsonElement[] Rows(string table)
+    {
+        var file = NativePaths.Join(AppContext.BaseDirectory, "sidecar-common-conformance.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(file));
+        var rows = document.RootElement.Clone().GetProperty(table).EnumerateArray().ToArray();
+        Assert.NotEmpty(rows);
+        return rows;
+    }
+
+    private static string Text(JsonElement row, string field)
+    {
+        return row.GetProperty(field).GetString()!;
+    }
+
+    private static byte[] Bytes(JsonElement row, string field)
+    {
+        return [.. row.GetProperty(field).EnumerateArray().Select(value => value.GetByte())];
+    }
+}

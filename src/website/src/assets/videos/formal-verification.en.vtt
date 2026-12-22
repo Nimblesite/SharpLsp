@@ -1,0 +1,44 @@
+WEBVTT
+
+00:00.000 --> 00:04.760
+[Driving electronic music]
+Here's a discount, in F#. You test five prices. They all pass.
+
+00:05.750 --> 00:10.444
+But there are eighteen quintillion prices you could charge. What if one of them is wrong?
+
+00:12.350 --> 00:20.090
+A proof covers them all. Every price. Every percent. That's a formal guarantee, and SharpLsp puts it right in your editor.
+
+00:21.950 --> 00:24.680
+Right-click your code, and choose Add a Guarantee.
+
+00:26.050 --> 00:30.409
+Pick any proof system on the list. If yours says Set up, install it first.
+
+00:31.050 --> 00:35.815
+A starter proof opens beside your code, already checked. The tick means it holds.
+
+00:36.215 --> 00:41.779
+Now make it yours. Write your rule. Then make a promise: no discount ever raises a price.
+
+00:44.365 --> 00:45.795
+Save, and it's proved.
+
+00:48.728 --> 00:54.563
+And if you get it wrong? Type a plus instead of a minus, and the proof fails, right where you made the promise.
+
+00:56.820 --> 00:58.630
+Put it back, and it holds again.
+
+01:01.507 --> 01:08.371
+One thing to remember: the proof covers the rule you wrote, not the compiled function. When you change one, change the other.
+
+01:08.770 --> 01:15.111
+It works the same way in C#, and with every system on the list. Same two clicks. Same green tick.
+
+01:16.270 --> 01:20.386
+The Proof Explorer keeps every proof in one place. Click one to open it.
+
+01:22.270 --> 01:26.234
+SharpLsp is free and open source. Go and prove something.

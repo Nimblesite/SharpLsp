@@ -8,6 +8,8 @@ description: "One generic formal verification UI for F# and C# in SharpLsp: add 
 
 SharpLsp provides **one generic UI** for adding formal guarantees and proofs to **F# and C#** projects with no proprietary dependencies or lock-in. It supports multiple proof languages and systems and **favours none**: every system shares the same wizard, Proof Explorer, Solution Explorer `Proofs` folder, diagnostics, CodeLens verdicts, and **Go to Proof Definition** workflow ([#717](https://github.com/Nimblesite/SharpLsp/issues/717)).
 
+{% video "formal-verification" %}
+
 In every LSP editor you get:
 
 - diagnostics for refuted proofs, unsolved holes, custom axioms, drift, and protocol mismatches

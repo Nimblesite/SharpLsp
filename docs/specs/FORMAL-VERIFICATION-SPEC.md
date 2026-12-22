@@ -381,6 +381,11 @@ After Coq, two more .NET bridges, each arriving with its working backend:
    - `method_coverage_iff`: an evidence item increments .NET method coverage if and only if `verdict = proved ∧ freshness = current ∧ origin = bridgedMethod false true`.
 
 3. **What each system may claim ([src/proofs/VerifierVerdicts.lean](../../src/proofs/VerifierVerdicts.lean)):** the verdict of a LeanTesting law (`lawVerdict`) and an Osprey promise (`promiseVerdict`), that an unchecked promise is never silent (`unchecked_is_never_silent`), that saves never run two checks of one file and lose none (`start_exclusive`, `start_loses_nothing`), that withdrawn trust stands (`withdrawn_trust_stands`), and that a push shows the latest result (`push_shows_latest`). It emits `docs/models/verifier-verdicts-conformance.json`, which the Rust tests replay on the shipped code.
+4. **The code both sidecars share ([SharpLsp.Sidecar.Common.lean](../../src/sidecars/SharpLsp.Sidecar.Common/proofs/SharpLsp.Sidecar.Common.lean)):** kept beside its project, where **Add a Guarantee…** puts a proof, and built and audited with the models above. It proves:
+   - messages arrive complete and in order (`conversation_reads_back`), a cut-off frame is never delivered (`cut_frame_is_never_delivered`), an oversized one is refused (`oversized_length_is_refused`), and nothing is delivered that was not sent (`delivered_message_was_sent`);
+   - a Razor path has one spelling (`razor_path_is_stable`), a module path is never rooted (`app_relative_is_never_rooted`), a safe file name holds no unsafe character (`safe_name_is_safe`), and Windows' extended-length prefix is only another spelling (`verbatim_path_is_an_alias`).
+
+   It emits `docs/models/sidecar-common-conformance.json`, which `ProofConformanceTests.cs` replays on the shipped code.
 
 ---
 
