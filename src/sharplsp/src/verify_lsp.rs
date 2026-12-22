@@ -4,14 +4,18 @@
 
 use lsp_server::{Message, Notification};
 use lspkit_server::verify::commands::command_for;
-use lspkit_server::verify::lsp::{file_code_actions, file_code_lenses};
+use lspkit_server::verify::lsp::{file_code_actions, file_code_lenses, obligation_badge};
 use lspkit_server::verify::wire::{
-    DiagnosticSeverityKind, SourceLocation, SourceRange, TargetLanguage, VerificationFileReport,
-    VerifyDiagnostic, methods,
+    CodeBridgeLink, DiagnosticSeverityKind, SourceLocation, SourceRange, TargetLanguage,
+    VerificationFileReport, VerificationObligation, VerificationWorkspaceReport, VerifyDiagnostic,
+    methods,
 };
 use serde_json::{Value, json};
 
 use super::COMMAND_PREFIX;
+
+/// The editor command that opens a linked proof at its statement.
+const OPEN_PROOF: &str = "sharplsp.verify.openProof";
 
 /// An LSP range from the engine's zero-based source range.
 fn range(span: &SourceRange) -> Value {
@@ -87,10 +91,48 @@ pub fn publication(
     Some(publish(&json!(uri), &diagnostics))
 }
 
-/// The publication that clears the document a `didClose`'s `params` name.
-pub fn clearance(params: &Value) -> Option<Message> {
-    let uri = params.get("textDocument")?.get("uri")?;
-    Some(publish(uri, &json!([])))
+/// The publication that clears the diagnostics of `uri`.
+pub fn clearance(uri: &str) -> Message {
+    publish(&json!(uri), &json!([]))
+}
+
+/// The obligations that speak about a C# or F# method, with their links.
+pub fn linked(
+    report: Option<&VerificationWorkspaceReport>,
+) -> Vec<(&VerificationObligation, &CodeBridgeLink)> {
+    let files = report.into_iter().flat_map(|report| &report.files);
+    files
+        .flat_map(|file| &file.obligations)
+        .filter_map(|row| Some((row, row.bridge.as_ref()?)))
+        .collect()
+}
+
+/// One lens per guarantee on a method of the C# or F# file `path`: its verdict and what it
+/// promises, opening the proof when clicked.
+pub fn method_lenses(
+    report: Option<&VerificationWorkspaceReport>,
+    path: &str,
+) -> Vec<lsp_types::CodeLens> {
+    linked(report)
+        .into_iter()
+        .filter(|(_, link)| crate::paths::native_paths_equal(&link.source_file, path))
+        .map(|(row, link)| {
+            let promise = row.detail.as_ref().unwrap_or(&row.name);
+            let line = u32::try_from(link.source_range.start_line).unwrap_or_default();
+            let start = lsp_types::Position::new(line, 0);
+            lsp_types::CodeLens {
+                range: lsp_types::Range::new(start, start),
+                command: Some(lsp_types::Command {
+                    title: format!("{}: {promise}", obligation_badge(row)),
+                    command: OPEN_PROOF.to_owned(),
+                    arguments: Some(vec![
+                        json!({ "file_path": link.proof_file, "line": link.proof_range.start_line }),
+                    ]),
+                }),
+                data: None,
+            }
+        })
+        .collect()
 }
 
 /// Publish `diagnostics`, replacing whatever `uri` showed before.

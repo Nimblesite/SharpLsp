@@ -1,0 +1,143 @@
+//! The proof systems `SharpLsp` mounts beside the engine's own, and what every one of
+//! them must offer the generic UI: a backend and a starter. Adding a system is one
+//! module here and one [`VerifierId`]; no editor changes ([VERIFY-GENERIC-NO-IDS]).
+//! Implements [VERIFY-GENERIC], [VERIFY-GENERIC-OPEN].
+
+use std::path::Path;
+use std::sync::Arc;
+
+use lspkit_server::verify::wire::{
+    DiagnosticSeverityKind, Freshness, ObligationKind, SourceLocation, SourceRange, UnknownReason,
+    Verdict, VerificationObligation, VerifyDiagnostic, VerifyFileParams,
+};
+use lspkit_server::verify::{VerificationService, VerifyContext, VerifyError};
+
+use crate::config_verify::VerifierId;
+
+pub mod leantesting;
+pub mod osprey;
+pub mod starter;
+
+/// Mount every system the engine does not ship itself.
+pub fn register(service: &VerificationService) {
+    service.register_backend(Arc::new(leantesting::LeanTestingBackend));
+    service.register_backend(Arc::new(osprey::OspreyBackend));
+}
+
+/// Whether an edit to `edited` can change a verdict about `proof` although no reported
+/// location names it: both are sources of one project its system checks as a whole.
+pub fn shares_project(proof: &Path, edited: &Path) -> bool {
+    osprey::shares_project(proof, edited) || leantesting::shares_project(proof, edited)
+}
+
+/// `Unknown` for `reason`.
+const fn unknown(reason: UnknownReason) -> Verdict {
+    Verdict::Unknown { reason }
+}
+
+/// The whole of zero-based lines `start..=end`.
+const fn lines(start: i64, end: i64) -> SourceRange {
+    SourceRange {
+        start_line: start,
+        start_col: 0,
+        end_line: end,
+        end_col: 0,
+    }
+}
+
+/// `value` as the wire's signed count.
+fn count(value: usize) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+/// The zero-based line of a one-based `line`.
+fn zero_based(line: i64) -> i64 {
+    line.saturating_sub(1).max(0)
+}
+
+/// What an adapter knows about one guarantee; the rest of the wire row is constant.
+struct Finding {
+    /// Name shown for the guarantee, unique with its line inside the file.
+    name: String,
+    /// Obligation category.
+    kind: ObligationKind,
+    /// The verdict its system's own checker supports.
+    verdict: Verdict,
+    /// Normalised path of the file that states it.
+    file: String,
+    /// Where it is stated.
+    range: SourceRange,
+    /// What it promises, in the author's words.
+    detail: Option<String>,
+    /// Why it is not proved.
+    reason: Option<String>,
+}
+
+impl Finding {
+    /// The wire row for `system`.
+    fn into_obligation(self, system: VerifierId) -> VerificationObligation {
+        let id = system.name();
+        VerificationObligation {
+            id: format!("{id}:{}:{}:{}", self.file, self.range.start_line, self.name),
+            name: self.name,
+            verifier_id: id.to_owned(),
+            kind: self.kind,
+            verdict: self.verdict,
+            freshness: Freshness::Current,
+            file_path: self.file,
+            range: self.range,
+            detail: self.detail,
+            reason: self.reason,
+            doc: None,
+            axioms: Vec::new(),
+            duration_ms: None,
+            fuel_used: None,
+            has_hole: false,
+            parties: Vec::new(),
+            bridge: None,
+        }
+    }
+}
+
+/// A diagnostic from `system`, pointing at `related` when the cause is elsewhere.
+fn problem(
+    system: VerifierId,
+    severity: DiagnosticSeverityKind,
+    message: String,
+    range: SourceRange,
+    related: Vec<SourceLocation>,
+) -> VerifyDiagnostic {
+    VerifyDiagnostic {
+        message,
+        severity,
+        code: Some(system.name().to_owned()),
+        range,
+        related,
+    }
+}
+
+/// Refuse to run code the workspace supplies before the user trusts it
+/// ([VERIFY-INVARIANTS-SAFETY]).
+fn require_trust(ctx: &VerifyContext, what: &str) -> Result<(), VerifyError> {
+    if ctx.config.trusted_workspace {
+        return Ok(());
+    }
+    Err(VerifyError::UntrustedWorkspace(what.to_owned()))
+}
+
+/// The text of `file` on disk, which is what a whole-project check reads: unsaved text
+/// would be reported on without having been checked.
+fn saved_text(file: &Path, params: &VerifyFileParams) -> Result<String, VerifyError> {
+    let disk = std::fs::read_to_string(file)
+        .map_err(|error| VerifyError::Other(format!("cannot read {}: {error}", file.display())))?;
+    if params.content.as_ref().is_some_and(|text| *text != disk) {
+        return Err(VerifyError::InvalidParams(
+            "save the file first: its whole project is checked from disk".to_owned(),
+        ));
+    }
+    Ok(disk)
+}
+
+#[cfg(test)]
+#[path = "workflow_tests.rs"]
+mod workflow_tests;

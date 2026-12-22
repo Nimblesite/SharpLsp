@@ -32,7 +32,7 @@ pub(super) fn handle_custom_request(
         "sharplsp/sortMembers" => handle_sort_members(host, req, parsers),
         "sharplsp/statementStop" => handle_statement_stop(host, req, parsers),
         "sharplsp/proofOrigin" => proof_origin::handle_request(host, req, parsers),
-        "sharplsp/verify/addVerifiers" => crate::verify_config_edit::handle_request(req),
+        "sharplsp/verify/add" => crate::verify_add::handle_request(host, req),
         "sharplsp/relatedFiles" => crate::related_files::handle(req),
         "sharplsp/adjacentMember" => {
             crate::member_navigation::handle(req, parsers, host, runtime, engines)

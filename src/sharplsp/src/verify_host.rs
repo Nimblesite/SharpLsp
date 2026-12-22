@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use lsp_server::{Message, Notification, Request, Response};
 use lspkit_server::verify::commands::command_names as verify_command_names;
-use lspkit_server::verify::wire::{VerificationWorkspaceReport, VerifyFileParams, methods};
+use lspkit_server::verify::wire::{VerificationWorkspaceReport, methods};
 use lspkit_server::verify::{VerificationService, VerifyConfig, VerifyError, VerifyEvents};
 use serde_json::Value;
 use tokio::sync::OnceCell;
@@ -19,8 +19,10 @@ use tracing::{info, warn};
 
 use crate::command_host::{self, Call, CommandError, InFlight};
 
+#[path = "verify_lifecycle.rs"]
+mod lifecycle;
 #[path = "verify_lsp.rs"]
-mod lsp;
+pub mod lsp;
 use crate::config_verify;
 use crate::host_state::Host;
 use crate::paths;
@@ -38,6 +40,17 @@ struct Events {
 
 impl VerifyEvents for Events {
     fn on_state_changed(&self, report: &VerificationWorkspaceReport) {
+        let latest = Some(Arc::new(report.clone()));
+        let previous = self.host.verification.set(latest);
+        if lsp::linked(previous.as_deref()) != lsp::linked(Some(report))
+            && let Err(error) = crate::target_framework::refresh(
+                &self.host,
+                &self.sender,
+                "workspace/codeLens/refresh",
+            )
+        {
+            warn!(%error, "code lenses not refreshed");
+        }
         let Ok(params) = serde_json::to_value(report) else {
             warn!("verify state change dropped: report did not serialise");
             return;
@@ -81,6 +94,8 @@ fn is_proof_file(path: &Path) -> bool {
 
 /// The mounted engine, its in-flight commands and the save policy.
 pub struct VerifyHost {
+    /// The host root: the latest report and the open documents.
+    state: Host,
     /// The engine; cloned into every in-flight request task.
     service: Arc<VerificationService>,
     /// In-flight commands, cancellable by `$/cancelRequest`.
@@ -105,8 +120,10 @@ impl VerifyHost {
             sender: sender.clone(),
         });
         let service = Arc::new(VerificationService::with_default_backends(events));
+        crate::verifiers::register(&service);
         service.set_workspace_root(Some(root.to_path_buf()));
         let mut host = Self {
+            state: state.clone(),
             service,
             in_flight: InFlight::default(),
             verify_on_save: config.verify_on_save,
@@ -154,11 +171,12 @@ impl VerifyHost {
             return true;
         };
         let (service, command) = (Arc::clone(&self.service), command.to_owned());
+        let (state, checked) = (self.state.clone(), buffer_checked(&params));
         let work = async move {
-            service
-                .dispatch_command(COMMAND_PREFIX, &command, params)
-                .await
-                .map_err(|e| error(&e))
+            let answer = service.dispatch_command(COMMAND_PREFIX, &command, params);
+            let answer = answer.await.map_err(|e| error(&e));
+            lifecycle::retire_unsaved(&service, &state, checked.as_deref());
+            answer
         };
         self.in_flight
             .spawn(&req.id, "verify", work, runtime, sender);
@@ -206,57 +224,6 @@ impl VerifyHost {
     pub fn cancel(&mut self, params: &Value) {
         self.in_flight.cancel(params);
     }
-
-    /// Follow the document lifecycle: an edit retires its results at once, a close
-    /// forgets them and clears a proof file's diagnostics, and a save re-verifies
-    /// when `verify_on_save` is set.
-    pub fn observe(
-        &self,
-        notif: &Notification,
-        runtime: &tokio::runtime::Runtime,
-        sender: &crossbeam_channel::Sender<Message>,
-    ) {
-        let Some(path) = document_path(&notif.params) else {
-            return;
-        };
-        match notif.method.as_str() {
-            "textDocument/didChange" => drop(self.service.on_document_changed(&path)),
-            "textDocument/didClose" => self.forget(&path, &notif.params, sender),
-            "textDocument/didSave" if self.verify_on_save => self.verify_saved(&path, runtime),
-            _ => {}
-        }
-    }
-
-    /// Forget a closed file; a proof file the engine reported on loses its diagnostics.
-    fn forget(&self, path: &Path, params: &Value, sender: &crossbeam_channel::Sender<Message>) {
-        let reported = self.service.file_report(path);
-        self.service.forget_document(path);
-        let cleared = reported
-            .filter(|_| is_proof_file(path))
-            .and_then(|_| lsp::clearance(params));
-        if cleared.is_some_and(|message| sender.send(message).is_err()) {
-            warn!("verify diagnostics clear dropped: connection closed");
-        }
-    }
-
-    /// Re-verify a saved file its verifier handles; other files are ignored.
-    fn verify_saved(&self, path: &Path, runtime: &tokio::runtime::Runtime) {
-        let service = Arc::clone(&self.service);
-        let params = VerifyFileParams {
-            file_path: path.to_string_lossy().into_owned(),
-            verifier_id: None,
-            content: None,
-            fuel: None,
-            timeout_secs: None,
-            generate_tests: None,
-        };
-        drop(runtime.spawn(async move {
-            match service.verify_file(&params).await {
-                Ok(_) | Err(VerifyError::VerifierNotFound(_)) => {}
-                Err(error) => warn!(%error, "verify on save failed"),
-            }
-        }));
-    }
 }
 
 /// The IDs of the verifiers that generate tests.
@@ -272,26 +239,27 @@ async fn test_generators(service: &VerificationService) -> Vec<String> {
 fn engine_config(config: &config_verify::VerifyConfig, trusted: bool) -> VerifyConfig {
     let tool_paths = config
         .paths
-        .entries()
-        .into_iter()
-        .filter(|(_, path)| !path.is_empty())
-        .map(|(tool, path)| (tool.to_owned(), path.to_owned()))
-        .collect();
-    let verifiers = config
-        .verifiers
         .iter()
-        .filter_map(|id| serde_json::to_value(id).ok())
-        .filter_map(|id| id.as_str().map(str::to_owned))
+        .filter(|(_, path)| !path.is_empty())
+        .map(|(id, path)| (id.name().to_owned(), path.clone()))
         .collect();
+    let verifiers = config.verifiers.iter();
+    let verifiers = verifiers.map(|id| id.name().to_owned()).collect();
     VerifyConfig {
         verifiers,
         verify_on_save: config.verify_on_save,
         timeout_secs: config.timeout_secs,
-        default_fuel: config.default_fuel,
+        default_fuel: config.options.muro.fuel,
         generate_tests_on_verify: config.generate_tests_on_verify,
         tool_paths,
         trusted_workspace: trusted,
     }
+}
+
+/// The file whose buffer, not its file, `params` asks to verify.
+fn buffer_checked(params: &Value) -> Option<PathBuf> {
+    let _text = params.get("content")?.as_str()?;
+    params.get("file_path")?.as_str().map(PathBuf::from)
 }
 
 /// The native path of a text-document notification's `textDocument.uri`.

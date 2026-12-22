@@ -17,7 +17,6 @@
 //!
 //! Implements [VERIFY-UI-TEST-EXPLORER] and [VERIFY-ADAPTERS-LEANTESTING].
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -28,9 +27,9 @@ use tree_sitter::{Node, Tree};
 use crate::host_state::Host;
 use crate::paths::{directory_of, find_upward, native_path_to_uri, resolve_within, uri_to_path};
 use crate::tree_sitter_parse::{TsParsers, parse_file};
-
-/// Cap synchronous proof-origin reads at 4 MiB so hostile manifests cannot OOM the host.
-const MAX_PROOF_FILE_BYTES: u64 = 4 * 1024 * 1024;
+use crate::verifiers::leantesting::project::{
+    Law, SETTINGS_FILE, read_laws, read_settings, theorem_line,
+};
 
 /// C# methods and F# `let` bindings: the declarations a test attribute decorates.
 const DECLARATIONS: [&str; 2] = ["method_declaration", "declaration_expression"];
@@ -79,36 +78,6 @@ struct MuroLabel<'a> {
     line: u32,
     /// The definition's name.
     definition: &'a str,
-}
-
-/// Subset of `leantesting.json` needed to locate `laws-manifest.json`
-/// (<https://github.com/wieslawsoltes/LeanTesting/blob/main/leantesting.json>).
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LeanTestingConfig {
-    /// Path to `laws-manifest.json`, relative to `leantesting.json`'s directory.
-    #[serde(default)]
-    laws_manifest: Option<String>,
-}
-
-/// Subset of `laws-manifest.json`
-/// (<https://github.com/wieslawsoltes/LeanTesting/blob/main/lean/generated/laws-manifest.json>).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LawsManifest {
-    /// Declared Lean theorems linked to .NET code and tests.
-    #[serde(default)]
-    laws: Vec<LawManifestEntry>,
-}
-
-/// One law entry inside `laws-manifest.json`.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LawManifestEntry {
-    /// Fully qualified Lean theorem name (e.g. `LeanTestingExample.Clamp.clamp_within`).
-    theorem: String,
-    /// Path to the `.lean` file relative to the `leantesting.json` root.
-    lean_file: String,
 }
 
 /// Route `sharplsp/proofOrigin`; `null` when the declaration has no proof origin.
@@ -172,41 +141,26 @@ fn resolve_leantesting_origin(
     let Some((root_dir, manifest_path)) = find_laws_manifest(dir) else {
         return Ok(None);
     };
-    let Some(manifest) = read_laws_manifest(&manifest_path) else {
+    let Some(laws) = laws_in(&manifest_path) else {
         return Ok(None);
     };
-    let Some(entry) = match_law(&manifest.laws, &law_name) else {
+    let Some(entry) = match_law(&laws, &law_name) else {
         return Ok(None);
     };
     let Some(lean_path) = resolve_within(&root_dir, &entry.lean_file) else {
         tracing::warn!(file = %entry.lean_file, "refusing LeanTesting leanFile outside root");
         return Ok(None);
     };
-    let theorem_line = find_lean_theorem_line(&lean_path, &entry.theorem).unwrap_or(0);
     Ok(Some(ProofOrigin {
         uri: native_path_to_uri(&lean_path)?,
-        line: theorem_line,
+        line: theorem_line(&lean_path, &entry.theorem).unwrap_or(0),
         definition: entry.theorem.clone(),
     }))
 }
 
-/// Read a UTF-8 file up to [`MAX_PROOF_FILE_BYTES`], refusing oversized files.
-fn read_bounded_string(path: &Path) -> Result<String> {
-    let file = std::fs::File::open(path)?;
-    let mut buf = Vec::new();
-    let _ = file.take(MAX_PROOF_FILE_BYTES + 1).read_to_end(&mut buf)?;
-    anyhow::ensure!(
-        u64::try_from(buf.len()).unwrap_or(u64::MAX) <= MAX_PROOF_FILE_BYTES,
-        "proof file exceeds {MAX_PROOF_FILE_BYTES} bytes"
-    );
-    Ok(String::from_utf8(buf)?)
-}
-
-/// Parse `laws-manifest.json`, warning (never failing silently) when it is unreadable.
-fn read_laws_manifest(path: &Path) -> Option<LawsManifest> {
-    let parsed =
-        read_bounded_string(path).and_then(|text| Ok(serde_json::from_str::<LawsManifest>(&text)?));
-    parsed
+/// The laws in the manifest at `path`, warning (never failing silently) when it is unreadable.
+fn laws_in(path: &Path) -> Option<Vec<Law>> {
+    read_laws(path)
         .inspect_err(|error| {
             tracing::warn!(path = %path.display(), %error, "unreadable LeanTesting laws manifest");
         })
@@ -215,17 +169,10 @@ fn read_laws_manifest(path: &Path) -> Option<LawsManifest> {
 
 /// Locate `(root_dir, laws_manifest_path)` walking upward from `dir`.
 fn find_laws_manifest(dir: &Path) -> Option<(PathBuf, PathBuf)> {
-    if let Some(config_path) = find_upward(dir, "leantesting.json") {
+    if let Some(config_path) = find_upward(dir, SETTINGS_FILE) {
         let root_dir = directory_of(&config_path)?;
-        let config = read_bounded_string(&config_path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<LeanTestingConfig>(&text).ok())
-            .unwrap_or_default();
-        let rel = config
-            .laws_manifest
-            .as_deref()
-            .unwrap_or("laws-manifest.json");
-        if let Some(manifest) = resolve_within(&root_dir, rel) {
+        let settings = read_settings(&config_path).unwrap_or_default();
+        if let Some(manifest) = resolve_within(&root_dir, &settings.laws_manifest) {
             return Some((root_dir, manifest));
         }
     }
@@ -235,7 +182,7 @@ fn find_laws_manifest(dir: &Path) -> Option<(PathBuf, PathBuf)> {
 
 /// The manifest law named exactly, else the only one a catalog suffix fits: an
 /// ambiguous suffix navigates nowhere rather than guess ([VERIFY-INVARIANTS-SOUNDNESS]).
-fn match_law<'a>(laws: &'a [LawManifestEntry], wanted: &str) -> Option<&'a LawManifestEntry> {
+fn match_law<'a>(laws: &'a [Law], wanted: &str) -> Option<&'a Law> {
     let normalized = wanted.strip_prefix("LeanLaws.").unwrap_or(wanted);
     if let Some(exact) = laws.iter().find(|law| law.theorem == normalized) {
         return Some(exact);
@@ -250,79 +197,6 @@ fn match_law<'a>(laws: &'a [LawManifestEntry], wanted: &str) -> Option<&'a LawMa
         }
         _ => None,
     }
-}
-
-/// Zero-based line of `theorem <name>` or `lemma <name>` in a `.lean` file, ignoring comments.
-fn find_lean_theorem_line(lean_path: &Path, full_theorem: &str) -> Option<u32> {
-    let short_name = full_theorem.rsplit('.').next().unwrap_or(full_theorem);
-    let content = read_bounded_string(lean_path).ok()?;
-    let mut block_depth = 0usize;
-    for (idx, line) in content.lines().enumerate() {
-        let code = strip_lean_comments(line, &mut block_depth);
-        if line_declares_lean_theorem(&code, full_theorem, short_name) {
-            return u32::try_from(idx).ok();
-        }
-    }
-    None
-}
-
-/// Strip Lean `--` line comments, nested `/- ... -/` block comments, and string literals.
-fn strip_lean_comments(line: &str, block_depth: &mut usize) -> String {
-    let mut chars = line.chars().peekable();
-    let (mut in_str, mut out) = (false, String::with_capacity(line.len()));
-    while let Some(ch) = chars.next() {
-        if *block_depth > 0 {
-            advance_block_comment(ch, &mut chars, block_depth);
-        } else if in_str {
-            if ch == '\\' {
-                let _ = chars.next();
-            } else if ch == '"' {
-                in_str = false;
-            }
-        } else if ch == '-' && chars.peek() == Some(&'-') {
-            break;
-        } else if ch == '/' && chars.peek() == Some(&'-') {
-            let _ = chars.next();
-            *block_depth += 1;
-        } else if ch == '"' {
-            in_str = true;
-        } else {
-            out.push(ch);
-        }
-    }
-    out
-}
-
-/// Update nested `/- ... -/` block comment depth for one consumed character.
-fn advance_block_comment(
-    ch: char,
-    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
-    depth: &mut usize,
-) {
-    if ch == '/' && chars.peek() == Some(&'-') {
-        let _ = chars.next();
-        *depth += 1;
-    } else if ch == '-' && chars.peek() == Some(&'/') {
-        let _ = chars.next();
-        *depth = depth.saturating_sub(1);
-    }
-}
-
-/// True when `line` declares `theorem <name>` or `lemma <name>` (short or qualified).
-fn line_declares_lean_theorem(line: &str, full_theorem: &str, short_name: &str) -> bool {
-    let mut words = line.split_whitespace();
-    while let Some(word) = words.next() {
-        if word == "theorem" || word == "lemma" {
-            let Some(raw) = words.next() else {
-                return false;
-            };
-            let ident = raw.split([':', '(', '{', '[']).next().unwrap_or(raw);
-            return ident == short_name
-                || ident == full_theorem
-                || full_theorem.ends_with(&format!(".{ident}"));
-        }
-    }
-    false
 }
 
 /// The first value `found` reads from the attributes of the declaration

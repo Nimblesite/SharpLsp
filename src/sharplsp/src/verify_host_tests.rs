@@ -82,7 +82,11 @@ fn trusted_host() -> Host {
 /// A `[verify]` table with `muro` at `path`.
 fn with_muro(path: &str) -> config_verify::VerifyConfig {
     let mut config = config_verify::VerifyConfig::default();
-    config.paths.muro = path.to_owned();
+    drop(
+        config
+            .paths
+            .insert(config_verify::VerifierId::Muro, path.to_owned()),
+    );
     config
 }
 
@@ -103,7 +107,7 @@ fn the_engine_config_follows_the_verify_table_and_trust() -> anyhow::Result<()> 
         config_verify::VerifierId::Lean,
     ];
     table.timeout_secs = 9;
-    table.default_fuel = 77;
+    table.options.muro.fuel = 77;
     table.verify_on_save = false;
     let untrusted = engine_config(&table, false);
     anyhow::ensure!(untrusted.verifiers == ["muro", "lean"]);
@@ -306,7 +310,7 @@ fn lenses_and_actions(
 
 #[cfg(unix)]
 #[test]
-fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
+fn save_verifies_edit_retires_and_close_keeps_the_result() -> anyhow::Result<()> {
     let runtime = runtime()?;
     let root = tempfile::tempdir()?;
     let (sender, receiver) = crossbeam_channel::unbounded();
@@ -355,16 +359,27 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
             .is_some_and(|f| f.freshness == Freshness::Stale),
         "an edit retires the proof: {edited:?}"
     );
+    let _shown = published(&receiver)?;
 
     host.observe(
         &document("textDocument/didClose", &book)?,
         &runtime,
         &sender,
     );
-    let closed = state(&receiver)?;
     anyhow::ensure!(
-        closed.files.is_empty(),
-        "a close forgets the book: {closed:?}"
+        receiver.recv_timeout(Duration::from_millis(300)).is_err(),
+        "closing a tab changes nothing: its proof is still the project's"
+    );
+    std::fs::remove_file(&book)?;
+    host.observe(
+        &document("textDocument/didClose", &book)?,
+        &runtime,
+        &sender,
+    );
+    let gone = state(&receiver)?;
+    anyhow::ensure!(
+        gone.files.is_empty(),
+        "a deleted book is forgotten: {gone:?}"
     );
     let cleared = published(&receiver)?;
     anyhow::ensure!(cleared["diagnostics"] == json!([]), "{cleared}");
@@ -385,10 +400,10 @@ fn save_verifies_edit_retires_and_close_forgets() -> anyhow::Result<()> {
 }
 
 /// A refuted meet is an error naming both parties at the URI the editor opened,
-/// however that URI spells the path, and a close clears it exactly once.
+/// however that URI spells the path; it outlives the tab and goes with the file, once.
 #[cfg(unix)]
 #[test]
-fn refuted_meet_publishes_both_parties_and_close_clears() -> anyhow::Result<()> {
+fn refuted_meet_publishes_both_parties_until_the_file_is_deleted() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     let real = paths::canonical_buf(temp.path()).context("canonical temp dir")?;
     let accented = real.join("Bücher und Beweise");
@@ -401,7 +416,7 @@ fn refuted_meet_publishes_both_parties_and_close_clears() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// Save, inspect and close a refuted book opened beneath `root`.
+/// Save, inspect, close and delete a refuted book opened beneath `root`.
 #[cfg(unix)]
 fn refuted_meet_at(root: &Path) -> anyhow::Result<()> {
     let runtime = runtime()?;
@@ -442,24 +457,59 @@ fn refuted_meet_at(root: &Path) -> anyhow::Result<()> {
     }] });
     anyhow::ensure!(shown == expected, "{shown}\nexpected {expected}");
 
-    host.observe(
-        &document("textDocument/didClose", &book)?,
-        &runtime,
-        &sender,
+    let close = document("textDocument/didClose", &book)?;
+    host.observe(&close, &runtime, &sender);
+    anyhow::ensure!(
+        receiver.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the problem is still there when its tab is closed"
     );
+    state.vfs.close(&uri.parse()?);
+    std::fs::remove_file(&book)?;
+    let deleted = Notification::new(
+        "workspace/didChangeWatchedFiles".to_owned(),
+        json!({ "changes": [{ "uri": uri, "type": 3 }] }),
+    );
+    host.observe(&deleted, &runtime, &sender);
     let cleared = published(&receiver)?;
     anyhow::ensure!(
         cleared == json!({ "uri": uri, "diagnostics": [] }),
         "{cleared}"
     );
-    host.observe(
-        &document("textDocument/didClose", &book)?,
-        &runtime,
-        &sender,
-    );
+    host.observe(&deleted, &runtime, &sender);
     anyhow::ensure!(
         !receiver.try_iter().any(|m| matches!(m, Message::Notification(ref n) if n.method == "textDocument/publishDiagnostics")),
         "a file the engine no longer holds is not cleared twice"
+    );
+    Ok(())
+}
+
+#[test]
+fn untracked_source_files_emit_no_verify_notifications_on_edit_or_close() -> anyhow::Result<()> {
+    let runtime = runtime()?;
+    let root = tempfile::tempdir()?;
+    let (sender, receiver) = crossbeam_channel::unbounded();
+    let host = VerifyHost::mount(
+        &trusted_host(),
+        root.path(),
+        &config_verify::VerifyConfig::default(),
+        &sender,
+    );
+    for name in ["Untracked.cs", "Untracked.fs"] {
+        let path = root.path().join(name);
+        host.observe(
+            &document("textDocument/didChange", &path)?,
+            &runtime,
+            &sender,
+        );
+        host.observe(
+            &document("textDocument/didClose", &path)?,
+            &runtime,
+            &sender,
+        );
+    }
+    anyhow::ensure!(
+        receiver.try_iter().next().is_none(),
+        "untracked source edit/close must not push lspVerify/stateChanged"
     );
     Ok(())
 }

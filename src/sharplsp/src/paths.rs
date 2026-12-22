@@ -436,6 +436,13 @@ pub fn canonical_buf(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok()
 }
 
+/// The real path a file that no longer exists had, resolved through the folder it was in.
+/// [SHARPLSP-ARCHITECTURE-PATHS]
+pub fn real_path_of_missing(path: &Path) -> Option<PathBuf> {
+    let folder = canonical_path(&directory_of(path)?.to_string_lossy())?;
+    Some(PathBuf::from(folder).join(file_name_of(path)?))
+}
+
 /// The file name of the `stem` executable on this platform. [SHARPLSP-ARCHITECTURE-PATHS]
 pub fn executable_name(stem: &str) -> String {
     if cfg!(windows) {

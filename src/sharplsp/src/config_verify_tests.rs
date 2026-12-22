@@ -20,17 +20,11 @@ fn defaults_are_zero_footprint_and_bounded() -> anyhow::Result<()> {
     let config = resolved(dir.path(), &json!({}))?;
     assert_eq!(config, VerifyConfig::default());
     assert!(config.verifiers.is_empty(), "auto-detect, never forced on");
-    assert_eq!(config.default_fuel, 2000);
+    assert_eq!(config.options.muro.fuel, 2000);
     assert_eq!(config.timeout_secs, 30);
     assert!(config.verify_on_save);
     assert!(!config.generate_tests_on_verify);
-    assert!(
-        config
-            .paths
-            .entries()
-            .iter()
-            .all(|(_, path)| path.is_empty())
-    );
+    assert!(config.paths.is_empty(), "every tool is found on PATH");
     Ok(())
 }
 
@@ -40,33 +34,58 @@ fn spec_example_loads_and_editor_layer_wins() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     std::fs::write(
         dir.path().join("sharplsp.toml"),
-        "[verify]\nverifiers = [\"muro\", \"lean\"]\n\
-         verify_on_save = false\ntimeout_secs = 90\ndefault_fuel = 5000\n\
-         generate_tests_on_verify = true\n\n[verify.paths]\nmuro = \"/opt/muro/bin/muro\"\nlake = \"/opt/lean/lake\"\n",
+        "[verify]\nverifiers = [\"leantesting\", \"muro\", \"osprey\", \"lean\"]\n\
+         verify_on_save = false\ntimeout_secs = 90\n\
+         generate_tests_on_verify = true\n\n[verify.paths]\nmuro = \"/opt/muro/bin/muro\"\nosprey = \"/opt/osprey/osprey\"\n\n[verify.options.muro]\nfuel = 5000\n",
     )?;
     let file = resolved(dir.path(), &json!({}))?;
-    assert_eq!(file.verifiers, [VerifierId::Muro, VerifierId::Lean]);
+    assert_eq!(
+        file.verifiers,
+        [
+            VerifierId::LeanTesting,
+            VerifierId::Muro,
+            VerifierId::Osprey,
+            VerifierId::Lean
+        ]
+    );
     assert!(!file.verify_on_save);
-    assert_eq!((file.timeout_secs, file.default_fuel), (90, 5000));
+    assert_eq!((file.timeout_secs, file.options.muro.fuel), (90, 5000));
     assert!(file.generate_tests_on_verify);
-    assert_eq!(file.paths.muro, "/opt/muro/bin/muro");
-    assert_eq!(file.paths.lake, "/opt/lean/lake");
-    assert_eq!(file.paths.lean, "", "unset paths stay PATH lookups");
+    let path = |config: &VerifyConfig, id| config.paths.get(&id).cloned();
+    assert_eq!(
+        path(&file, VerifierId::Muro).as_deref(),
+        Some("/opt/muro/bin/muro")
+    );
+    assert_eq!(
+        path(&file, VerifierId::Osprey).as_deref(),
+        Some("/opt/osprey/osprey")
+    );
+    assert_eq!(
+        path(&file, VerifierId::Lean),
+        None,
+        "unset paths stay PATH lookups"
+    );
 
-    let editor = json!({"verify": {"verifiers": ["muro"], "default_fuel": 64, "paths": {"lean": "/usr/bin/lean"}}});
+    let editor = json!({"verify": {"verifiers": ["muro"], "options": {"muro": {"fuel": 64}}, "paths": {"lean": "/usr/bin/lean"}}});
     let merged = resolved(dir.path(), &editor)?;
     assert_eq!(
         merged.verifiers,
         [VerifierId::Muro],
         "arrays replace, never append"
     );
-    assert_eq!(merged.default_fuel, 64);
+    assert_eq!(merged.options.muro.fuel, 64);
     assert_eq!(
         merged.timeout_secs, 90,
         "untouched keys keep the file's value"
     );
-    assert_eq!(merged.paths.muro, "/opt/muro/bin/muro");
-    assert_eq!(merged.paths.lean, "/usr/bin/lean");
+    assert_eq!(
+        path(&merged, VerifierId::Muro).as_deref(),
+        Some("/opt/muro/bin/muro")
+    );
+    assert_eq!(
+        path(&merged, VerifierId::Lean).as_deref(),
+        Some("/usr/bin/lean")
+    );
     Ok(())
 }
 
@@ -76,7 +95,6 @@ fn invalid_values_are_rejected() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     for invalid in [
         json!({"verify": {"verifiers": ["dafny"]}}),
-        json!({"verify": {"verifiers": ["leantesting"]}}),
         json!({"verify": {"verifiers": ["leancil"]}}),
         json!({"verify": {"verifiers": ["sizzle"]}}),
         json!({"verify": {"paths": {"sizzle": "/bin/sizzle"}}}),
@@ -84,7 +102,11 @@ fn invalid_values_are_rejected() -> anyhow::Result<()> {
         json!({"verify": {"verifiers": ["muro", "lean", "muro"]}}),
         json!({"verify": {"timeout_secs": 0}}),
         json!({"verify": {"timeout_secs": -5}}),
-        json!({"verify": {"default_fuel": 0}}),
+        json!({"verify": {"default_fuel": 10}}),
+        json!({"verify": {"options": {"muro": {"fuel": 0}}}}),
+        json!({"verify": {"options": {"lean": {"fuel": 10}}}}),
+        json!({"verify": {"options": {"muro": {"depth": 10}}}}),
+        json!({"verify": {"paths": {"lake": "/bin/lake"}}}),
         json!({"verify": {"verify_on_save": "yes"}}),
         json!({"verify": {"fuel": 10}}),
         json!({"verify": {"paths": {"rocq": "/bin/coqc"}}}),
@@ -115,6 +137,6 @@ fn rejected_settings_change_keeps_previous_layer() -> anyhow::Result<()> {
     let config = configuration.config()?.verify;
     assert_eq!(config.verifiers, [VerifierId::Lean]);
     assert_eq!(config.timeout_secs, 12);
-    assert_eq!(config.default_fuel, DEFAULT_FUEL);
+    assert_eq!(config.options.muro.fuel, DEFAULT_FUEL);
     Ok(())
 }

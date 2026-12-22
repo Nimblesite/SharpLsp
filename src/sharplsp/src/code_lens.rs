@@ -1,7 +1,8 @@
 //! Code lens handlers (`textDocument/codeLens`).
 //!
-//! Returns reference counts and implementation counts above types and members.
-//! Implements [SHARPLSP-FEATURES-CODE-LENS] and [DIAG-ANALYSIS-CANCELLATION].
+//! Returns reference counts and implementation counts above types and members,
+//! and, above a method with a proof, what is guaranteed about it.
+//! Implements [SHARPLSP-FEATURES-CODE-LENS], [VERIFY-UI-DECORATIONS] and [DIAG-ANALYSIS-CANCELLATION].
 
 use std::sync::Arc;
 
@@ -26,13 +27,17 @@ pub fn handle_code_lens(
 ) -> Result<serde_json::Value> {
     with_sidecar(req, sidecar, |sidecar, params: CodeLensParams| {
         let file_path = crate::paths::uri_to_path(params.text_document.uri.as_str())?;
-        let items = request_lenses(runtime, sidecar, file_path, cancel).map_err(|error| {
-            preempted_or(error, cancel, || {
-                crate::target_framework::refresh(host, sender, "workspace/codeLens/refresh")
-            })
-        })?;
+        let items =
+            request_lenses(runtime, sidecar, file_path.clone(), cancel).map_err(|error| {
+                preempted_or(error, cancel, || {
+                    crate::target_framework::refresh(host, sender, "workspace/codeLens/refresh")
+                })
+            })?;
         debug!(count = items.len(), "code lenses from sidecar");
-        let lenses: Vec<CodeLens> = items.iter().map(map_code_lens).collect();
+        let proofs = host.verification.get();
+        let proofs = crate::verify_host::lsp::method_lenses(proofs.as_deref(), &file_path);
+        let counts = items.iter().map(map_code_lens);
+        let lenses: Vec<CodeLens> = proofs.into_iter().chain(counts).collect();
         Ok(serde_json::to_value(lenses)?)
     })
 }

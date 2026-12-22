@@ -8,6 +8,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use lspkit_server::Outbound;
+use lspkit_server::verify::wire::VerificationWorkspaceReport;
 
 use crate::config::{AnalyzersConfig, SharpLspConfig};
 use crate::signal::Signal;
@@ -64,6 +65,9 @@ pub(crate) struct HostState {
     /// Whether the editor marked this workspace trusted; fails closed (`false`)
     /// until explicitly granted ([VERIFY-INVARIANTS-SAFETY]).
     pub(crate) workspace_trusted: Signal<bool>,
+    /// The latest verification results; `None` until something was verified
+    /// ([VERIFY-ARCHITECTURE-LSP]).
+    pub(crate) verification: Signal<Option<Arc<VerificationWorkspaceReport>>>,
     /// Most recently active editor file path, used to prioritize project loading
     /// ([PERF-PROGRESSIVE-LOAD]).
     pub(crate) active_document: Signal<Option<String>>,

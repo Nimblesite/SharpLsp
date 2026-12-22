@@ -5,36 +5,57 @@
 //! ([VERIFY-ARCHITECTURE-LSP]). Every key is strict — an unknown verifier, a zero
 //! timeout or a zero fuel budget is a configuration error, never a silent default.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-/// Muro's own default reduction fuel (`muro check --fuel`, v0.28.23).
+/// Muro's own default reduction fuel (`muro check --fuel`).
 pub const DEFAULT_FUEL: u64 = 2000;
 
 /// Default per-file verification timeout in seconds.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
 
-/// Every verifier the mounted engine runs ([VERIFY-ECOSYSTEM]).
+/// Every proof system the host mounts, in display-name order ([VERIFY-GENERIC-OPEN]).
+/// A new system is one variant here and one backend in [`crate::verifiers`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VerifierId {
-    /// Muro books (`.muro`), checked by `muro check --json` ([VERIFY-ADAPTERS-MURO]).
-    Muro,
-    /// Lean 4 batch check with the `sorry`/axiom audit ([VERIFY-ADAPTERS-LEAN]).
+    /// Lean 4 files, with the `sorry`/axiom audit ([VERIFY-ADAPTERS-LEAN]).
     Lean,
+    /// Lean theorems tied to .NET methods ([VERIFY-ADAPTERS-LEANTESTING]).
+    LeanTesting,
+    /// Muro books ([VERIFY-ADAPTERS-MURO]).
+    Muro,
+    /// Osprey sources and projects ([VERIFY-ADAPTERS-OSPREY]).
+    Osprey,
+}
+
+impl VerifierId {
+    /// The ID `sharplsp.toml`, the engine and the editors share.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Lean => "lean",
+            Self::LeanTesting => "leantesting",
+            Self::Muro => "muro",
+            Self::Osprey => "osprey",
+        }
+    }
 }
 
 /// The `[verify]` table.
 ///
 /// ```toml
 /// [verify]
-/// verifiers = ["muro", "lean"]   # empty = auto-detect from workspace files
+/// verifiers = []                  # empty = whichever systems the workspace has files for
 /// verify_on_save = true
 /// timeout_secs = 30
-/// default_fuel = 2000
 /// generate_tests_on_verify = false
 ///
-/// [verify.paths]
-/// muro = "/opt/muro/bin/muro"     # empty = PATH lookup
+/// [verify.paths]                  # one executable per system; absent = PATH lookup
+/// osprey = "/opt/osprey/bin/osprey"
+///
+/// [verify.options.muro]           # what only one system understands
+/// fuel = 2000
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -46,12 +67,13 @@ pub struct VerifyConfig {
     pub verify_on_save: bool,
     /// Per-file verification timeout in seconds; must be positive.
     pub timeout_secs: u64,
-    /// Muro reduction fuel budget (`--fuel`); must be positive.
-    pub default_fuel: u64,
-    /// Emit generated F#/C# tests during Muro verification runs.
+    /// Emit generated F#/C# tests during verification, where the system can.
     pub generate_tests_on_verify: bool,
     /// Explicit tool binaries, ignored in an untrusted workspace ([VERIFY-INVARIANTS-SAFETY]).
-    pub paths: VerifyToolPaths,
+    pub paths: BTreeMap<VerifierId, String>,
+    /// Settings a single system understands, kept apart from the shared ones
+    /// ([VERIFY-GENERIC-SETTINGS]).
+    pub options: VerifyOptions,
 }
 
 impl Default for VerifyConfig {
@@ -60,23 +82,33 @@ impl Default for VerifyConfig {
             verifiers: Vec::new(),
             verify_on_save: true,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
-            default_fuel: DEFAULT_FUEL,
             generate_tests_on_verify: false,
-            paths: VerifyToolPaths::default(),
+            paths: BTreeMap::new(),
+            options: VerifyOptions::default(),
         }
     }
 }
 
-/// `[verify.paths]`: an empty path means "find it on `PATH`".
+/// `[verify.options.<system>]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct VerifyToolPaths {
-    /// `muro` executable.
-    pub muro: String,
-    /// `lean` executable.
-    pub lean: String,
-    /// `lake` executable.
-    pub lake: String,
+pub struct VerifyOptions {
+    /// `[verify.options.muro]`.
+    pub muro: MuroOptions,
+}
+
+/// `[verify.options.muro]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MuroOptions {
+    /// Reduction fuel budget (`muro check --fuel`); must be positive.
+    pub fuel: u64,
+}
+
+impl Default for MuroOptions {
+    fn default() -> Self {
+        Self { fuel: DEFAULT_FUEL }
+    }
 }
 
 impl VerifyConfig {
@@ -88,8 +120,8 @@ impl VerifyConfig {
             "verify.timeout_secs must be positive"
         );
         anyhow::ensure!(
-            self.default_fuel > 0,
-            "verify.default_fuel must be positive"
+            self.options.muro.fuel > 0,
+            "verify.options.muro.fuel must be positive"
         );
         let mut seen = self.verifiers.clone();
         seen.sort_unstable();
@@ -98,30 +130,20 @@ impl VerifyConfig {
             seen.len() == self.verifiers.len(),
             "verify.verifiers must not repeat a verifier"
         );
-        self.paths.validate()
+        self.paths
+            .iter()
+            .try_for_each(|(id, path)| validate_path(*id, path))
     }
 }
 
-impl VerifyToolPaths {
-    /// Every configured path, keyed by its tool name.
-    pub fn entries(&self) -> [(&'static str, &str); 3] {
-        [
-            ("muro", &self.muro),
-            ("lean", &self.lean),
-            ("lake", &self.lake),
-        ]
-    }
-
-    /// Paths are executables: no control characters, no stray whitespace.
-    fn validate(&self) -> anyhow::Result<()> {
-        self.entries().into_iter().try_for_each(|(tool, path)| {
-            anyhow::ensure!(
-                path.trim() == path && !path.chars().any(char::is_control),
-                "verify.paths.{tool} must not contain control characters or surrounding whitespace"
-            );
-            Ok(())
-        })
-    }
+/// Paths are executables: no control characters, no stray whitespace.
+fn validate_path(id: VerifierId, path: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        path.trim() == path && !path.chars().any(char::is_control),
+        "verify.paths.{} must not contain control characters or surrounding whitespace",
+        id.name()
+    );
+    Ok(())
 }
 
 #[cfg(test)]
