@@ -19,7 +19,13 @@ import {
   languageNamed,
   readLanguageConfiguration,
 } from './extension-manifest-kit';
-import { closeAllEditors, mustHave, openExistingFile, requireWorkspaceRoot } from './test-helpers';
+import {
+  closeAllEditors,
+  mustHave,
+  openExistingFile,
+  removeDirRecursive,
+  requireWorkspaceRoot,
+} from './test-helpers';
 
 /** One token `_workbench.captureSyntaxTokens` reports: its text and its scope stack. */
 interface SyntaxToken {
@@ -158,15 +164,16 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
       assert.ok(doc.isDirty, 'the toggle is a real edit');
 
       // Interaction 2 — toggle both lines: the mixed selection comments both.
-      editor.selection = new vscode.Selection(0, 0, 1, 0);
+      editor.selection = new vscode.Selection(0, 0, 1, doc.lineAt(1).text.length);
       await vscode.commands.executeCommand('editor.action.commentLine');
       assert.equal(doc.lineAt(1).text, '-- def two : run Nat := 2');
       await vscode.commands.executeCommand('editor.action.commentLine');
       assert.equal(doc.lineAt(0).text, 'def one : run Nat := 1', 'a second toggle uncomments');
       assert.equal(doc.lineAt(1).text, 'def two : run Nat := 2');
-      await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
     } finally {
-      fs.rmSync(scratch, { recursive: true, force: true });
+      await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+      await closeAllEditors();
+      removeDirRecursive(scratch);
     }
   });
 
