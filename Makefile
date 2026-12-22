@@ -33,6 +33,8 @@
 #   make install-dotnet-10            install the .NET 10 SDK + runtime pinned in
 #                                     global.json, when no dotnet on the machine
 #                                     satisfies it
+#   make install-verifiers            install checksum-verified Muro, Osprey,
+#                                     Lean 4 and LeanTesting for workflow tests
 #
 # Release packaging is CI's, not a developer's, so it is private:
 # `_package-vsix-<platform>` for each of linux-x64, linux-arm64, darwin-arm64,
@@ -128,6 +130,8 @@ HOST_VSIX_BIN = $(VSCODE_DIR)/bin/$(VSIX_PLAT)/sharplsp$(EXE_EXT)
 
 PREFIX   ?= $(HOME)/.local
 BINDIR    = $(PREFIX)/bin
+VERIFIERS_DIR ?= $(HOME)/.sharplsp/verifiers
+VERIFIERS_PATH = $(VERIFIERS_DIR)/bin$(PATH_SEP)$(VERIFIERS_DIR)/osprey$(PATH_SEP)$(VERIFIERS_DIR)/lean/bin
 CHECK_COV = node src/build/coverage/check-coverage.mjs
 # Resolves a JDK 21+ and runs a Gradle task in the Rider project. [DIST-CI-RIDER]
 RIDER_GRADLE = sh src/build/rider/gradle.sh
@@ -146,7 +150,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
 
 # The public surface. Everything under it is an internal step or a CI leg.
 .PHONY: build ci test lint fmt clean audit setup _proofs _proofs-kani _proofs-lean \
-        reinstall-vsix install-vsix uninstall-vsix install-dotnet-10
+        reinstall-vsix install-vsix uninstall-vsix install-dotnet-10 install-verifiers
 
 .PHONY: _screenshots _test-release _website-build _website-dev _film _uninstall-dotnet-10 \
         _package-vsix-linux-x64 _package-vsix-linux-arm64 \
@@ -518,8 +522,9 @@ _audit-npm:
 test: _test-rust _test-zed _test-vsix _test-dotnet _test-rider _test-tooling _test-website
 	@$(call SUMMARISE,All tests passed.)
 
-# The e2e tests spawn the real sidecars from these paths.
+# The e2e tests spawn the real sidecars and installed verifiers from these paths.
 RUST_E2E_SIDECARS = \
+	PATH="$(VERIFIERS_PATH)$(PATH_SEP)$$PATH" \
 	RUST_LOG="$(RUST_TEST_LOG)" \
 	SHARPLSP_CSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_CS_OUT))/SharpLsp.Sidecar.CSharp$(EXE_EXT)" \
 	SHARPLSP_FSHARP_SIDECAR_PATH="$(abspath $(SIDECAR_FS_OUT))/SharpLsp.Sidecar.FSharp$(EXE_EXT)"
@@ -846,7 +851,7 @@ _test-dotnet-win-transport:
 _test-tooling: $(if $(TOOLING_TESTS_PREBUILT),,_build-lint-source-tests)
 	node --test src/build/vsix/chunk-once.test.mjs
 	@echo "==> Running repo tooling tests..."
-	node --test src/build/netcoredbg/custody.test.mjs src/build/make/reinstall-loop.test.mjs src/build/make/vsix-rebuild.test.mjs src/build/vsix/rebuild-contract.test.mjs src/build/vsix/debug-cleanup.test.mjs src/build/vsix/tutorial-film-retry.test.mjs src/build/audit/dotnet-vulnerable.test.mjs \
+	node --test src/build/netcoredbg/custody.test.mjs src/build/verifiers/install.test.mjs src/build/make/reinstall-loop.test.mjs src/build/make/vsix-rebuild.test.mjs src/build/vsix/rebuild-contract.test.mjs src/build/vsix/debug-cleanup.test.mjs src/build/vsix/tutorial-film-retry.test.mjs src/build/audit/dotnet-vulnerable.test.mjs \
 		src/build/rider/gradle.test.mjs src/build/vsix/resolve-symlink-stubs.test.mjs src/build/make/vsix-profiles.test.mjs \
 		src/build/packaging/unzip.test.mjs
 	node --test src/build/fsharp-lint-source/source-build.test.mjs src/build/fsharp-lint-source/source-artifact.test.mjs
@@ -1360,6 +1365,12 @@ setup:
 	$(DOTNET_SDK) restore $(SIDECAR_SLN)
 	cd $(dir $(SIDECAR_SLN)) && $(DOTNET_SDK) tool restore
 	@echo "==> Setup complete. Run 'make ci' to validate."
+
+# [VERIFY-GENERIC-TESTING] Checksum-verified Muro, Osprey, Lean 4 and LeanTesting
+# into $(VERIFIERS_DIR) for `verifiers::workflow_tests`. Cached across runs via
+# lock-digest markers.
+install-verifiers:
+	SHARPLSP_VERIFIERS_DIR="$(VERIFIERS_DIR)" node src/build/verifiers/install.mjs
 
 # ── .NET 10 SDK + Runtime install/uninstall ───────────────────────
 
