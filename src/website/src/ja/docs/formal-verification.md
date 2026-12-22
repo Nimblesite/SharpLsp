@@ -83,7 +83,6 @@ SharpLsp は **判定（Verdict）** と **鮮度（Freshness）** を厳密に�
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
-generate_tests_on_verify = false
 
 [verify.paths]
 # 任意のツール名を実行ファイルパスへマップします。未指定のツールは PATH から解決されます。

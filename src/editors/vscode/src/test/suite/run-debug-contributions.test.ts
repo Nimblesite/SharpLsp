@@ -59,6 +59,8 @@ import {
 } from './run-debug-manifest-kit';
 import { testApp } from './app-kit.js';
 
+const PROOF_LANGS: readonly string[] = ['lean4', 'muro', 'osprey', 'osprey-ml'];
+
 suite('Run/Debug manifest contributions', () => {
   const app = testApp();
   suiteSetup(async function () {
@@ -83,7 +85,7 @@ suite('Run/Debug manifest contributions', () => {
     const ownedIds = owned.map((entry) => String(entry.id)).sort();
     assert.deepStrictEqual(
       ownedIds,
-      [...LANGS, 'lean4', 'muro', 'osprey', 'osprey-ml'].sort(),
+      [...LANGS, ...PROOF_LANGS].sort(),
       'SharpLsp itself owns the csharp and fsharp ids, plus every contributed proof language',
     );
 
@@ -100,7 +102,7 @@ suite('Run/Debug manifest contributions', () => {
     assert.strictEqual(new Set(bpLangs).size, 2, 'no language may be listed twice');
     assert.deepStrictEqual(
       bpLangs,
-      ownedIds.filter((id) => id !== 'muro'),
+      ownedIds.filter((id) => !PROOF_LANGS.includes(id)),
       'every .NET language SharpLsp owns takes breakpoints',
     );
     const shapes = breakpoints.map((entry) => Object.keys(entry).sort());

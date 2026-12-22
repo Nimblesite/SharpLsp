@@ -102,7 +102,6 @@ const VERIFY_SETTINGS = [
   ['verifiers', 'verifiers'],
   ['verifyOnSave', 'verify_on_save'],
   ['timeoutSecs', 'timeout_secs'],
-  ['generateTestsOnVerify', 'generate_tests_on_verify'],
 ] as const;
 
 /**

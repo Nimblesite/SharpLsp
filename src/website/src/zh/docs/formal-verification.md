@@ -83,7 +83,6 @@ SharpLsp 将**判定（Verdict）**与**新鲜度（Freshness）**严格分离�
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
-generate_tests_on_verify = false
 
 [verify.paths]
 # 将任意工具名称映射到可执行文件路径；未列出的工具从 PATH 中查找。

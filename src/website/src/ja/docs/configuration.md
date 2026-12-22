@@ -82,7 +82,6 @@ extensions = []
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
-generate_tests_on_verify = false
 
 [verify.paths]
 # 任意の検証ツール名を実行ファイルパスへマップします。未指定のツールは PATH から解決されます。
@@ -130,21 +129,16 @@ extensions = [".nwui"]
 | `server.log_level` | 再起動なしで反映されるログモード（`quiet`、`normal`/`info`、`verbose`、`trace`）またはトレースフィルター。C# および F# サイドカーにも同期されます |
 | `analyzers.dead_code` | SharpLsp の C# および F# デッドコードアナライザーを有効にします |
 | `analyzers.monorepo` | 未使用の public シンボルをデッドコードとして扱い、エラーとして報告します |
-| `profiler.max_concurrent_sessions` | 同時に実行できるプロファイラーセッション数を制限します |
+| `profiler.max_concurrent_sessions` | 同時プロファイラーセッション数の上限。読み込まれますが、まだ強制されません |
 | `nuget.vulnerabilities.*` | NuGet の脆弱性勧告の重要度（`critical`、`high`、`moderate`、`low`）を `error`、`warning`、`information`、`hint`、`none` にマッピングします。`enforce_in_build` はエラー割り当てコードで `dotnet build` を失敗させます |
 
 `solution_path` が空の場合、SharpLsp はワークスペース探索を使用します。複数のソリューションを含むワークスペースは曖昧であり、1 つを選択するまでは何も読み込まれない場合があります。設定したパスがファイルを指していない場合、サーバーは警告をログに記録し、ワークスペース探索へフォールバックします。
 
 言語を無効にすると、そのサイドカーは起動しません。C# では構文のみを扱うホスト側の動作が残る場合がありますが、無効にした言語へのセマンティックリクエストから有用な結果は返りません。
 
-## 受け付けられるが未適用の設定
+## ログ
 
-次のフィールドは互換性のために解析および保持されますが、値を変更しても現在は該当する動作が変わりません。
-
-- すべての `profiler.*` 既定値（`max_concurrent_sessions` を除く）
-- `verify.*`。登録されたすべての証明システムに即座に適用されます（`verifiers` は登録済みシステム識別子を受け付け、`timeout_secs` は正の値が必要。システム固有のオプションは `[verify.options.<id>]` に記述します）。[形式検証](/ja/docs/formal-verification/) を参照してください
-
-VS Code のログでは、`sharplsp.logging.level` が再起動なしで `[server] log_level` をライブ反映します（`quiet`、`normal`/`info`、`verbose`、`trace`、またはトレースレベル）。既定の `normal`/`info`（`info,salsa=warn,lsp_profiler::process=warn`）ではヘルスチェックの ping、文書ごとのイベント、リクエスト単位のログ、プロファイラーのプロセス一覧ポーリングは `debug`／`warn` に抑えられており、調査時は `verbose` でリクエスト単位の IPC とサイドカールーターを、`trace` で Salsa 内部を表示できます。現在、プロファイラーコマンドは各リクエストの既定値を使用し、`.sharplsp/profiles` 以下へ書き込みます。
+VS Code のログでは、`sharplsp.logging.level` が再起動なしで `[server] log_level` をライブ反映します（`quiet`、`normal`/`info`、`verbose`、`trace`、またはトレースレベル）。既定の `normal`/`info`（`info,salsa=warn,lsp_profiler::process=warn`）ではヘルスチェックの ping、文書ごとのイベント、リクエスト単位のログ、プロファイラーのプロセス一覧ポーリングは `debug`／`warn` に抑えられており、調査時は `verbose` でリクエスト単位の IPC とサイドカールーターを、`trace` で Salsa 内部を表示できます。プロファイラーの結果は `profiler.output_directory`（既定は `.sharplsp/profiles`）に保存されます。
 
 ## テレメトリのエクスポート
 

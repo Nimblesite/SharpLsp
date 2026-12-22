@@ -397,13 +397,6 @@
           "scope": "resource",
           "order": 32
         },
-        "sharplsp.verify.generateTestsOnVerify": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "%setting.verify.generateTestsOnVerify%",
-          "scope": "resource",
-          "order": 33
-        },
         "sharplsp.verify.paths": {
           "type": "object",
           "additionalProperties": {
@@ -412,7 +405,7 @@
           "default": {},
           "markdownDescription": "%setting.verify.paths%",
           "scope": "machine-overridable",
-          "order": 34
+          "order": 33
         },
         "sharplsp.profiler.sampleRate": {
           "type": "number",

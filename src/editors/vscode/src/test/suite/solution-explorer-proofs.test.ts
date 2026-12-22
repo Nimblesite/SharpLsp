@@ -207,4 +207,51 @@ suite('Solution Explorer — Proofs folder', () => {
       fs.rmSync(scratch, { recursive: true, force: true });
     }
   });
+
+  test('proofs come and go in folders the editor never watches', async function () {
+    this.timeout(LSP_RESPONSE_MS + 5 * POLL_MS);
+    const provider = activeExplorerProvider<ProofRow>();
+    const files = vscode.workspace.getConfiguration('files');
+    const before = files.inspect('watcherExclude')?.workspaceValue;
+    // No event at all, on every OS: what Linux does to a folder made inside a brand-new one.
+    await files.update(
+      'watcherExclude',
+      { '**/unwatched-*/**': true, '**/unwatched-*': true },
+      vscode.ConfigurationTarget.Workspace,
+    );
+    const scratch = fs.mkdtempSync(path.join(requireWorkspaceRoot(), 'unwatched-'));
+    try {
+      const { slnPath, ledger, tests } = writeLedgerSolution(scratch);
+      const nested = path.join(ledger, 'proofs', 'Clamp.lean');
+      writeFileWithDirs(nested, 'theorem one : 1 = 1 := rfl\n');
+
+      // Interaction 1 — loading the solution lists its proof, announced by nobody.
+      await provider.loadSolution(slnPath);
+      const [row] = await expectProofs(provider, 'Ledger', ['Clamp.lean']);
+      assert.equal(row?.resourceUri?.fsPath, nested);
+      assert.equal(proofFolder(provider, 'Ledger.Tests'), undefined, 'no proofs, no folder');
+
+      // Interaction 2 — a proof beside a project, then one beside another proof.
+      writeFileWithDirs(path.join(tests, 'Owned.muro'), 'def owned : run Nat := 2\n');
+      await expectProofs(provider, 'Ledger.Tests', ['Owned.muro']);
+      writeFileWithDirs(path.join(ledger, 'proofs', 'Round.osp'), '// keep\n');
+      await expectProofs(provider, 'Ledger', ['Clamp.lean', 'Round.osp']);
+
+      // Interaction 3 — each deletion leaves the tree, down to no folder at all.
+      fs.rmSync(nested);
+      await expectProofs(provider, 'Ledger', ['Round.osp']);
+      fs.rmSync(path.join(ledger, 'proofs'), { recursive: true });
+      const gone = await pollUntilResult(
+        async () => proofFolder(provider, 'Ledger'),
+        (folder) => folder === undefined,
+        POLL_MS,
+      );
+      assert.equal(gone, undefined, 'a deleted folder of proofs shows no Proofs folder');
+      assert.deepEqual(proofRows(provider, 'Ledger.Tests')?.map(nodeLabel), ['Owned.muro']);
+    } finally {
+      provider.clear();
+      await files.update('watcherExclude', before, vscode.ConfigurationTarget.Workspace);
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+  });
 });

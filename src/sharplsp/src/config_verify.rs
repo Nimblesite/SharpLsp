@@ -49,7 +49,6 @@ impl VerifierId {
 /// verifiers = []                  # empty = whichever systems the workspace has files for
 /// verify_on_save = true
 /// timeout_secs = 30
-/// generate_tests_on_verify = false
 ///
 /// [verify.paths]                  # one executable per system; absent = PATH lookup
 /// osprey = "/opt/osprey/bin/osprey"
@@ -67,8 +66,6 @@ pub struct VerifyConfig {
     pub verify_on_save: bool,
     /// Per-file verification timeout in seconds; must be positive.
     pub timeout_secs: u64,
-    /// Emit generated F#/C# tests during verification, where the system can.
-    pub generate_tests_on_verify: bool,
     /// Explicit tool binaries, ignored in an untrusted workspace ([VERIFY-INVARIANTS-SAFETY]).
     pub paths: BTreeMap<VerifierId, String>,
     /// Settings a single system understands, kept apart from the shared ones
@@ -82,7 +79,6 @@ impl Default for VerifyConfig {
             verifiers: Vec::new(),
             verify_on_save: true,
             timeout_secs: DEFAULT_TIMEOUT_SECS,
-            generate_tests_on_verify: false,
             paths: BTreeMap::new(),
             options: VerifyOptions::default(),
         }

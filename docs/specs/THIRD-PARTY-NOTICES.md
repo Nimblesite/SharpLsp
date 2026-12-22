@@ -145,7 +145,7 @@ Copied unmodified into `src/editors/vscode/syntaxes/` and `language-configuratio
 | Grammar | License | Source |
 |---|---|---|
 | Lean 4 (`lean4`) | Apache-2.0 | https://github.com/leanprover/vscode-lean4, 0.0.247 |
-| Osprey (`osprey`, `osprey-ml`) | MIT, © Nimblesite Pty Ltd | https://github.com/Nimblesite/osprey, 0.51.1 |
+| Osprey (`osprey`, `osprey-ml`) | MIT, © Nimblesite Pty Ltd | https://github.com/Nimblesite/osprey, 0.51.2 |
 
 ## 5. Runtime-acquired tools (not redistributed)
 

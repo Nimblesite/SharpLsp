@@ -23,7 +23,6 @@ fn defaults_are_zero_footprint_and_bounded() -> anyhow::Result<()> {
     assert_eq!(config.options.muro.fuel, 2000);
     assert_eq!(config.timeout_secs, 30);
     assert!(config.verify_on_save);
-    assert!(!config.generate_tests_on_verify);
     assert!(config.paths.is_empty(), "every tool is found on PATH");
     Ok(())
 }
@@ -35,8 +34,8 @@ fn spec_example_loads_and_editor_layer_wins() -> anyhow::Result<()> {
     std::fs::write(
         dir.path().join("sharplsp.toml"),
         "[verify]\nverifiers = [\"leantesting\", \"muro\", \"osprey\", \"lean\"]\n\
-         verify_on_save = false\ntimeout_secs = 90\n\
-         generate_tests_on_verify = true\n\n[verify.paths]\nmuro = \"/opt/muro/bin/muro\"\nosprey = \"/opt/osprey/osprey\"\n\n[verify.options.muro]\nfuel = 5000\n",
+         verify_on_save = false\ntimeout_secs = 90\n\n\
+         [verify.paths]\nmuro = \"/opt/muro/bin/muro\"\nosprey = \"/opt/osprey/osprey\"\n\n[verify.options.muro]\nfuel = 5000\n",
     )?;
     let file = resolved(dir.path(), &json!({}))?;
     assert_eq!(
@@ -50,7 +49,6 @@ fn spec_example_loads_and_editor_layer_wins() -> anyhow::Result<()> {
     );
     assert!(!file.verify_on_save);
     assert_eq!((file.timeout_secs, file.options.muro.fuel), (90, 5000));
-    assert!(file.generate_tests_on_verify);
     let path = |config: &VerifyConfig, id| config.paths.get(&id).cloned();
     assert_eq!(
         path(&file, VerifierId::Muro).as_deref(),

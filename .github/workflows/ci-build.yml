@@ -48,7 +48,7 @@ jobs:
       - name: Build plugin and test classes without executing tests
         run: |-
           set -euo pipefail
-          sh src/build/rider/gradle.sh buildPlugin testClasses instrumentTestCode koverFindJar
+          sh src/build/rider/gradle.sh buildPlugin testClasses instrumentTestCode koverFindJar downloadTestDependencies
           mkdir -p target
           tar -czf target/rider-tests.tar.gz -C src/editors/rider build .gradle
       - name: Cache Rider Release artifact and compiled tests

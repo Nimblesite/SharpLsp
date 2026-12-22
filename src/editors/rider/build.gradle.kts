@@ -162,6 +162,18 @@ intellijPlatform {
 }
 
 tasks {
+    // [DIST-CI-BUILD-CACHE] Downloads what the test job needs, so the cache the build
+    // job saves is complete and testing never waits on Maven Central.
+    register("downloadTestDependencies") {
+        val classpaths =
+            listOf(
+                "testRuntimeClasspath",
+                "intellijPlatformTestClasspath",
+                "intellijPlatformTestSandboxRuntimeClasspath",
+            ).map { configurations.named(it) }
+        doLast { classpaths.forEach { it.get().resolve() } }
+    }
+
     test {
         useJUnitPlatform {
             // The platform test framework also puts junit-vintage on the

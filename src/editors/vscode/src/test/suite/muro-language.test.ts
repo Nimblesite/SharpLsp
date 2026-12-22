@@ -197,7 +197,6 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
     assertContributedSetting('sharplsp.verify.verifiers', []);
     assertContributedSetting('sharplsp.verify.verifyOnSave', true);
     assertContributedSetting('sharplsp.verify.timeoutSecs', 30);
-    assertContributedSetting('sharplsp.verify.generateTestsOnVerify', false);
     assertContributedSetting('sharplsp.verify.paths', {});
     assertTrustRestricted('sharplsp.verify.paths');
     assert.deepEqual(verifySettings(), {}, 'nothing set: sharplsp.toml stays in charge');

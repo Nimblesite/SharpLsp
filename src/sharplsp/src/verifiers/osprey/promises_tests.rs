@@ -1,9 +1,9 @@
-//! Which promises an Osprey file makes, from the JSON of `osprey 0.51.1`.
+//! Which promises an Osprey file makes, from the JSON of `osprey 0.51.2`.
 //! Tests [VERIFY-ADAPTERS-OSPREY].
 
 use super::*;
 
-/// Every answer here is `osprey 0.51.1`'s: a header it ignores is no header.
+/// Every answer here is `osprey 0.51.2`'s: a header it ignores is no header.
 #[test]
 fn a_header_is_what_the_compiler_reads_as_one() {
     for (text, expected) in [

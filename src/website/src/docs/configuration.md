@@ -81,7 +81,6 @@ extensions = []
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
-generate_tests_on_verify = false
 
 [verify.paths]
 # Map any verification tool name to an explicit executable path; omitted tools resolve from PATH.
@@ -129,21 +128,16 @@ It works when the template is an `AdditionalFiles` item of the project and the g
 | `server.log_level` | Live-reloadable logging mode (`quiet`, `normal`/`info`, `verbose`, `trace`) or tracing filter; synced to both C# and F# sidecars |
 | `analyzers.dead_code` | Enables SharpLsp's C# and F# dead-code analyzers |
 | `analyzers.monorepo` | Treats unused public symbols as dead and reports them as errors |
-| `profiler.max_concurrent_sessions` | Caps simultaneous profiler sessions |
+| `profiler.max_concurrent_sessions` | Most profiler sessions at once; read, not enforced yet |
 | `nuget.vulnerabilities.*` | Maps NuGet advisory severities (`critical`, `high`, `moderate`, `low`) to `error`, `warning`, `information`, `hint`, or `none`; `enforce_in_build` fails `dotnet build` on error-mapped codes |
 
 If `solution_path` is empty, SharpLsp uses workspace discovery. A workspace containing multiple solutions is ambiguous and may load none until you select one. If a configured path does not name a file, the server logs a warning and falls back to workspace discovery.
 
 Disabling a language prevents its sidecar from starting. Syntax-only host behavior may still exist for C#, but semantic requests for the disabled language return no useful result.
 
-## Accepted but Not Yet Applied
+## Logging
 
-The following fields are parsed and retained for compatibility, but changing them does not currently change the named behavior:
-
-- all `profiler.*` defaults except `max_concurrent_sessions`;
-- `verify.*`, which applies to all registered proof systems at once (`verifiers` accepts registered system identifiers; `timeout_secs` must be positive; system-specific options live under `[verify.options.<id>]`). See [Formal Verification](/docs/formal-verification/).
-
-For VS Code logging, `sharplsp.logging.level` mirrors `[server] log_level` live without a restart (`quiet`, `normal`/`info`, `verbose`, `trace`, or a tracing level). At the default `normal`/`info` level (`info,salsa=warn,lsp_profiler::process=warn`), the host keeps health-check pings, per-document events, per-request lines, and profiler process polling quiet at `debug`/`warn`; switch to `verbose` for per-request IPC and sidecar router logs or `trace` for Salsa internals. Profiler commands currently use their request defaults and write under `.sharplsp/profiles`.
+For VS Code logging, `sharplsp.logging.level` mirrors `[server] log_level` live without a restart (`quiet`, `normal`/`info`, `verbose`, `trace`, or a tracing level). At the default `normal`/`info` level (`info,salsa=warn,lsp_profiler::process=warn`), the host keeps health-check pings, per-document events, per-request lines, and profiler process polling quiet at `debug`/`warn`; switch to `verbose` for per-request IPC and sidecar router logs or `trace` for Salsa internals. Profiler results go to `profiler.output_directory`, by default `.sharplsp/profiles`.
 
 ## Telemetry Export
 

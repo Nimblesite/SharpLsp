@@ -1266,6 +1266,7 @@ Caches are ref-scoped, so a new pull request can restore only what `main` saved.
 - `seed-build-caches.yml` runs `ci-build.yml` itself on `main`, so the keys are the ones a pull request looks up. It runs only when a push changes an input of those keys: a lockfile, a project file, the toolchain or the build workflow.
 - `.github/actions/cargo-sources` is the one definition of the sources-only Cargo cache. The formal-verification job reads it: downloading the dependencies takes over three minutes, most of it one grammar repository's history, and the proofs take 18 seconds.
 - The Gradle cache holds downloads only (`modules-2`), never what Gradle unpacks from them. The unpacked Rider SDK made the entry 7.1 GB of the repository's 10 GB quota, which evicted the other caches.
+- The Rider build job also downloads the test classpath (`downloadTestDependencies`) before that cache is saved. A cache that lacks it is never completed, because an exact key hit saves nothing, so every test job would ask Maven Central again and fail when it answers 429.
 
 ### [DIST-CI-VSIX-SHARDS-TIMEOUTS] Test Timeout Tiers
 

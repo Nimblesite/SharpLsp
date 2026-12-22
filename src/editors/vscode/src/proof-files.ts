@@ -10,6 +10,7 @@
 import * as vscode from 'vscode';
 import { type LanguageClient, State } from 'vscode-languageclient/node';
 import type { verify } from '@nimblesite/lsp-profiler-ui';
+import { guardFolders } from './folder-guard.js';
 import * as log from './log.js';
 import {
   directoryOf,
@@ -207,8 +208,7 @@ export function watchProofFiles(app: App): vscode.Disposable {
       app.proofFiles.value = [];
       return;
     }
-    // One `**/*` watcher avoids Linux brace-glob delete drops and catches folders
-    // arriving or disappearing whole (git checkout, directory rename/delete).
+    // `**/*`, not `glob`: a folder that comes or goes whole is announced as one folder.
     const watcher = vscode.workspace.createFileSystemWatcher('**/*', false, true, false);
     const refresh = watchProofChanges(app, glob, verifiers, watcher);
     return () => {
@@ -255,6 +255,7 @@ function watchProofChanges(
   let disposed = false;
   refresh();
   return vscode.Disposable.from(
+    guardFolders(() => proofFolders(app), refresh),
     watcher.onDidCreate((uri) => {
       if (matchesAnyVerifier(verifiers, uri.fsPath)) {
         if (!disposed) refresh();
@@ -273,6 +274,16 @@ function watchProofChanges(
       disposed = true;
       cancelProofScan(app);
     }),
+  );
+}
+
+/** The workspace folders whose proofs are on show: each loaded project's and each proof's. */
+function proofFolders(app: App): ReadonlySet<string> {
+  const shown = [...app.projectDependencies.peek().keys(), ...app.proofFiles.peek()];
+  return new Set(
+    shown
+      .filter((file) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file)) !== undefined)
+      .map(directoryOf),
   );
 }
 

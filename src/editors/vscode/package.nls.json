@@ -151,7 +151,6 @@
   "setting.verify.verifiers": "Formal verifiers to enable by identifier. Empty turns each registered verifier on only when matching files exist in the workspace. Same as `[verify].verifiers` in `sharplsp.toml`.",
   "setting.verify.verifyOnSave": "Re-verify open files with matching formal verifiers when they are saved.",
   "setting.verify.timeoutSecs": "Seconds one file's verification may run before it is stopped and reported as Unknown (timeout).",
-  "setting.verify.generateTestsOnVerify": "Generate F# and C# tests automatically on each verification run for verifiers that support test generation.",
   "setting.verify.paths": "Map of verification tool names to executable paths. Unlisted tools are resolved from `PATH`. Ignored in untrusted workspaces.",
   "cmd.test.goToProofDefinition": "Go to Proof Definition",
   "cmd.verify.add": "Add a Guarantee…",

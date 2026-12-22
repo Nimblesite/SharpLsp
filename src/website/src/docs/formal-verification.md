@@ -82,7 +82,6 @@ Shared settings in `sharplsp.toml` (see [Configuration](/docs/configuration/)) a
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
-generate_tests_on_verify = false
 
 [verify.paths]
 # Map any tool name to an explicit executable path; omitted tools resolve from PATH.

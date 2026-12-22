@@ -1,4 +1,4 @@
-//! Every way a promise is judged, with the refusals `osprey 0.51.1` prints.
+//! Every way a promise is judged, with the refusals `osprey 0.51.2` prints.
 //! Tests [VERIFY-ADAPTERS-OSPREY], [VERIFY-INVARIANTS-SOUNDNESS].
 
 use std::path::PathBuf;
@@ -304,7 +304,7 @@ fn a_file_no_checker_reads_is_unknown_and_loud_in_every_osprey_version() {
     for (refusals, problems) in [
         (vec![refusal(FILE, lone)], 2),
         (vec![refusal(FILE, missing)], 2),
-        // 0.51.1 says `ok`.
+        // 0.51.2 says `ok`.
         (Vec::new(), 1),
     ] {
         let bound = promise(

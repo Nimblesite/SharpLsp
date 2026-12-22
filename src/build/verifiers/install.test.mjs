@@ -110,7 +110,7 @@ test('committed lockfile pins all four tools with SHA-256 digests and matches le
     const toolchain = readFileSync(join(ROOT, 'src', 'proofs', 'lean-toolchain'), 'utf8').trim();
     assert.equal(toolchain, `leanprover/lean4:v${lock.lean.version}`);
     assert.equal(lock.muro.version, '0.28.23');
-    assert.equal(lock.osprey.version, '0.51.1');
+    assert.equal(lock.osprey.version, '0.51.2');
     assert.equal(lock.leantesting.package, 'Soltes.LeanTesting.Tool');
     assert.equal(lock.leantesting.version, '0.2.0');
     assert.match(lock.leantesting.sha256, /^[0-9a-f]{64}$/);
@@ -130,8 +130,8 @@ test('committed lockfile pins all four tools with SHA-256 digests and matches le
 
 test('installAll verifies digests, unpacks archives, short-circuits on marker, and refuses mismatches', async () => {
     const muroBytes = Buffer.from('#!/bin/sh\necho muro 0.28.23\n');
-    const ospreyArchive = makeTarGz('osprey-0.51.1-linux-x64', {
-        osprey: '#!/bin/sh\necho osprey 0.51.1\n',
+    const ospreyArchive = makeTarGz('osprey-0.51.2-linux-x64', {
+        osprey: '#!/bin/sh\necho osprey 0.51.2\n',
         'proof-tools/ir_lean': 'ok',
     });
     const leanArchive = makeStoredZip({
@@ -155,7 +155,7 @@ test('installAll verifies digests, unpacks archives, short-circuits on marker, a
     const lock = {
         muro: { version: '0.28.23', platforms: { 'linux-x64': { url: `${baseUrl}/muro`, sha256: sha256(muroBytes) } } },
         osprey: {
-            version: '0.51.1',
+            version: '0.51.2',
             platforms: { 'linux-x64': { url: `${baseUrl}/osprey.tar.gz`, sha256: sha256(ospreyArchive) } },
         },
         lean: {

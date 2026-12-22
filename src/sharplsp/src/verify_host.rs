@@ -322,9 +322,9 @@ fn engine_config(config: &config_verify::VerifyConfig, trusted: bool) -> VerifyC
         verify_on_save: config.verify_on_save,
         timeout_secs: config.timeout_secs,
         default_fuel: config.options.muro.fuel,
-        generate_tests_on_verify: config.generate_tests_on_verify,
         tool_paths,
         trusted_workspace: trusted,
+        ..VerifyConfig::default()
     }
 }
 
