@@ -59,8 +59,8 @@ VS Code 还提供证明资源管理器、文件徽章、解决方案资源管理
 
 1. 从命令面板、C# 或 F# 编辑器右键菜单、解决方案资源管理器或证明资源管理器运行 **SharpLsp: 添加保证…**。
 2. 若未在项目或已打开文件上触发（且解决方案包含多个项目），选择一个 F# 或 C# 项目（F# 项目排在前面）。
-3. 从按字母顺序严格排列的中立列表中选择 **1 个**证明系统（标注 **Installed** 或 **Set up**，不预选任何系统）。
-4. 宿主在不覆盖现有文件的前提下将起始证明写入该项目目录，更新 `sharplsp.toml` 中的 `[verify]`，在代码旁打开证明并运行首次检查（工具未安装时仅提供一个 **Set Up** 操作）。
+3. 从按字母顺序严格排列的中立列表中选择 **1 个**证明系统（不预选任何系统）。每一项都会标明其检查器是已安装（**Installed**）、会自动安装（**Installs automatically**），还是不支持你的计算机（**Not available**）。
+4. 宿主在不覆盖现有文件的前提下将起始证明写入该项目目录，更新 `sharplsp.toml` 中的 `[verify]`，在代码旁打开证明并运行首次检查。如果缺少检查器，会先下载并安装，过程中显示进度且可以取消。
 
 ### 仅模型证明与代码桥接
 
@@ -85,10 +85,12 @@ SharpLsp 将**判定（Verdict）**与**新鲜度（Freshness）**严格分离�
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
+install_tools = true
 
 [verify.paths]
 # 将任意工具名称映射到可执行文件路径；未列出的工具从 PATH 中查找。
 ```
 
 - **零开销默认行为：** 当 `verifiers` 为空且工作区不存在匹配的证明或清单文件时，SharpLsp 不会启动任何验证器进程。
+- **自动安装：** 当检查器被需要但缺失时，SharpLsp 会将固定版本安装到自己的文件夹中，并在运行任何内容之前验证其 SHA-256。它不会更改 `PATH` 或 shell 配置文件，`PATH` 或 `[verify.paths]` 中你自己的工具始终优先。若要自行安装检查器，请设置 `install_tools = false` 或关闭 `sharplsp.verify.installTools`。不受信任的工作区绝不会安装任何内容。LeanTesting 是 .NET 工具，需要 .NET SDK。
 - **工作区信任：** `sharplsp.verify.paths` 在不受信任的工作区中受到限制，若由不受信任的仓库提供，将以 `-32015`（`UNTRUSTED_WORKSPACE`）拒绝。

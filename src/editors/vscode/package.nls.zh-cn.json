@@ -151,6 +151,7 @@
   "setting.verify.verifiers": "按标识符启用的形式化验证器。留空时，仅当工作区存在匹配文件才启用各已注册验证器。与 `sharplsp.toml` 中的 `[verify].verifiers` 相同。",
   "setting.verify.verifyOnSave": "保存已打开的文件时使用匹配的形式化验证器重新验证。",
   "setting.verify.timeoutSecs": "单个文件验证在被停止并报告为 Unknown（超时）之前可运行的秒数。",
+  "setting.verify.installTools": "当验证系统的检查器被需要但缺失时，安装版本固定且经过校验和验证的检查器。它安装到 SharpLsp 专用的文件夹中；你自己的工具和 `#sharplsp.verify.paths#` 始终优先。在此处或任一 `sharplsp.toml` 中关闭即为关闭。绝不会在不受信任的工作区中安装。",
   "setting.verify.paths": "验证工具名称到可执行文件路径的映射。未列出的工具从 `PATH` 中查找。在不受信任的工作区中会被忽略。",
   "cmd.test.goToProofDefinition": "转到证明定义",
   "cmd.verify.add": "添加保证…",

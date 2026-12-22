@@ -226,6 +226,9 @@ verifiers = []
 verify_on_save = true
 # Default timeout per file verification in seconds.
 timeout_secs = 30
+# Install a system's pinned checker when it is needed and missing ([VERIFY-INSTALL]).
+# false in any configuration layer turns installing off.
+install_tools = true
 # Also generate tests on each run, in every system that can.
 
 [verify.paths]
@@ -239,6 +242,64 @@ fuel = 2000
 
 - **Auto-activation rule:** Every verifier is **off by default** when no matching proof/manifest files exist and `[verify].verifiers` is unset. When matching files exist, the verifier that handles them activates automatically.
 - **Workspace Trust:** `sharplsp.verify.paths` (one map of verifier ID to executable) is listed in `package.json` `capabilities.untrustedWorkspaces.restrictedConfigurations`.
+
+---
+
+## Installing Checkers `[VERIFY-INSTALL]`
+
+Choosing a system, or checking a file whose checker is missing, installs the checker and then checks. No terminal, no web page, no other package manager. The host has **one** installer for every system (`src/sharplsp/src/verifiers/install`): it sits in front of every backend, so the wizard, Verify File, Verify All, a check on save, Generate Tests and the Proof Explorer all get a tool the same way. A system is described by data alone; adding one adds an entry to the lock file, never code or UI ([VERIFY-GENERIC-NO-IDS]).
+
+### One pinned source `[VERIFY-INSTALL-PINS]`
+
+`src/build/verifiers/verifiers.lock.json` is the only place that names a version, a URL or a SHA-256, for CI and for the editor. It is compiled into the host, so nothing in a workspace can change it. Per system it also gives the display `name`, the `kind` of download (`file`, `tar.gz`, `zip`, `dotnet-tool`), the `executable` inside it, and the systems it `requires`: LeanTesting requires Lean 4, so choosing it installs both.
+
+The bytes are hashed as they arrive. A file whose SHA-256 differs is deleted, and nothing in it is unpacked or run. A .NET tool is installed by the .NET SDK from a folder that holds only the verified package: no other feed, and no `NuGet.config` of the user or the repository, is read.
+
+### Who decides `[VERIFY-INSTALL-RULES]`
+
+For each tool a check needs, the first rule that applies decides:
+
+| Rule | What happens |
+|---|---|
+| `[verify.paths]` names it, or it is on `PATH` or in its own installer's folder | The user's own tool runs. A configured path that does not exist is reported, never replaced |
+| SharpLsp installed the pinned version before | That one runs |
+| The pinned version has no build for this computer | Says so |
+| `[verify] install_tools` is `false` | Says so |
+| The workspace is not trusted | Says so (`-32015`) |
+| Otherwise | It is installed |
+
+- **Off means off.** `install_tools = false` in any layer, the user's own file, the repository's `sharplsp.toml` or the editor's settings, is not overruled by another. VS Code's `sharplsp.verify.installTools` is a machine setting, so a repository's `.vscode/settings.json` cannot set it.
+- **Untrusted workspaces never install.** A tool that SharpLsp installed earlier may still check a file there when that runs no workspace code ([VERIFY-INVARIANTS-SAFETY]), exactly as a tool on `PATH` may. It never writes generated tests there.
+- **Known before choosing.** Each entry of `sharplsp.lspVerify.capabilities` whose tool is missing carries `install`: `automatic`, `manual` or `unsupported`. `install_hint` says it in words; for `unsupported` it is the reason, such as "Muro 0.28.23 has no build for Windows x64".
+
+### Where it goes `[VERIFY-INSTALL-FOLDER]`
+
+| Platform | Folder |
+|---|---|
+| Linux | `$XDG_DATA_HOME/sharplsp/tools`, by default `~/.local/share/sharplsp/tools` |
+| macOS | `~/Library/Application Support/SharpLsp/tools` |
+| Windows | `%LOCALAPPDATA%\SharpLsp\tools` |
+
+No administrator rights are needed, and `PATH`, shell profiles and other package managers' folders are never changed. Each version has a folder of its own, `<system>/<version>-<hash>`; a new version removes the one it replaces.
+
+### All or nothing `[VERIFY-INSTALL-WHOLE]`
+
+Work happens in an `.unfinished` folder beside the finished versions, and a version appears by one rename. One process at a time holds a tool's folder: a second window waits, then finds the tool there. Whatever stops an installation, an error, the user or a crash, the tool in place is the one from before or the whole pinned one, and the next try starts clean.
+
+### Progress and cancelling `[VERIFY-INSTALL-PROGRESS]`
+
+The host shows an LSP progress "Installing *name version*" with megabytes and percentage, and cancelling it stops the installation. Checks that need the same tool share one installation. It belongs to none of them: an edit, a newer save or a cancelled check does not throw a download away. An editor that shows no progress gets its check all the same.
+
+### When it fails `[VERIFY-INSTALL-FAILURES]`
+
+Every failure reads "*Name* could not be installed: *reason*. Verify again to retry." The reasons are told apart: no connection, a proxy that does not answer, an HTTP status, a download that stopped, a wrong hash, a full disk, a folder that cannot be written, a damaged download, no .NET SDK, and cancelled. A cut download goes on where it stopped, up to four times without progress, before it counts as failed. Downloads use the machine's certificates and the `HTTPS_PROXY` and `NO_PROXY` environment.
+
+The answer to Verify File carries the message. Verify All and saves have no answer of their own to carry it, so it is shown once. After a failure the host does not try again on its own, not for each file of Verify All and not on every save: the next time the user asks for a check, it does.
+
+### Tested from nothing `[VERIFY-INSTALL-TESTING]`
+
+- `tests/e2e_modules/verify_install.rs` starts, for each system, on a computer without any checker and ends at `Proved` with the real pinned downloads; a platform without a build must say so instead.
+- `verify_host_tests/installing.rs` drives every failure, cancelling, retrying, sharing, trust, the setting and the user's own tool through the host with a download server that misbehaves on request.
 
 ---
 
@@ -313,8 +374,8 @@ Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export) under `sharplsp-exp
 Invoked via `sharplsp.verify.add` (Command Palette, right-click in a C# or F# editor, Solution Explorer right-click on any `.fsproj`/`.csproj`, or Proof Explorer welcome view):
 
 1. **What do you want to guarantee?** Invoked on a method, file or project, that answer is already known and this step is skipped. Otherwise the user picks one of their C# or F# projects.
-2. **How?** One list of the systems that support that language, from the host's `VerifierInfo`: name, one plain sentence on what it is good for, and "Installed" or "Set up". Nothing is preselected ([VERIFY-GENERIC-NEUTRAL]).
-3. **Done.** The host writes that system's starter; the editor opens it beside the code, in the column that already shows a proof if there is one, and verifies it at once. The proof with its verdict is the confirmation: success shows no message, and a check that could not run says why. A missing tool gets one **Set Up** action with the backend's own install step, never a dead end.
+2. **How?** One list of the systems that support that language, from the host's `VerifierInfo`: name, one plain sentence on what it is good for, and what picking it leads to: "Installed", "Installs automatically", "Not available" with the reason, or "Set up" where installing is off. Nothing is preselected ([VERIFY-GENERIC-NEUTRAL]). Picking a system that is not available says why and writes nothing.
+3. **Done.** The host writes that system's starter; the editor opens it beside the code, in the column that already shows a proof if there is one, and verifies it at once. The proof with its verdict is the confirmation: success shows no message, and a check that could not run says why. A missing tool is installed by that check ([VERIFY-INSTALL]). Only where installing is off does the user get one **Set Up** action, which opens the system's own page, never a dead end.
 
 The host owns the starter and any `sharplsp.toml` edit, so every editor offers the same wizard for every system and names none ([VERIFY-GENERIC-NO-IDS]):
 
@@ -381,7 +442,8 @@ After Coq, two more .NET bridges, each arriving with its working backend:
    - `method_coverage_iff`: an evidence item increments .NET method coverage if and only if `verdict = proved ∧ freshness = current ∧ origin = bridgedMethod false true`.
 
 3. **What each system may claim ([src/proofs/VerifierVerdicts.lean](../../src/proofs/VerifierVerdicts.lean)):** the verdict of a LeanTesting law (`lawVerdict`) and an Osprey promise (`promiseVerdict`), that an unchecked promise is never silent (`unchecked_is_never_silent`), that saves never run two checks of one file and lose none (`start_exclusive`, `start_loses_nothing`), that withdrawn trust stands (`withdrawn_trust_stands`), and that a push shows the latest result (`push_shows_latest`). It emits `docs/models/verifier-verdicts-conformance.json`, which the Rust tests replay on the shipped code.
-4. **The code both sidecars share ([SharpLsp.Sidecar.Common.lean](../../src/sidecars/SharpLsp.Sidecar.Common/proofs/SharpLsp.Sidecar.Common.lean)):** kept beside its project, where **Add a Guarantee…** puts a proof, and built and audited with the models above. It proves:
+4. **When a checker is installed ([src/proofs/ToolInstall.lean](../../src/proofs/ToolInstall.lean)):** something is installed exactly when the user has no tool, there is a build, the workspace is trusted and installing is on (`installs_iff`); the user's own tool always wins (`theirs_iff`); a layer that turns installing off stands (`off_stands`); "Installs automatically" and "Not available" are never wrong (`automatic_iff`, `unsupported_iff`); after any events in any order the tool in place is the old or the pinned one (`placed_is_pinned`), and trying again works (`retry_works`); a resumed download is the file (`resume_completes`); and a reason is told once (`told_once`). It emits `docs/models/tool-install-conformance.json`, which a Rust test replays on the shipped rules.
+5. **The code both sidecars share ([SharpLsp.Sidecar.Common.lean](../../src/sidecars/SharpLsp.Sidecar.Common/proofs/SharpLsp.Sidecar.Common.lean)):** kept beside its project, where **Add a Guarantee…** puts a proof, and built and audited with the models above. It proves:
    - messages arrive complete and in order (`conversation_reads_back`), a cut-off frame is never delivered (`cut_frame_is_never_delivered`), an oversized one is refused (`oversized_length_is_refused`), and nothing is delivered that was not sent (`delivered_message_was_sent`);
    - a Razor path has one spelling (`razor_path_is_stable`), a module path is never rooted (`app_relative_is_never_rooted`), a safe file name holds no unsafe character (`safe_name_is_safe`), and Windows' extended-length prefix is only another spelling (`verbatim_path_is_an_alias`).
 

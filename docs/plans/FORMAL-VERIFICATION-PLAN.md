@@ -56,6 +56,8 @@ The UI adds formal guarantees and proofs to C# and F# code through many systems 
 - [x] **Osprey** backend, checked against the real `osprey` 0.51.2 ([VERIFY-ADAPTERS-OSPREY])
 - [x] File Osprey's gaps: [#837](https://github.com/Nimblesite/osprey/issues/837) install the checkers, [#838](https://github.com/Nimblesite/osprey/issues/838) JSON report, [#839](https://github.com/Nimblesite/osprey/issues/839) single-file false `ok`, [#840](https://github.com/Nimblesite/osprey/issues/840) F#/C# tests, [#841](https://github.com/Nimblesite/osprey/issues/841) links to .NET methods
 - [x] A test registers an unknown system and drives the whole UI with it, no editor change ([VERIFY-GENERIC-OPEN])
+- [x] One installer for every system, driven by the lock file: choosing a system or checking a file installs a missing checker, with progress ([VERIFY-INSTALL], [#741](https://github.com/Nimblesite/SharpLsp/issues/741))
+- [ ] Move the installer into `lspkit_server::verify`, with `install` as a field of its `VerifierInfo`, so every lspkit host gets it ([VERIFY-INVARIANTS-LSPKIT])
 - [x] One parameterised end-to-end suite over every system × F# and C#, and a check that editor code names no verifier ([VERIFY-GENERIC-TESTING])
 
 ---

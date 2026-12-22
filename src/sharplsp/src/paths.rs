@@ -31,8 +31,8 @@ pub use inputs::{
 };
 pub use nuget::{SourceLocation, nuget_config_chain, source_location};
 pub use runtime::{
-    beside_current_exe, find_upward, has_name_suffix, has_stem, real_path_of_missing,
-    resolve_against, resolve_within,
+    beside_current_exe, dotnet_command, find_upward, has_name_suffix, has_stem, make_executable,
+    real_path_of_missing, resolve_against, resolve_within, tools_folder,
 };
 
 /// Convert a `file://` URI string to a native filesystem path string.

@@ -80,6 +80,7 @@ extensions = []
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
+install_tools = true
 
 [verify.paths]
 # Map any verification tool name to an explicit executable path; omitted tools resolve from PATH.

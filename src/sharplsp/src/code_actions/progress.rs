@@ -1,5 +1,5 @@
-//! The cancellable progress a fix-all shows while it computes, and the edit it sends.
-//! Implements [FIXALL-LSP].
+//! The cancellable progress of long work, such as a fix-all or an installation, and the
+//! edit a fix-all sends. Implements [FIXALL-LSP], [VERIFY-INSTALL-PROGRESS].
 
 use std::collections::HashMap;
 
@@ -17,7 +17,7 @@ use crate::signal::Signal;
 pub const PROGRESS_CANCEL: &str = "window/workDoneProgress/cancel";
 
 /// Send a notification; a closed connection is logged, never fatal.
-pub(super) fn notify(sender: &Sender<Message>, method: &str, params: Value) {
+pub(crate) fn notify(sender: &Sender<Message>, method: &str, params: Value) {
     if let Err(error) = sender.send(Message::Notification(Notification::new(
         method.to_string(),
         params,
@@ -93,14 +93,33 @@ impl Progress {
         title: &str,
         message: &str,
     ) -> Self {
-        let given = params
-            .get("workDoneToken")
-            .filter(|t| !t.is_null())
-            .cloned();
-        let token = match given {
+        let given = params.get("workDoneToken").filter(|t| !t.is_null());
+        let token = match given.cloned() {
             Some(token) => Some(token),
             None => created(host, sender).await,
         };
+        let begin =
+            json!({"kind": "begin", "title": title, "cancellable": true, "message": message});
+        Self::started(host, sender, token, &begin)
+    }
+
+    /// Start progress the host creates whose [`Self::report`] says how much is done.
+    pub(crate) async fn counted(
+        host: &Host,
+        sender: &Sender<Message>,
+        title: &str,
+        message: &str,
+    ) -> Self {
+        let token = created(host, sender).await;
+        let begin = json!({
+            "kind": "begin", "title": title, "cancellable": true, "message": message,
+            "percentage": 0,
+        });
+        Self::started(host, sender, token, &begin)
+    }
+
+    /// Show `begin` on `token` and listen for its cancellation.
+    fn started(host: &Host, sender: &Sender<Message>, token: Option<Value>, begin: &Value) -> Self {
         let cancel = CancellationToken::new();
         if let Some(token) = &token {
             let live = (token.to_string(), cancel.clone());
@@ -109,8 +128,6 @@ impl Progress {
                     .progress
                     .update(|held| held.insert(live.0, live.1)),
             );
-            let begin =
-                json!({"kind": "begin", "title": title, "cancellable": true, "message": message});
             notify(
                 sender,
                 "$/progress",
@@ -123,6 +140,18 @@ impl Progress {
     /// The token cancelled when the editor sends `window/workDoneProgress/cancel`.
     pub(crate) fn cancel(&self) -> &CancellationToken {
         &self.cancel
+    }
+
+    /// Say what is happening now, and how much of all is done.
+    pub(crate) fn report(&self, sender: &Sender<Message>, message: &str, percentage: u64) {
+        if let Some(token) = &self.token {
+            let report = json!({"kind": "report", "message": message, "percentage": percentage});
+            notify(
+                sender,
+                "$/progress",
+                json!({"token": token, "value": report}),
+            );
+        }
     }
 
     /// End the progress and stop listening for its cancellation.
@@ -139,18 +168,25 @@ impl Progress {
     }
 }
 
+/// How long the editor may take to accept a progress: work never waits for a display.
+const ACCEPT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// A server-created progress token, when the editor accepts one.
 async fn created(host: &Host, sender: &Sender<Message>) -> Option<Value> {
     let n = host.fix_all.created.advance();
-    let token = json!(format!("sharplsp/fixAll/{n}"));
-    crate::client_requests::ask(
-        host,
-        sender,
-        "window/workDoneProgress/create",
-        json!({"token": token}),
-    )
-    .await
-    .inspect_err(|error| info!(%error, "fix all runs without progress"))
-    .ok()
-    .map(|_| token)
+    let token = json!(format!("sharplsp/progress/{n}"));
+    let params = json!({"token": token});
+    let asked = crate::client_requests::ask(host, sender, "window/workDoneProgress/create", params);
+    let answer = tokio::time::timeout(ACCEPT, asked).await;
+    match answer {
+        Ok(Ok(_)) => Some(token),
+        Ok(Err(error)) => {
+            info!(%error, "work runs without progress");
+            None
+        }
+        Err(_elapsed) => {
+            info!("work runs without progress: the editor did not answer");
+            None
+        }
+    }
 }

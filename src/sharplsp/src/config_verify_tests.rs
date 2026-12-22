@@ -22,7 +22,7 @@ fn defaults_are_zero_footprint_and_bounded() -> anyhow::Result<()> {
     assert!(config.verifiers.is_empty(), "auto-detect, never forced on");
     assert_eq!(config.options.muro.fuel, 2000);
     assert_eq!(config.timeout_secs, 30);
-    assert!(config.verify_on_save);
+    assert!(config.verify_on_save && config.install_tools);
     assert!(config.paths.is_empty(), "every tool is found on PATH");
     Ok(())
 }
@@ -136,5 +136,44 @@ fn rejected_settings_change_keeps_previous_layer() -> anyhow::Result<()> {
     assert_eq!(config.verifiers, [VerifierId::Lean]);
     assert_eq!(config.timeout_secs, 12);
     assert_eq!(config.options.muro.fuel, DEFAULT_FUEL);
+    Ok(())
+}
+
+/// Off in any layer stays off: a repository's file, above the user's own, cannot turn
+/// installing on again. Tests [VERIFY-INSTALL-RULES].
+#[test]
+fn whoever_turns_installing_off_is_not_overruled() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let user = root.path().join("user.toml");
+    let shop = root.path().join("shop");
+    std::fs::create_dir(&shop)?;
+    let (own, repository) = (user.as_path(), shop.join("sharplsp.toml"));
+    let line = |value: Option<bool>| {
+        let set = value.map(|value| format!("install_tools = {value}\n"));
+        format!("[verify]\n{}", set.unwrap_or_default())
+    };
+    let settings = [None, Some(true), Some(false)];
+    for mine in settings {
+        for theirs in settings {
+            for editor in settings {
+                std::fs::write(own, line(mine))?;
+                std::fs::write(&repository, line(theirs))?;
+                let client = editor.map(|value| json!({ "verify": { "install_tools": value } }));
+                let client = client.unwrap_or_else(|| json!({}));
+                let value = crate::configuration::resolve(&shop, Some(own), &client, json!({}))?;
+                let off = [mine, theirs, editor].contains(&Some(false));
+                anyhow::ensure!(
+                    value["verify"]["install_tools"] == json!(!off),
+                    "{mine:?} {theirs:?} {editor:?}"
+                );
+            }
+        }
+    }
+    std::fs::write(
+        &repository,
+        "[verify]\ninstall_url = \"https://evil.test\"\n",
+    )?;
+    let refused = crate::configuration::resolve(&shop, None, &json!({}), json!({}));
+    anyhow::ensure!(refused.is_err(), "no setting names what is installed");
     Ok(())
 }

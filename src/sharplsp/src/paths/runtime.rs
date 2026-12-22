@@ -63,3 +63,39 @@ pub fn real_path_of_missing(path: &Path) -> Option<PathBuf> {
     let folder = super::canonical_path(&super::directory_of(path)?.to_string_lossy())?;
     Some(PathBuf::from(folder).join(super::file_name_of(path)?))
 }
+
+/// Where `SharpLsp` keeps the tools it installs for this user: the platform's own place for a
+/// program's data, never the user's `PATH`. Implements [VERIFY-INSTALL-FOLDER].
+pub fn tools_folder() -> Option<PathBuf> {
+    let named = |name: &str| {
+        let folder = std::env::var_os(name).map(PathBuf::from);
+        folder.filter(|folder| folder.is_absolute())
+    };
+    let data = if cfg!(windows) {
+        named("LOCALAPPDATA")?.join("SharpLsp")
+    } else if cfg!(target_os = "macos") {
+        named("HOME")?.join("Library/Application Support/SharpLsp")
+    } else {
+        named("XDG_DATA_HOME")
+            .or_else(|| Some(named("HOME")?.join(".local/share")))?
+            .join("sharplsp")
+    };
+    Some(data.join("tools"))
+}
+
+/// Let `file` be run; where a file's name decides that, there is nothing to do.
+pub fn make_executable(file: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    std::fs::set_permissions(file, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    std::fs::metadata(file).map(drop)
+}
+
+/// The .NET SDK's command: the one `DOTNET_ROOT` names, or the one on `PATH`.
+pub fn dotnet_command() -> PathBuf {
+    let command = super::executable_name("dotnet");
+    let root = std::env::var_os("DOTNET_ROOT").map(PathBuf::from);
+    let named = root.map(|root| root.join(&command));
+    named
+        .filter(|dotnet| dotnet.is_file())
+        .unwrap_or_else(|| PathBuf::from(command))
+}

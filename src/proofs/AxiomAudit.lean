@@ -16,6 +16,7 @@ import SidecarProtocol
 import SolutionSelection
 import «SharpLsp.Sidecar.Common»
 import TestDiscoveryBackoff
+import ToolInstall
 import VerificationState
 import VerifierVerdicts
 import VerifyUiState

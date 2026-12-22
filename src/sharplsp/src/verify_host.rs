@@ -29,6 +29,7 @@ mod rechecks;
 use crate::config_verify;
 use crate::host_state::Host;
 use crate::paths;
+use crate::verifiers::install::{Installer, installing};
 
 /// The host prefix of every verify command: `sharplsp.lspVerify.<action>`.
 const COMMAND_PREFIX: &str = "sharplsp";
@@ -153,6 +154,8 @@ pub struct VerifyHost {
     service: Arc<VerificationService>,
     /// In-flight commands, cancellable by `$/cancelRequest`.
     in_flight: InFlight,
+    /// Provides the systems' tools ([VERIFY-INSTALL]).
+    installer: Arc<Installer>,
     /// The checks saves started.
     rechecks: rechecks::Rechecks,
     /// `[verify].verify_on_save`.
@@ -170,17 +173,34 @@ impl VerifyHost {
         config: &config_verify::VerifyConfig,
         sender: &crossbeam_channel::Sender<Message>,
     ) -> Self {
+        Self::mount_with(
+            Installer::pinned(state, sender),
+            state,
+            root,
+            config,
+            sender,
+        )
+    }
+
+    /// [`Self::mount`] with the tools `installer` provides.
+    fn mount_with(
+        installer: Arc<Installer>,
+        state: &Host,
+        root: &Path,
+        config: &config_verify::VerifyConfig,
+        sender: &crossbeam_channel::Sender<Message>,
+    ) -> Self {
         let events = Arc::new(Events {
             host: state.clone(),
             sender: sender.clone(),
             folder: Linked::of(root),
         });
-        let service = Arc::new(VerificationService::with_default_backends(events));
-        crate::verifiers::register(&service);
+        let service = Arc::new(VerificationService::new(installing(&installer), events));
         service.set_workspace_root(Some(root.to_path_buf()));
         let mut host = Self {
             state: state.clone(),
             service,
+            installer,
             in_flight: InFlight::default(),
             rechecks: rechecks::Rechecks::default(),
             verify_on_save: config.verify_on_save,
@@ -197,6 +217,7 @@ impl VerifyHost {
     /// Apply a new `[verify]` table or Workspace Trust decision.
     pub fn configure(&mut self, config: &config_verify::VerifyConfig, trusted: bool) {
         self.verify_on_save = config.verify_on_save;
+        self.installer.configure(config.install_tools);
         self.service.update_config(engine_config(config, trusted));
     }
 
@@ -228,10 +249,10 @@ impl VerifyHost {
             return true;
         };
         let (service, command) = (Arc::clone(&self.service), command.to_owned());
+        let installer = Arc::clone(&self.installer);
         let (state, checked) = (self.state.clone(), buffer_checked(&params));
         let work = async move {
-            let answer = service.dispatch_command(COMMAND_PREFIX, &command, params);
-            let answer = answer.await.map(lsp::by_name).map_err(|e| error(&e));
+            let answer = dispatched(&service, &installer, &command, params).await;
             lifecycle::retire_unsaved(&service, &state, checked.as_deref());
             answer
         };
@@ -296,6 +317,29 @@ impl VerifyHost {
     pub fn cancel(&mut self, params: &Value) {
         self.in_flight.cancel(params);
     }
+}
+
+/// Answer `command`, telling the user of every tool it could not have: the engine's report on
+/// a whole workspace leaves out the files that failed ([VERIFY-INSTALL-FAILURES]).
+async fn dispatched(
+    service: &VerificationService,
+    installer: &Installer,
+    command: &str,
+    params: Value,
+) -> Result<Value, CommandError> {
+    use lspkit_server::verify::commands::{Method, method_for};
+    let checks = method_for(COMMAND_PREFIX, command)
+        .is_some_and(|method| !matches!(method, Method::Capabilities | Method::DetectTools));
+    if checks {
+        installer.forget_refusals();
+    }
+    let answer = service.dispatch_command(COMMAND_PREFIX, command, params);
+    let answer = answer.await;
+    if checks {
+        installer.tell(answer.is_err());
+    }
+    let answer = answer.map(|answer| installer.describe(&service.context(), answer));
+    answer.map(lsp::by_name).map_err(|e| error(&e))
 }
 
 /// The IDs of the verifiers that generate tests.

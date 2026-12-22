@@ -55,6 +55,14 @@ export interface ProofFileSource {
   readonly manifest_files?: readonly string[];
 }
 
+/** What choosing a system whose tool is missing leads to, in the host's words ([VERIFY-INSTALL]). */
+const INSTALL_OFFERS = ['automatic', 'manual', 'unsupported'] as const;
+
+/** A system as the host lists it, with what happens when its tool is missing. */
+export interface ListedVerifier extends verify.Wire.VerifierInfo {
+  readonly install?: (typeof INSTALL_OFFERS)[number];
+}
+
 /** Collect unique sorted non-.NET file globs advertised by host verifiers. */
 export function proofFilePatterns(verifiers: readonly ProofFileSource[]): readonly string[] {
   const patterns = new Set<string>();
@@ -123,7 +131,7 @@ function proofColumn(app: App): vscode.ViewColumn | undefined {
 }
 
 /** Parse a `sharplsp.lspVerify.capabilities` response into typed `VerifierInfo` entries. */
-export function parseVerifierCapabilities(raw: unknown): readonly verify.Wire.VerifierInfo[] {
+export function parseVerifierCapabilities(raw: unknown): readonly ListedVerifier[] {
   if (!isRecord(raw) || !Array.isArray(raw.verifiers)) return [];
   return raw.verifiers.flatMap((entry: unknown) => {
     const parsed = parseVerifierInfo(entry);
@@ -135,7 +143,7 @@ export function parseVerifierCapabilities(raw: unknown): readonly verify.Wire.Ve
 export async function fetchVerifierCapabilities(
   app: App,
   client: LanguageClient,
-): Promise<readonly verify.Wire.VerifierInfo[]> {
+): Promise<readonly ListedVerifier[]> {
   const raw: unknown = await client.sendRequest('workspace/executeCommand', {
     command: 'sharplsp.lspVerify.capabilities',
     arguments: [{}],
@@ -148,11 +156,12 @@ export async function fetchVerifierCapabilities(
   return verifiers;
 }
 
-function parseVerifierInfo(entry: unknown): verify.Wire.VerifierInfo | undefined {
+function parseVerifierInfo(entry: unknown): ListedVerifier | undefined {
   if (!isRecord(entry)) return undefined;
   if (typeof entry.id !== 'string' || typeof entry.display_name !== 'string') return undefined;
   const caps = isRecord(entry.capabilities) ? entry.capabilities : {};
   const version = typeof entry.version === 'string' ? entry.version : undefined;
+  const install = INSTALL_OFFERS.find((offer) => offer === entry.install);
   return {
     id: entry.id,
     display_name: entry.display_name,
@@ -168,6 +177,7 @@ function parseVerifierInfo(entry: unknown): verify.Wire.VerifierInfo | undefined
     },
     available: entry.available === true,
     ...(version !== undefined ? { version } : {}),
+    ...(install !== undefined ? { install } : {}),
     install_hint: typeof entry.install_hint === 'string' ? entry.install_hint : '',
     homepage: typeof entry.homepage === 'string' ? entry.homepage : '',
     enabled: entry.enabled === true,

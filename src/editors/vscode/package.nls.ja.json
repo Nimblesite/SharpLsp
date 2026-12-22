@@ -151,6 +151,7 @@
   "setting.verify.verifiers": "有効にする形式検証ツールの識別子。空の場合、各ツールはワークスペースに対応するファイルがあるときだけ有効になります。`sharplsp.toml` の `[verify].verifiers` と同じです。",
   "setting.verify.verifyOnSave": "開いているファイルを保存したとき、対応する形式検証ツールで再検証します。",
   "setting.verify.timeoutSecs": "1 ファイルの検証を停止して Unknown（タイムアウト）と報告するまでの秒数。",
+  "setting.verify.installTools": "検証システムのチェッカーが必要で見つからないとき、バージョンを固定しチェックサムを確認したものをインストールします。保存先は SharpLsp 専用のフォルダーです。自分でインストールしたツールと `#sharplsp.verify.paths#` が常に優先されます。ここまたはいずれかの `sharplsp.toml` でオフにすると、オフになります。信頼されていないワークスペースではインストールしません。",
   "setting.verify.paths": "検証ツール名から実行ファイルパスへのマップ。未指定のツールは `PATH` から解決されます。信頼されていないワークスペースでは無視されます。",
   "cmd.test.goToProofDefinition": "証明の定義へ移動",
   "cmd.verify.add": "保証を追加…",

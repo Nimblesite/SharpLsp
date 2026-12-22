@@ -16,6 +16,9 @@ use lspkit_server::verify::wire::{Freshness, GenerateTestsParams, TargetLanguage
 #[path = "verify_host_tests/fake_muro.rs"]
 mod fake_muro;
 #[cfg(unix)]
+#[path = "verify_host_tests/installing.rs"]
+mod installing;
+#[cfg(unix)]
 use fake_muro::{proving_muro, refuting_muro};
 
 /// How long a test waits for the engine to answer.

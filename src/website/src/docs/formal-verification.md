@@ -58,8 +58,8 @@ The first release treats four proof systems equally, listed alphabetically. **Co
 
 1. Run **SharpLsp: Add a Guarantee…** from the Command Palette, right-click in a C# or F# editor, Solution Explorer, or Proof Explorer.
 2. When not already invoked on a project or open file (and the solution has more than one project), pick an F# or C# project (F# projects are listed first).
-3. Choose **one** proof system from the neutral, strictly alphabetical list (**Installed** or **Set up**; nothing is preselected).
-4. The host writes that system's starter proof into the project's folder without overwriting existing files, updates `[verify]` in `sharplsp.toml`, opens the proof beside your code, and runs the initial check (or offers one **Set Up** action if the tool is not installed yet).
+3. Choose **one** proof system from the neutral, strictly alphabetical list (nothing is preselected). Each entry says whether its checker is **Installed**, **Installs automatically**, or is **Not available** for your computer.
+4. The host writes that system's starter proof into the project's folder without overwriting existing files, updates `[verify]` in `sharplsp.toml`, opens the proof beside your code, and runs the initial check. A missing checker is downloaded and installed first, with progress you can cancel.
 
 ### Model-Only Proofs vs. Code Bridges
 
@@ -84,10 +84,12 @@ Shared settings in `sharplsp.toml` (see [Configuration](/docs/configuration/)) a
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
+install_tools = true
 
 [verify.paths]
 # Map any tool name to an explicit executable path; omitted tools resolve from PATH.
 ```
 
 - **Zero-footprint default:** When `verifiers` is empty and no matching proof or manifest files exist in the workspace, SharpLsp spawns zero verifier processes.
+- **Automatic installing:** When a checker is needed and missing, SharpLsp installs a pinned version into its own folder and verifies its SHA-256 before anything runs. It changes no `PATH` or shell profile, and your own tool on `PATH` or in `[verify.paths]` always wins. Set `install_tools = false`, or turn off `sharplsp.verify.installTools`, to install checkers yourself. Untrusted workspaces never install anything. LeanTesting is a .NET tool and needs the .NET SDK.
 - **Workspace Trust:** `sharplsp.verify.paths` is restricted in untrusted workspaces and rejected with `-32015` (`UNTRUSTED_WORKSPACE`) if supplied by an untrusted repository.

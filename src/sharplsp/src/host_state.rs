@@ -17,7 +17,7 @@ use crate::utils;
 use crate::vfs::Vfs;
 use crate::{
     code_actions, diagnostics, explorer_cache, nuget, pull_diagnostics, semantic, semantic_memo,
-    semantic_tokens, target_framework, templates,
+    semantic_tokens, target_framework, templates, verifiers,
 };
 
 /// Callback that swaps the host's live `EnvFilter` without restart (#564).
@@ -68,6 +68,9 @@ pub(crate) struct HostState {
     /// The latest verification results; `None` until something was verified
     /// ([VERIFY-ARCHITECTURE-LSP]).
     pub(crate) verification: Signal<Option<Arc<VerificationWorkspaceReport>>>,
+    /// The checkers being installed, and what the user was told about those that could not be
+    /// ([VERIFY-INSTALL]).
+    pub(crate) installs: verifiers::install::Installs,
     /// Most recently active editor file path, used to prioritize project loading
     /// ([PERF-PROGRESSIVE-LOAD]).
     pub(crate) active_document: Signal<Option<String>>,

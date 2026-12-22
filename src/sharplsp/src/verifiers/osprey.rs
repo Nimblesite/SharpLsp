@@ -109,7 +109,7 @@ impl VerifierBackend for OspreyBackend {
 }
 
 /// The directory of the nearest `osprey.toml` at or above `file`.
-fn project_of(file: &Path) -> Option<PathBuf> {
+pub fn project_of(file: &Path) -> Option<PathBuf> {
     let marker = paths::find_upward(&paths::directory_of(file)?, PROJECT_FILE)?;
     paths::directory_of(marker)
 }
