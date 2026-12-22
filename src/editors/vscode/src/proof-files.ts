@@ -11,7 +11,15 @@ import * as vscode from 'vscode';
 import { type LanguageClient, State } from 'vscode-languageclient/node';
 import type { verify } from '@nimblesite/lsp-profiler-ui';
 import * as log from './log.js';
-import { directoryOf, fileNameOf, hasExtension, isWithin, normalizePath } from './paths.js';
+import {
+  directoryOf,
+  fileNameOf,
+  hasExtension,
+  isProjectFile,
+  isWithin,
+  normalizePath,
+  samePath,
+} from './paths.js';
 import { effect } from './signals.js';
 import { getErrorMessage, isRecord } from './utils.js';
 import type { App } from './app.js';
@@ -105,6 +113,7 @@ export async function fetchVerifierCapabilities(
     command: 'sharplsp.lspVerify.capabilities',
     arguments: [{}],
   });
+  if (app.client.peek() !== client || client.state === State.Stopped) return [];
   const verifiers = parseVerifierCapabilities(raw);
   app.verifiers.value = verifiers;
   return verifiers;
@@ -148,90 +157,83 @@ function toStringArray(value: unknown): string[] {
     : [];
 }
 
-async function refreshProofFiles(app: App, glob: string): Promise<void> {
-  const uris = await vscode.workspace.findFiles(glob, PROOF_FILE_EXCLUDE);
+async function refreshProofFiles(
+  app: App,
+  glob: string,
+  token: vscode.CancellationToken,
+): Promise<void> {
+  const uris = await vscode.workspace.findFiles(glob, PROOF_FILE_EXCLUDE, undefined, token);
+  if (token.isCancellationRequested) return;
   const next = uris.map((uri) => uri.fsPath).sort();
   const current = app.proofFiles.peek();
   const same = next.length === current.length && next.every((file, i) => file === current[i]);
   if (!same) app.proofFiles.value = next;
 }
 
-function singleFlight(task: () => Promise<void>): () => void {
-  const flight = { running: false, again: false };
-  const run = (): void => {
-    if (flight.running) {
-      flight.again = true;
+/** A newer filesystem event or a verifier change cancels the previous scan. */
+export function watchProofFiles(app: App): vscode.Disposable {
+  const stop = effect(() => {
+    const glob = buildProofFileGlob(app.verifiers.value);
+    if (glob === undefined) {
+      app.proofFiles.value = [];
       return;
     }
-    flight.running = true;
-    void task().finally(() => {
-      flight.running = false;
-      if (flight.again) {
-        flight.again = false;
-        run();
-      }
-    });
-  };
-  return run;
-}
-
-function startWatcher(app: App, glob: string): vscode.Disposable {
-  const watcher = vscode.workspace.createFileSystemWatcher(glob, false, true, false);
-  const refresh = singleFlight(async () => {
-    await refreshProofFiles(app, glob).catch((error: unknown) => {
-      log.warn(app, `proof file discovery failed: ${getErrorMessage(error)}`);
-    });
-  });
-  const onCreate = watcher.onDidCreate(refresh);
-  const onDelete = watcher.onDidDelete(refresh);
-  refresh();
-  return new vscode.Disposable(() => {
-    onCreate.dispose();
-    onDelete.dispose();
-    watcher.dispose();
-  });
-}
-
-/** Keep `app.proofFiles` current using patterns advertised by the running host. */
-export function watchProofFiles(app: App): vscode.Disposable {
-  let activeWatcher: vscode.Disposable | undefined;
-  let activeGlob: string | undefined;
-  let clientStateSub: { dispose(): void } | undefined;
-  const stopWatcher = (): void => {
-    activeWatcher?.dispose();
-    activeWatcher = undefined;
-    activeGlob = undefined;
-  };
-  const stopGlob = effect(() => {
-    const glob = buildProofFileGlob(app.verifiers.value);
-    if (glob === activeGlob) return;
-    stopWatcher();
-    if (glob === undefined) return;
-    activeGlob = glob;
-    activeWatcher = startWatcher(app, glob);
-  });
-  const stopClient = effect(() => {
-    clientStateSub?.dispose();
-    clientStateSub = undefined;
-    const client = app.client.value;
-    if (client === undefined || app.verifiers.peek().length > 0) return;
-    const ensure = (): void => {
-      if (app.verifiers.peek().length > 0) return;
-      void fetchVerifierCapabilities(app, client).catch((error: unknown) => {
-        log.warn(app, `proof file capability query failed: ${getErrorMessage(error)}`);
-      });
+    const watcher = vscode.workspace.createFileSystemWatcher(glob, false, true, false);
+    const refresh = watchProofChanges(app, glob, watcher);
+    return () => {
+      refresh.dispose();
+      watcher.dispose();
     };
-    clientStateSub = client.onDidChangeState((event) => {
-      if (event.newState === State.Running) ensure();
+  });
+  return new vscode.Disposable(stop);
+}
+
+function cancelProofScan(app: App): void {
+  const scan = app.proofScan.peek();
+  app.proofScan.value = undefined;
+  scan?.cancel();
+  scan?.dispose();
+}
+
+function watchProofChanges(
+  app: App,
+  glob: string,
+  watcher: vscode.FileSystemWatcher,
+): vscode.Disposable {
+  const refresh = (): void => {
+    cancelProofScan(app);
+    const scan = new vscode.CancellationTokenSource();
+    app.proofScan.value = scan;
+    const token = scan.token;
+    void refreshProofFiles(app, glob, token).catch((error: unknown) => {
+      if (!token.isCancellationRequested)
+        log.warn(app, `proof file discovery failed: ${getErrorMessage(error)}`);
     });
-    if (client.state === State.Running) ensure();
-  });
-  return new vscode.Disposable(() => {
-    stopGlob();
-    stopClient();
-    clientStateSub?.dispose();
-    stopWatcher();
-  });
+  };
+  refresh();
+  return vscode.Disposable.from(
+    watcher.onDidCreate(refresh),
+    watcher.onDidDelete(refresh),
+    new vscode.Disposable(() => {
+      cancelProofScan(app);
+    }),
+  );
+}
+
+/** All verification views use the closest containing project. [VERIFY-GENERIC-CODE] */
+export function owningProjectOf(file: string, projects: readonly string[]): string | undefined {
+  let owner: string | undefined;
+  let depth = -1;
+  for (const project of projects) {
+    if (!isProjectFile(project)) continue;
+    const dir = directoryOf(project);
+    const length = normalizePath(dir).length;
+    if (length > depth && isWithin(file, dir)) {
+      owner = project;
+      depth = length;
+    }
+  }
+  return owner;
 }
 
 /**
@@ -243,14 +245,10 @@ export function proofFilesOf(
   projectPaths: readonly string[],
   files: readonly string[],
 ): string[] {
-  const home = normalizePath(directoryOf(projectPath));
-  const dirs = projectPaths.map((path) => directoryOf(path));
-  const ownerOf = (file: string): string | undefined =>
-    dirs
-      .filter((dir) => isWithin(file, dir))
-      .map(normalizePath)
-      .sort((a, b) => b.length - a.length)[0];
-  return files.filter((file) => ownerOf(file) === home);
+  return files.filter((file) => {
+    const owner = owningProjectOf(file, projectPaths);
+    return owner !== undefined && samePath(owner, projectPath);
+  });
 }
 
 /** Proof files under `solutionPath`'s folder not owned by any project (e.g. root `proofs/`). */

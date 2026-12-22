@@ -314,7 +314,6 @@ function wirePostStart(app: App, context: ExtensionContext, started: LanguageCli
   app.client.value = started;
   app.explorerProvider.peek()?.setClient(started);
   app.profilerUi.peek()?.setClient(started);
-  app.verifyUi.peek()?.setClient(started);
   app.targetFrameworks.peek()?.attach(started);
   // Fire-and-forget — don't block activation on solution loading.
   void solutions(app)
@@ -413,7 +412,6 @@ export async function deactivate(): Promise<void> {
   // nobody can reach and a `client` of undefined.
   const running = app.client.peek();
   app.client.value = undefined;
-  app.verifyUi.peek()?.setClient(undefined);
   if (running !== undefined) {
     await running.stop();
   }

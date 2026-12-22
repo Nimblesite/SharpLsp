@@ -7,7 +7,7 @@ import type { App } from './app.js';
 
 /** The loaded solution's project files, as the Solution Explorer shows them; none until loaded. */
 export function solutionProjects(app: App): string[] {
-  const symbols = app.symbolsState.peek();
+  const symbols = app.symbolsState.value;
   return symbols.kind === 'loaded' ? symbols.response.projects.map((p) => p.path) : [];
 }
 

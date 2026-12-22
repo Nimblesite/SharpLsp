@@ -17,11 +17,10 @@ import {
   fileNameOf,
   fileStemOf,
   hasExtension,
-  isWithin,
-  normalizePath,
+  isProjectFile,
   resolvePath,
 } from './paths.js';
-import { fetchVerifierCapabilities } from './proof-files.js';
+import { fetchVerifierCapabilities, owningProjectOf } from './proof-files.js';
 import { solutionProjects } from './solution.js';
 import type { ExplorerNode } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
@@ -112,7 +111,7 @@ export async function runAddVerificationWizard(
 }
 
 /** Resolve the owning workspace folder for `target`, supporting multi-root workspaces. */
-export function workspaceRootForTarget(target: WizardTarget): string {
+function workspaceRootForTarget(target: WizardTarget): string {
   return (
     vscode.workspace.getWorkspaceFolder(vscode.Uri.file(target.directory))?.uri.fsPath ??
     vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
@@ -186,23 +185,13 @@ async function resolveWizardTarget(
 }
 
 function resolveImplicitTarget(app: App, contextNode?: ExplorerNode): WizardTarget | undefined {
-  if (contextNode?.projectFilePath !== undefined && isDotnetProject(contextNode.projectFilePath)) {
+  if (contextNode?.projectFilePath !== undefined && isProjectFile(contextNode.projectFilePath)) {
     return targetFromProjectPath(contextNode.projectFilePath);
   }
   const activeUri = vscode.window.activeTextEditor?.document.uri;
   if (activeUri?.scheme !== 'file') return undefined;
   const owner = owningProjectOf(activeUri.fsPath, solutionProjects(app));
   return owner === undefined ? undefined : targetFromProjectPath(owner);
-}
-
-function isDotnetProject(filePath: string): boolean {
-  return hasExtension(filePath, '.fsproj') || hasExtension(filePath, '.csproj');
-}
-
-function owningProjectOf(filePath: string, projects: readonly string[]): string | undefined {
-  return projects
-    .filter((project) => isDotnetProject(project) && isWithin(filePath, directoryOf(project)))
-    .sort((a, b) => normalizePath(directoryOf(b)).length - normalizePath(directoryOf(a)).length)[0];
 }
 
 function projectTarget(projectPath: string, kind: TargetKind): WizardTarget {

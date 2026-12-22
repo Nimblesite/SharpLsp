@@ -52,7 +52,7 @@ import { wireBuildDiscovery } from './test-builds.js';
 import { type SharpLspStatusBar, ServerState } from './status.js';
 import { dotnetHostEnvironment } from './dotnetRuntime.js';
 import { observeResponses } from './tutorial/detect.js';
-import { createVerifyCommandMiddleware } from './verify-host.js';
+import { createVerifyCommandMiddleware } from './verify-document-bridge.js';
 import type { App } from './app.js';
 
 /**

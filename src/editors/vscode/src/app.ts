@@ -169,6 +169,8 @@ export class App {
   /** Absolute paths of the workspace's proof files ([VERIFY-UI-SOLUTION-EXPLORER]). */
   public readonly proofFiles = new Signal<readonly string[]>([]);
 
+  public readonly proofScan = new Signal<vscode.CancellationTokenSource | undefined>(undefined);
+
   /** The running project-file watchers and their debounce timers. */
   public readonly projectWatchScope = new Signal<WatchScope | undefined>(undefined);
 

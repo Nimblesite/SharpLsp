@@ -15,7 +15,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { verify } from '@nimblesite/lsp-profiler-ui';
+import { verify } from '@nimblesite/lsp-profiler-ui';
+import { App } from '../../app.js';
 import {
   CMD_VERIFY_ADD,
   CMD_VERIFY_FILE,
@@ -34,9 +35,10 @@ import { ExplorerNode, NodeType } from '../../tree-nodes.js';
 import { buildNonSymbolTooltip } from '../../tree-tooltip.js';
 import {
   activeVerifyActions,
-  remapVerifyCommand,
+  projectNameForFile,
   resolveTargetLanguage,
 } from '../../verify-host.js';
+import { remapVerifyCommand } from '../../verify-document-bridge.js';
 import { activeLspClient } from './context-menu-kit';
 import { assertReachableCommand } from './extension-manifest-kit';
 import { authoredPackageJson } from './run-debug-kit';
@@ -221,6 +223,7 @@ suite('Formal verification UI — generic host, stripped toolbar, unknown system
       const fsProof = vscode.Uri.file(muroFile).fsPath;
       const csProof = vscode.Uri.file(leanFile).fsPath;
       const customProof = vscode.Uri.file(unknownFile).fsPath;
+      checkProjectGrouping(tmpRoot, customList);
       const provedCurrentBadge = (() => {
         mounted.ui.store.workspaceReport.value = {
           generation: 1,
@@ -272,10 +275,14 @@ suite('Formal verification UI — generic host, stripped toolbar, unknown system
             makeFileReport(customProof, 'zproof', verdict, freshness),
           ],
         };
-        assert.strictEqual(
-          mounted.ui.explorer.getChildren().length,
-          3,
-          `${label}: Proof Explorer groups all verifiers including the unknown one`,
+        const roots = mounted.ui.explorer.getChildren();
+        assert.strictEqual(roots.length, 1, label);
+        assert.strictEqual(roots[0]?.kind, 'unlinked', label);
+        const rows = mounted.ui.explorer.getChildren(roots[0]);
+        assert.strictEqual(rows.length, 3, label);
+        assert.ok(
+          rows.every((node) => node.kind === 'obligation'),
+          label,
         );
         const badge = mounted.ui.decorations.provideFileDecoration(vscode.Uri.file(customProof));
         assert.ok(badge?.badge, `${label}: file receives a decoration badge`);
@@ -380,3 +387,87 @@ suite('Formal verification UI — generic host, stripped toolbar, unknown system
     }
   });
 });
+
+/** [VERIFY-GENERIC-CODE] Reproject the same report when the solution and metadata arrive. */
+function checkProjectGrouping(root: string, systems: readonly verify.Wire.VerifierInfo[]): void {
+  const app = new App();
+  const store = verify.createVerifyStore({
+    verifiers: app.verifiers,
+    projectOf: (file) => projectNameForFile(app, file),
+  });
+  const explorer = new verify.ProofExplorerProvider(store);
+  try {
+    checkLinkedRows(root, systems, app, store, explorer);
+  } finally {
+    explorer.dispose();
+    store.reset();
+  }
+}
+
+function checkLinkedRows(
+  root: string,
+  systems: readonly verify.Wire.VerifierInfo[],
+  app: App,
+  store: verify.VerifyStore,
+  explorer: verify.ProofExplorerProvider,
+): void {
+  const projects = ['Core.fsproj', 'proofs/Api.csproj'].map((name) => {
+    const file = path.join(root, name);
+    fs.writeFileSync(file, '<Project Sdk="Microsoft.NET.Sdk" />');
+    return { name: path.parse(name).name, path: file, symbols: [] };
+  });
+  const files = systems.flatMap((system) =>
+    projects.map((project) => linkedReport(project.path, system.id)),
+  );
+  store.applyReport({
+    generation: 1,
+    verdict: { kind: 'Proved' },
+    freshness: { kind: 'Current' },
+    proved_count: files.length,
+    unknown_count: 0,
+    stale_count: 0,
+    failed_count: 0,
+    files,
+    coverage: [],
+  });
+  const labels = () => explorer.getChildren().map((node) => explorer.getTreeItem(node).label);
+  assert.deepStrictEqual(labels(), ['Outside a project']);
+  app.symbolsState.value = { kind: 'loaded', response: { projects } };
+  assert.deepStrictEqual(labels(), ['Api', 'Core']);
+  app.verifiers.value = systems;
+  for (const project of explorer.getChildren()) {
+    const methods = explorer.getChildren(project);
+    assert.strictEqual(methods.length, 1);
+    const items = explorer.getChildren(methods[0]).map((node) => explorer.getTreeItem(node));
+    assert.deepStrictEqual(
+      items.map((item) => item.description),
+      systems.map((s) => s.display_name),
+    );
+    assert.ok(items.every((item) => item.command?.command === 'vscode.open'));
+  }
+}
+
+function linkedReport(project: string, id: string): verify.Wire.VerificationFileReport {
+  const isFs = project.endsWith('.fsproj');
+  const source = path.join(path.dirname(project), isFs ? 'Limits.fs' : 'Limits.cs');
+  const file = makeFileReport(
+    path.join(path.dirname(project), id),
+    id,
+    { kind: 'Proved' },
+    { kind: 'Current' },
+  );
+  const row = file.obligations[0];
+  assert.ok(row);
+  const bridge: verify.Wire.CodeBridgeLink = {
+    source_file: source,
+    source_range: row.range,
+    symbol_name: 'Limits.keep',
+    source_language: { kind: isFs ? 'FSharp' : 'CSharp' },
+    proof_file: row.file_path,
+    proof_range: row.range,
+    theorem_name: row.name,
+    drifted: false,
+    revision_matches: true,
+  };
+  return { ...file, obligations: [{ ...row, bridge }] };
+}
