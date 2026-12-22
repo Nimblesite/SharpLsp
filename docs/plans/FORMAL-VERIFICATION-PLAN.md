@@ -9,7 +9,7 @@
 No SharpLsp Rust or TypeScript verification code lands until every item here is ticked. See [RULINGS.md](../designs/verification/RULINGS.md).
 
 - [x] R1: write `LSP-VERIFY-SPEC.md` in lspkit; build `crates/lspkit-server/src/verify` + `packages/lsp-profiler-ui/src/verify` there first ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85) @ `5304447`); SharpLsp keeps only .NET bridges (Phase 4 "extract later" deleted)
-- [x] R2: cut v1 to Muro + Lean batch check + LeanTesting/LeanCIL/Sizzle bridges; move Rocq/Dafny/F\*/CsVerify/frontier/query/trace/5-tab webview to the Deferred section
+- [x] R2: align the [design gallery](../designs/verification/README.md) with the shared picker, code-first Proof Explorer, editor decorations, Problems and Test Explorer ([VERIFY-GENERIC], [VERIFY-UI])
 - [x] R3: fix tool facts (CsVerify is ATS-based C# -> Boogie/Z3; LeanCIL [F#+C#] and Sizzle [C#-only, `SIZ2001`/`SIZ2002`/`SIZ3001`] are separate rows; cite `murolang/muro` `v0.28.23` manual URLs for every Muro flag; pin Muro `v0.28.23`)
 - [x] R4: replace 6-value `VerificationStatus` with `Verdict = Proved | Failed | Unknown { reason }` (`OutOfFuel`/`Timeout` are `UnknownReason`s) plus separate `Freshness = Current | Running | Stale` in `lspkit/docs/models/verify.td`, `lspkit/proofs/VerificationState.lean`, `src/proofs/VerificationState.lean`, and `FORMAL-VERIFICATION-SPEC.md`
 - [x] R5: Rust conformance test in `lspkit/crates/lspkit-server/src/verify` checks all 32 `classify_obligation` inputs and aggregation over every status multiset up to size 3 against the Lean-emitted table (`lspkit/docs/models/verification-state-conformance.json`), gated in `lspkit` CI (`make _verify_lean_check` diffing live Lean output against JSON, [lspkit#85](https://github.com/Nimblesite/lspkit/pull/85) @ `5304447`)
@@ -81,10 +81,9 @@ Depends on published `@nimblesite/lsp-profiler-ui` (`verify` export) package fro
 
 ## Deferred (Post-v1) `[VERIFY-PLAN-DEFERRED]`
 
-Explicitly outside v1 scope per [RULINGS.md](../designs/verification/RULINGS.md) R2 ([VERIFY-DEFERRED]):
+Additional systems and host integrations ([VERIFY-GENERIC-OPEN], [VERIFY-DEFERRED]):
 
 - [ ] Evaluate & integrate **CsVerify** (ATS-based C# -> Boogie/Z3 verifier) as a C#-only bridge adapter
 - [ ] **Next: Coq (Rocq)** (`coqc`/`rocq compile`) as one more backend ([VERIFY-GENERIC-OPEN])
 - [ ] Add **Dafny** (`dafny verify` + `dafny translate cs`), and **F\*** (`fstar.exe --ide`) adapters in `lspkit/crates/lspkit-server/src/verify`
-- [ ] Add interactive prover features in `lspkit`: tactic frontier stepping (`StepForward`/`StepBackward`/`VerifyToCursor`), interactive query console, Muro trace stepper (`muro trace`) and hole synthesis (`muro fill`), and the five-tab Proof Workbench webview ([VERIFY-UI-WORKBENCH])
 - [ ] Persistent LSP/RPC proxy bridge to `muro lsp` and `lean --server` for incremental editing

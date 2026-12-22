@@ -347,19 +347,14 @@ A grammar, not a preference: Lean 4 has its own VS Code extension that colours `
 
 Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export): displays live verification totals (`Proved` / `Failed` / `Unknown`, counting only `Freshness::Current` proofs in `Proved`), hidden when no verifier is active in the workspace.
 
-### Deferred: Multi-Tab Proof Workbench `[VERIFY-UI-WORKBENCH]`
-
-Design proposals for a five-tab Proof Workbench webview (live cursor proof state, obligations/coverage dashboard, protocol trace stepper, interactive query console, artifacts view) are documented in [docs/designs/verification/README.md](../designs/verification/README.md) and **explicitly deferred beyond v1** per [RULINGS.md](../designs/verification/RULINGS.md) R2. Core v1 value ships via standard LSP (diagnostics, CodeLens, code actions) plus the Proof Explorer, Solution Explorer badges, Test Explorer linkage, and lightweight obligation inspection.
-
 ---
 
 ## Deferred (Post-v1) `[VERIFY-DEFERRED]`
 
-The following providers and interactive IDE features are evaluated and explicitly deferred to post-v1 milestones (tracked in [FORMAL-VERIFICATION-PLAN.md](../plans/FORMAL-VERIFICATION-PLAN.md)):
+Additional systems are tracked separately (see [FORMAL-VERIFICATION-PLAN.md](../plans/FORMAL-VERIFICATION-PLAN.md)):
 
 - **CsVerify** ([ashalkhakov/CsVerify](https://github.com/ashalkhakov/CsVerify)): ATS (*Applied Type System* / Xanadu)-inspired formal verification for plain **C#** (`CsVerify.Spec` with `Spec.Requires`/`Spec.Ensures`/`Spec.Invariant`/`Spec.Decreases`, linear views, Roslyn analyzers, Boogie + Z3 backend, optional `dotnet csverify erase`). C#-only; deferred until evaluated end-to-end.
 - **Rocq / Coq** (`coq-lsp` / `vsrocqtop`), **Dafny** (`dafny verify` / `dafny translate cs`), and **F\*** (`fstar.exe --ide`): deferred: each arrives as one more backend behind the same generic UI ([VERIFY-GENERIC]).
-- **Interactive prover chrome:** Tactic frontier stepping (`StepForward`/`StepBackward`/`VerifyToCursor`), home-grown Lean infoview, interactive query console, Muro trace stepper (`muro trace`) and hole synthesis (`muro fill`), and the five-tab Proof Workbench webview (`[VERIFY-UI-WORKBENCH]`).
 
 ---
 
