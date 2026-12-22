@@ -34,7 +34,10 @@ impl Installer {
         progress.end(&self.host, &self.sender);
         match &done {
             Ok(()) => info!(system = system.name(), "checker installed"),
-            Err(problem) => warn!(system = system.name(), %problem, "checker not installed"),
+            Err(problem) => {
+                let reason = problem.logged();
+                warn!(system = system.name(), reason, "checker not installed");
+            }
         }
         done.map_err(|problem| problem.about(self.name(system)))
     }

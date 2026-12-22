@@ -16,7 +16,7 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import type { verify } from '@nimblesite/lsp-profiler-ui';
 import { App } from '../../app.js';
 import { CMD_VERIFY_ADD } from '../../constants.js';
-import { openProof } from '../../proof-files.js';
+import { fetchVerifierCapabilities, openProof } from '../../proof-files.js';
 import {
   type AddVerificationResult,
   buildVerifierPickItems,
@@ -24,8 +24,10 @@ import {
   offerVerifierSetup,
   runAddVerificationWizard,
 } from '../../verify-wizard.js';
+import { liveApp } from './app-kit';
 import { assertReachableCommand } from './extension-manifest-kit';
 import { removeDirRecursive, requireWorkspaceRoot } from './test-helpers';
+import { DOTNET_CLI_MS } from './test-timeouts';
 import { installUiStubs, type PromptLog } from './ui-stubs';
 
 function makeVerifier(
@@ -421,6 +423,58 @@ suite('Add a Guarantee wizard — F# first, neutral single-pick, host-owned scaf
       (
         vscode.window as unknown as { createTerminal: typeof vscode.window.createTerminal }
       ).createTerminal = origCreateTerminal;
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      removeDirRecursive(root);
+    }
+  });
+
+  // [VERIFY-INSTALL]: the real editor, host, download and checker. Where the machine has
+  // no checker, this check installs it; the ones that are small to download are used.
+  test('the live wizard ends at Proved on a machine without the checker, in F# and C#', async function () {
+    this.timeout(DOTNET_CLI_MS);
+    const root = fs.mkdtempSync(path.join(requireWorkspaceRoot(), 'verify-live-'));
+    const app = await liveApp();
+    const client = app.client.peek();
+    assert.ok(client, 'the server is running');
+    const listed = await fetchVerifierCapabilities(app, client);
+    try {
+      for (const [id, kind] of [
+        ['muro', 'fsproj'],
+        ['osprey', 'csproj'],
+      ] as const) {
+        const system = listed.find((one) => one.id === id);
+        assert.ok(system, `the host lists ${id}`);
+        const project = path.join(root, id, `Ledger.${kind}`);
+        fs.mkdirSync(path.dirname(project));
+        fs.writeFileSync(project, '<Project Sdk="Microsoft.NET.Sdk" />\n', 'utf8');
+        const stubs = installUiStubs();
+        stubs.queuePick(system.display_name);
+        try {
+          await vscode.commands.executeCommand(CMD_VERIFY_ADD, { projectFilePath: project });
+        } finally {
+          stubs.restore();
+        }
+        const files = fs.readdirSync(path.dirname(project), { recursive: true }).map(String);
+        const { errorMessages, infoMessages, warningMessages } = stubs.log;
+        if (system.install === 'unsupported') {
+          assert.deepStrictEqual(warningMessages, [`${system.install_hint}.`]);
+          assert.deepStrictEqual(files, [path.basename(project)], 'nothing was written');
+          continue;
+        }
+        assert.ok(system.available || system.install === 'automatic', `${id} can be used`);
+        assert.deepStrictEqual([errorMessages, warningMessages, infoMessages], [[], [], []]);
+        assert.ok(files.length > 1, 'the starter proof was written');
+        const now = await fetchVerifierCapabilities(app, client);
+        const installed = now.find((one) => one.id === id)?.available;
+        assert.strictEqual(installed, true, `${id} is installed`);
+        const report = app.verifyUi.peek()?.ui.store.workspaceReport.peek();
+        const proved = (report?.files ?? [])
+          .filter((file) => file.file_path.includes(path.join(path.basename(root), id)))
+          .flatMap((file) => file.obligations);
+        assert.ok(proved.length > 0, 'the new proof was checked');
+        for (const one of proved) assert.strictEqual(one.verdict.kind, 'Proved', one.name);
+      }
+    } finally {
       await vscode.commands.executeCommand('workbench.action.closeAllEditors');
       removeDirRecursive(root);
     }

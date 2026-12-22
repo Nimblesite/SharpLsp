@@ -63,7 +63,8 @@ async fn a_damaged_archive_leaves_no_version() -> anyhow::Result<()> {
         let half = whole.get(..whole.len().div_ceil(2)).unwrap_or_default();
         for bytes in [half, b"not an archive"] {
             let (root, problem) = install(&tool(kind, "bin/zeno")?, bytes).await?;
-            anyhow::ensure!(!problem.is_empty(), "{kind} was accepted");
+            let said = problem.starts_with("the download is damaged: ");
+            anyhow::ensure!(said, "{kind}: {problem}");
             anyhow::ensure!(!root.path().join("zeno/1").exists(), "{kind}");
         }
     }
