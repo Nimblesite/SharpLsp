@@ -10,7 +10,7 @@ No SharpLsp Rust or TypeScript verification code lands until every item here is 
 
 - [x] R1: write `LSP-VERIFY-SPEC.md` in lspkit; build `crates/lspkit-server/src/verify` + `packages/lsp-profiler-ui/src/verify` there first ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85) @ `5304447`); SharpLsp keeps only .NET bridges (Phase 4 "extract later" deleted)
 - [x] R2: cut v1 to Muro + Lean batch check + LeanTesting/LeanCIL/Sizzle bridges; move Rocq/Dafny/F\*/CsVerify/frontier/query/trace/5-tab webview to the Deferred section
-- [x] R3: fix tool facts (CsVerify is ATS-based C# -> Boogie/Z3; LeanCIL [F#+C#] and Sizzle [C#-only, `SZ2001`/`SZ2002`/`SZ3001`] are separate rows; cite `murolang/muro` `v0.28.23` manual URLs for every Muro flag; pin Muro `v0.28.23`)
+- [x] R3: fix tool facts (CsVerify is ATS-based C# -> Boogie/Z3; LeanCIL [F#+C#] and Sizzle [C#-only, `SIZ2001`/`SIZ2002`/`SIZ3001`] are separate rows; cite `murolang/muro` `v0.28.23` manual URLs for every Muro flag; pin Muro `v0.28.23`)
 - [x] R4: replace 6-value `VerificationStatus` with `Verdict = Proved | Failed | Unknown { reason }` (`OutOfFuel`/`Timeout` are `UnknownReason`s) plus separate `Freshness = Current | Running | Stale` in `lspkit/docs/models/verify.td`, `lspkit/proofs/VerificationState.lean`, `src/proofs/VerificationState.lean`, and `FORMAL-VERIFICATION-SPEC.md`
 - [x] R5: Rust conformance test in `lspkit/crates/lspkit-server/src/verify` checks all 32 `classify_obligation` inputs and aggregation over every status multiset up to size 3 against the Lean-emitted table (`lspkit/docs/models/verification-state-conformance.json`), gated in `lspkit` CI (`make _verify_lean_check` diffing live Lean output against JSON, [lspkit#85](https://github.com/Nimblesite/lspkit/pull/85) @ `5304447`)
 
@@ -38,12 +38,24 @@ Depends on published `lspkit_server::verify` crate from Phase 1:
 - [x] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) in `src/sharplsp/src/config_verify.rs` (mounted on `SharpLspConfig`) with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
 - [x] Mount `lspkit_server::verify::VerificationService` on the host's services (`src/sharplsp/src/verify_host.rs`, beside the profiler): `sharplsp.lspVerify.*` commands advertised and routed, `$/cancelRequest`, `didChange` immediate staleness, `didClose` forget, `didSave` re-verify under `verify_on_save`, `lspVerify/stateChanged` pushes, CodeLens and code actions for verified files, and `[verify]` plus Workspace Trust applied at start and live ([VERIFY-ARCHITECTURE-LSP])
 - [x] Publish verification diagnostics for proof files (verifier `source`, protocol parties as `relatedInformation`, cleared on close); discovery through `executeCommandProvider` and `sharplsp.lspVerify.capabilities`, no `initialize`-time tool probe ([VERIFY-ARCHITECTURE-LSP])
-- [x] Offer only verifiers the engine runs: LeanTesting, LeanCIL and Sizzle removed from `[verify]` configuration, docs and website until each adapter works ([SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
-- [ ] Implement SharpLsp **.NET bridge adapters** behind `lspkit_server::verify::VerifierBackend`, each PR carrying its adapter, configuration, wizard entry, docs, permutation tests and proofs together:
-  - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, F# + C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])
+- [ ] Implement SharpLsp **.NET bridge adapters** behind `lspkit_server::verify::VerifierBackend`, all three in #740, each with its docs, permutation tests and proofs:
+  - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])
   - **LeanCIL** (`verified.json`, compiled F# + C# `.dll` method mapping) ([VERIFY-ADAPTERS-LEANCIL])
-  - **Sizzle** (C#-only `[Rule]`/`[Requires]`/`[Ensures]`/`[Example]`, `SZ2001`/`SZ2002` counterexample witnesses, `SZ3001` unproved) ([VERIFY-ADAPTERS-SIZZLE])
+  - **Sizzle** (C#-only `[Verify]`/`Spec.Requires`/`Spec.Ensures`/`[Transition]`, `SIZ2001`/`SIZ2002` counterexample witnesses, `SIZ3001` unproved) ([VERIFY-ADAPTERS-SIZZLE])
 - [ ] Write Rust unit & E2E tests for LeanTesting, LeanCIL, Sizzle, Muro (`v0.28.23` F#/C# test origin parsing), real Lean 4 proofs, cancellation, and config validation ([VERIFY-TESTING])
+
+---
+
+## Phase 2b — Generic UI, no favourite `[VERIFY-PLAN-GENERIC]`
+
+The UI adds formal guarantees and proofs to C# and F# code through many systems and favours none ([VERIFY-GENERIC]). Blocks the release.
+
+- [ ] Delete every verifier ID, name, version, extension and install hint from `verify-wizard.ts`, `verify-scaffold.ts` and `verify-host.ts`; the wizard reads the host's `VerifierInfo` ([VERIFY-GENERIC-NO-IDS])
+- [ ] Remove Muro's preselection, order lists by display name, and offer test generation by capability instead of `.muro` ([VERIFY-GENERIC-NEUTRAL], [VERIFY-GENERIC-CAPABILITIES])
+- [ ] Replace `paths.{muro,lean,lake}` with one `paths` map and move `defaultFuel` to `[verify.options.muro]` ([VERIFY-GENERIC-SETTINGS])
+- [ ] Backends own their starter proofs, supported languages and set-up step (lspkit `VerifierInfo` + `VerifierBackend`)
+- [ ] Proof Explorer groups by project and method instead of by verifier, in lspkit ([VERIFY-GENERIC-CODE])
+- [ ] One parameterised end-to-end suite over every system × F# and C#, and a check that editor code names no verifier ([VERIFY-GENERIC-TESTING])
 
 ---
 

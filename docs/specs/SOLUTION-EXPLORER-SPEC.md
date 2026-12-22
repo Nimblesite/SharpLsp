@@ -4,7 +4,7 @@
 
 ## Overview `[SE-OVERVIEW]`
 
-The Solution Explorer is a VS Code tree view that displays the full code hierarchy of a .NET solution: solutions, projects, namespaces, types, and members. It accepts legacy `.sln` and XML `.slnx` solution files. It is powered by custom LSP requests (`sharplsp/workspaceSymbols` with `lazy: true` for the project list, and `sharplsp/projectSymbols` per expanded project) served off-loop by a single coalescing explorer worker thread (`workspace_symbols/worker.rs`), backed by the read-ahead explorer cache (`explorer_cache.rs`), the sidecar `solution/read` model, tree-sitter parsing in the Rust host for C#, and the FCS sidecar's batched `textDocument/documentSymbols` for F# ([SE-FSHARP-SYMBOLS], [PERF-PROGRESSIVE-LOAD]).
+The Solution Explorer is a VS Code tree view that displays the full code hierarchy of a .NET solution: solutions, projects, namespaces, types, and members. It accepts `.sln` and XML `.slnx` solution files. It is powered by custom LSP requests (`sharplsp/workspaceSymbols` with `lazy: true` for the project list, and `sharplsp/projectSymbols` per expanded project) served off-loop by a single coalescing explorer worker thread (`workspace_symbols/worker.rs`), backed by the read-ahead explorer cache (`explorer_cache.rs`), the sidecar `solution/read` model, tree-sitter parsing in the Rust host for C#, and the FCS sidecar's batched `textDocument/documentSymbols` for F# ([SE-FSHARP-SYMBOLS], [PERF-PROGRESSIVE-LOAD]).
 
 ## Architecture `[SE-ARCHITECTURE]`
 
