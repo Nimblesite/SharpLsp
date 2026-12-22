@@ -159,6 +159,20 @@ export default tseslint.config(
     },
   },
   {
+    // On Windows a bare recursive delete fails with EPERM while anything holds the tree.
+    files: ['src/**/*.{ts,mts}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.property.name=/^rm(Sync)?$/] > ObjectExpression > Property[key.name="recursive"]',
+          message: 'Use removeDirRecursive or RETRYING_RM ([DIST-CI-WIN-VSIX]).',
+        },
+      ],
+    },
+  },
+  {
     // The entry point VS Code loads holds the one root.
     files: ['src/extension.ts'],
     rules: { 'sharplsp/no-module-state': ['error', { root: 'App' }] },

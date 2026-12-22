@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { buildProofFileGlob } from '../../proof-files.js';
+import { RETRYING_RM } from '../../utils';
 import { activeExplorerProvider, type ExplorerProvider } from './explorer-kit';
 import { useLspTestSuite } from './lsp-suite-kit';
 import { mustHave, pollUntilResult, requireWorkspaceRoot, writeFileWithDirs } from './test-helpers';
@@ -231,7 +232,7 @@ suite('Solution Explorer — Proofs folder', () => {
       assert.equal(solutionRows[0]?.description, 'proofs');
     } finally {
       provider.clear();
-      fs.rmSync(scratch, { recursive: true, force: true });
+      fs.rmSync(scratch, RETRYING_RM);
     }
   });
 
@@ -266,7 +267,7 @@ suite('Solution Explorer — Proofs folder', () => {
       // Interaction 3 — each deletion leaves the tree, down to no folder at all.
       fs.rmSync(nested);
       await expectProofs(provider, 'Ledger', ['Round.osp']);
-      fs.rmSync(path.join(ledger, 'proofs'), { recursive: true });
+      fs.rmSync(path.join(ledger, 'proofs'), { ...RETRYING_RM, force: false });
       const gone = await pollUntilResult(
         async () => proofFolder(provider, 'Ledger'),
         (folder) => folder === undefined,
@@ -279,7 +280,7 @@ suite('Solution Explorer — Proofs folder', () => {
     } finally {
       vscode.Disposable.from(watcher, ...listeners).dispose();
       provider.clear();
-      fs.rmSync(scratch, { recursive: true, force: true });
+      fs.rmSync(scratch, RETRYING_RM);
     }
   });
 });

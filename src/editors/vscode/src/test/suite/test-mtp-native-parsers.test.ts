@@ -192,7 +192,7 @@ suite('xunit.v3 native console — readers and arguments (#581)', () => {
     assert.equal(referencesMtpPackage(mtp), true, 'a transitive MTP package counts');
     const vstest = withAssets(VSTEST_ASSETS);
     assert.equal(referencesMtpPackage(vstest), false, 'an ordinary VSTest graph is definitive');
-    fs.rmSync(path.dirname(vstest), { recursive: true, force: true });
+    removeDirRecursive(path.dirname(vstest));
     assert.equal(
       referencesMtpPackage(path.join(path.sep, 'nowhere', 'Tests.csproj')),
       undefined,

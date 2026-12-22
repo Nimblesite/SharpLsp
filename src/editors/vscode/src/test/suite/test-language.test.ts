@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { projectLanguageOf } from '../../test-language.js';
+import { removeDirRecursive } from '../../utils';
 
 suite("Test Explorer — a test row's language comes from its project (#604)", () => {
   test('C#, F#, a named project and no project each resolve as built, never from the name', () => {
@@ -40,7 +41,7 @@ suite("Test Explorer — a test row's language comes from its project (#604)", (
         'no project found is no language, never a guess',
       );
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      removeDirRecursive(root);
     }
   });
 });
