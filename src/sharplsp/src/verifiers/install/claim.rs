@@ -31,8 +31,10 @@ impl Claim {
     /// Wait for `home` to be free, and clear what a process that died left in it.
     pub async fn take(home: PathBuf) -> Result<Self, Problem> {
         std::fs::create_dir_all(&home)?;
+        // Windows refuses to lock a file that is open only for appending.
         let options = File::options()
             .create(true)
+            .read(true)
             .append(true)
             .open(home.join(".lock"));
         let lock = options?;
