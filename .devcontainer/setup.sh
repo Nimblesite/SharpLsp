@@ -116,7 +116,12 @@ install_typediagram() {
     if [ "$(typediagram --version 2>/dev/null || true)" = "typediagram ${TYPEDIAGRAM_VER}" ]; then
         return 0
     fi
-    as_root npm install -g --no-audit --no-fund "$TYPEDIAGRAM_PKG" >/dev/null
+    # The dev container's npm belongs to its user, and sudo cannot find it.
+    if [ -w "$(npm prefix -g)" ]; then
+        npm install -g --no-audit --no-fund "$TYPEDIAGRAM_PKG" >/dev/null
+    else
+        as_root env "PATH=$PATH" "$(command -v npm)" install -g --no-audit --no-fund "$TYPEDIAGRAM_PKG" >/dev/null
+    fi
 }
 
 install_vscode_deps() {
