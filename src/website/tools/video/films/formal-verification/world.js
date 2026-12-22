@@ -61,14 +61,19 @@ function dot(ctx, at, size, style) {
   return ctx.fill();
 }
 
+/** A straight line in the canvas's current stroke. */
+function line(ctx, from, to) {
+  ctx.beginPath();
+  ctx.moveTo(from.x, from.y);
+  ctx.lineTo(to.x, to.y);
+  ctx.stroke();
+}
+
 /** What a lifted dot stands on: the wave reads as a wall of light, not as loose dots. */
 function stalk(ctx, foot, head, style) {
   ctx.strokeStyle = style;
   ctx.lineWidth = Math.max(1, head.s * 0.035);
-  ctx.beginPath();
-  ctx.moveTo(foot.x, foot.y);
-  ctx.lineTo(head.x, head.y);
-  ctx.stroke();
+  line(ctx, foot, head);
 }
 
 function ring(ctx, at, radius, style) {
@@ -109,10 +114,7 @@ function drawTest(ctx, project, { i, j, text, p, alpha = 1 }) {
   ctx.globalAlpha = alpha * clamp(p * 3);
   ctx.strokeStyle = rgba(INK.green, 0.8);
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(at.x, at.y);
-  ctx.lineTo(top.x, top.y);
-  ctx.stroke();
+  line(ctx, at, top);
   dot(ctx, at, at.s * 0.13, rgba(INK.green));
   ctx.beginPath();
   ctx.ellipse(at.x, at.y, at.s * 0.7 * ease.out(clamp(p)), at.s * 0.28 * ease.out(clamp(p)), 0, 0, 7);
@@ -213,10 +215,7 @@ function drawAxis(ctx, project, from, to, text, alpha) {
   if (!start || !end) return;
   ctx.strokeStyle = rgba(INK.glass, 0.45 * alpha);
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(start.x, start.y);
-  ctx.lineTo(end.x, end.y);
-  ctx.stroke();
+  line(ctx, start, end);
   ctx.save();
   ctx.translate((start.x + end.x) / 2, (start.y + end.y) / 2);
   const angle = Math.atan2(end.y - start.y, end.x - start.x);
@@ -241,8 +240,9 @@ function note(ctx, at, text, colour, alpha, drop = 0) {
 /** The rule under its ceiling, on its axes. A broken rule is over the glass, so it is drawn last. */
 function drawRule(ctx, project, { sign, build, proved, broken, alpha }) {
   if (alpha <= 0) return;
-  drawAxis(ctx, project, place(0, 0, 0).map((v, n) => (n === 2 ? v + 0.4 : v)), place(1, 0, 0).map((v, n) => (n === 2 ? v + 0.4 : v)), 'price', alpha);
-  drawAxis(ctx, project, place(1, 0, 0).map((v, n) => (n === 0 ? v + 0.4 : v)), place(1, 1, 0).map((v, n) => (n === 0 ? v + 0.4 : v)), 'percent off', alpha);
+  const beside = (point, axis) => place(...point, 0).map((v, n) => (n === axis ? v + 0.4 : v));
+  drawAxis(ctx, project, beside([0, 0], 2), beside([1, 0], 2), 'price', alpha);
+  drawAxis(ctx, project, beside([1, 0], 0), beside([1, 1], 0), 'percent off', alpha);
   const layers = [() => drawSurface(ctx, project, { sign, build, proved, alpha }), () => drawCeiling(ctx, project, { broken, alpha, build })];
   for (const draw of sign < 0 ? layers.reverse() : layers) draw();
   note(ctx, project(...place(1, 0.06, 1.05)), 'the price', INK.glass, alpha * clamp(build * 3 - 1.6) * clamp(sign * 2));

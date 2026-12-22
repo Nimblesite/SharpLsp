@@ -156,16 +156,17 @@ export function freePort() {
   });
 }
 
-async function waitForCdp(port) {
+/** Resolves once `url` answers; `what` names what never did. */
+export async function waitForAnswer(url, what) {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    const ok = await fetch(`http://127.0.0.1:${port}/json/version`)
+    const ok = await fetch(url)
       .then((r) => r.ok)
       .catch(() => false);
     if (ok) return;
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
-  throw new Error(`VS Code never opened CDP port ${port}`);
+  throw new Error(`${what} never answered at ${url}`);
 }
 
 export async function workbenchPage(browser) {
@@ -204,11 +205,11 @@ export async function launchVsCode({ workspace, width = 1600, height = 1000, dis
   const profile = freshProfile();
   const port = await freePort();
   const child = spawnEditor(profile, workspace, port, disabled);
-  await waitForCdp(port);
+  await waitForAnswer(`http://127.0.0.1:${port}/json/version`, 'VS Code');
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const page = await workbenchPage(browser);
   const cdp = await frameWindow(page, width, height);
-  return { page, cdp, logs: path.join(profile.userData, 'logs'), close: () => closeEditor(browser, child, profile) };
+  return { page, cdp, logs: path.join(profile.userData, 'logs'), close: () => closeEditor(browser, child, profile.root) };
 }
 
 function spawnEditor(profile, workspace, port, disabled) {
@@ -229,12 +230,12 @@ function spawnEditor(profile, workspace, port, disabled) {
 }
 
 /** Disconnect, end only the editor this module spawned, then drop its profile. */
-async function closeEditor(browser, child, profile) {
+export async function closeEditor(browser, child, root) {
   await browser.close().catch(() => undefined);
   const exited = new Promise((resolve) => child.once('exit', resolve));
   child.kill();
   await exited;
-  fs.rmSync(profile.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
 
 /** Run a workbench command by its exact palette label (clicks that row; never a fuzzy top hit). */

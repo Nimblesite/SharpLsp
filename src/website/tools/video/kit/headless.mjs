@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
-import { FILM_SETTINGS, SCRATCH, editorEnv, frameWindow, freePort, vsix, workbenchPage, writeSettings } from './editor.mjs';
+import { FILM_SETTINGS, SCRATCH, closeEditor, editorEnv, frameWindow, freePort, vsix, waitForAnswer, workbenchPage, writeSettings } from './editor.mjs';
 
 /** The newest VS Code server `code serve-web` downloaded. */
 function serverRoot() {
@@ -31,30 +31,13 @@ function install(server, root) {
   if (result.status !== 0) throw new Error(`installing ${vsix} failed: ${result.stderr}`);
 }
 
-async function waitForServer(port) {
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (await fetch(`http://127.0.0.1:${port}/version`).then((r) => r.ok).catch(() => false)) return;
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  }
-  throw new Error(`the VS Code server never answered on port ${port}`);
-}
-
 /** Start a server on `root` for the shoot; resolves to its process and port. */
 async function serve(server, root) {
   const port = await freePort();
   const args = ['--host', '127.0.0.1', '--port', String(port), '--without-connection-token', '--disable-workspace-trust'];
   const child = spawn(path.join(server, 'node'), [path.join(server, 'out/server-main.js'), ...serverArgs(root, args)], { stdio: 'ignore', env: editorEnv() });
-  await waitForServer(port);
+  await waitForAnswer(`http://127.0.0.1:${port}/version`, 'the VS Code server');
   return { child, port };
-}
-
-async function close(browser, child, root) {
-  await browser.close().catch(() => undefined);
-  const exited = new Promise((resolve) => child.once('exit', resolve));
-  child.kill();
-  await exited;
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
 
 /** The same editor as `launchVsCode`, without a window; `close()` ends only what this module spawned. */
@@ -69,5 +52,5 @@ export async function launchHeadless({ workspace, width = 1600, height = 1000 })
   await (await context.newPage()).goto(`http://127.0.0.1:${port}/?folder=${encodeURIComponent(workspace)}`);
   const page = await workbenchPage(browser);
   const cdp = await frameWindow(page, width, height);
-  return { page, cdp, logs: path.join(root, 'data/logs'), close: () => close(browser, child, root) };
+  return { page, cdp, logs: path.join(root, 'data/logs'), close: () => closeEditor(browser, child, root) };
 }
