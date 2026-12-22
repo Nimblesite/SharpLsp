@@ -24,7 +24,7 @@ export interface CapturedSearch {
   readonly take: number;
   readonly skip: number;
   readonly prerelease: boolean;
-  readonly projectPath: string;
+  readonly target: { readonly path: string };
 }
 
 /**

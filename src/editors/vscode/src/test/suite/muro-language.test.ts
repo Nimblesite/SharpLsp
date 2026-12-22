@@ -154,20 +154,23 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
       const editor = mustHave(vscode.window.activeTextEditor, 'the Muro editor');
       assert.equal(doc.languageId, 'muro');
 
-      // Interaction 1 — comment the first line.
+      // Interaction 1 — comment and uncomment the first line.
       editor.selection = new vscode.Selection(0, 0, 0, 0);
       await vscode.commands.executeCommand('editor.action.commentLine');
       assert.equal(doc.lineAt(0).text, '-- def one : run Nat := 1', 'the line gains `-- `');
       assert.equal(doc.lineAt(1).text, 'def two : run Nat := 2', 'only the selected line changes');
       assert.ok(doc.isDirty, 'the toggle is a real edit');
-
-      // Interaction 2 — toggle both lines: the mixed selection comments both.
-      editor.selection = new vscode.Selection(0, 0, 1, doc.lineAt(1).text.length);
-      await vscode.commands.executeCommand('editor.action.commentLine');
-      assert.equal(doc.lineAt(1).text, '-- def two : run Nat := 2');
       await vscode.commands.executeCommand('editor.action.commentLine');
       assert.equal(doc.lineAt(0).text, 'def one : run Nat := 1', 'a second toggle uncomments');
-      assert.equal(doc.lineAt(1).text, 'def two : run Nat := 2');
+
+      // Interaction 2 — toggle both lines together: comments both, then uncomments both.
+      editor.selection = new vscode.Selection(0, 0, 1, doc.lineAt(1).text.length);
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      assert.equal(doc.lineAt(0).text, '-- def one : run Nat := 1');
+      assert.equal(doc.lineAt(1).text, '-- def two : run Nat := 2');
+      await vscode.commands.executeCommand('editor.action.commentLine');
+      assert.equal(doc.lineAt(0).text, 'def one : run Nat := 1', 'uncomments first line');
+      assert.equal(doc.lineAt(1).text, 'def two : run Nat := 2', 'uncomments second line');
     } finally {
       await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
       await closeAllEditors();

@@ -160,8 +160,9 @@ suite('Add a Guarantee wizard — F# first, neutral single-pick, host-owned scaf
           'Add a Guarantee to Ledger.Fs',
         );
         const addCall = recordedRequests.find((r) => r.method === 'sharplsp/verify/add');
+        // The temporary project lives outside the editor workspace.
         assert.deepStrictEqual(addCall?.params, {
-          workspaceRoot: root,
+          workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? fsDir,
           projectPath: fsProj,
           verifier: 'zproof',
         });
