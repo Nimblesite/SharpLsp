@@ -48,6 +48,16 @@ async fn a_cut_download_goes_on_where_it_stopped() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_download_cut_again_and_again_ends_while_it_gets_further() -> anyhow::Result<()> {
+    let server = Server::start(TOOL, &[Answer::Cut(5); 6])?;
+    let (ended, arrived, _) = fetch(&server.pin()).await;
+    ended?;
+    anyhow::ensure!(arrived == TOOL, "no byte twice, none missing");
+    anyhow::ensure!(server.asked.get() == [0, 5, 10, 15, 20, 25, 30]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_server_that_starts_over_never_mixes_two_downloads() -> anyhow::Result<()> {
     let script = [Answer::Cut(10), Answer::Restart, Answer::Whole];
     let server = Server::start(TOOL, &script)?;

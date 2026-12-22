@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use super::catalog::Pin;
 use super::problem::Problem;
 
-/// How often one download is asked for before giving up.
+/// How often one download is asked for without a new byte before giving up.
 const ATTEMPTS: u32 = 4;
 
 /// The wait before the second attempt; each later one waits that much longer.
@@ -46,8 +46,11 @@ impl<S: Write, T: FnMut(u64, Option<u64>)> Fetch<'_, S, T> {
     pub async fn run(mut self) -> Result<(), Problem> {
         let client = client().map_err(Problem::Client)?;
         let mut arrived = Arrived::default();
-        let mut attempt = 1;
+        let (mut attempt, mut before) = (1, 0);
         while let Err(problem) = self.rest(&client, &mut arrived).await {
+            if arrived.bytes > before {
+                (attempt, before) = (1, arrived.bytes);
+            }
             if !problem.passes() || attempt == ATTEMPTS {
                 return Err(problem);
             }

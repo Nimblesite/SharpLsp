@@ -4,6 +4,7 @@ import BuildSettling
 import ExplorerReadAhead
 import FSharpReaderCache
 import FixAllBatching
+import GeneratedTests
 import HeapBufferWalk
 import LoadProgressOrdering
 import LoggingModes

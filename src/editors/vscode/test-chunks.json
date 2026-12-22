@@ -257,6 +257,7 @@
         "muro-language.test.js",
         "verify-ui.test.js",
         "verify-wizard.test.js",
+        "verify-generate-tests.test.js",
         "fix-all-ui.test.js",
         "lifecycle-e2e.test.js",
         "coverage-extension-workflows.test.js",

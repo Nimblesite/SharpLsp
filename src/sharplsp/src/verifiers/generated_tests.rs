@@ -113,3 +113,7 @@ fn items(file: &Path, tag: &str) -> Vec<String> {
     let items = read_package_items(&text, tag).into_iter();
     items.map(|item| item.id).collect()
 }
+
+#[cfg(test)]
+#[path = "generated_tests_tests.rs"]
+mod tests;

@@ -179,3 +179,50 @@ fn a_test_project_inside_the_library_cannot_hide_its_tests_from_it() -> anyhow::
         None,
     )
 }
+
+/// Whether `dotnet build` accepts `project`, and what it said.
+fn builds(folder: &Path, project: &str) -> anyhow::Result<(bool, String)> {
+    let output = std::process::Command::new("dotnet")
+        .args(["build", project, "--nologo"])
+        .current_dir(folder)
+        .output()?;
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    Ok((output.status.success(), said))
+}
+
+#[test]
+fn what_built_before_the_tests_were_generated_still_builds() -> anyhow::Result<()> {
+    require_dotnet();
+    let sdk = "<Project Sdk=\"Microsoft.NET.Sdk\">";
+    let framework = "<PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>";
+    // xUnit 2 builds as a library; xUnit 3 insists on an executable.
+    let tests = TESTS
+        .replace(sdk, &format!("{sdk}{framework}"))
+        .replace("xunit.v3\" Version=\"3.2.2", "xunit\" Version=\"2.9.3");
+    let library = format!("{sdk}{framework}</Project>");
+    let class = ("Orders/Order.cs", "public sealed class Order {}\n");
+    let name = "Orders.Tests/OrdersTests.cs";
+    {
+        let (folder, mut client) = open(&[(ORDERS, &library), (ORDERS_TESTS, &tests), class])?;
+        let (before, said) = builds(folder.path(), ORDERS_TESTS)?;
+        assert!(before, "both projects build before: {said}");
+        let answer = generate(&mut client, folder.path(), "CSharp", None);
+        assert_rpc_ok(&answer, name);
+        assert!(folder.path().join(name).is_file(), "{answer}");
+        let (after, said) = builds(folder.path(), ORDERS_TESTS)?;
+        assert!(after, "both projects build after: {said}");
+        // The defect: the same file beneath the library does break it.
+        let wrong = folder.path().join("Orders/proofs/OrdersTests.cs");
+        std::fs::rename(folder.path().join(name), wrong)?;
+        let (broken, said) = builds(folder.path(), ORDERS)?;
+        assert!(!broken && said.contains("Xunit"), "{said}");
+    }
+
+    // Refused, the library is as it was.
+    let (folder, mut client) = open(&[(ORDERS, &library), class])?;
+    let answer = generate(&mut client, folder.path(), "CSharp", None);
+    assert!(answer["error"].is_object(), "{answer}");
+    let (after, said) = builds(folder.path(), ORDERS)?;
+    assert!(after, "a refusal changes nothing: {said}");
+    Ok(())
+}
