@@ -39,6 +39,7 @@ import { buildNonSymbolTooltip } from '../../tree-tooltip.js';
 import {
   activeVerifyActions,
   projectNameForFile,
+  generatedFile,
   resolveTargetLanguage,
 } from '../../verify-host.js';
 import { remapVerifyCommand, wireProofDocumentBridge } from '../../verify-document-bridge.js';
@@ -435,6 +436,13 @@ suite('Formal verification UI — generic host, stripped toolbar, unknown system
         resolveTargetLanguage({ file_path: fsProof, target_language: { kind: 'Bogus' } }),
         undefined,
       );
+      assert.ok(
+        generatedFile({ artifacts: [{ file_path: fsProof }] }).endsWith(path.basename(fsProof)),
+        'the message names the file the host wrote',
+      );
+      for (const nothing of [undefined, null, {}, { artifacts: [] }, { artifacts: [{}] }]) {
+        assert.strictEqual(generatedFile(nothing), '');
+      }
       const proofFileNode = new ExplorerNode(
         'Spec.zpf',
         NodeType.ProofFile,

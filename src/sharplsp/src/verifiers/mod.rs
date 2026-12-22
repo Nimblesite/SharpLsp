@@ -16,6 +16,7 @@ use lspkit_server::verify::{VerifierBackend, VerifyError};
 use crate::config_verify::VerifierId;
 use crate::proof_origin::TestOrigin;
 
+pub mod generated_tests;
 pub mod install;
 pub mod leantesting;
 mod muro;

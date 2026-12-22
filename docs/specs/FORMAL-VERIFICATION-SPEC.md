@@ -387,6 +387,15 @@ The host owns the starter and any `sharplsp.toml` edit, so every editor offers t
 - The new system runs before the host takes its next request, so checking the new proof straight away works.
 - It is all or nothing: if any write fails, everything this request created is removed and the configuration is unchanged. An untrusted workspace is refused before anything is written ([VERIFY-INVARIANTS-SAFETY]).
 
+### Generated Tests `[VERIFY-UI-GENERATE-TESTS]`
+
+A project that built before tests were generated still builds afterwards.
+
+- **C#:** an SDK project compiles every `.cs` file beneath its folder. Tests stay beside the proof when every project that compiles that folder references xUnit, itself or through an inherited `Directory.Build` or `Directory.Packages` file. Otherwise they go into the first xUnit project that references the proof's project.
+- With no such project, or an explicit destination that would break a build, nothing is written and the message names the project and what it needs.
+- **F#:** tests are written beside the proof, because a project compiles only the files it lists.
+- The success message names the file that was written.
+
 ### Test Explorer Linkage `[VERIFY-UI-TEST-EXPLORER]`
 
 - Generated F# (`--backend fsharp-test`) and C# (`--backend csharp-test`) xUnit test files and LeanTesting `[LeanVectors]`/`[VerifiesLaw]` tests are discovered by `SharpLspTestController`.
