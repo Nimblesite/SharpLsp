@@ -25,9 +25,12 @@ pub enum Kind {
     Theorem,
 }
 
-/// Why Osprey never checks a promise.
+/// Why Osprey's word on a promise is not enough.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ignored {
+    /// It is about what a control operation answers, some of which Osprey's check misses
+    /// ([osprey#851](https://github.com/Nimblesite/osprey/issues/851)).
+    Control,
     /// No declaration stands below it.
     Homeless,
     /// It is in a kind of comment Osprey reads no promise from.
@@ -49,7 +52,7 @@ pub struct Promise {
     pub kind: Kind,
     /// The discipline that must run for it to be checked; `None` when Osprey always does.
     pub needs: Option<&'static str>,
-    /// Why Osprey never checks it, whatever runs.
+    /// Why nothing Osprey says proves it, whatever runs.
     pub ignored: Option<Ignored>,
 }
 
@@ -185,6 +188,8 @@ struct Declared {
     name: String,
     /// One-based line.
     line: i64,
+    /// A control operation: a handler answers it with `resume`, if at all.
+    control: bool,
 }
 
 /// Collect the declarations of `nodes` and the `![]` promises among them.
@@ -194,6 +199,7 @@ fn collect(nodes: Vec<Node>, declared: &mut Vec<Declared>, promises: &mut Vec<Pr
             declared.push(Declared {
                 name: operation.name,
                 line: operation.position.line,
+                control: operation.mode.kind == "Control",
             });
         }
         if let (true, Name(Some(name))) = (node.kind == "Function", node.name) {
@@ -203,6 +209,7 @@ fn collect(nodes: Vec<Node>, declared: &mut Vec<Declared>, promises: &mut Vec<Pr
             declared.push(Declared {
                 name,
                 line: node.position.line,
+                control: false,
             });
         }
         collect(node.body.0, declared, promises);
@@ -243,12 +250,15 @@ fn contract(note: &Comment, declared: &[Declared]) -> Option<Promise> {
     let word = text.split_whitespace().next()?;
     let (meant, kind) = closest(word)?;
     let owner = declared.iter().find(|found| found.line > note.line);
+    let control = owner.is_some_and(|found| found.control) && kind == Kind::Answer;
     let ignored = if word != meant {
         Some(Ignored::Misspelt(meant))
     } else if !in_plain_comment(&note.text) {
         Some(Ignored::Comment)
+    } else if owner.is_none() {
+        Some(Ignored::Homeless)
     } else {
-        owner.is_none().then_some(Ignored::Homeless)
+        control.then_some(Ignored::Control)
     };
     Some(Promise {
         name: owner.map_or(text, |found| &found.name).to_owned(),
@@ -349,8 +359,18 @@ struct Node {
 struct Operation {
     /// Its name.
     name: String,
+    /// How a handler answers it.
+    mode: Mode,
     /// Where it is.
     position: Position,
+}
+
+/// How a handler answers an operation.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Mode {
+    /// `Value` or `Control`.
+    kind: String,
 }
 
 /// A one-based line; zero where the compiler records none.

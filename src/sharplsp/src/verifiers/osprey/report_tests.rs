@@ -255,6 +255,32 @@ fn each_refusal_breaks_the_promise_it_is_about_and_no_other() {
     }
 }
 
+/// osprey 0.51.2 accepts `try (resume 999) ?: 0` against `@ensures result in 0..10`, and the
+/// program answers 999 (osprey#851): its `ok` proves nothing, its refusal still disproves.
+#[test]
+fn a_control_operations_answer_is_never_proved_and_can_be_disproved() {
+    let promise = Promise {
+        ignored: Some(Ignored::Control),
+        ..promise(
+            "turn",
+            "@ensures result in 0..10",
+            Kind::Answer,
+            Some("bounded"),
+        )
+    };
+    let accepted = judged(promise.clone(), Some("bounded"), Vec::new(), true);
+    let unsupported = unknown(UnknownReason::Unsupported);
+    assert_eq!(accepted, (unsupported.clone(), unsupported, 1));
+    let resumed = "bounded/out-of-range: the value `Dial.turn` is resumed with is in [999, 999], outside [0, 10]";
+    let refused = judged(
+        promise,
+        Some("bounded"),
+        vec![refusal(FILE, resumed)],
+        false,
+    );
+    assert_eq!(refused, (Verdict::Failed, Verdict::Failed, 1));
+}
+
 #[test]
 fn a_promise_nobody_read_is_unknown_even_when_everything_passed() {
     let bound = || {
@@ -285,6 +311,7 @@ fn a_promise_nobody_read_is_unknown_even_when_everything_passed() {
         );
     }
     for ignored in [
+        Ignored::Control,
         Ignored::Homeless,
         Ignored::Comment,
         Ignored::Misspelt("@bound"),

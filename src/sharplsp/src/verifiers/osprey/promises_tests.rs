@@ -143,7 +143,7 @@ fn promises_belong_to_the_next_declaration() -> anyhow::Result<()> {
         (5, "pure", Kind::Effects, None),
         (7, "inferred", Kind::Answer, None),
         (14, "take", Kind::Argument, None),
-        (16, "refuse", Kind::Answer, None),
+        (16, "refuse", Kind::Answer, Some(Ignored::Control)),
         (
             18,
             "@bound nothing below",

@@ -119,6 +119,10 @@ fn judge(
 fn unchecked(promise: &Promise, named: bool) -> String {
     let needs = promise.needs.unwrap_or_default();
     match promise.ignored {
+        Some(Ignored::Control) => {
+            "Not proved: Osprey's check can miss a `resume` that answers with something else."
+                .to_owned()
+        }
         Some(Ignored::Homeless) => "Nothing checks this: no function stands below it.".to_owned(),
         Some(Ignored::Comment) => {
             "Nothing checks this: Osprey reads a promise only from a comment that starts with exactly two slashes, `// @`.".to_owned()
