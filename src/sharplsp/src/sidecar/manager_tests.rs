@@ -318,6 +318,57 @@ async fn request_times_out_and_poisons_the_transport() {
     );
 }
 
+/// A compiler can die after its process was seen running and before the request is
+/// written. It never received that request, so the request goes to a new compiler,
+/// once; one it did receive may have been acted on, and is never sent again.
+/// Models `retryStep` in `src/proofs/SidecarProtocol.lean`. Tests [SIDECAR-RECOVERY-EXITED].
+#[tokio::test]
+async fn only_a_request_the_dead_compiler_never_received_goes_to_a_new_one() {
+    let host = &Host::default();
+    for (method, received) in [
+        ("solution/read", false),
+        ("textDocument/hover", false),
+        ("solution/read", true),
+        ("textDocument/hover", true),
+    ] {
+        let manager = SidecarManager::new(host, "test", "unused-command", vec![], "unused");
+        let (held, far_end) = tokio::io::duplex(1024);
+        *manager.transport.lock().await = Some(FramedTransport::from_stream(held));
+        let dying = async move {
+            if received {
+                let mut compiler = FramedTransport::from_stream(far_end);
+                let _request = compiler.read_envelope().await;
+            }
+        };
+        let asked = manager.request(method, Vec::new());
+        let error = if received {
+            tokio::join!(asked, dying).0
+        } else {
+            dying.await;
+            asked.await
+        };
+        let error = format!("{:#}", error.expect_err("no compiler can start here"));
+        assert_eq!(
+            manager.spawn_retry_after.lock().await.is_some(),
+            !received,
+            "{method}, received: {received}: a new compiler was started, or was not: {error}"
+        );
+        assert_eq!(
+            error.contains("sidecar closed connection"),
+            received,
+            "{error}"
+        );
+        assert!(
+            !error.contains("write frame"),
+            "never the dead pipe's error: {error}"
+        );
+        assert!(
+            manager.transport.lock().await.is_none(),
+            "the dead pipe is gone"
+        );
+    }
+}
+
 /// GitHub #151: two hosts (e.g. two editor windows) on the same workspace
 /// must not compute the same IPC endpoint — on Windows the second sidecar
 /// finds the single-instance pipe name taken and dies before READY; on

@@ -553,7 +553,7 @@ fn test_full_stack_fsharp_language_surface() {
     );
 
     // codeLens: reference-count lenses above the top-level definitions.
-    let lenses = document_request(&mut client, "textDocument/codeLens", &file_uri);
+    let lenses = settled_lenses(&mut client, &file_uri);
     assert_rpc_ok(&lenses, "codeLens");
     let lens_arr = lenses["result"]
         .as_array()

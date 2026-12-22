@@ -338,7 +338,7 @@ Only then is the generation `Ready`; failure enters backoff. Eager, lazy/project
 
 ### Exit between Requests `[SIDECAR-RECOVERY-EXITED]`
 
-Before using a held connection, every request checks whether its process has exited. If so, the request discards that connection, connects to a new process and bootstraps it. A request sent after a crash is therefore answered by a new compiler, never failed on the dead one's pipe. A request in flight when the process exits still fails, because the compiler may have acted on it. The idle health ping covers an exit that no request follows.
+Before using a held connection, every request checks whether its process has exited. If so, the request discards that connection, connects to a new process and bootstraps it. A request sent after a crash is therefore answered by a new compiler, never failed on the dead one's pipe. A process can also die between that check and the write: a request that could not be written whole was never received, so it is sent once more, to a new process. A request in flight when the process exits still fails, because the compiler may have acted on it. The idle health ping covers an exit that no request follows.
 
 ### Compiler-independent Operations `[SIDECAR-RECOVERY-METADATA]`
 

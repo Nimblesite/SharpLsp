@@ -162,10 +162,7 @@ fn test_full_stack_code_lens_returns_lenses() {
         Duration::from_secs(90),
     ));
 
-    let resp = client.request(
-        "textDocument/codeLens",
-        json!({ "textDocument": { "uri": file_uri } }),
-    );
+    let resp = settled_lenses(&mut client, &file_uri);
 
     assert_eq!(resp["jsonrpc"], "2.0", "must be JSON-RPC 2.0");
     assert!(resp.get("error").is_none(), "must not error: {resp}");
