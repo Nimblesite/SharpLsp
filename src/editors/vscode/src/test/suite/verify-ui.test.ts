@@ -490,7 +490,7 @@ suite('Formal verification UI — generic host, stripped toolbar, unknown system
       );
     } finally {
       mounted.ui.store.reset();
-      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      removeDirRecursive(tmpRoot);
     }
   });
 });

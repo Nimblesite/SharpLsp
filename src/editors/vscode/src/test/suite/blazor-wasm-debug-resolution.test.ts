@@ -40,6 +40,7 @@ import {
   type BlazorWasmProcess,
 } from '../../blazor-wasm-launch';
 import { err, ok, type Result } from '../../result';
+import { removeDirRecursive } from '../../utils';
 import { fakeFolder } from './run-debug-kit';
 import { testApp } from './app-kit.js';
 
@@ -420,7 +421,7 @@ suite('Blazor WebAssembly launch resolution', () => {
       const none = await resolveProject(app, fakeFolder(empty), undefined);
       assert.strictEqual(none.ok, false, 'an empty folder has no project to launch');
     } finally {
-      fs.rmSync(empty, { recursive: true, force: true });
+      removeDirRecursive(empty);
     }
 
     // 3. A project file that cannot be read is not a Blazor WebAssembly app, and

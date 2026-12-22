@@ -109,7 +109,7 @@ For the full argument behind the project, read [Why .NET Needs Editor-Agnostic T
 
 **[Join the SharpLsp Discord →](https://discord.gg/QR6jWJjgKv)** to meet other users and contributors, discuss ideas, and share what you're building.
 
-Want to build from source or contribute? See the [Contributing guide](https://sharplsp.dev/docs/contributing/) or [set up SharpLsp in Claude's cloud](CLOUD-SETUP.md).
+Want to build from source or contribute? See the [Contributing guide](https://sharplsp.dev/docs/contributing/) or [work on SharpLsp from your phone](CLOUD-SETUP.md).
 
 ## License
 

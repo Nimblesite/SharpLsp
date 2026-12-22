@@ -27,6 +27,7 @@ import type { CachedTestResult } from '../../../testing.js';
 import { statusLensTitle } from '../../../test-lens.js';
 import { usesMtpRunner } from '../../../test-mtp.js';
 import { discoveryTargets, runCwd } from '../../../test-targets.js';
+import { RETRYING_RM } from '../../../utils';
 import {
   mtpProjectXml,
   MTP_XUNIT_PACKAGES,
@@ -152,7 +153,7 @@ async function pollUntil(done: () => boolean, what: string): Promise<void> {
 /** Empty a workspace folder without removing the folder VS Code has open. */
 function emptyFolder(dir: string): void {
   for (const entry of fs.readdirSync(dir)) {
-    fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+    fs.rmSync(path.join(dir, entry), RETRYING_RM);
   }
 }
 

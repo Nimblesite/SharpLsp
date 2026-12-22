@@ -889,6 +889,8 @@ _film:
 
 _test-website:
 	@echo "==> Running website Playwright tests..."
+	# Cloud machines clone without the films, which the playback tests decode.
+	git lfs pull --include 'src/website/src/assets/videos'
 	npm ci --prefix src/website
 	npm exec --prefix src/website -- playwright install $(PLAYWRIGHT_DEPS_FLAG) chromium webkit
 	# Use Playwright's serialized CI mode locally too. The locale-parity matrix

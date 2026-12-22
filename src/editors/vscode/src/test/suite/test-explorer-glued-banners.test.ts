@@ -17,6 +17,7 @@ import {
   parseTestAssemblies,
   parseTestList,
 } from '../../test-discovery.js';
+import { removeDirRecursive } from '../../utils';
 
 const NET10 = '(.NETCoreApp,Version=v10.0)';
 const NET8 = '(.NETCoreApp,Version=v8.0)';
@@ -37,7 +38,7 @@ suite('Test Explorer — banners glued by parallel VSTest passes [TEST-DISCOVERY
   });
 
   suiteTeardown(() => {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeDirRecursive(root);
   });
 
   test('every banner is announced, whatever another pass glued to either side of it', () => {

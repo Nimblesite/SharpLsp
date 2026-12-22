@@ -17,6 +17,7 @@ import { execFile } from 'node:child_process';
 import { XMLBuilder } from 'fast-xml-parser';
 import { findGlobalJson } from '../../global-json.js';
 import { joinPath } from '../../paths';
+import { RETRYING_RM } from '../../utils';
 import { FIXTURE_BUILD_MS } from './test-timeouts';
 
 /** A `<PackageReference Include=".." Version=".." />`. */
@@ -338,7 +339,7 @@ export function buildsLogged(log: string): string[] {
 
 /** Forget every build {@link writeBuildCounter} has recorded so far. */
 export function resetBuildCounter(log: string): void {
-  fs.rmSync(log, { recursive: true, force: true });
+  fs.rmSync(log, RETRYING_RM);
 }
 
 /** Write a fixture project (project file + single source file); returns its dir. */
