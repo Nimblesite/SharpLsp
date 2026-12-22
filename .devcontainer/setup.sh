@@ -30,7 +30,7 @@ export PATH="${CARGO_BIN}:${DOTNET_ROOT}:/usr/local/bin:${PATH}"
 install_apt_deps() {
     command -v apt-get >/dev/null 2>&1 || return 0
     local missing=()
-    for pkg in libicu-dev libssl-dev pkg-config make jq strace unzip xz-utils; do
+    for pkg in git-lfs libicu-dev libssl-dev pkg-config make jq strace unzip xz-utils; do
         dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
     done
     [ "${#missing[@]}" -eq 0 ] && return 0
@@ -251,19 +251,25 @@ wait "$pid_cargo"
 wait "$pid_cargo_tools"
 wait "$pid_verifiers"
 
-# 4. Maven Central answers cloud machines with 429, so try Google's mirror of it first.
+# 4. Maven Central answers cloud machines with 429. Ask Google's mirror of it instead,
+# also wherever a build names Central itself: a version range asks every repository.
 mkdir -p "$HOME/.gradle/init.d"
 cat > "$HOME/.gradle/init.d/sharplsp-maven-mirror.gradle" <<'EOF'
-def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
-beforeSettings { settings ->
-    settings.pluginManagement.repositories {
-        maven { url = mirror }
-        gradlePluginPortal()
+def mirror = { repositories ->
+    repositories.maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+    repositories.withType(MavenArtifactRepository).configureEach { repository ->
+        if (repository.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+            repository.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
     }
 }
+beforeSettings { settings ->
+    mirror(settings.pluginManagement.repositories)
+    settings.pluginManagement.repositories.gradlePluginPortal()
+}
 allprojects {
-    buildscript.repositories { maven { url = mirror } }
-    repositories { maven { url = mirror } }
+    mirror(buildscript.repositories)
+    mirror(repositories)
 }
 EOF
 
@@ -276,6 +282,8 @@ export DOTNET_ROOT="${DOTNET_ROOT}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
 export NODE_USE_ENV_PROXY=1
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 export PATH="${CARGO_BIN}:${DOTNET_ROOT}:/usr/local/bin:\$PATH"
 EOF
 as_root chmod 644 "$ENV_FILE"
@@ -286,6 +294,27 @@ HOOK=". $ENV_FILE"
 if ! grep -qxF "$HOOK" "$HOME/.bashrc" 2>/dev/null; then
     { printf '%s\n' "$HOOK"; cat "$HOME/.bashrc" 2>/dev/null || true; } > "$HOME/.bashrc.new"
     mv "$HOME/.bashrc.new" "$HOME/.bashrc"
+    as_root chmod 0644 /etc/profile.d/sharplsp-env.sh
+    for rc in "$HOME/.bashrc" "$HOME/.profile"; do
+        hook="[ -f /etc/profile.d/sharplsp-env.sh ] && . /etc/profile.d/sharplsp-env.sh"
+        if [ ! -f "$rc" ] || ! grep -Fqx "$hook" "$rc"; then
+            { printf '%s\n' "$hook"; [ -f "$rc" ] && cat "$rc"; } > "$rc.tmp" && mv "$rc.tmp" "$rc"
+        fi
+    done
+    grep -Eq '^BASH_ENV=' /etc/environment 2>/dev/null ||
+        printf 'BASH_ENV=/etc/profile.d/sharplsp-env.sh\n' | as_root tee -a /etc/environment >/dev/null
+    for kv in "DOTNET_ROOT=${DOTNET_ROOT}" "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}"; do
+        key="${kv%%=*}"
+        grep -Fqx "$kv" /etc/environment 2>/dev/null || { as_root sed -i "/^${key}=/d" /etc/environment 2>/dev/null || true; printf '%s\n' "$kv" | as_root tee -a /etc/environment >/dev/null; }
+    done
+    IFS=: read -ra path_dirs <<< "$EXTRA_PATH"
+    for dir in "${path_dirs[@]}"; do
+        [ "$dir" != /usr/local/bin ] && [ -d "$dir" ] || continue
+        for bin in "$dir"/*; do
+            [ -f "$bin" ] && [ -x "$bin" ] || continue
+            as_root ln -sfn "$bin" "/usr/local/bin/$(basename "$bin")"
+        done
+    done
 fi
 
 # Linked, so a shell that reads none of those files still finds them. Lean's own
