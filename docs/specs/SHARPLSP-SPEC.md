@@ -983,6 +983,7 @@ Sidecars flush project notifications before answering `workspace/open`. The host
 | A lazy listing can proceed once the model is published, with any number of outstanding read-aheads | Lean model, `src/proofs/ExplorerReadAhead.lean` |
 | A failed restore blocks exactly the projects that reference it, transitively, and no others | Lean model, `src/proofs/RestoreFailureClosure.lean` |
 | At most one live compiler workspace; reloads clear stale actions and entities; the memory budget stays within bounds or exits | Lean model, `src/proofs/MemoryBounds.lean` ([SIDECAR-PROCESS-MEMORY]) |
+| A project build whose files keep arriving within their quiet time is announced exactly once, and no build goes unannounced | Lean model, `src/proofs/BuildSettling.lean` ([TEST-REACTIVITY-BUILD]) |
 | Failed `noBuild` test discovery skips unchanged outputs, applies bounded exponential backoff (5 s–60 s) on repeated churn, recovers on build/manual refresh, and lazy source-location resolution selects only test projects | Lean model, `src/proofs/TestDiscoveryBackoff.lean` ([TEST-REACTIVITY-BUILD], [TEST-GOTO-SOURCE]) |
 | Progressive explorer batches preserve existing node identities, lazy cache updates isolate target keys, edits during loading supersede stale replies, icon-only progress never wakes reveal, terminal fetch failure settles idle pending languages, and refresh prunes removed progress projects | Lean model, `src/proofs/ProgressiveExplorer.lean` ([SE-LOADING-FEEDBACK], [SE-ACTIVE-EDITOR-SYNC], [VSCODE-REACTIVITY-STATE]) |
 

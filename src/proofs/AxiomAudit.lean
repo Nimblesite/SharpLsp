@@ -1,5 +1,6 @@
 import Lean
 import ActiveProjectLoadOrder
+import BuildSettling
 import ExplorerReadAhead
 import FSharpReaderCache
 import FixAllBatching
