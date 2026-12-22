@@ -30,5 +30,8 @@
   "containerEnv": {
     "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
   },
+  "remoteEnv": {
+    "PATH": "/home/vscode/.sharplsp/verifiers/bin:/home/vscode/.sharplsp/verifiers/osprey:/home/vscode/.sharplsp/verifiers/lean/bin:${containerEnv:PATH}"
+  },
   "remoteUser": "vscode"
 }

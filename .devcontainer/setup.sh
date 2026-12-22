@@ -29,13 +29,15 @@ export PATH="${CARGO_BIN}:${DOTNET_ROOT}:/usr/local/bin:${PATH}"
 install_apt_deps() {
     command -v apt-get >/dev/null 2>&1 || return 0
     local missing=()
-    for pkg in libicu-dev libssl-dev pkg-config make jq unzip xz-utils; do
+    for pkg in libicu-dev libssl-dev pkg-config make jq strace unzip xz-utils; do
         dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
     done
     [ "${#missing[@]}" -eq 0 ] && return 0
-    export DEBIAN_FRONTEND=noninteractive
     as_root apt-get update -qq
-    as_root apt-get install -y -qq --no-install-recommends "${missing[@]}" >/dev/null
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold \
+        --no-install-recommends "${missing[@]}" >/dev/null
 }
 
 install_rust() {
@@ -114,7 +116,12 @@ install_typediagram() {
     if [ "$(typediagram --version 2>/dev/null || true)" = "typediagram ${TYPEDIAGRAM_VER}" ]; then
         return 0
     fi
-    as_root npm install -g --no-audit --no-fund "$TYPEDIAGRAM_PKG" >/dev/null
+    # The dev container's npm belongs to its user, and sudo cannot find it.
+    if [ -w "$(npm prefix -g)" ]; then
+        npm install -g --no-audit --no-fund "$TYPEDIAGRAM_PKG" >/dev/null
+    else
+        as_root env "PATH=$PATH" "$(command -v npm)" install -g --no-audit --no-fund "$TYPEDIAGRAM_PKG" >/dev/null
+    fi
 }
 
 install_vscode_deps() {
@@ -164,6 +171,45 @@ fetch_cargo() {
     printf '%s\n' "$expected" > "$stamp"
 }
 
+# One prebuilt cargo subcommand: <name> <version> <GitHub release download path> <SHA-256>.
+install_cargo_tool() {
+    local name="$1" version="$2" path="$3" sha="$4" tmp bin
+    grep -qF "$version" <<<"$("$CARGO_BIN/$name" "${name#cargo-}" --version 2>/dev/null || true)" && return 0
+    tmp="$(mktemp -d)"
+    curl -fsSL --retry 3 "https://github.com/${path}" -o "$tmp/tool.tgz"
+    printf '%s  %s\n' "$sha" "$tmp/tool.tgz" | sha256sum -c - >/dev/null
+    tar -xzf "$tmp/tool.tgz" -C "$tmp"
+    bin="$(find "$tmp" -type f -name "$name")"
+    if mkdir -p "$CARGO_BIN" 2>/dev/null && [ -w "$CARGO_BIN" ]; then
+        install -m 755 "$bin" "$CARGO_BIN/$name"
+    else
+        as_root mkdir -p "$CARGO_BIN"
+        as_root install -m 755 "$bin" "$CARGO_BIN/$name"
+    fi
+    rm -rf "$tmp"
+}
+
+# What `make test` and `make audit` run, pinned by SHA-256.
+install_cargo_tools() {
+    local arch cov nextest audit
+    arch="$(uname -m)"
+    case "$arch" in
+        x86_64)
+            cov=d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482
+            nextest=4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31
+            audit=b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59 ;;
+        aarch64)
+            cov=ec696360f94e7fca7ab941f4ac234edb5e6172c3132eff7fd6458b240f8d22b9
+            nextest=991bd6d0abb41769429936b95e3ae3f925e61a6098cc205d73aca3b1bffabe80
+            audit=00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8 ;;
+        *) echo "Unsupported architecture for the cargo tools: $arch" >&2; return 1 ;;
+    esac
+    local target="${arch}-unknown-linux-gnu"
+    install_cargo_tool cargo-llvm-cov 0.9.4 "taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-${target}.tar.gz" "$cov"
+    install_cargo_tool cargo-nextest 0.9.154 "nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-${target}.tar.gz" "$nextest"
+    install_cargo_tool cargo-audit 0.23.0 "rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/cargo-audit-${target}-v0.23.0.tgz" "$audit"
+}
+
 install_verifiers() {
     SHARPLSP_DOTNET_ROOT="$DOTNET_ROOT" node src/build/verifiers/install.mjs
 }
@@ -192,6 +238,8 @@ restore_dotnet &
 pid_restore=$!
 fetch_cargo &
 pid_cargo=$!
+install_cargo_tools &
+pid_cargo_tools=$!
 install_verifiers &
 pid_verifiers=$!
 
@@ -199,6 +247,7 @@ wait "$pid_td"
 wait "$pid_vscode"
 wait "$pid_restore"
 wait "$pid_cargo"
+wait "$pid_cargo_tools"
 wait "$pid_verifiers"
 
 # 4. Export PATH and DOTNET_ROOT to Claude cloud sessions and interactive shells.
