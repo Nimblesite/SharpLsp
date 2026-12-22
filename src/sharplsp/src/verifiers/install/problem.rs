@@ -49,6 +49,9 @@ pub enum Problem {
     /// There is no home folder.
     #[error("this account has no home folder to install into")]
     Homeless,
+    /// The archive cannot be read.
+    #[error("the download is damaged: {0}")]
+    Damaged(#[source] io::Error),
     /// The archive is the pinned one, yet does not hold the tool.
     #[error("the download holds no {0}")]
     Empty(String),
@@ -85,6 +88,25 @@ impl Problem {
             Self::Refused { status, .. } => *status == 429 || *status >= 500,
             Self::Interrupted { .. } => true,
             _ => false,
+        }
+    }
+
+    /// Why `error` ended the reading of an archive: its bytes, unless the disk is to blame.
+    pub fn unpacking(error: io::Error) -> Self {
+        use io::ErrorKind::{PermissionDenied, QuotaExceeded, ReadOnlyFilesystem, StorageFull};
+        match error.kind() {
+            StorageFull | QuotaExceeded | PermissionDenied | ReadOnlyFilesystem => error.into(),
+            _ => Self::Damaged(error),
+        }
+    }
+
+    /// The reason for the log, which never holds what another program said: that may name
+    /// the user's folders.
+    pub fn logged(&self) -> String {
+        match self {
+            Self::NoSdk(_) => "the dotnet command could not be run".to_owned(),
+            Self::Sdk(_) => "dotnet tool install failed".to_owned(),
+            _ => self.to_string(),
         }
     }
 

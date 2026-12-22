@@ -68,12 +68,13 @@ fn files(kind: Kind, archive: &Path, folder: &Path, program: &Path) -> Result<()
         }
         Kind::TarGz => {
             let bytes = flate2::read::GzDecoder::new(File::open(archive)?);
-            tar::Archive::new(bytes).unpack(folder)?;
+            let unpacked = tar::Archive::new(bytes).unpack(folder);
+            unpacked.map_err(Problem::unpacking)?;
         }
         Kind::Zip => {
-            let zip =
-                zip::ZipArchive::new(File::open(archive)?).and_then(|mut zip| zip.extract(folder));
-            zip.map_err(std::io::Error::from)?;
+            let opened = zip::ZipArchive::new(File::open(archive)?);
+            let unpacked = opened.and_then(|mut zip| zip.extract(folder));
+            unpacked.map_err(|error| Problem::unpacking(error.into()))?;
         }
         Kind::DotnetTool => {}
     }
