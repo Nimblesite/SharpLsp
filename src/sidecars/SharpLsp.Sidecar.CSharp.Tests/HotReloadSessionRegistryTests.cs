@@ -119,7 +119,10 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
                 {
                     Action = "update",
                     SessionId = started.SessionId,
-                    Documents = [new HotReloadDocument { FilePath = sourcePath, NewText = UpdatedSource }],
+                    Documents =
+                    [
+                        new HotReloadDocument { FilePath = sourcePath, NewText = UpdatedSource },
+                    ],
                 },
                 CancellationToken.None
             )
@@ -142,7 +145,10 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
                 {
                     Action = "update",
                     SessionId = started.SessionId,
-                    Documents = [new HotReloadDocument { FilePath = sourcePath, NewText = BrokenSource }],
+                    Documents =
+                    [
+                        new HotReloadDocument { FilePath = sourcePath, NewText = BrokenSource },
+                    ],
                 },
                 CancellationToken.None
             )
@@ -160,7 +166,10 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
                 {
                     Action = "update",
                     SessionId = started.SessionId,
-                    Documents = [new HotReloadDocument { FilePath = sourcePath, NewText = RudeEditSource }],
+                    Documents =
+                    [
+                        new HotReloadDocument { FilePath = sourcePath, NewText = RudeEditSource },
+                    ],
                 },
                 CancellationToken.None
             )
@@ -180,7 +189,10 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
                 {
                     Action = "update",
                     SessionId = started.SessionId,
-                    Documents = [new HotReloadDocument { FilePath = sourcePath, NewText = RecoveredSource }],
+                    Documents =
+                    [
+                        new HotReloadDocument { FilePath = sourcePath, NewText = RecoveredSource },
+                    ],
                 },
                 CancellationToken.None
             )
@@ -316,7 +328,10 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
                 {
                     Action = "update",
                     SessionId = started.SessionId,
-                    Documents = [new HotReloadDocument { FilePath = sourcePath, NewText = UpdatedSource }],
+                    Documents =
+                    [
+                        new HotReloadDocument { FilePath = sourcePath, NewText = UpdatedSource },
+                    ],
                 }
             )
             .ConfigureAwait(true);
@@ -348,7 +363,10 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
                 {
                     Action = "update",
                     SessionId = started.SessionId,
-                    Documents = [new HotReloadDocument { FilePath = sourcePath, NewText = UpdatedSource }],
+                    Documents =
+                    [
+                        new HotReloadDocument { FilePath = sourcePath, NewText = UpdatedSource },
+                    ],
                 }
             )
             .ConfigureAwait(true);
@@ -370,7 +388,10 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
                 {
                     Action = "update",
                     SessionId = started.SessionId,
-                    Documents = [new HotReloadDocument { FilePath = sourcePath, NewText = UpdatedSource }],
+                    Documents =
+                    [
+                        new HotReloadDocument { FilePath = sourcePath, NewText = UpdatedSource },
+                    ],
                 }
             )
             .ConfigureAwait(true);
@@ -426,7 +447,14 @@ public sealed class HotReloadSessionRegistryTests : IDisposable
                 {
                     Action = "update",
                     SessionId = started.SessionId,
-                    Documents = [new HotReloadDocument { FilePath = sourcePath, NewText = CallsBumpAgainSource }],
+                    Documents =
+                    [
+                        new HotReloadDocument
+                        {
+                            FilePath = sourcePath,
+                            NewText = CallsBumpAgainSource,
+                        },
+                    ],
                 }
             )
             .ConfigureAwait(true);
