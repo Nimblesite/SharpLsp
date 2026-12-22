@@ -325,7 +325,14 @@ Invoked via `sharplsp.verify.add` (Command Palette, right-click in a C# or F# ed
 2. **How?** One list of the systems that support that language, from the host's `VerifierInfo`: name, one plain sentence on what it is good for, and "Installed" or "Set up". Nothing is preselected ([VERIFY-GENERIC-NEUTRAL]).
 3. **Done.** The host writes that system's starter, enables it, verifies it and opens the proof beside the code. A missing tool gets one **Set Up** action with the backend's own install step, never a dead end.
 
-The host owns the `sharplsp.toml` edit (`sharplsp/verify/addVerifiers {workspaceRoot, verifiers}` → `{configPath, verifiers}`). It updates the file the host actually loads (the nearest `sharplsp.toml` at or above the workspace root, or a new one at the root). It edits the file as a TOML document, so comments, spacing, dotted or inline `verify` keys and every other table survive. It adds each verifier once, validates the whole result as a configuration and writes nothing the host would refuse to load. The extension never splices TOML text.
+The host owns the starter and the `sharplsp.toml` edit, so every editor offers the same wizard for every system and names none ([VERIFY-GENERIC-NO-IDS]):
+
+`sharplsp/verify/add {workspaceRoot, projectPath, verifier}` → `{configPath, verifiers, verifyFile, openFile, created}`
+
+- `projectPath` is the chosen `.fsproj` or `.csproj`; `verifier` is one `VerifierInfo.id`. The editor then verifies `verifyFile` and opens `openFile` beside the code.
+- The starter goes under the project's folder and is a real, checkable proof. A file that already exists is kept and opened, never overwritten; `created` lists only what this request wrote.
+- It updates the configuration the host actually loads (the nearest `sharplsp.toml` at or above the workspace root, or a new one at the root) as a TOML document, so comments, spacing, dotted or inline `verify` keys and every other table survive. It adds the verifier once and validates the whole result before writing.
+- It is all or nothing: if any write fails, everything this request created is removed and the configuration is unchanged. An untrusted workspace is refused before anything is written ([VERIFY-INVARIANTS-SAFETY]).
 
 ### Test Explorer Linkage `[VERIFY-UI-TEST-EXPLORER]`
 
