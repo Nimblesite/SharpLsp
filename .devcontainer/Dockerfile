@@ -19,3 +19,6 @@ ARG RUST_VERSION=1.100.1
 RUN rustup toolchain install "${RUST_VERSION}" --profile minimal -c clippy,llvm-tools-preview,rustfmt \
     && rustup default "${RUST_VERSION}" \
     && rustup toolchain list | cut -d' ' -f1 | grep -v "^${RUST_VERSION}-" | xargs -r -n1 rustup toolchain uninstall
+
+# Ensure the Claude Code config volume mounts owned by the non-root remoteUser.
+RUN mkdir -p /home/vscode/.claude && chown vscode:vscode /home/vscode/.claude
