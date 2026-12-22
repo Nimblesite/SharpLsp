@@ -181,4 +181,80 @@ theorem proceeds_iff_trusted_and_running (trusted serverRunning : Bool) :
       trusted = true ∧ serverRunning = true := by
   cases trusted <;> cases serverRunning <;> decide
 
+/-- One verifier entry reported by the host (`VerifierInfo`).
+    `id` is an opaque identifier; `displayKey` models alphabetical sort rank. -/
+structure VerifierEntry where
+  id : Nat
+  displayKey : Nat
+  available : Bool
+  codeGen : Bool
+  matchedExt : Bool
+  deriving DecidableEq, Repr
+
+/-- Rename a verifier's opaque identifier without changing its capabilities or display order. -/
+def VerifierEntry.renameId (v : VerifierEntry) (newId : Nat) : VerifierEntry :=
+  { v with id := newId }
+
+/-- Wizard initial preselection (`[VERIFY-GENERIC-NEUTRAL]`): no system is preselected. -/
+def initialPicked (_v : VerifierEntry) : Bool := false
+
+theorem no_system_preselected (v : VerifierEntry) : initialPicked v = false := rfl
+
+/-- Neutral display comparator: installed first, ties by alphabetical `displayKey`
+    (never by verifier `id`). -/
+def comesBefore (a b : VerifierEntry) : Bool :=
+  match a.available, b.available with
+  | true, false => true
+  | false, true => false
+  | _, _ => decide (a.displayKey ≤ b.displayKey)
+
+theorem ordering_is_id_blind (a b : VerifierEntry) (idA idB : Nat) :
+    comesBefore (a.renameId idA) (b.renameId idB) = comesBefore a b := by
+  cases a <;> cases b <;> rfl
+
+/-- Editor title action enablement (`sharplsp.verify.canVerify`, `sharplsp.verify.canGenerateTests`),
+    derived strictly from host `VerifierInfo` (`[VERIFY-GENERIC-CAPABILITIES]`). -/
+def canVerifyActive (verifiers : List VerifierEntry) : Bool :=
+  verifiers.any (fun v => v.matchedExt)
+
+def canGenerateTestsActive (verifiers : List VerifierEntry) : Bool :=
+  verifiers.any (fun v => v.matchedExt && v.codeGen)
+
+theorem generate_implies_verify (verifiers : List VerifierEntry) :
+    canGenerateTestsActive verifiers = true → canVerifyActive verifiers = true := by
+  simp only [canGenerateTestsActive, canVerifyActive, List.any_eq_true, Bool.and_eq_true]
+  rintro ⟨v, hv, hm, _⟩
+  exact ⟨v, hv, hm⟩
+
+theorem no_codegen_disables_generate (verifiers : List VerifierEntry)
+    (hNoGen : ∀ v ∈ verifiers, v.codeGen = false) :
+    canGenerateTestsActive verifiers = false := by
+  simp only [canGenerateTestsActive, List.any_eq_false, Bool.and_eq_true, not_and]
+  intro v hv _
+  rw [hNoGen v hv]
+  decide
+
+theorem active_actions_are_id_blind (verifiers : List VerifierEntry) (f : Nat → Nat) :
+    canVerifyActive (verifiers.map (fun v => v.renameId (f v.id))) = canVerifyActive verifiers ∧
+      canGenerateTestsActive (verifiers.map (fun v => v.renameId (f v.id))) =
+        canGenerateTestsActive verifiers := by
+  induction verifiers with
+  | nil => simp [canVerifyActive, canGenerateTestsActive]
+  | cons v vs ih =>
+    rcases ih with ⟨hv, hg⟩
+    simp [canVerifyActive, canGenerateTestsActive, VerifierEntry.renameId] at hv hg ⊢
+    exact ⟨by rw [hv], by rw [hg]⟩
+
+/-- Proof-folder glob inclusion (`proof-files.ts` `buildProofFileGlob`):
+    standard .NET source/project extensions are never duplicated into Proofs. -/
+def includedInProofGlob (isDotnetSource advertisedByVerifier : Bool) : Bool :=
+  !isDotnetSource && advertisedByVerifier
+
+theorem dotnet_source_never_in_proof_glob (advertised : Bool) :
+    includedInProofGlob true advertised = false := by
+  cases advertised <;> rfl
+
+theorem non_dotnet_advertised_included :
+    includedInProofGlob false true = true := rfl
+
 end VerifyUiState
