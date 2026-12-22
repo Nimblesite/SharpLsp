@@ -21,7 +21,7 @@
   ],
   "repository": {
     "contracts": {
-      "comment": "A contract line of spec 0058 ([VERIFY-SURFACE]): `// @law …`, `// @demands …`, `// @requires …`, `// @bound …`. It is a comment to the compiler and a specification to the reader, so it is coloured as code under a contract keyword, never as a comment. Listed before the comment rules, which would otherwise claim the line; `///` documentation is excluded. Only single-line rules are included, so the contract always ends with its line.",
+      "comment": "A contract line of Osprey spec 0058 (VERIFY-SURFACE): `// @law …`, `// @demands …`, `// @requires …`, `// @bound …`. It is a comment to the compiler and a specification to the reader, so it is coloured as code under a contract keyword, never as a comment. Listed before the comment rules, which would otherwise claim the line; `///` documentation is excluded. Only single-line rules are included, so the contract always ends with its line.",
       "name": "meta.contract.osprey",
       "begin": "(?<!/)(//)(?!/)\\s*(@(?:law|demands|requires|ensures|recommends|decreases|invariant|type|opaque|reveal|broadcast_group|broadcast|use_group|trigger|coinductive|assert|calc|spec|proof|lemma|ghost|tracked|protocol|bound))\\b",
       "beginCaptures": {
@@ -36,7 +36,7 @@
       "patterns": [{ "include": "#contract-body" }]
     },
     "contract-body": {
-      "comment": "Shared contract expression grammar ([VERIFY-SURFACE]) included by Default, ML, Python, TypeScript and Dart contract grammars so there is one canonical copy.",
+      "comment": "Shared contract expression grammar (Osprey spec VERIFY-SURFACE) included by Default, ML, Python, TypeScript and Dart contract grammars so there is one canonical copy.",
       "patterns": [
         {
           "comment": "Single-line strings matched first so `//` or `#` inside a string stays text.",
@@ -85,7 +85,7 @@
       ]
     },
     "directives": {
-      "comment": "The header that chooses how a file is read ([TYPES-DISCIPLINE-SELECT]): `// osprey: types=bounded flavor=ml`. It selects the module's checker, so it is coloured as a directive, never as a comment. Listed before the comment rules.",
+      "comment": "The header that chooses how a file is read (Osprey spec TYPES-DISCIPLINE-SELECT): `// osprey: types=bounded flavor=ml`. It selects the module's checker, so it is coloured as a directive, never as a comment. Listed before the comment rules.",
       "name": "meta.directive.osprey",
       "begin": "(?<!/)(//)(?!/)\\s*(osprey)(:)(?=\\s*[a-z]+=)",
       "beginCaptures": {
