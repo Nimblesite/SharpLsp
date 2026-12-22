@@ -26,7 +26,7 @@ The first release treats four proof systems equally, listed alphabetically. **Co
 | **[Lean 4](https://lean-lang.org/)** | Standalone dependently typed theorem prover with batch checking and soundness audit | Standalone `.lean` models beside F# or C# projects (labeled *model only* unless bridged) | `.lean`, `lakefile.toml`, `lean --json`, `lake build` |
 | **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | Code-bridge and differential conformance provider linking .NET methods to Lean 4 theorems | C# method proof coverage, `LT0001`–`LT0004` drift diagnostics, and xUnit conformance tests (inventory reads `*.cs` only) | `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json` |
 | **[Muro](https://muro-lang.dev)** | Standalone spec, executable `run`, explicit `evidence`, and session/choreography protocol verifier | F# and C# xUnit test emission (`DisplayName` links back to proof lines) and Lean 4 cross-check (model proofs labeled *model only*) | `.muro`, `muro.toml`, `muro check --json`, `muro emit --backend fsharp-test` / `csharp-test` / `lean` |
-| **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | Language with built-in formal guarantees and machine-checked proofs | Formal guarantee and proof models alongside F# and C# projects, surfacing verdicts through the same LSP pipeline | `.osp`, Osprey verification CLI |
+| **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | `@bound` / `@requires` / `@ensures` promises (`types=bounded`) and `theorem` proofs (`types=dependent`) | Standalone Osprey proofs alongside F# or C# projects (listed under *Not linked to code*; no test generation yet) | `.osp`, `.ospml`, `osprey.toml`, `osprey <project> --check` |
 
 ### Lean 4
 
@@ -48,9 +48,9 @@ The first release treats four proof systems equally, listed alphabetically. **Co
 
 ### Osprey
 
-- **Role:** Built-in [guarantees](https://www.ospreylang.dev/docs/guarantees/) and [formal verification proofs](https://www.ospreylang.dev/docs/proofs/formal-verification/) checked directly by the Osprey toolchain.
-- **.NET integration:** Participates in the same Proof Explorer, Solution Explorer `Proofs` folder, diagnostics, and CodeLens workflow alongside F# and C# projects.
-- **Files & CLI:** `.osp` proof and guarantee modules verified via the Osprey CLI.
+- **Role:** Built-in [guarantees](https://www.ospreylang.dev/docs/guarantees/) (`@bound`, `@requires`, `@ensures` with `types=bounded`) and [formal verification proofs](https://www.ospreylang.dev/docs/proofs/formal-verification/) (`theorem` with `types=dependent`) checked by Osprey's proof kernel.
+- **.NET integration:** Participates in the same Proof Explorer, Solution Explorer `Proofs` folder, diagnostics, and CodeLens workflow alongside F# and C# projects; listed under *Not linked to code* with no generated tests yet.
+- **Files & CLI:** `.osp`, `.ospml`, and nearest `osprey.toml`, verified via `osprey <project> --check`.
 
 ## One Workflow Across Every System
 

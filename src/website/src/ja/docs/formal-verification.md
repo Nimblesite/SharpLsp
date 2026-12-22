@@ -27,7 +27,7 @@ VS Code ではさらに、証明エクスプローラー、ファイルバッジ
 | **[Lean 4](https://lean-lang.org/)** | バッチ定理検証と健全性監査を備えた依存型定理証明器 | F# / C# プロジェクト横の独立 `.lean` モデル（未連携時は *モデルのみ* と表示） | `.lean`、`lakefile.toml`、`lean --json`、`lake build` |
 | **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | .NET メソッドと Lean 4 定理を結ぶコードブリッジおよび差分適合性プロバイダー | C# メソッド証明カバレッジ、`LT0001`–`LT0004` ドリフト診断、xUnit 適合性テスト（インベントリは `*.cs` のみ対象） | `leantesting.json`、`laws-manifest.json`、`method_inventory.json`、`conformance_vectors.json` |
 | **[Muro](https://muro-lang.dev)** | 独立した仕様・実行可能 `run`・明示的 `evidence`・セッション／コレオグラフィプロトコル検証器 | F# / C# 向け xUnit テスト生成（`DisplayName` で証明行へ逆引き）および Lean 4 クロスチェック（モデル証明は *モデルのみ* と表示） | `.muro`、`muro.toml`、`muro check --json`、`muro emit --backend fsharp-test` / `csharp-test` / `lean` |
-| **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | 組み込みの形式保証と機械検証済み証明を備えた言語 | F# / C# プロジェクトと並んだ形式保証・証明モデルを同一 LSP パイプラインで表示 | `.osp`、Osprey 検証 CLI |
+| **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | `@bound` / `@requires` / `@ensures` 保証（`types=bounded`）および `theorem` 証明（`types=dependent`） | F#・C# プロジェクト横の独立した Osprey 証明（*コード未連携* として表示、テスト生成は未対応） | `.osp`、`.ospml`、`osprey.toml`、`osprey <project> --check` |
 
 ### Lean 4
 
@@ -49,9 +49,9 @@ VS Code ではさらに、証明エクスプローラー、ファイルバッジ
 
 ### Osprey
 
-- **役割：** Osprey ツールチェーンが直接検証する組み込みの[保証](https://www.ospreylang.dev/docs/guarantees/)と[形式検証証明](https://www.ospreylang.dev/docs/proofs/formal-verification/)。
-- **.NET 連携：** F# / C# プロジェクトと同じ証明エクスプローラー、ソリューションエクスプローラーの `Proofs` フォルダー、診断、CodeLens ワークフローに参加します。
-- **ファイル・CLI：** Osprey CLI で検証される `.osp` 証明・保証モジュール。
+- **役割：** Osprey の証明カーネルで検証される組み込みの[保証](https://www.ospreylang.dev/docs/guarantees/)（`types=bounded` の `@bound`・`@requires`・`@ensures`）と[形式検証証明](https://www.ospreylang.dev/docs/proofs/formal-verification/)（`types=dependent` の `theorem`）。
+- **.NET 連携：** F# / C# プロジェクトと同じ証明エクスプローラー、ソリューションエクスプローラーの `Proofs` フォルダー、診断、CodeLens ワークフローに参加します（現時点では*コード未連携*として表示され、テスト生成は未対応です）。
+- **ファイル・CLI：** `.osp`・`.ospml` および最も近い `osprey.toml`（`osprey <project> --check` で検証）。
 
 ## すべてのシステムで共通のワークフロー
 

@@ -27,7 +27,7 @@ VS Code 还提供证明资源管理器、文件徽章、解决方案资源管理
 | **[Lean 4](https://lean-lang.org/)** | 支持批量定理检查与健全性审计的依值类型定理证明器 | F# / C# 项目旁的独立 `.lean` 模型（未桥接时标注为*仅模型*） | `.lean`、`lakefile.toml`、`lean --json`、`lake build` |
 | **[LeanTesting](https://github.com/wieslawsoltes/LeanTesting)** | 连接 .NET 方法与 Lean 4 定理的代码桥接与差分一致性提供程序 | C# 方法证明覆盖率、`LT0001`–`LT0004` 漂移诊断与 xUnit 一致性测试（清单仅扫描 `*.cs`） | `leantesting.json`、`laws-manifest.json`、`method_inventory.json`、`conformance_vectors.json` |
 | **[Muro](https://muro-lang.dev)** | 独立规范、可执行 `run`、显式 `evidence` 与会话／编排协议验证器 | 生成 F# / C# xUnit 测试（通过 `DisplayName` 跳回证明行）与 Lean 4 交叉检查（模型证明标注为*仅模型*） | `.muro`、`muro.toml`、`muro check --json`、`muro emit --backend fsharp-test` / `csharp-test` / `lean` |
-| **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | 内置形式化保证与机器校验证明的语言 | 与 F# / C# 项目并列的形式化保证与证明模型，通过同一 LSP 管道呈现判定 | `.osp`、Osprey 验证 CLI |
+| **[Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/)** | `@bound` / `@requires` / `@ensures` 保证（`types=bounded`）与 `theorem` 证明（`types=dependent`） | 与 F# / C# 项目并列的独立 Osprey 证明（归于*未关联到代码*，暂不支持测试生成） | `.osp`、`.ospml`、`osprey.toml`、`osprey <project> --check` |
 
 ### Lean 4
 
@@ -49,9 +49,9 @@ VS Code 还提供证明资源管理器、文件徽章、解决方案资源管理
 
 ### Osprey
 
-- **定位：** 由 Osprey 工具链直接校验的内置[保证](https://www.ospreylang.dev/docs/guarantees/)与[形式化验证证明](https://www.ospreylang.dev/docs/proofs/formal-verification/)。
-- **.NET 集成：** 与 F# 和 C# 项目共用同一套证明资源管理器、解决方案资源管理器 `Proofs` 文件夹、诊断与 CodeLens 工作流。
-- **文件与 CLI：** 由 Osprey CLI 验证的 `.osp` 证明与保证模块。
+- **定位：** 由 Osprey 证明内核校验的内置[保证](https://www.ospreylang.dev/docs/guarantees/)（`types=bounded` 下的 `@bound`、`@requires`、`@ensures`）与[形式化验证证明](https://www.ospreylang.dev/docs/proofs/formal-verification/)（`types=dependent` 下的 `theorem`）。
+- **.NET 集成：** 与 F# 和 C# 项目共用同一套证明资源管理器、解决方案资源管理器 `Proofs` 文件夹、诊断与 CodeLens 工作流（目前列在*未关联到代码*下，暂不生成测试）。
+- **文件与 CLI：** `.osp`、`.ospml` 以及最近的 `osprey.toml`，通过 `osprey <project> --check` 验证。
 
 ## 所有系统统一的通用工作流
 
