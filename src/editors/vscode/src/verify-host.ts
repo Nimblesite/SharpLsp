@@ -55,11 +55,9 @@ export function activeVerifyActions(
   if (filePath === undefined || filePath.trim() === '') {
     return { canVerify: false, canGenerateTests: false };
   }
-  const matching = verifiers.filter(
-    (entry) => entry.capabilities.batch_check && verifierMatchesFile(entry, filePath),
-  );
+  const matching = verifiers.filter((entry) => verifierMatchesFile(entry, filePath));
   return {
-    canVerify: matching.length > 0,
+    canVerify: matching.some((entry) => entry.capabilities.batch_check),
     canGenerateTests: matching.some((entry) => entry.capabilities.code_generation),
   };
 }
@@ -434,9 +432,9 @@ async function runGenerateTests(app: App, host: verify.VerifyHost, target: unkno
     await host.executeCommand('sharplsp.lspVerify.generateTests', params);
     const label =
       targetLanguage.kind === 'FSharp'
-        ? 'F# xUnit tests'
+        ? 'F# tests'
         : targetLanguage.kind === 'CSharp'
-          ? 'C# xUnit tests'
+          ? 'C# tests'
           : 'proof artifacts';
     void vscode.window.showInformationMessage(`Generated ${label} from proof.`);
   });

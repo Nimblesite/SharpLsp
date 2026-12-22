@@ -178,6 +178,18 @@ suite('Formal verification UI — generic host, stripped toolbar, unknown system
       capabilities: { ...unknownVerifier.capabilities, code_generation: false },
     };
     const customList = [unknownVerifier, readOnlyUnknown];
+    const generator = {
+      ...unknownVerifier,
+      capabilities: { ...unknownVerifier.capabilities, batch_check: false },
+    };
+    assert.deepStrictEqual(activeVerifyActions('/w/proofs/Law.zpf', [generator]), {
+      canVerify: false,
+      canGenerateTests: true,
+    });
+    assert.deepStrictEqual(activeVerifyActions('/w/zproof.toml', [generator]), {
+      canVerify: false,
+      canGenerateTests: true,
+    });
     assert.strictEqual(buildProofFileGlob(customList), '**/{*.qck,*.zpf,zproof.toml}');
     assert.strictEqual(proofDocumentFilters(customList).length, 1);
     assert.strictEqual(verifierMatchesFile(unknownVerifier, '/w/proofs/Law.zpf'), true);
