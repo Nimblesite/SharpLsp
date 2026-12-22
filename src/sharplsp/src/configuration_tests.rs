@@ -191,11 +191,10 @@ mod contract {
              default_counter_interval = 1\noutput_directory = \"traces\"\n",
         )?;
         let profiler = resolve(dir.path(), None, &json!({}), json!({}))?["profiler"].clone();
-        assert_eq!(profiler["max_concurrent_sessions"], 3);
         assert_eq!(profiler["output_directory"], "traces");
         assert_eq!(
             profiler.as_object().map(serde_json::Map::len),
-            Some(2),
+            Some(1),
             "{profiler}"
         );
         let mut config = Configuration::new(dir.path().to_path_buf());

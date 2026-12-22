@@ -124,11 +124,18 @@ fn unchecked(promise: &Promise, named: bool) -> String {
                 .to_owned()
         }
         Some(Ignored::Homeless) => "Nothing checks this: no function stands below it.".to_owned(),
+        Some(Ignored::Comment) => {
+            "Nothing checks this: Osprey reads a promise only from a comment that starts with exactly two slashes, `// @`.".to_owned()
+        }
+        Some(Ignored::Misspelt(meant)) => {
+            let word = promise.text.split_whitespace().next().unwrap_or_default();
+            format!("Nothing checks this: `{word}` means nothing to Osprey. Write `{meant}`.")
+        }
         None if named => format!(
             "Nothing checks this: Osprey reads it only in a project whose `osprey.toml` depends on `@osprey/{needs}` and whose `source_roots` include this file."
         ),
         None => format!(
-            "Nothing checks this: Osprey ignores it until the file starts with `// osprey: types={needs}`."
+            "Nothing checks this for certain: every Osprey version reads it only when the file starts with exactly `// osprey: types={needs}`."
         ),
     }
 }
@@ -234,9 +241,13 @@ fn disproves(refusal: &Refusal) -> bool {
 /// Osprey 0.51.2 and later refuse a file whose discipline nothing provides
 /// ([osprey#781](https://github.com/Nimblesite/osprey/issues/781)); earlier ones say `ok`.
 fn finds_no_checker(refusal: &Refusal) -> bool {
-    ["Nothing checks the `", "discipline-error: "]
-        .iter()
-        .any(|start| refusal.message.starts_with(start))
+    [
+        "Nothing checks the `",
+        "The `types=` header names no type discipline",
+        "discipline-error: ",
+    ]
+    .iter()
+    .any(|start| refusal.message.starts_with(start))
 }
 
 /// The place of `refusal`.

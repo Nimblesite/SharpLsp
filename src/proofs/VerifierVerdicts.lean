@@ -79,6 +79,25 @@ theorem unchecked_is_never_silent (facts : Facts) (h : facts.checked = false) :
   subst h
   cases refuted <;> cases passed <;> simp [promiseVerdict, warned]
 
+/-- `osprey::promises::agreed`: `current` is the checker Osprey 0.51.2 and later read from a
+file, `exact` the one earlier versions read. -/
+def agreed {Name : Type} [DecidableEq Name] (current exact : Option Name) : Option Name :=
+  if exact = current then current else none
+
+/-- A checker is named only when whichever version is installed ran that one. -/
+theorem agreed_is_what_ran {Name : Type} [DecidableEq Name] (current exact : Option Name)
+    (name : Name) (h : agreed current exact = some name) :
+    current = some name ∧ exact = some name := by
+  unfold agreed at h
+  split at h
+  · next same => exact ⟨h, same.trans h⟩
+  · cases h
+
+/-- Nothing is lost when the versions agree. -/
+theorem agreed_self {Name : Type} [DecidableEq Name] (named : Option Name) :
+    agreed named named = named := by
+  simp [agreed]
+
 section Saves
 
 variable {File : Type} [DecidableEq File]

@@ -288,23 +288,33 @@ fn refused(output: &ProcessOutput, copy: Option<(&str, &Path)>) -> Result<Check,
     })
 }
 
-/// Read `path:line:column: message` or `path:line: message`, lines counted from one.
+/// Read `path:line:column: message` or `path:line: message`, lines counted from one, or
+/// `path: message` about a whole source: a discipline its project gave it has no line.
 fn refusal(line: &str) -> Option<Refusal> {
     let (place, message) = line
         .match_indices(": ")
         .find_map(|(at, _)| Some((line.get(..at)?, line.get(at + 2..)?)))?;
-    let (rest, last) = place.rsplit_once(':')?;
-    let last: i64 = last.parse().ok()?;
-    let (file, line, column) = match rest.rsplit_once(':') {
-        Some((file, line)) if line.parse::<i64>().is_ok() => (file, line.parse().ok()?, last),
-        _ => (rest, last, 0),
-    };
+    let (file, line, column) = place_of(place)?;
     Some(Refusal {
         file: PathBuf::from(file),
         line: super::zero_based(line),
         column: column.max(0),
         message: message.to_owned(),
     })
+}
+
+/// The file, one-based line and column in `place`.
+fn place_of(place: &str) -> Option<(&str, i64, i64)> {
+    let number = |text: &str| text.parse::<i64>().ok();
+    let split = |text| {
+        let (rest, last) = str::rsplit_once(text, ':')?;
+        Some((rest, number(last)?))
+    };
+    let Some((rest, last)) = split(place) else {
+        let source = paths::has_extension(Path::new(place), &EXTENSIONS);
+        return source.then_some((place, 1, 0));
+    };
+    Some(split(rest).map_or((rest, last, 0), |(file, line)| (file, line, last)))
 }
 
 /// Whether two spellings, one of them possibly through a symlink, name one file.

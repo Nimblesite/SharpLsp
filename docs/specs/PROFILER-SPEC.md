@@ -43,7 +43,6 @@ flowchart LR
 - **Artifacts.** `sharplsp.lspProfiler.openArtifact` answers with the file's URI and `opened: false`: the client opens it. A `window/showDocument` would open a `.cpuprofile` as plain text in VS Code, where the UI library opens the built-in profile viewer.
 - **Cancellation.** `$/cancelRequest` keeps today's behaviour: `-32800`, the engine process terminated, the target left running, and the next request accepted ([PROFILER-PERFORMANCE]).
 - **Configuration.** The `[profiler]` table of `sharplsp.toml` supplies:
-  - the session cap: `max_concurrent_sessions`, default 5 (read, not yet enforced: the library has no cap until its plan's Phase 1 item lands);
   - the output directory: `output_directory`, default `.sharplsp/profiles`, used only when the workspace holds a .NET project or solution, else the per-user temp directory;
   - the hotspot thresholds.
 
@@ -759,7 +758,6 @@ stateDiagram-v2
 
 - Each session ID has the form `prof-<unix-epoch-ms>-<process-local-sequence>`
 - The Rust host keeps a concurrent session registry containing live child-process state; this registry is state, not memoization
-- Maximum concurrent sessions: 5 (configurable via `sharplsp.toml`)
 - Orphaned sessions (editor disconnect) cleaned up on LSP shutdown
 
 ### [PROFILER-SESSIONS-CONFIG] Configuration
@@ -768,7 +766,6 @@ stateDiagram-v2
 
 ```toml
 [profiler]
-max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
 ```
 

@@ -22,6 +22,8 @@ namespace SharpLsp.Sidecar.Common.Tests;
 [Collection("SerilogGlobalLogger")]
 public sealed class SidecarHostEndToEndTests
 {
+    private sealed class Unserializable;
+
     private sealed class TestHost : SidecarHost
     {
         public TestHost()
@@ -32,6 +34,7 @@ public sealed class SidecarHostEndToEndTests
             );
             Register("boom", (_, _) => Task.FromResult(ByteResult.Failure("handler said no")));
             Register("throw", (_, _) => throw new InvalidOperationException("handler exploded"));
+            Register("unserializable", (_, _) => Task.FromResult(Serialized(new Unserializable())));
         }
     }
 
@@ -80,10 +83,15 @@ public sealed class SidecarHostEndToEndTests
                 // A malformed frame fails to deserialize; the loop logs and continues.
                 await client.WriteFrameAsync([0xC1]).ConfigureAwait(true);
 
+                // A handler whose value cannot be serialized returns an error envelope.
+                var unserializable = await RoundTripAsync(client, Request(7, "unserializable"))
+                    .ConfigureAwait(true);
+                Assert.NotNull(unserializable.Error);
+
                 // Shutdown cancels the host; no response is awaited because the host
                 // tears down its read loop as soon as the token is tripped.
                 await client
-                    .WriteFrameAsync(MessagePackSerializer.Serialize(Request(7, "shutdown")))
+                    .WriteFrameAsync(MessagePackSerializer.Serialize(Request(8, "shutdown")))
                     .ConfigureAwait(true);
 
                 await runTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(true);
@@ -361,7 +369,7 @@ public sealed class SidecarHostEndToEndTests
         };
     }
 
-    private static async Task<Envelope> RoundTripAsync(FramedTransport client, Envelope request)
+    internal static async Task<Envelope> RoundTripAsync(FramedTransport client, Envelope request)
     {
         await client.WriteFrameAsync(MessagePackSerializer.Serialize(request)).ConfigureAwait(true);
         var responseBytes = await client.ReadFrameAsync().ConfigureAwait(true);

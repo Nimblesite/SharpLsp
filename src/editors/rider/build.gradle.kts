@@ -169,6 +169,7 @@ tasks {
             listOf(
                 "testRuntimeClasspath",
                 "intellijPlatformTestClasspath",
+                "intellijPlatformTestRuntimeFixClasspath",
                 "intellijPlatformTestSandboxRuntimeClasspath",
             ).map { configurations.named(it) }
         doLast { classpaths.forEach { it.get().resolve() } }

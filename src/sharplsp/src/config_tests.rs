@@ -19,7 +19,6 @@ fn test_default_config() {
     );
     assert!(config.analyzers.dead_code);
     assert!(!config.analyzers.monorepo);
-    assert_eq!(config.profiler.max_concurrent_sessions, 5);
     assert_eq!(config.profiler.output_directory, ".sharplsp/profiles");
     assert_eq!(
         config.nuget.vulnerabilities.high,

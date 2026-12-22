@@ -65,7 +65,6 @@ dead_code = true
 monorepo = false
 
 [profiler]
-max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
 
 [nuget.vulnerabilities]
@@ -129,7 +128,6 @@ extensions = [".nwui"]
 | `server.log_level` | 可实时热重载的日志模式（`quiet`、`normal`/`info`、`verbose`、`trace`）或追踪过滤器，同步至 C# 和 F# sidecar |
 | `analyzers.dead_code` | 启用 SharpLsp 的 C# 和 F# 死代码分析器 |
 | `analyzers.monorepo` | 将未使用的公共符号视为死代码，并将其报告为错误 |
-| `profiler.max_concurrent_sessions` | 同时运行的性能分析器会话数上限；会读取，但尚未强制执行 |
 | `nuget.vulnerabilities.*` | 将 NuGet 漏洞公告级别（`critical`、`high`、`moderate`、`low`）映射为 `error`、`warning`、`information`、`hint` 或 `none`；`enforce_in_build` 会让映射为错误的代码使 `dotnet build` 失败 |
 
 如果 `solution_path` 为空，SharpLsp 会使用工作区发现。包含多个解决方案的工作区存在歧义，在你选择一个解决方案之前可能不会加载任何解决方案。如果配置的路径不是文件，服务器会记录警告，然后回退到工作区发现。

@@ -64,7 +64,6 @@ dead_code = true
 monorepo = false
 
 [profiler]
-max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
 
 [nuget.vulnerabilities]
@@ -128,7 +127,6 @@ It works when the template is an `AdditionalFiles` item of the project and the g
 | `server.log_level` | Live-reloadable logging mode (`quiet`, `normal`/`info`, `verbose`, `trace`) or tracing filter; synced to both C# and F# sidecars |
 | `analyzers.dead_code` | Enables SharpLsp's C# and F# dead-code analyzers |
 | `analyzers.monorepo` | Treats unused public symbols as dead and reports them as errors |
-| `profiler.max_concurrent_sessions` | Most profiler sessions at once; read, not enforced yet |
 | `nuget.vulnerabilities.*` | Maps NuGet advisory severities (`critical`, `high`, `moderate`, `low`) to `error`, `warning`, `information`, `hint`, or `none`; `enforce_in_build` fails `dotnet build` on error-mapped codes |
 
 If `solution_path` is empty, SharpLsp uses workspace discovery. A workspace containing multiple solutions is ambiguous and may load none until you select one. If a configured path does not name a file, the server logs a warning and falls back to workspace discovery.

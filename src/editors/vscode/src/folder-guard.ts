@@ -10,47 +10,45 @@ import * as vscode from 'vscode';
 
 const GUARD_MS = 1000;
 
-type FolderTimes = ReadonlyMap<string, number | undefined>;
+/** Each folder's last change; `undefined` once it is gone. */
+type FolderTimes = Map<string, number | undefined>;
 
-/** Call `changed` when an entry comes or goes in one of `folders`, or the set itself changes. */
+/**
+ * Call `changed`, at most once a second, when an entry comes or goes in one of `folders`,
+ * or a folder joins them. A folder on a share that never answers is asked once and holds
+ * up no other.
+ */
 export function guardFolders(
   folders: () => ReadonlySet<string>,
   changed: () => void,
 ): vscode.Disposable {
-  let stopped = false;
-  let timer: NodeJS.Timeout | undefined;
-  const check = async (known: FolderTimes): Promise<void> => {
-    const now = await readTimes(folders());
-    if (stopped) return;
-    if (!sameTimes(known, now)) changed();
-    checkLater(now);
+  const known: FolderTimes = new Map();
+  const asking = new Set<string>();
+  const news = new Set<string>();
+  const ask = async (folder: string): Promise<void> => {
+    asking.add(folder);
+    const time = await lastChange(folder);
+    asking.delete(folder);
+    if (known.has(folder) && known.get(folder) === time) return;
+    known.set(folder, time);
+    news.add(folder);
   };
-  const checkLater = (known: FolderTimes): void => {
-    timer = setTimeout(() => {
-      void check(known);
-    }, GUARD_MS);
-  };
-  checkLater(new Map());
+  const timer = setInterval(() => {
+    if (news.size > 0) changed();
+    news.clear();
+    const wanted = folders();
+    for (const folder of known.keys()) if (!wanted.has(folder)) known.delete(folder);
+    for (const folder of wanted) if (!asking.has(folder)) void ask(folder);
+  }, GUARD_MS);
   return new vscode.Disposable(() => {
-    stopped = true;
-    clearTimeout(timer);
+    clearInterval(timer);
   });
 }
 
-async function readTimes(folders: ReadonlySet<string>): Promise<FolderTimes> {
-  const read = async (folder: string): Promise<[string, number | undefined]> => {
-    const time = await fs.promises.stat(folder).then(
-      ({ mtimeMs }) => mtimeMs,
-      () => undefined,
-    );
-    return [folder, time];
-  };
-  return new Map(await Promise.all([...folders].map(read)));
-}
-
-function sameTimes(left: FolderTimes, right: FolderTimes): boolean {
-  return (
-    left.size === right.size &&
-    [...right].every(([folder, time]) => left.has(folder) && left.get(folder) === time)
-  );
+async function lastChange(folder: string): Promise<number | undefined> {
+  try {
+    return (await fs.promises.stat(folder)).mtimeMs;
+  } catch {
+    return undefined;
+  }
 }

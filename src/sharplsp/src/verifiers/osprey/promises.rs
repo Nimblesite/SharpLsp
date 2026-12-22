@@ -32,6 +32,10 @@ pub enum Ignored {
     Control,
     /// No declaration stands below it.
     Homeless,
+    /// It is in a kind of comment Osprey reads no promise from.
+    Comment,
+    /// Its first word is almost, but not, this one.
+    Misspelt(&'static str),
 }
 
 /// One promise.
@@ -88,10 +92,9 @@ impl Source {
 /// follows the disciplines' own rule, one statement per line, by its first word. A file
 /// without a header has the discipline its project gives every source, if any.
 pub fn split(text: &str, project_types: Option<&str>) -> (String, Source) {
-    let discipline = discipline(text).or(project_types).map(str::to_owned);
-    let fact = FACTS
-        .into_iter()
-        .find(|(name, _)| discipline.as_deref() == Some(*name));
+    let current = current_header(text).or(project_types);
+    let discipline = agreed(current, exact_header(text).or(project_types)).map(str::to_owned);
+    let fact = FACTS.into_iter().find(|(name, _)| current == Some(*name));
     let mut source = Source {
         discipline,
         promises: Vec::new(),
@@ -126,7 +129,7 @@ fn fact_promise(line: usize, text: &str, stated: &str, needs: &'static str) -> P
     }
 }
 
-/// The spellings of the header Osprey reads.
+/// The spellings of the header every Osprey version reads.
 const HEADERS: [&str; 4] = [
     "// osprey: types=",
     "//osprey: types=",
@@ -134,15 +137,32 @@ const HEADERS: [&str; 4] = [
     "#osprey: types=",
 ];
 
-/// The discipline the header names, by the compiler's own rule (`discipline_marker`): the
-/// first line that starts with one of these spellings, the rest of it being the name.
-/// Anything close to a header is a comment to Osprey, so it is one here: reading it more
-/// kindly would show a promise as kept that nothing checked.
-fn discipline(text: &str) -> Option<&str> {
+/// The discipline versions before 0.51.2 read: the first line that starts with exactly one
+/// of [`HEADERS`], the rest of it being the name.
+fn exact_header(text: &str) -> Option<&str> {
     text.lines().map(str::trim).find_map(|line| {
         let mut spellings = HEADERS.iter();
         spellings.find_map(|header| line.strip_prefix(header).map(str::trim))
     })
+}
+
+/// The discipline 0.51.2 and later read (`discipline_marker`): spacing and a leading
+/// byte-order mark do not matter.
+fn current_header(text: &str) -> Option<&str> {
+    let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
+    lines.find_map(|line| {
+        let comment = line.strip_prefix("//").or_else(|| line.strip_prefix('#'))?;
+        let directive = comment.trim_start().strip_prefix("osprey:")?;
+        let value = directive.trim_start().strip_prefix("types")?;
+        value.trim_start().strip_prefix('=').map(str::trim)
+    })
+}
+
+/// The discipline both readings name, none when they differ: taking either one's word would
+/// show a promise as kept that the installed version did not check. Mirrors
+/// `VerifierVerdicts.agreed` in `src/proofs`.
+fn agreed<'a>(current: Option<&'a str>, exact: Option<&str>) -> Option<&'a str> {
+    current.filter(|name| exact == Some(*name))
 }
 
 /// The promises in `osprey <file> --ast-json`.
@@ -192,6 +212,11 @@ fn collect(nodes: Vec<Node>, declared: &mut Vec<Declared>, promises: &mut Vec<Pr
             });
         }
         collect(node.body.0, declared, promises);
+        collect(
+            node.declaration.map(|item| *item).into_iter().collect(),
+            declared,
+            promises,
+        );
     }
 }
 
@@ -207,29 +232,75 @@ fn pure_promise(name: &str, line: i64) -> Promise {
     }
 }
 
-/// The promise in the comment `note`, made by the next declaration below it. One with
-/// nothing below it is still a promise its author relies on, so it is kept and never
-/// checked.
+/// The words that make a comment a promise, and what each promises.
+const CONTRACTS: [(&str, Kind); 3] = [
+    ("@bound", Kind::Argument),
+    ("@requires", Kind::Argument),
+    ("@ensures", Kind::Answer),
+];
+
+/// The promise in the comment `note`, made by the next declaration below it. One that
+/// Osprey skips, for its spelling, its kind of comment or its place, is still a promise its
+/// author relies on, so it is kept and never checked.
 fn contract(note: &Comment, declared: &[Declared]) -> Option<Promise> {
-    let text = note.text.trim_start_matches('/').trim();
-    let kind = match text.split_whitespace().next()? {
-        "@bound" | "@requires" => Kind::Argument,
-        "@ensures" => Kind::Answer,
-        _ => return None,
-    };
+    let marks = |ch: char| ch.is_whitespace() || matches!(ch, '/' | '#' | '(' | '*' | ')');
+    let text = note.text.trim_start_matches(marks);
+    let text = text.strip_suffix("*)").unwrap_or(text).trim_end();
+    let word = text.split_whitespace().next()?;
+    let (meant, kind) = closest(word)?;
     let owner = declared.iter().find(|found| found.line > note.line);
+    let control = owner.is_some_and(|found| found.control) && kind == Kind::Answer;
+    let ignored = if word != meant {
+        Some(Ignored::Misspelt(meant))
+    } else if !in_plain_comment(&note.text) {
+        Some(Ignored::Comment)
+    } else if owner.is_none() {
+        Some(Ignored::Homeless)
+    } else {
+        control.then_some(Ignored::Control)
+    };
     Some(Promise {
         name: owner.map_or(text, |found| &found.name).to_owned(),
         line: crate::verifiers::zero_based(note.line),
         text: text.to_owned(),
         kind,
         needs: Some(BOUNDED),
-        ignored: match owner {
-            None => Some(Ignored::Homeless),
-            Some(found) if found.control && kind == Kind::Answer => Some(Ignored::Control),
-            Some(_) => None,
-        },
+        ignored,
     })
+}
+
+/// Osprey drops one `//` and reads what is left: a third slash is part of the text
+/// ([osprey#849](https://github.com/Nimblesite/osprey/issues/849)).
+fn in_plain_comment(text: &str) -> bool {
+    let rest = text.strip_prefix("//").map(str::trim_start);
+    rest.is_some_and(|rest| rest.starts_with('@'))
+}
+
+/// The contract `word` is, or was meant to be: at most two letters away, in any case.
+fn closest(word: &str) -> Option<(&'static str, Kind)> {
+    let word = word.strip_prefix('@')?.to_lowercase();
+    CONTRACTS
+        .into_iter()
+        .map(|(name, kind)| (distance(&word, name.trim_start_matches('@')), name, kind))
+        .filter(|(apart, ..)| *apart <= 2)
+        .min_by_key(|(apart, ..)| *apart)
+        .map(|(_, name, kind)| (name, kind))
+}
+
+/// How many letters must be added, dropped or replaced to turn `left` into `right`.
+fn distance(left: &str, right: &str) -> usize {
+    let first: Vec<usize> = (0..=right.chars().count()).collect();
+    let last = left.chars().fold(first, |above, letter| {
+        let mut row = vec![above.first().map_or(0, |start| start + 1)];
+        for (other, pair) in right.chars().zip(above.windows(2)) {
+            let &[diagonal, up] = pair else { continue };
+            let left = row.last().copied().unwrap_or_default();
+            let replaced = diagonal + usize::from(letter != other);
+            row.push(replaced.min(up + 1).min(left + 1));
+        }
+        row
+    });
+    last.last().copied().unwrap_or_default()
 }
 
 /// `--ast-json`.
@@ -275,6 +346,8 @@ struct Node {
     operations: Vec<Operation>,
     /// Statements inside a scope.
     body: Scope,
+    /// The statement a module item wraps with its visibility.
+    declaration: Option<Box<Node>>,
     /// Where it is.
     position: Position,
 }

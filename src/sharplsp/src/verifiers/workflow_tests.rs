@@ -310,6 +310,40 @@ async fn code_the_workspace_supplies_never_runs_untrusted() -> anyhow::Result<()
     Ok(())
 }
 
+/// The real compiler wraps what a module holds; each promise there is still judged alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn promises_inside_an_osprey_module_are_proved_broken_and_named() -> anyhow::Result<()> {
+    let root = solution()?;
+    let service = engine(root.path(), true);
+    let file = root.path().join("Shares.osp");
+    let module = "module Shares {\n    // @bound value in 0..5\n    export fn keep(value: int) -> int ![] = value\n    fn spin(value: int) -> int ![] = value\n}\n";
+    write(&file, module)?;
+    let unread = Verdict::Unknown {
+        reason: UnknownReason::Unsupported,
+    };
+    let rows = |report: &VerificationFileReport| -> Vec<(String, i64, Verdict)> {
+        let rows = report.obligations.iter();
+        rows.map(|row| (row.name.clone(), row.range.start_line, row.verdict.clone()))
+            .collect()
+    };
+    let kept = rows(&verify(&service, &file).await?);
+    let expected = [
+        ("keep".to_owned(), 1, unread),
+        ("keep".to_owned(), 2, Verdict::Proved),
+        ("spin".to_owned(), 3, Verdict::Proved),
+    ];
+    anyhow::ensure!(kept == expected, "{kept:?}");
+    write(
+        &file,
+        &module.replace("![] = value\n}", "![] = spin(value)\n}"),
+    )?;
+    let broken = verify(&service, &file).await?;
+    let spin = rows(&broken).pop().context("spin is shown")?;
+    anyhow::ensure!(spin == ("spin".to_owned(), 3, Verdict::Failed), "{spin:?}");
+    anyhow::ensure!(broken.verdict == Verdict::Failed, "{broken:?}");
+    Ok(())
+}
+
 /// osprey#781: a lone file's compiler may say `ok` for a promise it never checked. `SharpLsp`
 /// never repeats that, whichever Osprey is installed.
 #[tokio::test(flavor = "multi_thread")]
@@ -331,6 +365,16 @@ async fn a_promise_nobody_checks_is_never_shown_as_kept() -> anyhow::Result<()> 
         (
             "Unknown.osp",
             "// osprey: types=nosuch\n\n// @bound p in 0..100\nfn half(p) = p\n",
+            2,
+        ),
+        (
+            "Slashes.osp",
+            "\n\n/// @bound p in 0..100\nfn half(p) = p\n",
+            2,
+        ),
+        (
+            "Misspelt.osp",
+            "\n\n// @bounds p in 0..100\nfn half(p) = p\n",
             2,
         ),
     ] {

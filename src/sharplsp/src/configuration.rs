@@ -55,7 +55,8 @@ pub(crate) fn user_config_file() -> Option<PathBuf> {
 
 /// Keys earlier releases documented that no longer have any effect. Files written from
 /// those docs keep loading; every other unknown key is still an error.
-const RETIRED_KEYS: [(&str, &str); 4] = [
+const RETIRED_KEYS: [(&str, &str); 5] = [
+    ("profiler", "max_concurrent_sessions"),
     ("profiler", "default_trace_duration"),
     ("profiler", "default_trace_format"),
     ("profiler", "default_counter_providers"),
@@ -124,10 +125,6 @@ fn validate(config: &SharpLspConfig) -> Result<()> {
             "debug.exceptions.ignore requires exact fully qualified CLR type names: {name}"
         );
     }
-    ensure!(
-        config.profiler.max_concurrent_sessions > 0,
-        "profiler.max_concurrent_sessions must be positive"
-    );
     config.verify.validate()
 }
 

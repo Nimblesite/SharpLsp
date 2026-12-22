@@ -279,7 +279,12 @@ fn a_promise_nobody_read_is_unknown_even_when_everything_passed() {
             "never in silence"
         );
     }
-    for ignored in [Ignored::Control, Ignored::Homeless] {
+    for ignored in [
+        Ignored::Control,
+        Ignored::Homeless,
+        Ignored::Comment,
+        Ignored::Misspelt("@bound"),
+    ] {
         let promise = Promise {
             ignored: Some(ignored),
             ..bound()
@@ -300,11 +305,13 @@ fn a_promise_nobody_read_is_unknown_even_when_everything_passed() {
 fn a_file_no_checker_reads_is_unknown_and_loud_in_every_osprey_version() {
     let unsupported = unknown(UnknownReason::Unsupported);
     let lone = "Nothing checks the `bounded` guarantees in this file, because it is not part of a project. Add an `osprey.toml` that lists the package providing `bounded` under [dependencies], and check the project.";
+    let nameless = "The `types=` header names no type discipline. Write a name after it, such as `types=bounded`, or remove the header.";
     let missing = "discipline-error: no dependency registers the type discipline `bounded`; add the package that declares `[discipline] name = \"bounded\"` under [dependencies]";
     for (refusals, problems) in [
         (vec![refusal(FILE, lone)], 2),
         (vec![refusal(FILE, missing)], 2),
-        // 0.51.2 says `ok`.
+        (vec![refusal(FILE, nameless)], 2),
+        // A lone file in 0.51.1.
         (Vec::new(), 1),
     ] {
         let bound = promise(

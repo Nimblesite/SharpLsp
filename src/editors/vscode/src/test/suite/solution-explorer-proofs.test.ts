@@ -93,6 +93,33 @@ async function expectProofs(
   return rows;
 }
 
+/**
+ * Wait until the editor has applied the exclusion: a file made beside `folder` is announced
+ * and the one made in it just before is not. Leaves `announced` empty.
+ */
+async function untilUnwatched(folder: string, announced: string[]): Promise<void> {
+  let round = 0;
+  await pollUntilResult(
+    async () => {
+      round += 1;
+      const inside = path.join(folder, `probe-${String(round)}.txt`);
+      const outside = `${folder.replace('unwatched-', 'watched-')}-${String(round)}.txt`;
+      fs.writeFileSync(inside, '');
+      fs.writeFileSync(outside, '');
+      try {
+        await pollUntilResult(async () => announced.includes(outside), Boolean, POLL_MS);
+      } finally {
+        fs.rmSync(outside, { force: true });
+        fs.rmSync(inside);
+      }
+      return announced.includes(inside);
+    },
+    (heard) => !heard,
+    2 * POLL_MS,
+  );
+  announced.length = 0;
+}
+
 suite('Solution Explorer — Proofs folder', () => {
   useLspTestSuite('proofs-');
 
@@ -209,7 +236,7 @@ suite('Solution Explorer — Proofs folder', () => {
   });
 
   test('proofs come and go in folders the editor never watches', async function () {
-    this.timeout(LSP_RESPONSE_MS + 5 * POLL_MS);
+    this.timeout(LSP_RESPONSE_MS + 8 * POLL_MS);
     const provider = activeExplorerProvider<ProofRow>();
     const files = vscode.workspace.getConfiguration('files');
     const before = files.inspect('watcherExclude')?.workspaceValue;
@@ -220,7 +247,12 @@ suite('Solution Explorer — Proofs folder', () => {
       vscode.ConfigurationTarget.Workspace,
     );
     const scratch = fs.mkdtempSync(path.join(requireWorkspaceRoot(), 'unwatched-'));
+    const announced: string[] = [];
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*');
+    const note = ({ fsPath }: vscode.Uri): number => announced.push(fsPath);
+    const listeners = [watcher.onDidCreate(note), watcher.onDidDelete(note)];
     try {
+      await untilUnwatched(scratch, announced);
       const { slnPath, ledger, tests } = writeLedgerSolution(scratch);
       const nested = path.join(ledger, 'proofs', 'Clamp.lean');
       writeFileWithDirs(nested, 'theorem one : 1 = 1 := rfl\n');
@@ -248,7 +280,10 @@ suite('Solution Explorer — Proofs folder', () => {
       );
       assert.equal(gone, undefined, 'a deleted folder of proofs shows no Proofs folder');
       assert.deepEqual(proofRows(provider, 'Ledger.Tests')?.map(nodeLabel), ['Owned.muro']);
+      const heard = announced.filter((file) => file.startsWith(scratch));
+      assert.deepEqual(heard, [], 'no file event took part in any of this');
     } finally {
+      vscode.Disposable.from(watcher, ...listeners).dispose();
       provider.clear();
       await files.update('watcherExclude', before, vscode.ConfigurationTarget.Workspace);
       fs.rmSync(scratch, { recursive: true, force: true });

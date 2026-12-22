@@ -65,7 +65,6 @@ dead_code = true
 monorepo = false
 
 [profiler]
-max_concurrent_sessions = 5
 output_directory = ".sharplsp/profiles"
 
 [nuget.vulnerabilities]
@@ -129,7 +128,6 @@ extensions = [".nwui"]
 | `server.log_level` | 再起動なしで反映されるログモード（`quiet`、`normal`/`info`、`verbose`、`trace`）またはトレースフィルター。C# および F# サイドカーにも同期されます |
 | `analyzers.dead_code` | SharpLsp の C# および F# デッドコードアナライザーを有効にします |
 | `analyzers.monorepo` | 未使用の public シンボルをデッドコードとして扱い、エラーとして報告します |
-| `profiler.max_concurrent_sessions` | 同時プロファイラーセッション数の上限。読み込まれますが、まだ強制されません |
 | `nuget.vulnerabilities.*` | NuGet の脆弱性勧告の重要度（`critical`、`high`、`moderate`、`low`）を `error`、`warning`、`information`、`hint`、`none` にマッピングします。`enforce_in_build` はエラー割り当てコードで `dotnet build` を失敗させます |
 
 `solution_path` が空の場合、SharpLsp はワークスペース探索を使用します。複数のソリューションを含むワークスペースは曖昧であり、1 つを選択するまでは何も読み込まれない場合があります。設定したパスがファイルを指していない場合、サーバーは警告をログに記録し、ワークスペース探索へフォールバックします。

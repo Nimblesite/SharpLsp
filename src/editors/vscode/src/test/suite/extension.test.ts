@@ -857,11 +857,6 @@ suite('Extension Activation & Configuration', () => {
     // sharing one file would give each comments it does not have.
     const paths = languageEntries().map((language) => language.configuration);
     assert.deepStrictEqual([...new Set(paths)], paths, 'each language needs its own configuration');
-    assert.strictEqual(
-      paths.length,
-      languageEntries().length,
-      'one configuration file per contributed language',
-    );
     assert.strictEqual(paths.length, 6, 'C#, F# and every proof language each have their own file');
   });
 

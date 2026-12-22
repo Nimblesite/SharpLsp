@@ -249,8 +249,6 @@ impl Default for AnalyzersConfig {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProfilerConfig {
-    /// Maximum concurrent profiling sessions (CPU and memory together).
-    pub max_concurrent_sessions: u32,
     /// Output directory for profile artifacts, relative to the workspace root.
     pub output_directory: String,
 }
@@ -258,7 +256,6 @@ pub struct ProfilerConfig {
 impl Default for ProfilerConfig {
     fn default() -> Self {
         Self {
-            max_concurrent_sessions: 5,
             output_directory: ".sharplsp/profiles".to_string(),
         }
     }

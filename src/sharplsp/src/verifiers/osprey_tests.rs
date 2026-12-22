@@ -19,9 +19,17 @@ fn refusals_are_read_with_their_place_whatever_the_path_holds() {
         at("/p q/ü.ospml", 11, 0, "discipline-error: none")
     );
     assert_eq!(read(r"C:\p\a.osp:4:0: no"), at(r"C:\p\a.osp", 3, 0, "no"));
+    // The project gave the file its discipline, so no line of it is to blame.
+    let unprovided = "discipline-error: no dependency registers the type discipline `bounded`";
+    for file in ["/p q/ü.ospml", "a.osp", r"C:\p\a.osp"] {
+        assert_eq!(
+            read(&format!("{file}: {unprovided}")),
+            at(file, 0, 0, unprovided)
+        );
+    }
     for unplaced in [
         "",
-        "a.osp: ok (1 statements)",
+        "/p/osprey.toml: `types` is not text",
         "bounded/unknown: argument `p` has no bound",
         "nothing here",
     ] {
@@ -41,6 +49,8 @@ fn a_failure_without_a_place_is_an_error_not_a_verdict() {
     let told = |stderr: &str| refused(&output(stderr), None).map_err(|error| error.to_string());
     assert_eq!(told("\npanicked at x\n"), Err("panicked at x".to_owned()));
     assert_eq!(told(""), Err("osprey stopped without an answer".to_owned()));
+    let unprovided = "/p/a.osp: discipline-error: no dependency registers `bounded`\n";
+    assert!(told(unprovided).is_ok_and(|check| !check.passed && check.refusals.len() == 1));
     assert!(told("a.osp:1:3: no\n").is_ok_and(|check| !check.passed && check.refusals.len() == 1));
 }
 

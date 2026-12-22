@@ -95,7 +95,7 @@ fn only_settings_read_at_startup_take_a_restart() {
 
     // 3. So does the profiler.
     let mut profiler = previous.clone();
-    profiler.profiler.max_concurrent_sessions += 1;
+    profiler.profiler.output_directory.push('2');
     assert_eq!(restart_only_changes(&previous, &profiler), ["[profiler]"]);
 }
 
