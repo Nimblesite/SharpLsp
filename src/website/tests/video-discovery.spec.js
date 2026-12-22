@@ -11,6 +11,7 @@ const mp4Of = (id) => `/assets/videos/${id}.mp4`;
 // Each docs page's preview is the film it leads with. [WEB-DESIGN-MEDIA-DISCOVERY] Social previews
 const PREVIEWS = {
   '/docs/csharp-14/': 'csharp-14', '/docs/debugging/': 'debugging',
+  '/docs/formal-verification/': 'formal-verification',
   '/docs/': 'getting-started', '/docs/editors/': 'editor-setup', '/docs/configuration/': 'configuration',
   '/docs/fsharp/': 'fsharp-language', '/docs/blazor/': 'blazor', '/docs/completions/': 'code-completions', '/docs/hover/': 'hover',
   '/docs/go-to-definition/': 'navigation', '/docs/diagnostics/': 'diagnostics', '/docs/refactoring/': 'refactoring-lesson',

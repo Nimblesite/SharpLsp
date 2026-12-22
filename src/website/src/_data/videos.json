@@ -612,5 +612,28 @@
         "caption": "将类型和嵌套类型移至独立文件，更新调用方，并查看不安全移动被拒绝。配有英语旁白和字幕。"
       }
     }
+  },
+  "formal-verification": {
+    "page": "/docs/formal-verification/",
+    "encodings": ["mp4", "webm"],
+    "width": 1920,
+    "height": 1200,
+    "duration": "PT2M",
+    "uploadDate": "2026-12-22T19:50:00+11:00",
+    "captions": ["en", "ja", "zh"],
+    "text": {
+      "en": {
+        "label": "How to add formal guarantees to F# and C# in VS Code with SharpLsp",
+        "caption": "Narrated, with original music and captions. Add a guarantee to an F# function, write your own rule, watch it fail when the rule is wrong, then do the same in C# with other proof systems."
+      },
+      "zh": {
+        "label": "如何在 VS Code 中使用 SharpLsp 为 F# 和 C# 添加形式化保证",
+        "caption": "带旁白、原创配乐和字幕。为 F# 函数添加保证，写下自己的规则，看规则出错时证明如何失败，再在 C# 中用其他证明系统做同样的事。"
+      },
+      "ja": {
+        "label": "VS Code と SharpLsp で F# と C# に形式的な保証を追加する方法",
+        "caption": "ナレーション、オリジナル音楽、字幕付き。F# の関数に保証を追加し、自分の規則を書き、規則を間違えると証明が失敗する様子を確認します。続いて、C# でもほかの証明システムで同じことを行います。"
+      }
+    }
   }
 }

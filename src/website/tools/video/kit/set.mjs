@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SCRATCH, launchVsCode, repoRoot, writeSettings } from './editor.mjs';
+import { launchHeadless } from './headless.mjs';
 
 const demos = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../demos');
 
@@ -46,6 +47,13 @@ export const CSHARP14 = { folder: 'csharp14', project: 'Csharp14', runs: false }
  * ([REFACTOR-MOVE-TYPE]). Nothing runs.
  */
 export const MOVETYPE = { folder: 'movetype', project: 'MoveType', runs: false };
+
+/**
+ * The formal verification film's set: an F# pricing rule and a C# order total in
+ * one solution, with no proofs yet. Nothing runs, and no window opens. The proof
+ * systems the film adds must be on PATH.
+ */
+export const GUARANTEES = { folder: 'guarantees', project: 'Guarantees', runs: false, headless: true };
 
 /** `git archive` of HEAD in `repo`, unpacked into `into`: the committed tree, nothing local. */
 function unpackHead(repo, into) {
@@ -139,7 +147,7 @@ export function demoApp(workspace) {
 export async function onSet({ demo, out, settings }, shoot) {
   const { root, workspace } = (demo.stage ?? stageDemo)(demo);
   if (settings) writeSettings(path.join(workspace, '.vscode'), settings);
-  const editor = await launchVsCode({ workspace, disabled: demo.disabled });
+  const editor = await (demo.headless ? launchHeadless : launchVsCode)({ workspace, disabled: demo.disabled });
   const app = demo.runs === false ? { start: async () => undefined, stop: () => undefined } : demoApp(workspace);
   await app.start();
   try {

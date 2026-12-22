@@ -16,6 +16,7 @@ const everyLanguage = (page, videos, says) =>
 // Every docs page's narrated walkthrough. [WEB-DESIGN-MEDIA] Placement
 const WALKTHROUGHS = [
   ...everyLanguage('debugging/', ['debugging'], { en: 'Debug', ja: 'デバッグ', zh: '调试' }),
+  ...everyLanguage('formal-verification/', ['formal-verification'], { en: 'guarantees', ja: '保証', zh: '保证' }),
   ...everyLanguage('csharp-14/', ['csharp-14'], { en: 'C# 14', ja: 'C# 14', zh: 'C# 14' }),
   ...everyLanguage('', ['getting-started'], { en: 'started', ja: '始める', zh: '开始' }),
   ...everyLanguage('tutorial/', ['vscode-tutorial'], { en: 'tutorial', ja: 'チュートリアル', zh: '教程' }),
