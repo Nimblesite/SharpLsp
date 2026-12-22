@@ -411,3 +411,28 @@ fn uri_key_matches_spellings_of_one_file() {
         "a URI the host builds keys like its native path"
     );
 }
+
+/// Intermediate `obj/` assemblies are written mid-compile, well before `MSBuild` copies
+/// final outputs to `bin/` and records `FileListAbsolute.txt`; ignoring `obj/` DLLs
+/// prevents one build from firing two `sharplsp/buildCompleted` notifications.
+/// [TEST-REACTIVITY-BUILD]
+#[test]
+fn is_build_output_ignores_intermediate_obj_assemblies() {
+    assert!(!is_build_output(Path::new(
+        "/repo/App/obj/Debug/net10.0/App.dll"
+    )));
+    assert!(!is_build_output(Path::new(
+        "/repo/App/OBJ/Release/net10.0/ref/App.dll"
+    )));
+    assert!(!is_build_output(Path::new(
+        "/repo/App/obj/Debug/net10.0/apphost.exe"
+    )));
+    assert!(!is_build_output(Path::new("/repo/App/Program.fs")));
+    assert!(is_build_output(Path::new(
+        "/repo/App/bin/Debug/net10.0/App.dll"
+    )));
+    assert!(is_build_output(Path::new("/repo/App/custom-out/App.exe")));
+    assert!(is_build_output(Path::new(
+        "/repo/App/obj/Debug/net10.0/App.fsproj.FileListAbsolute.txt"
+    )));
+}

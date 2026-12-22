@@ -56,7 +56,7 @@ The UI adds formal guarantees and proofs to C# and F# code through many systems 
 - [x] **Osprey** backend, checked against the real `osprey` 0.51.1 ([VERIFY-ADAPTERS-OSPREY])
 - [x] File Osprey's gaps: [#837](https://github.com/Nimblesite/osprey/issues/837) install the checkers, [#838](https://github.com/Nimblesite/osprey/issues/838) JSON report, [#839](https://github.com/Nimblesite/osprey/issues/839) single-file false `ok`, [#840](https://github.com/Nimblesite/osprey/issues/840) F#/C# tests, [#841](https://github.com/Nimblesite/osprey/issues/841) links to .NET methods
 - [x] A test registers an unknown system and drives the whole UI with it, no editor change ([VERIFY-GENERIC-OPEN])
-- [ ] One parameterised end-to-end suite over every system × F# and C#, and a check that editor code names no verifier ([VERIFY-GENERIC-TESTING])
+- [x] One parameterised end-to-end suite over every system × F# and C#, and a check that editor code names no verifier ([VERIFY-GENERIC-TESTING])
 
 ---
 

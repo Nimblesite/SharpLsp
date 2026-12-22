@@ -92,11 +92,16 @@ pub fn is_diagnostic_source(path: impl AsRef<Path>) -> bool {
     ) && !in_output_directory(path)
 }
 
-/// Whether an SDK `bin` or `obj` directory owns the path.
-fn in_output_directory(path: &Path) -> bool {
+/// Whether any ancestor directory of `path` matches one of `names`.
+pub(super) fn has_ancestor_dir(path: &Path, names: &[&str]) -> bool {
     path.ancestors()
         .skip(1)
-        .any(|directory| has_file_name(directory, "obj") || has_file_name(directory, "bin"))
+        .any(|directory| names.iter().any(|name| has_file_name(directory, name)))
+}
+
+/// Whether an SDK `bin` or `obj` directory owns the path.
+fn in_output_directory(path: &Path) -> bool {
+    has_ancestor_dir(path, &["obj", "bin"])
 }
 
 /// SDK-owned sources need metadata adoption; scripts retain their independent compiler contexts.

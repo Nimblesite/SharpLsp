@@ -385,11 +385,15 @@ fn remainder_below<'a>(path: &'a str, root: &str) -> Option<&'a str> {
         .strip_prefix('/')
 }
 
-/// Compiler outputs and `MSBuild`'s end-of-build file list, including custom output folders.
-/// Reading these files never invalidates discovery. [TEST-REACTIVITY-BUILD]
-pub fn is_build_output(path: &Path) -> bool {
-    has_extension(path, &["dll", "exe"])
-        || file_name_of(path).is_some_and(|name| fold(name).ends_with(".FILELISTABSOLUTE.TXT"))
+/// `MSBuild`'s end-of-build file list. [TEST-REACTIVITY-BUILD]
+pub fn is_build_file_list(path: &Path) -> bool {
+    has_name_suffix(path, ".FileListAbsolute.txt")
+}
+
+/// A final compiler output, custom output folders included; intermediate `obj/` assemblies are
+/// not, so one build never fires mid-compile. [TEST-REACTIVITY-BUILD]
+pub fn is_built_assembly(path: &Path) -> bool {
+    has_extension(path, &["dll", "exe"]) && !inputs::has_ancestor_dir(path, &["obj"])
 }
 
 /// `path` relative to `root`, when it lies beneath it. [SHARPLSP-ARCHITECTURE-PATHS]
