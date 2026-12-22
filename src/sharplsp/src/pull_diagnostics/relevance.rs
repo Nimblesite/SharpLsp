@@ -2,8 +2,7 @@
 //! a touched path belongs to, so a project no compiler loaded never reloads one.
 //! [DIAG-LSP-REFRESH] [DIAG-ARCHITECTURE-SCOPE] [DIAG-RESTORE]
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -11,6 +10,9 @@ use std::time::SystemTime;
 use anyhow::Result;
 use lsp_types::{FileChangeType, FileEvent};
 
+use super::opened_inputs::{
+    OpenedInputs, existing_written_after, fingerprint, project_directories, written_after,
+};
 use crate::paths;
 use crate::sidecar::manager::SidecarManager;
 use crate::vfs::Vfs;
@@ -29,12 +31,34 @@ enum Touched {
     Config(String),
     /// An SDK restore output, judged by when it was written.
     Output(String),
-    /// A source added or removed.
-    Moved(String),
-    /// A source edited in place.
-    Edited(String),
+    /// A source added, removed or edited.
+    Source(String),
     /// A removed path that is no input itself: a folder moved or deleted whole. (#637)
     Vanished(String),
+}
+
+impl Touched {
+    /// What the path is, as the reload log names it.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Graph(_) => "graph",
+            Self::Config(_) => "config",
+            Self::Output(_) => "output",
+            Self::Source(_) => "source",
+            Self::Vanished(_) => "vanished",
+        }
+    }
+
+    /// The touched path itself.
+    fn path(&self) -> &str {
+        match self {
+            Self::Graph(path)
+            | Self::Config(path)
+            | Self::Output(path)
+            | Self::Source(path)
+            | Self::Vanished(path) => path,
+        }
+    }
 }
 
 /// Which compilers `changes` concern; a rescan concerns those whose inputs changed.
@@ -52,7 +76,11 @@ pub(super) async fn concerned(
     for ((flag, sidecar), kinds) in concerned.iter_mut().zip(sidecars).zip(KINDS) {
         if let Some(sidecar) = sidecar.filter(|_| !touched.is_empty()) {
             let graph = LoadedGraph::of(sidecar, kinds).await?;
-            *flag = touched.iter().any(|path| graph.concerns(path));
+            let trigger = touched.iter().find(|path| graph.concerns(path));
+            if let Some(trigger) = trigger {
+                log_reload(sidecar, trigger.kind(), Path::new(trigger.path()));
+            }
+            *flag = trigger.is_some();
         }
     }
     Ok(concerned)
@@ -70,16 +98,22 @@ async fn rescanned(sidecars: [Option<&Arc<SidecarManager>>; 2], vfs: &Vfs) -> Re
                 .await?
                 .changed_since_open(vfs)
         {
-            tracing::debug!(
-                sidecar = %sidecar.name(),
-                trigger,
-                path = %path.display(),
-                "Rescan detected changed compiler input"
-            );
+            log_reload(sidecar, trigger, &path);
             *flag = true;
         }
     }
     Ok(concerned)
+}
+
+/// Name what reloads a compiler: a reload costs a whole workspace load, so a user's
+/// own log must tell which input caused it. (#743)
+fn log_reload(sidecar: &SidecarManager, trigger: &str, path: &Path) {
+    tracing::info!(
+        sidecar = %sidecar.name(),
+        trigger,
+        path = %path.display(),
+        "Changed input reloads compiler"
+    );
 }
 
 /// The touched paths that can alter a compiler's inputs.
@@ -93,17 +127,14 @@ fn classify(changes: &[FileEvent]) -> Result<Vec<Touched>> {
 /// What one touched path is to a compiler, if anything.
 fn touched(change: &FileEvent) -> Result<Option<Touched>> {
     let path = paths::uri_to_path(change.uri.as_str())?;
-    let source = paths::is_user_diagnostic_source(&path);
     Ok(if paths::diagnostic_restore_output(&path) {
         Some(Touched::Output(path))
     } else if paths::is_project_graph_file(&path) {
         Some(Touched::Graph(path))
     } else if paths::diagnostic_requires_reload(&path) {
         Some(Touched::Config(path))
-    } else if source && change.typ == FileChangeType::CHANGED {
-        Some(Touched::Edited(path))
-    } else if source {
-        Some(Touched::Moved(path))
+    } else if paths::is_user_diagnostic_source(&path) {
+        Some(Touched::Source(path))
     } else if change.typ == FileChangeType::DELETED {
         Some(Touched::Vanished(path))
     } else {
@@ -123,8 +154,8 @@ struct LoadedGraph {
     target: Option<String>,
     /// When its last open began.
     started: Option<SystemTime>,
-    /// The project and configuration files that open read, with path and content hash.
-    read: HashMap<String, (PathBuf, u64)>,
+    /// What that open ran with.
+    read: Arc<OpenedInputs>,
     /// Project and solution files under a folder target at open (#694).
     folder_projects: Option<BTreeMap<String, PathBuf>>,
     /// When its last open completed.
@@ -142,7 +173,7 @@ impl LoadedGraph {
                 opened.target.clone(),
                 opened.started,
                 opened.settled,
-                opened.read.clone(),
+                Arc::clone(&opened.read),
                 opened.folder_projects.clone(),
             )
         };
@@ -169,9 +200,10 @@ impl LoadedGraph {
     }
 
     /// Whether `touched` can change what this compiler compiles. What the last
-    /// open already read concerns it no more: an editor reports a freshly written
-    /// solution's files after opening it, and a reload for them retired every
-    /// offered code action (#660). A loaded source that still exists needs no
+    /// open already ran with, or without, concerns it no more: an editor reports a
+    /// freshly written solution's files after opening it, and a reload for them
+    /// retired every offered code action (#660), while each repeat of one change
+    /// reloaded again (#743). A loaded source that still exists needs no
     /// reload, since closed-file sync hands over its text. Restore outputs count
     /// from when the open completed, since its own restore wrote them.
     fn concerns(&self, touched: &Touched) -> bool {
@@ -179,14 +211,18 @@ impl LoadedGraph {
             return self.resolves_ambiguous_solutions(touched);
         }
         match touched {
-            Touched::Output(path) => self.owns_output(path) && written_after(path, self.settled),
+            Touched::Output(path) => {
+                self.owns_output(path)
+                    && if paths::exists(path) {
+                        written_after(path, self.settled)
+                    } else {
+                        self.lost(path)
+                    }
+            }
             Touched::Vanished(path) => self.files.iter().any(|file| paths::path_within(path, file)),
             Touched::Graph(path) => self.loads_project_file(path) && self.unread(path),
             Touched::Config(path) => self.configures(path) && self.unread(path),
-            Touched::Moved(path) => {
-                self.contains(path) && !(self.knows(path) && paths::exists(path))
-            }
-            Touched::Edited(path) => self.contains(path) && !self.knows(path),
+            Touched::Source(path) => self.contains(path) && self.source_moved(path),
         }
     }
 
@@ -229,11 +265,31 @@ impl LoadedGraph {
     /// open read: other content, a write once the open began, or a file it never
     /// read. Content, not a timestamp, decides: a restored time hides no edit.
     fn unread(&self, path: &str) -> bool {
-        self.read
-            .get(&paths::comparison_key(path))
-            .is_none_or(|(_, read)| {
-                fingerprint(path) != Some(*read) || written_after(path, self.started)
-            })
+        match self.read.hash(path) {
+            Some(read) => fingerprint(path) != Some(read) || written_after(path, self.started),
+            None => paths::exists(path) || self.lost(path),
+        }
+    }
+
+    /// Whether the open may have run with the missing file at `path`: it read or
+    /// loaded it, it failed, or the file could have gone while it ran. Otherwise it
+    /// already ran without it, and its removal is consumed. (#743)
+    fn lost(&self, path: &str) -> bool {
+        self.read.hash(path).is_some()
+            || self.knows(path)
+            || self.open_failed()
+            || paths::directory_of(path)
+                .is_some_and(|directory| existing_written_after(directory, self.started))
+    }
+
+    /// Whether the source at `path` came or went since the open. An edit in place
+    /// changes no project, even of a source every project leaves out. (#743)
+    fn source_moved(&self, path: &str) -> bool {
+        if paths::exists(path) {
+            !self.knows(path) && (self.open_failed() || !self.read.left_out(path))
+        } else {
+            !self.read.left_out(path) && self.lost(path)
+        }
     }
 
     /// Whether the compiler loaded the source or project file at `path`.
@@ -306,7 +362,10 @@ impl LoadedGraph {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return true;
         };
-        let known = |file: &Path| self.knows(&file.to_string_lossy());
+        let known = |file: &Path| {
+            let file = file.to_string_lossy();
+            self.knows(&file) || self.read.left_out(&file) || self.read.hash(&file).is_some()
+        };
         entries.flatten().map(|entry| entry.path()).any(|path| {
             if path.is_dir() {
                 written_after(&path, self.settled) && paths::holds_unknown_source(&path, &known)
@@ -332,9 +391,9 @@ impl LoadedGraph {
     /// Any input recorded at open that was deleted or modified since open.
     fn changed_recorded(&self) -> Option<(&'static str, PathBuf)> {
         self.read
-            .values()
-            .find(|(path, _)| written_after(path, self.settled))
-            .map(|(path, _)| ("recorded", path.clone()))
+            .paths()
+            .find(|path| written_after(path, self.settled))
+            .map(|path| ("recorded", path.clone()))
     }
 
     /// Opened file edited, or folder's project-file set added/removed/edited (#694, #713).
@@ -359,7 +418,7 @@ impl LoadedGraph {
             && (self.inputs.contains(&paths::comparison_key(path))
                 || self.target.as_deref().is_some_and(|target| {
                     paths::native_paths_equal(target, path)
-                        || (paths::is_directory(target) && paths::path_within(target, path))
+                        || (paths::is_directory(target) && paths::walk_reaches(target, path))
                 }))
     }
 
@@ -367,18 +426,6 @@ impl LoadedGraph {
     fn any_project(&self, matches: impl Fn(&str) -> bool) -> bool {
         self.projects.iter().any(|project| matches(project))
     }
-}
-
-/// The distinct directories of the projects `documents` belong to.
-fn project_directories(documents: &[super::DiagnosticDocument]) -> Vec<String> {
-    let mut directories: Vec<String> = documents
-        .iter()
-        .filter_map(|document| paths::directory_of(&document.project_path))
-        .map(|directory| directory.to_string_lossy().into_owned())
-        .collect();
-    directories.sort();
-    directories.dedup();
-    directories
 }
 
 /// Detect added or removed project/solution files matching `kinds` under a folder (#694, #713).
@@ -417,72 +464,4 @@ fn diff_folder_projects(
             .find(|path| written_after(path, settled))
             .map(|path| ("project_modified", path.clone()))
     })
-}
-
-/// Whether `path` changed after `settled`: restore outputs written before the
-/// compiler's latest open completed were consumed by that open's own restore.
-/// An unreadable time, a removed file, counts as changed.
-fn written_after(path: impl AsRef<Path>, settled: Option<SystemTime>) -> bool {
-    let modified = std::fs::metadata(path).and_then(|metadata| metadata.modified());
-    match (modified, settled) {
-        (Ok(modified), Some(settled)) => modified > settled,
-        _ => true,
-    }
-}
-
-/// Like [`written_after`], but treats a missing optional file (`NotFound`) as
-/// unchanged in a single `metadata()` call without a prior `exists()` stat (#694).
-fn existing_written_after(path: impl AsRef<Path>, settled: Option<SystemTime>) -> bool {
-    match std::fs::metadata(path) {
-        Ok(metadata) => match (metadata.modified(), settled) {
-            (Ok(modified), Some(settled)) => modified > settled,
-            _ => true,
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(_) => true,
-    }
-}
-
-/// The content of `path` as a hash, or `None` when it cannot be read.
-fn fingerprint(path: impl AsRef<Path>) -> Option<u64> {
-    let bytes = std::fs::read(path).ok()?;
-    let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    Some(hasher.finish())
-}
-
-/// Whether every recorded input file still exists with its exact opened content hash.
-pub(crate) fn inputs_unchanged(read: &HashMap<String, (std::path::PathBuf, u64)>) -> bool {
-    read.values()
-        .all(|(path, hash)| fingerprint(path) == Some(*hash))
-}
-
-/// What an open just read, by content: every project file of the graph it
-/// loaded, the solution or project it opened, and the configuration around
-/// each project. Recorded once the open completes. [DIAG-LSP-REFRESH] (#660)
-pub(crate) async fn read_inputs(
-    sidecar: &SidecarManager,
-    target: &str,
-) -> HashMap<String, (std::path::PathBuf, u64)> {
-    let documents = match super::engine_documents_holding_workspace(sidecar).await {
-        Ok(documents) => documents,
-        Err(error) => {
-            tracing::warn!(%error, "Opened inputs not fingerprinted; every watched input reloads");
-            return HashMap::new();
-        }
-    };
-    let projects = project_directories(&documents);
-    let ambient = projects
-        .iter()
-        .flat_map(|project| paths::project_ambient_inputs(Path::new(project)).collect::<Vec<_>>());
-    documents
-        .iter()
-        .map(|document| std::path::PathBuf::from(&document.project_path))
-        .chain([std::path::PathBuf::from(target)])
-        .chain(ambient)
-        .filter_map(|path| {
-            let hash = fingerprint(&path)?;
-            Some((paths::comparison_key(&path.to_string_lossy()), (path, hash)))
-        })
-        .collect()
 }

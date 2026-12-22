@@ -136,8 +136,8 @@ pub(crate) struct OpenedWorkspace {
     pub(crate) target: Option<String>,
     /// When the last open began ([DIAG-LSP-REFRESH]).
     pub(crate) started: Option<SystemTime>,
-    /// Project and config files read, by content hash ([DIAG-LSP-REFRESH]).
-    pub(crate) read: std::collections::HashMap<String, (PathBuf, u64)>,
+    /// What the last completed open ran with ([DIAG-LSP-REFRESH]).
+    pub(crate) read: Arc<crate::pull_diagnostics::OpenedInputs>,
     /// Project and solution files under a folder target at open (#694).
     pub(crate) folder_projects: Option<std::collections::BTreeMap<String, PathBuf>>,
     /// When the last open completed ([DIAG-RESTORE]).
@@ -200,7 +200,7 @@ fn holds(host: &Host, opened: &OpenedWorkspace, target: &str, generation: Option
     succeeded
         && same_gen
         && same_restore
-        && crate::pull_diagnostics::inputs_unchanged(&opened.read)
+        && opened.read.unchanged()
         && opened
             .target
             .as_deref()
@@ -232,7 +232,10 @@ pub(crate) async fn open_workspace_locked(
     opened.settled = Some(SystemTime::now());
     opened.auto_restore = Some(auto_restore);
     sidecar.workspace_opened();
-    opened.read = crate::pull_diagnostics::read_inputs(sidecar, target).await;
+    let folder_projects = opened.folder_projects.as_ref();
+    let read =
+        crate::pull_diagnostics::read_inputs(sidecar, target, folder_projects, opened.started);
+    opened.read = Arc::new(read.await);
     info!("Workspace opened in {} sidecar", sidecar.name());
     Ok(())
 }
