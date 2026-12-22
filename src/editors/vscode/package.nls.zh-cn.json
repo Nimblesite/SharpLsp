@@ -160,6 +160,7 @@
   "cmd.verify.file": "验证文件",
   "cmd.verify.workspace": "全部验证",
   "cmd.verify.generateTests": "从证明生成测试",
+  "cmd.verify.openProof": "打开关联证明",
   "view.codeStyleRules.name": "代码样式规则",
   "cmd.fixAll": "修复所有出现位置",
   "cmd.codeStyle.fixAll": "修复所有违规",

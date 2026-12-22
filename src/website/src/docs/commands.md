@@ -110,6 +110,7 @@ Every command contributed by the SharpLsp VS Code extension, generated directly 
 | Verify File | `sharplsp.verify.file` | — |
 | Verify All | `sharplsp.verify.workspace` | — |
 | Generate Tests from Proof | `sharplsp.verify.generateTests` | — |
+| Open Linked Proof | `sharplsp.verify.openProof` | — |
 
 ## CPU & Memory Profiler
 

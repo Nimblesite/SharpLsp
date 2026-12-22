@@ -160,6 +160,7 @@
   "cmd.verify.file": "ファイルを検証",
   "cmd.verify.workspace": "すべて検証",
   "cmd.verify.generateTests": "証明からテストを生成",
+  "cmd.verify.openProof": "リンクされた証明を開く",
   "view.codeStyleRules.name": "コード スタイル ルール",
   "cmd.fixAll": "すべての出現箇所を修正",
   "cmd.codeStyle.fixAll": "すべての違反を修正",

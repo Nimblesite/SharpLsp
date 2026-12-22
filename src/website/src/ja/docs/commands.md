@@ -111,6 +111,7 @@ SharpLsp VS Code 拡張機能が提供するすべてのコマンドの一覧で
 | ファイルを検証 | `sharplsp.verify.file` | — |
 | すべて検証 | `sharplsp.verify.workspace` | — |
 | 証明からテストを生成 | `sharplsp.verify.generateTests` | — |
+| リンクされた証明を開く | `sharplsp.verify.openProof` | — |
 
 ## CPU・メモリプロファイラー
 

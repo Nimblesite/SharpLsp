@@ -1143,6 +1143,11 @@
         "icon": "$(beaker)"
       },
       {
+        "command": "sharplsp.verify.openProof",
+        "title": "%cmd.verify.openProof%",
+        "category": "%category%"
+      },
+      {
         "command": "sharplsp.fixAll",
         "title": "%cmd.fixAll%",
         "category": "%category%"
@@ -1693,6 +1698,10 @@
         },
         {
           "command": "sharplsp.test.goToProofDefinition",
+          "when": "false"
+        },
+        {
+          "command": "sharplsp.verify.openProof",
           "when": "false"
         },
         {

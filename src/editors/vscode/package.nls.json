@@ -160,6 +160,7 @@
   "cmd.verify.file": "Verify File",
   "cmd.verify.workspace": "Verify All",
   "cmd.verify.generateTests": "Generate Tests from Proof",
+  "cmd.verify.openProof": "Open Linked Proof",
   "view.codeStyleRules.name": "Code Style Rules",
   "cmd.fixAll": "Fix All Occurrences",
   "cmd.codeStyle.fixAll": "Fix All Violations",

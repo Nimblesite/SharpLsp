@@ -111,6 +111,7 @@ lang: zh
 | 验证文件 | `sharplsp.verify.file` | — |
 | 全部验证 | `sharplsp.verify.workspace` | — |
 | 从证明生成测试 | `sharplsp.verify.generateTests` | — |
+| 打开关联证明 | `sharplsp.verify.openProof` | — |
 
 ## CPU 与内存性能分析器
 

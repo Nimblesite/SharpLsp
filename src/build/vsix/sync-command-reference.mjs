@@ -115,6 +115,7 @@ const GROUPS = [
       "sharplsp.verify.file",
       "sharplsp.verify.workspace",
       "sharplsp.verify.generateTests",
+      "sharplsp.verify.openProof",
     ],
   },
   {
