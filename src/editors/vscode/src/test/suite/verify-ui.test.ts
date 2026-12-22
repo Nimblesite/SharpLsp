@@ -23,6 +23,7 @@ import {
   CMD_VERIFY_GENERATE_TESTS,
   CMD_VERIFY_OPEN_PROOF,
   CMD_VERIFY_WORKSPACE,
+  CONTEXT_VERIFY_HAS_PROOFS,
   VIEW_VERIFY_EXPLORER,
 } from '../../constants.js';
 import type { SharpLspExtensionApi } from '../../extension.js';
@@ -121,12 +122,21 @@ suite('Formal verification UI — generic host, stripped toolbar, unknown system
           | undefined
       )?.['view/title'] ?? [];
     const explorerToolbar = viewTitle
-      .filter((entry) => entry.when === `view == ${VIEW_VERIFY_EXPLORER}`)
-      .map((entry) => entry.command);
+      .filter((entry) => entry.when?.includes(`view == ${VIEW_VERIFY_EXPLORER}`) === true)
+      .map((entry) => ({ command: entry.command, when: entry.when }));
     assert.deepStrictEqual(
       explorerToolbar,
-      [CMD_VERIFY_WORKSPACE, CMD_VERIFY_ADD],
-      'Proof Explorer toolbar has ONLY Verify All and Add a Guarantee ([VERIFY-UI-EXPLORER])',
+      [
+        {
+          command: CMD_VERIFY_WORKSPACE,
+          when: `view == ${VIEW_VERIFY_EXPLORER} && ${CONTEXT_VERIFY_HAS_PROOFS}`,
+        },
+        {
+          command: CMD_VERIFY_ADD,
+          when: `view == ${VIEW_VERIFY_EXPLORER}`,
+        },
+      ],
+      'Proof Explorer toolbar has ONLY Verify All (when proofs exist) and Add a Guarantee ([VERIFY-UI-EXPLORER])',
     );
     const views =
       (pkg.contributes?.views as Record<string, readonly { readonly id: string }[]> | undefined)?.[
@@ -144,8 +154,11 @@ suite('Formal verification UI — generic host, stripped toolbar, unknown system
       arguments: [{}],
     });
     const ids = caps.verifiers.map((v) => v.id);
-    assert.ok(ids.includes('muro'), 'host advertises Muro verifier');
-    assert.ok(ids.includes('lean'), 'host advertises Lean 4 verifier');
+    assert.deepStrictEqual(
+      ids,
+      ['lean', 'leantesting', 'muro', 'osprey'],
+      'host advertises Lean 4, LeanTesting, Muro, and Osprey strictly A–Z ([VERIFY-GENERIC-NEUTRAL])',
+    );
     const muroCap = caps.verifiers.find((v) => v.id === 'muro');
     assert.strictEqual(muroCap?.capabilities.code_generation, true);
     assert.strictEqual(muroCap?.capabilities.batch_check, true);
