@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lsp_server::{Message, Notification, Request, Response};
-use lspkit_server::verify::commands::command_names as verify_command_names;
+use lspkit_server::verify::commands::{Method, command_names as verify_command_names};
 use lspkit_server::verify::paths::normalize_string;
 use lspkit_server::verify::wire::{VerificationFileReport, VerificationWorkspaceReport, methods};
 use lspkit_server::verify::{VerificationService, VerifyConfig, VerifyError, VerifyEvents};
@@ -149,6 +149,8 @@ fn is_proof_file(path: &Path) -> bool {
 pub struct VerifyHost {
     /// The host root: the latest report and the open documents.
     state: Host,
+    /// The workspace folder.
+    root: PathBuf,
     /// The engine; cloned into every in-flight request task.
     service: Arc<VerificationService>,
     /// In-flight commands, cancellable by `$/cancelRequest`.
@@ -180,6 +182,7 @@ impl VerifyHost {
         service.set_workspace_root(Some(root.to_path_buf()));
         let mut host = Self {
             state: state.clone(),
+            root: root.to_path_buf(),
             service,
             in_flight: InFlight::default(),
             rechecks: rechecks::Rechecks::default(),
@@ -229,7 +232,10 @@ impl VerifyHost {
         };
         let (service, command) = (Arc::clone(&self.service), command.to_owned());
         let (state, checked) = (self.state.clone(), buffer_checked(&params));
+        let root = self.root.clone();
         let work = async move {
+            let trusted = state.workspace_trusted.get();
+            let params = placed(&command, params, root, trusted).await?;
             let answer = service.dispatch_command(COMMAND_PREFIX, &command, params);
             let answer = answer.await.map(lsp::by_name).map_err(|e| error(&e));
             lifecycle::retire_unsaved(&service, &state, checked.as_deref());
@@ -296,6 +302,30 @@ impl VerifyHost {
     pub fn cancel(&mut self, params: &Value) {
         self.in_flight.cancel(params);
     }
+}
+
+/// The `params` of `command`, with generated tests sent where they compile. The engine
+/// refuses an untrusted workspace and malformed parameters itself.
+async fn placed(
+    command: &str,
+    params: Value,
+    root: PathBuf,
+    trusted: bool,
+) -> Result<Value, CommandError> {
+    let method = lspkit_server::verify::commands::method_for(COMMAND_PREFIX, command);
+    if !trusted || method != Some(Method::GenerateTests) {
+        return Ok(params);
+    }
+    let Ok(request) = serde_json::from_value(params.clone()) else {
+        return Ok(params);
+    };
+    let place = move || crate::verifiers::generated_tests::place(request, &root);
+    let failed = |reason: String| error(&VerifyError::Other(reason));
+    let request = tokio::task::spawn_blocking(place)
+        .await
+        .map_err(|e| failed(e.to_string()))?
+        .map_err(|e| error(&e))?;
+    serde_json::to_value(request).map_err(|e| failed(e.to_string()))
 }
 
 /// The IDs of the verifiers that generate tests.

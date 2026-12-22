@@ -15,6 +15,7 @@ use lspkit_server::verify::{VerificationService, VerifyError};
 use crate::config_verify::VerifierId;
 use crate::proof_origin::TestOrigin;
 
+pub mod generated_tests;
 pub mod leantesting;
 mod muro;
 pub mod osprey;
