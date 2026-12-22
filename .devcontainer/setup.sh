@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs everything SharpLsp needs. Run by the dev container, the Claude
-# cloud environment and the SessionStart hook, so it must be safe to rerun.
+# Installs everything SharpLsp needs. Run by the dev container, Claude's cloud
+# (environment and SessionStart hook), Google Antigravity's cloud
+# (.agents/environment.json) and Codex Cloud, so it must be safe to rerun.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -250,26 +251,48 @@ wait "$pid_cargo"
 wait "$pid_cargo_tools"
 wait "$pid_verifiers"
 
-# 4. Export PATH and DOTNET_ROOT to Claude cloud sessions and interactive shells.
+# 4. Maven Central answers cloud machines with 429, so try Google's mirror of it first.
+mkdir -p "$HOME/.gradle/init.d"
+cat > "$HOME/.gradle/init.d/sharplsp-maven-mirror.gradle" <<'EOF'
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = mirror }
+        gradlePluginPortal()
+    }
+}
+allprojects {
+    buildscript.repositories { maven { url = mirror } }
+    repositories { maven { url = mirror } }
+}
+EOF
+
+# 5. One environment for every shell. Login shells read profile.d, Codex and
+# Antigravity read ~/.bashrc, Claude reads CLAUDE_ENV_FILE.
+ENV_FILE=/etc/profile.d/sharplsp-env.sh
 VERIFIER_PATHS="$(node src/build/verifiers/install.mjs --print-paths | paste -sd: -)"
-EXTRA_PATH="${CARGO_BIN}:${VERIFIER_PATHS}:${DOTNET_ROOT}:/usr/local/bin"
-
-if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-    {
-        printf 'export DOTNET_ROOT=%q\n' "$DOTNET_ROOT"
-        printf 'export DOTNET_CLI_TELEMETRY_OPTOUT=1\n'
-        printf 'export DOTNET_NOLOGO=1\n'
-        printf 'export NODE_USE_ENV_PROXY=1\n'
-        printf "export PATH=%q:\"\$PATH\"\n" "$EXTRA_PATH"
-    } >> "$CLAUDE_ENV_FILE"
-fi
-
-if [ -d /etc/profile.d ]; then
-    as_root bash -c 'cat > /etc/profile.d/sharplsp-env.sh' <<EOF
+as_root mkdir -p "$(dirname "$ENV_FILE")"
+as_root tee "$ENV_FILE" >/dev/null <<EOF
 export DOTNET_ROOT="${DOTNET_ROOT}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
 export NODE_USE_ENV_PROXY=1
-export PATH="${CARGO_BIN}:\$HOME/.sharplsp/verifiers/bin:\$HOME/.sharplsp/verifiers/osprey:\$HOME/.sharplsp/verifiers/lean/bin:${DOTNET_ROOT}:/usr/local/bin:\$PATH"
+export PATH="${CARGO_BIN}:${VERIFIER_PATHS}:${DOTNET_ROOT}:/usr/local/bin:\$PATH"
 EOF
+as_root chmod 644 "$ENV_FILE"
+
+HOOK=". $ENV_FILE"
+[ -z "${CLAUDE_ENV_FILE:-}" ] || printf '%s\n' "$HOOK" >> "$CLAUDE_ENV_FILE"
+# First line: the stock ~/.bashrc returns early in a shell that isn't interactive.
+if ! grep -qxF "$HOOK" "$HOME/.bashrc" 2>/dev/null; then
+    { printf '%s\n' "$HOOK"; cat "$HOME/.bashrc" 2>/dev/null || true; } > "$HOME/.bashrc.new"
+    mv "$HOME/.bashrc.new" "$HOME/.bashrc"
 fi
+
+# A shell that reads none of those files still finds the commands. Lean's folder
+# also holds a clang, which must not hide the system's.
+VERIFIERS="$HOME/.sharplsp/verifiers"
+for tool in "$CARGO_BIN"/* "$VERIFIERS"/bin/* "$VERIFIERS"/lean/bin/{lean,lake} "$VERIFIERS"/osprey/osprey; do
+    link="/usr/local/bin/$(basename "$tool")"
+    [ ! -x "$tool" ] || [ "$(readlink "$link" || true)" = "$tool" ] || as_root ln -sfn "$tool" "$link"
+done
