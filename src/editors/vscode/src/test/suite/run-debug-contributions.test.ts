@@ -83,8 +83,8 @@ suite('Run/Debug manifest contributions', () => {
     const ownedIds = owned.map((entry) => String(entry.id)).sort();
     assert.deepStrictEqual(
       ownedIds,
-      [...LANGS, 'muro'],
-      'SharpLsp itself owns the csharp and fsharp ids, plus muro proof books',
+      [...LANGS, 'lean4', 'muro', 'osprey', 'osprey-ml'].sort(),
+      'SharpLsp itself owns the csharp and fsharp ids, plus every contributed proof language',
     );
 
     // 2. The user clicks the breakpoint gutter in a .cs file; VS Code consults

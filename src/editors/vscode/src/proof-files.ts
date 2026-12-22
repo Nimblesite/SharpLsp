@@ -201,20 +201,19 @@ async function refreshProofFiles(
 /** A newer filesystem event or a verifier change cancels the previous scan. */
 export function watchProofFiles(app: App): vscode.Disposable {
   const stop = effect(() => {
-    const glob = buildProofFileGlob(app.verifiers.value);
+    const verifiers = app.verifiers.value;
+    const glob = buildProofFileGlob(verifiers);
     if (glob === undefined) {
       app.proofFiles.value = [];
       return;
     }
-    const files = vscode.workspace.createFileSystemWatcher(glob, false, true, false);
-    // A folder that arrives whole, as a checkout brings it, can hold files no event names:
-    // they were there before anything watched it.
-    const folders = vscode.workspace.createFileSystemWatcher('**/*', false, true, true);
-    const refresh = watchProofChanges(app, glob, files, folders);
+    // One `**/*` watcher avoids Linux brace-glob delete drops and catches folders
+    // arriving or disappearing whole (git checkout, directory rename/delete).
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*', false, true, false);
+    const refresh = watchProofChanges(app, glob, verifiers, watcher);
     return () => {
       refresh.dispose();
-      files.dispose();
-      folders.dispose();
+      watcher.dispose();
     };
   });
   return new vscode.Disposable(stop);
@@ -227,11 +226,21 @@ function cancelProofScan(app: App): void {
   scan?.dispose();
 }
 
+function matchesAnyVerifier(verifiers: readonly ProofFileSource[], filePath: string): boolean {
+  return verifiers.some((verifier) => verifierMatchesFile(verifier, filePath));
+}
+
+function affectsTrackedProofs(app: App, deletedPath: string): boolean {
+  return app.proofFiles
+    .peek()
+    .some((file) => samePath(file, deletedPath) || isWithin(file, deletedPath));
+}
+
 function watchProofChanges(
   app: App,
   glob: string,
-  files: vscode.FileSystemWatcher,
-  folders: vscode.FileSystemWatcher,
+  verifiers: readonly ProofFileSource[],
+  watcher: vscode.FileSystemWatcher,
 ): vscode.Disposable {
   const refresh = (): void => {
     cancelProofScan(app);
@@ -246,12 +255,19 @@ function watchProofChanges(
   let disposed = false;
   refresh();
   return vscode.Disposable.from(
-    files.onDidCreate(refresh),
-    files.onDidDelete(refresh),
-    folders.onDidCreate((uri) => {
+    watcher.onDidCreate((uri) => {
+      if (matchesAnyVerifier(verifiers, uri.fsPath)) {
+        if (!disposed) refresh();
+        return;
+      }
       void isProofFolder(uri).then((folder) => {
         if (folder && !disposed) refresh();
       });
+    }),
+    watcher.onDidDelete((uri) => {
+      if (matchesAnyVerifier(verifiers, uri.fsPath) || affectsTrackedProofs(app, uri.fsPath)) {
+        if (!disposed) refresh();
+      }
     }),
     new vscode.Disposable(() => {
       disposed = true;
