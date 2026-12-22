@@ -293,7 +293,7 @@ _build-dotnet-tests: _lint-dotnet
 # normal FSharpLint project reference, plus the verified upstream input.
 _build-lint-source-tests: $(if $(DOTNET_TESTS_PREBUILT),,_build-dotnet-tests)
 	$(DOTNET_SDK) publish src/build/fsharp-lint-source/LintSourceBuild.fsproj --configuration $(DOTNET_CFG) --no-build --no-restore --no-self-contained -o target/lint-source-builder
-	cp src/third_party/FSharpLint.Core/obj/pinned-source/upstream.tar.gz target/lint-source-builder/upstream.tar.gz
+	cp src/third_party/FSharpLint.Core/obj/pinned-source/upstream.tar target/lint-source-builder/upstream.tar
 
 _build-coverage-tools:
 	$(DOTNET_SDK) publish src/build/coverage/merge-cobertura.cs -c Release --no-self-contained -p:PublishAot=false -p:PublishTrimmed=false -o target/coverage-tools/merge-cobertura

@@ -1,6 +1,6 @@
 /// Tool entry point: prepare pinned upstream FSharpLint source for compilation.
 ///
-/// Usage: lint-source-build <absolute-archive.tar.gz> <absolute-destination-dir>
+/// Usage: lint-source-build <absolute-archive.tar> <absolute-destination-dir>
 ///
 /// Behavior: verify the pinned archive hash, extract it safely into the
 /// destination, apply the AST compatibility rewrite to NamingHelper.fs, write
@@ -38,7 +38,7 @@ let private writeProvenance (destination: string) (archiveFile: string) (sha: st
         + "- Upstream revision: " + PinnedRevision + "\n"
         + "- Archive file: " + archiveName archiveFile + "\n"
         + "- Archive SHA-256: " + sha + "\n"
-        + "- Extracted with: lint-source-build " + ToolVersion + " (BCL tar/gzip reader; no shell)\n"
+        + "- Extracted with: lint-source-build " + ToolVersion + " (BCL tar reader; no shell)\n"
         + "- License: see LICENSE in the extracted upstream root directory.\n"
         + "- AST compatibility rewrite applied to: " + RewriteTargetRelative
         + " (two BasicQualifiedName match patterns wrapped in Some; verified by re-parse).\n"
@@ -99,4 +99,4 @@ let main (argv: string array) : int =
             | Ok code -> code
             | Error e -> failOut e
     | _ ->
-        failOut (err "usage" "usage: lint-source-build <archive.tar.gz> <destination-dir>")
+        failOut (err "usage" "usage: lint-source-build <archive.tar> <destination-dir>")

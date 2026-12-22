@@ -8,10 +8,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const revision = 'd2607f5c68fe0e8c0366e815692cb8d314e254a3';
-export const archiveSha = '054e41159b63e3da77dd6f079d40b386d399075f214c9687654215da38f01ff8';
+export const archiveSha = '32d7158fad83fa7636e08c70d917309e1e836a1ecd8028ef78330f00ee5f571c';
 const artifact = resolve(process.env.SHARPLSP_LINT_SOURCE_ARTIFACT ??
     fileURLToPath(new URL('../../../target/lint-source-builder', import.meta.url)));
-export const archive = join(artifact, 'upstream.tar.gz');
+export const archive = join(artifact, 'upstream.tar');
 export const builder = join(artifact, 'lint-source-build.dll');
 export const childPath = join;
 
@@ -52,7 +52,7 @@ export function preparedPaths(destination) {
 export function assertPrepared(destination) {
     const files = preparedPaths(destination);
     const fingerprint = JSON.parse(readFileSync(files.fingerprint, 'utf8'));
-    assert.equal(fingerprint.toolVersion, '2.0.0');
+    assert.equal(fingerprint.toolVersion, '3.0.0');
     assert.match(fingerprint.toolIdentity, /^[0-9a-f-]{36}$/u);
     assert.equal(fingerprint.archiveSha256, archiveSha);
     assert.equal(fingerprint.revision, revision);

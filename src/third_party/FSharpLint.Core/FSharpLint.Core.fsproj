@@ -16,7 +16,7 @@
     <Deterministic>true</Deterministic>
     <FSharpLintRevision>d2607f5c68fe0e8c0366e815692cb8d314e254a3</FSharpLintRevision>
     <FSharpLintCache>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'pinned-source'))</FSharpLintCache>
-    <FSharpLintSourceArchive Condition="'$(FSharpLintSourceArchive)' == ''">$(FSharpLintCache)upstream.tar.gz</FSharpLintSourceArchive>
+    <FSharpLintSourceArchive Condition="'$(FSharpLintSourceArchive)' == ''">$(FSharpLintCache)upstream.tar</FSharpLintSourceArchive>
     <FSharpLintSourceRoot>$(FSharpLintCache)FSharpLint-$(FSharpLintRevision)/</FSharpLintSourceRoot>
     <FSharpLintProjectDirectory>$(FSharpLintSourceRoot)src/FSharpLint.Core/</FSharpLintProjectDirectory>
   </PropertyGroup>
@@ -43,11 +43,16 @@
           Inputs="$(FSharpLintSourceArchive);@(FSharpLintSourceBuilder);$(MSBuildProjectFullPath)"
           Outputs="$(FSharpLintCache).lint-source-build.fingerprint.json;$(FSharpLintProjectDirectory)FSharpLint.Core.fsproj;$(FSharpLintProjectDirectory)Rules/NamingHelper.fs;$(FSharpLintProjectDirectory)Rules/Conventions/CyclomaticComplexity.fs">
     <MakeDir Directories="$(FSharpLintCache)" />
-    <DownloadFile SourceUrl="https://codeload.github.com/fsprojects/FSharpLint/tar.gz/$(FSharpLintRevision)"
-                  DestinationFolder="$(FSharpLintCache)" DestinationFileName="upstream.tar.gz"
-                  Condition="!Exists('$(FSharpLintSourceArchive)')" />
+    <CallTarget Targets="FetchPinnedFSharpLint" Condition="!Exists('$(FSharpLintSourceArchive)')" />
     <Error Condition="'@(FSharpLintSourceBuilder)' == ''" Text="The FSharpLint source builder did not produce an executable." />
     <Exec Command="dotnet &quot;@(FSharpLintSourceBuilder)&quot; &quot;$(FSharpLintSourceArchive)&quot; &quot;$(FSharpLintCache).&quot;" />
+  </Target>
+  <!-- Git, not GitHub's archive download: Claude cloud sessions refuse that host.
+       The settings make the tar byte-identical on every OS, so one SHA-256 pins it. -->
+  <Target Name="FetchPinnedFSharpLint">
+    <Exec WorkingDirectory="$(FSharpLintCache)" Command="git init --quiet --bare upstream.git" />
+    <Exec WorkingDirectory="$(FSharpLintCache)" Command="git --git-dir=upstream.git fetch --quiet --depth 1 https://github.com/fsprojects/FSharpLint $(FSharpLintRevision)" />
+    <Exec WorkingDirectory="$(FSharpLintCache)" Command="git --git-dir=upstream.git -c core.autocrlf=false -c core.eol=lf -c tar.umask=0002 archive --format=tar --prefix=FSharpLint-$(FSharpLintRevision)/ --output=upstream.tar $(FSharpLintRevision)" />
   </Target>
   <Target Name="IncludePinnedFSharpLint" AfterTargets="PreparePinnedFSharpLint">
     <XmlPeek XmlInputPath="$(FSharpLintProjectDirectory)FSharpLint.Core.fsproj" Query="/Project/ItemGroup/Compile/@Include">

@@ -13,7 +13,7 @@ let err code message = { Code = code; Message = message }
 
 /// Version of this tool, recorded in fingerprints and provenance.
 [<Literal>]
-let ToolVersion = "2.0.0"
+let ToolVersion = "3.0.0"
 
 /// Exact upstream FSharpLint revision this tool is pinned to.
 [<Literal>]
@@ -21,7 +21,7 @@ let PinnedRevision = "d2607f5c68fe0e8c0366e815692cb8d314e254a3"
 
 /// SHA-256 of the pinned upstream archive (lowercase hex).
 [<Literal>]
-let PinnedArchiveSha256 = "054e41159b63e3da77dd6f079d40b386d399075f214c9687654215da38f01ff8"
+let PinnedArchiveSha256 = "32d7158fad83fa7636e08c70d917309e1e836a1ecd8028ef78330f00ee5f571c"
 
 /// Upstream source file that receives the AST compatibility rewrite,
 /// relative to the archive's single top-level directory.
