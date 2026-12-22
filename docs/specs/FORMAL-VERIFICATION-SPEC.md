@@ -8,7 +8,9 @@
 
 ## One Generic UI, Many Proof Systems `[VERIFY-GENERIC]`
 
-> 🎯 **SharpLsp builds a GENERIC UI that lets people easily add formal guarantees and proofs to their C# and F# code. It supports MULTIPLE proof languages and systems (Lean 4, LeanTesting, LeanCIL, Muro, Sizzle, and whatever comes next) and DOES NOT FAVOUR ANY ONE OF THEM.**
+> 🎯 **SharpLsp builds a GENERIC UI that lets people easily add formal guarantees and proofs to their C# and F# code. It supports MANY proof languages and systems and FAVOURS NONE OF THEM.**
+>
+> **LeanTesting, Muro and Osprey get EQUAL TREATMENT, all in the first release. They are only the beginning:** the list is open, Coq (Rocq) is next, and more follow.
 
 This section governs every other section of this document. A change that breaks one of these rules is wrong, whatever else it achieves.
 
@@ -23,6 +25,21 @@ No system is preselected, recommended, highlighted, given its own button, icon, 
 ### The editor knows no system `[VERIFY-GENERIC-NO-IDS]`
 
 Editor code contains no verifier ID, name, version, binary name, file extension or install command. Names, summaries, install steps, supported languages, file types, starter proofs and capabilities all come from the host's `VerifierInfo`. Adding a system means adding one backend to the host and changing **nothing** in any editor.
+
+### An open list `[VERIFY-GENERIC-OPEN]`
+
+| System | State |
+|---|---|
+| [LeanTesting](https://github.com/wieslawsoltes/LeanTesting) | First release, equal treatment |
+| [Muro](https://muro-lang.dev) | First release, equal treatment |
+| [Osprey](https://www.ospreylang.dev/docs/proofs/formal-verification/) | First release, equal treatment |
+| Lean 4 on its own | First release, equal treatment |
+| Coq (Rocq) | Next |
+| LeanCIL, Sizzle, Dafny, F\*, CsVerify and others | Follow, each as one more backend |
+
+No code, setting, layout or test may assume how many systems there are or which. A test registers a system the editor has never heard of and drives the whole UI with it: if that needs an editor change, the UI is not generic.
+
+"Equal" means the same place in every list, the same wizard steps, the same Proof Explorer rows, the same depth of documentation in every language, and the same end-to-end suite. When a system's own tool cannot do something yet, SharpLsp files an issue with that project and states the limit plainly; it never fills the gap by giving another system a better place.
 
 ### Capabilities, not special cases `[VERIFY-GENERIC-CAPABILITIES]`
 
@@ -65,6 +82,7 @@ Formal verification tools for .NET fall into distinct roles. Every v1 tool claim
 | **LeanCIL** ([NethermindEth/LeanCIL](https://github.com/NethermindEth/LeanCIL)) | Compiled-CIL binary verifier (Lean 4 over `.dll` IL bytecode) | SharpLsp (.NET bridge) | Compiled `.dll` + `.lean` proofs + `verified.json` | Reads `verified.json` and runs `leancil` verification over compiled Release assemblies (proofs, no SMT counterexamples) | **F# and C#** (operates on compiled .NET CIL bytecode, so F# and C# methods are verified identically). |
 | **LeanTesting** ([wieslawsoltes/LeanTesting](https://github.com/wieslawsoltes/LeanTesting)) | **Code-Bridge & Differential Conformance Provider** (not a separate proof language) | SharpLsp (.NET bridge) | `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, `[LeanLaw]` / `[LeanVectors]` / `[VerifiesLaw]` | Reads manifests directly in Rust; surfaces method proof coverage, `LT0001`–`LT0004` drift diagnostics, and xUnit conformance/oracle tests | **C#**: links methods to Lean 4 theorems and tracks proof coverage over every method. Its inventory reads `*.cs` only, so it reports nothing for F# source. Linked conformance tests open in Test Explorer. |
 | **Muro** (`v0.28.23`, [release](https://github.com/murolang/muro/releases/tag/v0.28.23), [Hex](https://hex.pm/packages/muro)) | Standalone spec/run/evidence + protocol language | `lspkit` (`lspkit_server::verify`) | `.muro`, `muro.toml` | `muro check --json [--fuel N]` (`muro.check/v1`, [check-json.md](https://github.com/murolang/muro/blob/v0.28.23/manual/check-json.md)), `muro emit --backend fsharp-test` ([fsharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/fsharp-test.md)), `--backend csharp-test` ([csharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/csharp-test.md)), `--backend lean` ([lean.md](https://github.com/murolang/muro/blob/v0.28.23/manual/lean.md)) | **F# and C#** (emits xUnit tests for both, with `DisplayName = "<file>:<line> <def>"`, plus Lean 4 kernel files). Model proofs are labeled *model only, not linked to .NET code* unless linked by a bridge. |
+| **Osprey** (`0.51.1`, [docs](https://www.ospreylang.dev/docs/proofs/formal-verification/)) | Language with compile-time promises (`@bound`, `@requires`, `@ensures`) and kernel-checked theorems | SharpLsp | `.osp`, `.ospml`, `osprey.toml` | `osprey <project> --check` ([VERIFY-ADAPTERS-OSPREY]) | Models of F# and C# code; not yet linked to .NET methods ([osprey#841](https://github.com/Nimblesite/osprey/issues/841)). |
 | **Sizzle** ([simon-ai-labs/sizzle](https://github.com/simon-ai-labs/sizzle), pilot `0.1.0-pilot.1`) | Inline C# contract attributes proved against compiled `net11.0` Release `.dll` via LeanCIL | SharpLsp (.NET bridge) | `.cs` (`[Verify]`, `Spec.Requires`, `Spec.Ensures`, `[Transition]` via `Sizzle.Contracts` / `Sizzle.Sdk`), `proofs/*.lean` | `dotnet build -c Release -p:SizzleVerifyOnBuild=true`, `sizzle verify / check / catalog / emit-lean / doctor / inspect`; build diagnostics `SIZ2001`/`SIZ2002` (refuted with concrete DLL counterexample), `SIZ3001` (unproved/drifted), `SIZ40xx` | **C#-only** (`net11.0` Release). Displays concrete counterexample witnesses only when Sizzle supplies `SIZ2001`/`SIZ2002`. |
 
 ### How LeanTesting Differs `[VERIFY-ECOSYSTEM-LEANTESTING]`
@@ -226,7 +244,7 @@ fuel = 2000
 
 ## Verifier Adapters `[VERIFY-ADAPTERS]`
 
-The engine mounts five backends, all behind the same `VerifierBackend` trait and all equal ([VERIFY-GENERIC]): **Lean 4**, **LeanCIL**, **LeanTesting**, **Muro** and **Sizzle**. Lean 4 and Muro ship in `lspkit_server::verify`; the three .NET systems are registered by SharpLsp. Each one's UI, settings and docs land in the same pull request as its working, tested and verified backend ([SHARPLSP-ARCHITECTURE-NO-HALF-BAKED]).
+Every backend sits behind the same `VerifierBackend` trait and all are equal ([VERIFY-GENERIC]). Lean 4 and Muro ship in `lspkit_server::verify`; SharpLsp registers **LeanTesting** and **Osprey**, and later systems the same way. Each one's settings and docs land in the same pull request as its working, tested and verified backend ([SHARPLSP-ARCHITECTURE-NO-HALF-BAKED]).
 
 ### Lean 4 Batch Adapter (via `lspkit_server::verify`) `[VERIFY-ADAPTERS-LEAN]`
 
@@ -242,6 +260,8 @@ Provided by `lspkit-server`'s `verify` module ([LSP-VERIFY-ADAPTER-LEAN]): runs 
 - **Discovery:** Activates when `leantesting.json` or `laws-manifest.json` exists in the workspace; locates `leantesting` in configured path / `PATH` / `~/.dotnet/tools`.
 - **Code ↔ Proof Coverage:** Parses `laws-manifest.json`, `method_inventory.json`, `method_coverage_baseline.json`, and `conformance_vectors.json` directly in Rust.
 - **Obligations & Links:** Maps each law to a `VerificationObligation` carrying its `CodeBridgeLink` (source method + Lean theorem span), flagging drifted anchors (`LT0002`), unproved methods in the coverage denominator, and `sorry`/custom axiom violations.
+- **Lean re-checks every law:** `laws-manifest.json` is only a record. The backend builds each law's module with the project's own `lake` and asks Lean for the theorem's axioms on every run, so `Proved` never rests on the file. This runs the project's Lake configuration, so it needs a trusted workspace.
+- **Verdicts:** a broken source contract → `Failed`; source changed since the inventory → `Unknown { reason: MissingEvidence }` and a drifted link; a branching method no law covers → its own `Unknown` row at the method.
 - **Languages:** The tool's method inventory reads `*.cs` only, so method coverage and `LT` diagnostics are **C#-only**. The UI says so and never reports an F# coverage figure.
 
 ### Muro Adapter (via `lspkit_server::verify`, pinned `v0.28.23`) `[VERIFY-ADAPTERS-MURO]`
@@ -252,6 +272,16 @@ Provided by `lspkit-server`'s `verify` module ([LSP-VERIFY-ADAPTER-MURO]), verif
 - Maps `meet` divergence and `choreography` branch `parties` (`{name, side, range}`) to LSP diagnostic `relatedInformation`.
 - Runs `muro emit <file.muro> --backend fsharp-test [--impl Module]` ([manual/fsharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/fsharp-test.md)) for F# projects and `--backend csharp-test [--impl Type]` ([manual/csharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/csharp-test.md)) for C# projects, indexing `DisplayName = "<file>:<line> <def>"` for Test Explorer Go to Proof Definition.
 - Supports `muro emit <file.muro> --backend lean` ([manual/lean.md](https://github.com/murolang/muro/blob/v0.28.23/manual/lean.md)) for Lean 4 kernel double-checking.
+
+### Osprey Adapter (SharpLsp-owned) `[VERIFY-ADAPTERS-OSPREY]`
+
+Osprey ([ospreylang.dev](https://www.ospreylang.dev/docs/proofs/formal-verification/)) states promises above ordinary functions and refuses to compile code that could break them. Verified against `osprey 0.51.1`.
+
+- **Discovery:** `.osp` and `.ospml` files. The project is the nearest `osprey.toml` at or above the file.
+- **Obligations:** each `@bound`, `@requires` and `@ensures` promise (`types=bounded`) and each `theorem` (`types=dependent`, checked by Osprey's proof kernel).
+- **Verification:** runs `osprey <project> --check`, never `osprey <file> --check`: a single-file check reports `ok` for promises the project check refuses ([osprey#839](https://github.com/Nimblesite/osprey/issues/839), [osprey#781](https://github.com/Nimblesite/osprey/issues/781)).
+- **Verdicts:** `bounded/out-of-range` and `dependent/kernel` → `Failed`, at the reported position. `bounded/unknown` → `Unknown { reason: MissingEvidence }`. A promise is `Proved` only when the project check passes **and** the file's `types=` header names the checker that reads it; a promise with no such header is `Unknown { reason: Unsupported }`, because Osprey ignores it silently.
+- **Limits, stated in the UI:** proofs are about Osprey code, so they are listed under **Not linked to code** until Osprey can name a .NET method ([osprey#841](https://github.com/Nimblesite/osprey/issues/841)), and no tests are generated yet ([osprey#840](https://github.com/Nimblesite/osprey/issues/840)). The checkers need a checkout until they can be installed ([osprey#837](https://github.com/Nimblesite/osprey/issues/837)). A JSON report ([osprey#838](https://github.com/Nimblesite/osprey/issues/838)) will replace reading the text diagnostics.
 
 ### Sizzle Adapter (SharpLsp-owned, C#-only) `[VERIFY-ADAPTERS-SIZZLE]`
 

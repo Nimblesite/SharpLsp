@@ -9,7 +9,7 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 
 1. **Fix the .NET developer experience.** Surpass Visual Studio, Rider and C# Dev Kit with no proprietary dependencies, licenses or lock-in
 2. 🦔 **F# is first-class.** F# ahead of C# on every new feature; never the back seat
-3. 📐 **Formal guarantees for everyone's C# and F#** [VERIFY-GENERIC]: one GENERIC UI for easily adding formal guarantees and proofs to C# and F# code. It supports many proof languages and systems and **favours none**: no preselected, recommended or hardcoded verifier; editor code never names one
+3. 📐 **Formal guarantees for everyone's C# and F#** [VERIFY-GENERIC]: one GENERIC UI for easily adding formal guarantees and proofs to C# and F# code. **LeanTesting, Muro and Osprey get EQUAL TREATMENT and are only the beginning** (Coq is next, more follow). It **favours none**: no preselected, recommended or hardcoded verifier; editor code never names one
 
 # 📈 Quality mandate
 - 🎯 **Every session leaves the software better than it found it.** Leaner code: dead and duplicated code gone, static analysis one notch stricter, code reshaped to match this file's rules, tools and packages current. Faster and cheaper: profiled hot paths, shorter CI runs, smaller cloud, Supabase, GitHub and AI bills

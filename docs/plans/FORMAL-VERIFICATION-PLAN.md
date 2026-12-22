@@ -38,23 +38,24 @@ Depends on published `lspkit_server::verify` crate from Phase 1:
 - [x] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) in `src/sharplsp/src/config_verify.rs` (mounted on `SharpLspConfig`) with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
 - [x] Mount `lspkit_server::verify::VerificationService` on the host's services (`src/sharplsp/src/verify_host.rs`, beside the profiler): `sharplsp.lspVerify.*` commands advertised and routed, `$/cancelRequest`, `didChange` immediate staleness, `didClose` forget, `didSave` re-verify under `verify_on_save`, `lspVerify/stateChanged` pushes, CodeLens and code actions for verified files, and `[verify]` plus Workspace Trust applied at start and live ([VERIFY-ARCHITECTURE-LSP])
 - [x] Publish verification diagnostics for proof files (verifier `source`, protocol parties as `relatedInformation`, cleared on close); discovery through `executeCommandProvider` and `sharplsp.lspVerify.capabilities`, no `initialize`-time tool probe ([VERIFY-ARCHITECTURE-LSP])
-- [ ] Implement SharpLsp **.NET bridge adapters** behind `lspkit_server::verify::VerifierBackend`, all three in #740, each with its docs, permutation tests and proofs:
-  - **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, C# coverage & `LT0002` drift) ([VERIFY-ADAPTERS-LEANTESTING])
-  - **LeanCIL** (`verified.json`, compiled F# + C# `.dll` method mapping) ([VERIFY-ADAPTERS-LEANCIL])
-  - **Sizzle** (C#-only `[Verify]`/`Spec.Requires`/`Spec.Ensures`/`[Transition]`, `SIZ2001`/`SIZ2002` counterexample witnesses, `SIZ3001` unproved) ([VERIFY-ADAPTERS-SIZZLE])
+- [ ] After Coq, add **LeanCIL** ([VERIFY-ADAPTERS-LEANCIL]) and **Sizzle** ([VERIFY-ADAPTERS-SIZZLE]) as further backends
 - [ ] Write Rust unit & E2E tests for LeanTesting, LeanCIL, Sizzle, Muro (`v0.28.23` F#/C# test origin parsing), real Lean 4 proofs, cancellation, and config validation ([VERIFY-TESTING])
 
 ---
 
 ## Phase 2b — Generic UI, no favourite `[VERIFY-PLAN-GENERIC]`
 
-The UI adds formal guarantees and proofs to C# and F# code through many systems and favours none ([VERIFY-GENERIC]). Blocks the release.
+The UI adds formal guarantees and proofs to C# and F# code through many systems and favours none ([VERIFY-GENERIC]). LeanTesting, Muro and Osprey ship together with equal treatment; Coq is next. Blocks the release.
 
 - [ ] Delete every verifier ID, name, version, extension and install hint from `verify-wizard.ts`, `verify-scaffold.ts` and `verify-host.ts`; the wizard reads the host's `VerifierInfo` ([VERIFY-GENERIC-NO-IDS])
 - [ ] Remove Muro's preselection, order lists by display name, and offer test generation by capability instead of `.muro` ([VERIFY-GENERIC-NEUTRAL], [VERIFY-GENERIC-CAPABILITIES])
 - [ ] Replace `paths.{muro,lean,lake}` with one `paths` map and move `defaultFuel` to `[verify.options.muro]` ([VERIFY-GENERIC-SETTINGS])
 - [ ] Backends own their starter proofs, supported languages and set-up step (lspkit `VerifierInfo` + `VerifierBackend`)
 - [ ] Proof Explorer groups by project and method instead of by verifier, in lspkit ([VERIFY-GENERIC-CODE])
+- [ ] **LeanTesting** backend, checked against the real `leantesting` 0.2.0 and Lean ([VERIFY-ADAPTERS-LEANTESTING])
+- [ ] **Osprey** backend, checked against the real `osprey` 0.51.1 ([VERIFY-ADAPTERS-OSPREY])
+- [x] File Osprey's gaps: [#837](https://github.com/Nimblesite/osprey/issues/837) install the checkers, [#838](https://github.com/Nimblesite/osprey/issues/838) JSON report, [#839](https://github.com/Nimblesite/osprey/issues/839) single-file false `ok`, [#840](https://github.com/Nimblesite/osprey/issues/840) F#/C# tests, [#841](https://github.com/Nimblesite/osprey/issues/841) links to .NET methods
+- [ ] A test registers an unknown system and drives the whole UI with it, no editor change ([VERIFY-GENERIC-OPEN])
 - [ ] One parameterised end-to-end suite over every system × F# and C#, and a check that editor code names no verifier ([VERIFY-GENERIC-TESTING])
 
 ---
@@ -83,6 +84,7 @@ Depends on published `@nimblesite/lsp-profiler-ui` (`verify` export) package fro
 Explicitly outside v1 scope per [RULINGS.md](../designs/verification/RULINGS.md) R2 ([VERIFY-DEFERRED]):
 
 - [ ] Evaluate & integrate **CsVerify** (ATS-based C# -> Boogie/Z3 verifier) as a C#-only bridge adapter
-- [ ] Add **Rocq/Coq** (`coq-lsp`), **Dafny** (`dafny verify` + `dafny translate cs`), and **F\*** (`fstar.exe --ide`) adapters in `lspkit/crates/lspkit-server/src/verify`
+- [ ] **Next: Coq (Rocq)** (`coqc`/`rocq compile`) as one more backend ([VERIFY-GENERIC-OPEN])
+- [ ] Add **Dafny** (`dafny verify` + `dafny translate cs`), and **F\*** (`fstar.exe --ide`) adapters in `lspkit/crates/lspkit-server/src/verify`
 - [ ] Add interactive prover features in `lspkit`: tactic frontier stepping (`StepForward`/`StepBackward`/`VerifyToCursor`), interactive query console, Muro trace stepper (`muro trace`) and hole synthesis (`muro fill`), and the five-tab Proof Workbench webview ([VERIFY-UI-WORKBENCH])
 - [ ] Persistent LSP/RPC proxy bridge to `muro lsp` and `lean --server` for incremental editing
