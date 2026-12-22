@@ -11,6 +11,9 @@ mod rescan;
 #[path = "changes_reload_tests.rs"]
 mod reload;
 
+#[path = "changes_consumed_tests.rs"]
+mod consumed;
+
 #[path = "changes_gate_tests.rs"]
 mod gate;
 
@@ -630,7 +633,7 @@ mod contract {
     }
 
     /// A batch of `changes`, with the restore requirement the watcher computes.
-    fn batch_of(changes: &[FileEvent]) -> Result<ReloadBatch> {
+    pub(super) fn batch_of(changes: &[FileEvent]) -> Result<ReloadBatch> {
         Ok(ReloadBatch {
             rescan: false,
             changes: changes.to_vec(),

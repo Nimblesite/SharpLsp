@@ -33,22 +33,23 @@ export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode>,
     this.onDidChangeEmitter.event;
 
   private readonly stopDerivation: () => void;
-  private readonly stopUpdates: () => void;
+  private readonly stopUpdates: readonly (() => void)[];
   private stopSortContext: (() => void) | undefined;
   private disposed = false;
 
   constructor(private readonly app: App) {
     this.stopDerivation = mountExplorerDerivation(app);
-    this.stopUpdates = app.explorerInvalidation.subscribe((invalidation) => {
+    const repaint = (rows: readonly (ExplorerNode | undefined)[]): void => {
       if (this.disposed) return;
-      if (invalidation.kind === 'all') {
-        this.onDidChangeEmitter.fire(undefined);
-        return;
-      }
-      for (const node of invalidation.nodes) {
-        this.onDidChangeEmitter.fire(node);
-      }
-    });
+      for (const row of rows) this.onDidChangeEmitter.fire(row);
+    };
+    this.stopUpdates = [
+      app.explorerTree.subscribe(() => {
+        repaint([undefined]);
+      }),
+      app.explorerProgressRows.subscribe(repaint),
+      app.explorerSymbolRows.subscribe(repaint),
+    ];
     log.traceInfo(app, 'SolutionExplorerProvider: reactive adapter active');
   }
 
@@ -141,7 +142,7 @@ export class SolutionExplorerProvider implements TreeDataProvider<ExplorerNode>,
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.stopUpdates();
+    for (const stop of this.stopUpdates) stop();
     this.stopDerivation();
     this.stopSortContext?.();
     this.stopSortContext = undefined;

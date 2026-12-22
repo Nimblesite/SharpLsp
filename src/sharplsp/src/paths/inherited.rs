@@ -1,8 +1,11 @@
 //! Canonical native scope for inherited analyzer/build inputs. [DIAG-LSP-REFRESH]
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use super::{has_file_name, is_diagnostic_input, minimal_watch_roots, normalized_rename_path};
+use super::{
+    diagnostic_requires_reload, has_file_name, is_diagnostic_input, minimal_watch_roots,
+    normalized_rename_path,
+};
 
 /// Ancestor subscriptions are shallow and cannot replace recursive compiler roots.
 pub fn diagnostic_watch_scopes(
@@ -69,6 +72,31 @@ pub fn project_ambient_inputs(project_directory: &Path) -> impl Iterator<Item = 
         .ancestors()
         .flat_map(|directory| INHERITED.map(|name| directory.join(name)))
         .chain([project_directory.join("obj").join("project.assets.json")])
+}
+
+/// Every configuration file that exists beside or above `projects`, whatever its
+/// name, and the restore outputs in each `obj`. A project imports these by any
+/// path, so only what is on disk tells what an open ran with. [DIAG-LSP-REFRESH]
+pub fn project_configuration(projects: &[String]) -> Vec<PathBuf> {
+    let directories: BTreeSet<_> = projects
+        .iter()
+        .flat_map(|project| Path::new(project).ancestors())
+        .map(Path::to_path_buf)
+        .chain(
+            projects
+                .iter()
+                .map(|project| Path::new(project).join("obj")),
+        )
+        .collect();
+    directories
+        .iter()
+        .filter_map(|directory| std::fs::read_dir(directory).ok())
+        .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
+        .filter(|path| {
+            diagnostic_requires_reload(&path.to_string_lossy())
+                && !super::is_project_graph_file(path)
+        })
+        .collect()
 }
 
 /// Project and solution files under a folder workspace, keyed by canonical

@@ -16,11 +16,12 @@ use crate::sidecar::manager::SidecarManager;
 pub(crate) mod changes;
 pub(crate) mod events;
 pub(crate) mod monitor;
+mod opened_inputs;
 mod relevance;
 pub(crate) mod requests;
 pub(crate) mod state;
 
-pub(crate) use relevance::{inputs_unchanged, read_inputs};
+pub(crate) use opened_inputs::{OpenedInputs, read_inputs};
 
 /// Source metadata; enumeration never eagerly compiles the solution.
 #[derive(Deserialize)]
