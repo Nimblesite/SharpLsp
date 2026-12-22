@@ -1090,9 +1090,9 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lsp-profiler"
-version = "0.14.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41c41dc46a0ef866cc6be80cbf0bac216e12d495d9ea370429505b88455b1154"
+checksum = "f6c3ade6dcad4c5c51f3490991a684c63f8192459ed9df3c30832bd4f05aec32"
 dependencies = [
  "async-trait",
  "inferno",
@@ -1136,9 +1136,9 @@ dependencies = [
 
 [[package]]
 name = "lspkit"
-version = "0.14.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8f56409d96f7e4d34fdfb989112b898cd8804dfafe6fe74f73a614d89cf2ae5"
+checksum = "4f9ee3df2f54348393a7f67ab386eee5f8e10ba6516a396daef0f6f3cda00a67"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1156,9 +1156,9 @@ dependencies = [
 
 [[package]]
 name = "lspkit-server"
-version = "0.14.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0aa997819987dc0bcd9f032520a007f7c924af2f9b3ce0c4972a176f947625e6"
+checksum = "422d64b722aa8ee06b132e02ff8d022ca4e35391fda20b54c5b74f9845646269"
 dependencies = [
  "async-trait",
  "lsp-types",

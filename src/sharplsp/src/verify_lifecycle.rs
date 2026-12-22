@@ -78,9 +78,9 @@ impl VerifyHost {
 
     /// Retire the reports on `files`.
     fn retire(&self, files: &BTreeSet<PathBuf>) {
-        for file in files {
-            let _generation = self.service.on_document_changed(file);
-        }
+        let _generation = self
+            .service
+            .on_documents_changed(files.iter().map(PathBuf::as_path));
     }
 
     /// Check `files` again when `verify_on_save` is set.
@@ -116,7 +116,9 @@ impl VerifyHost {
         };
         let mut stale = BTreeSet::new();
         for change in params.changes {
-            let Ok(path) = paths::uri_to_path(change.uri.as_str()).map(PathBuf::from) else {
+            let path = paths::uri_to_path(change.uri.as_str()).map(PathBuf::from);
+            let Ok(path) = path.inspect_err(|error| warn!(%error, "changed file unreadable"))
+            else {
                 continue;
             };
             if change.typ == FileChangeType::DELETED {
@@ -159,15 +161,15 @@ pub fn retire_unsaved(service: &VerificationService, state: &Host, checked: Opti
         .filter_map(|document| paths::uri_to_path(document.key().as_str()).ok())
         .map(PathBuf::from)
         .collect();
+    let mut retired = BTreeSet::new();
     for path in open {
         let mut files = reports_resting_on(state, &path);
         files.retain(|file| Some(file.as_path()) != checked);
         if !files.is_empty() && unsaved(state, &path) {
-            for file in &files {
-                let _generation = service.on_document_changed(file);
-            }
+            retired.append(&mut files);
         }
     }
+    let _generation = service.on_documents_changed(retired.iter().map(PathBuf::as_path));
 }
 
 /// Whether the editor holds other text for `path` than the disk does.

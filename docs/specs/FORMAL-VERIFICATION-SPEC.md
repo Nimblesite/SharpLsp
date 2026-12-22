@@ -64,7 +64,7 @@ SharpLsp brings multi-provider formal verification to **F# and C#** projects in 
 **v1 focuses on what SharpLsp uniquely adds for .NET developers** (instead of rebuilding standalone prover IDEs like `vscode-lean4` or `VsRocq`):
 
 1. **Lean 4 (batch check + soundness audit):** Batch checking via `lean --json` / `lake build` plus `sorry`/`admit`/custom-axiom auditing. No home-grown infoview in v1.
-2. **.NET Code Bridges (SharpLsp-owned):** **LeanTesting** (`leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`), **LeanCIL** (`verified.json` over compiled F# + C# `.dll` assemblies), and **Sizzle** (C#-only `[Verify]` methods with `Spec.Requires`/`Spec.Ensures`, and `[Transition]` workflows, proved against the compiled assembly with `SIZ2001`/`SIZ2002` counterexamples).
+2. **.NET code bridges (SharpLsp-owned):** **LeanTesting** links F# and C# methods to the Lean theorems about them, and **Osprey** proves promises in models of that code. LeanCIL and Sizzle follow after Coq ([VERIFY-DEFERRED]).
 3. **Muro (`v0.28.23`):** `muro check --json` diagnostics with multi-party protocol `relatedInformation`, plus generated **F#** (`--backend fsharp-test`) and **C#** (`--backend csharp-test`) xUnit tests in Test Explorer with Go to Proof Definition back to `<file>:<line> <def>`, and `--backend lean` kernel cross-check.
 4. **Standard LSP first:** Every editor receives diagnostics, CodeLens, and code actions over standard LSP; VS Code additionally mounts `@nimblesite/lsp-profiler-ui` (`verify` export) (Proof Explorer, reactive badges, gutter icons, status bar) plus SharpLsp's Solution Explorer proof folders, Test Explorer linkage, and guided setup wizard.
 
@@ -74,16 +74,16 @@ SharpLsp brings multi-provider formal verification to **F# and C#** projects in 
 
 Formal verification tools for .NET fall into distinct roles. Every v1 tool claim below is pinned and cited to its primary documentation.
 
-### v1 Supported Verifiers & .NET Bridges
+### Verifiers & .NET Bridges
 
 | Verifier / Tool | Role | Ownership | Source & Manifests | Verified CLI / Artifacts | F# & C# Support |
 |---|---|---|---|---|---|
 | **Lean 4** (`lean`, `lake`) | Standalone dependently typed theorem prover (batch check + soundness audit) | `lspkit` (`lspkit_server::verify`) | `.lean`, `lakefile.toml` / `lakefile.lean` | `lean --json`, `lake build`, `sorry`/`admit`/custom `axiom` soundness audit | Proves standalone models & state machines (e.g. SharpLsp's `src/proofs/*.lean`); pairs with **LeanTesting** and **LeanCIL** to bind proofs to .NET code. Model-only proofs are explicitly labeled as not linked to .NET code. |
-| **LeanCIL** ([NethermindEth/LeanCIL](https://github.com/NethermindEth/LeanCIL)) | Compiled-CIL binary verifier (Lean 4 over `.dll` IL bytecode) | SharpLsp (.NET bridge) | Compiled `.dll` + `.lean` proofs + `verified.json` | Reads `verified.json` and runs `leancil` verification over compiled Release assemblies (proofs, no SMT counterexamples) | **F# and C#** (operates on compiled .NET CIL bytecode, so F# and C# methods are verified identically). |
+| **LeanCIL** (later; [NethermindEth/LeanCIL](https://github.com/NethermindEth/LeanCIL)) | Compiled-CIL binary verifier (Lean 4 over `.dll` IL bytecode) | SharpLsp (.NET bridge) | Compiled `.dll` + `.lean` proofs + `verified.json` | Reads `verified.json` and runs `leancil` verification over compiled Release assemblies (proofs, no SMT counterexamples) | **F# and C#** (operates on compiled .NET CIL bytecode, so F# and C# methods are verified identically). |
 | **LeanTesting** ([wieslawsoltes/LeanTesting](https://github.com/wieslawsoltes/LeanTesting)) | **Code-Bridge & Differential Conformance Provider** (not a separate proof language) | SharpLsp (.NET bridge) | `leantesting.json`, `laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`, `[LeanLaw]` / `[LeanVectors]` / `[VerifiesLaw]` | Reads manifests directly in Rust; surfaces method proof coverage, `LT0001`–`LT0004` drift diagnostics, and xUnit conformance/oracle tests | **C#**: links methods to Lean 4 theorems and tracks proof coverage over every method. Its inventory reads `*.cs` only, so it reports nothing for F# source. Linked conformance tests open in Test Explorer. |
 | **Muro** (`v0.28.23`, [release](https://github.com/murolang/muro/releases/tag/v0.28.23), [Hex](https://hex.pm/packages/muro)) | Standalone spec/run/evidence + protocol language | `lspkit` (`lspkit_server::verify`) | `.muro`, `muro.toml` | `muro check --json [--fuel N]` (`muro.check/v1`, [check-json.md](https://github.com/murolang/muro/blob/v0.28.23/manual/check-json.md)), `muro emit --backend fsharp-test` ([fsharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/fsharp-test.md)), `--backend csharp-test` ([csharp-test.md](https://github.com/murolang/muro/blob/v0.28.23/manual/csharp-test.md)), `--backend lean` ([lean.md](https://github.com/murolang/muro/blob/v0.28.23/manual/lean.md)) | **F# and C#** (emits xUnit tests for both, with `DisplayName = "<file>:<line> <def>"`, plus Lean 4 kernel files). Model proofs are labeled *model only, not linked to .NET code* unless linked by a bridge. |
-| **Osprey** (`0.51.1`, [docs](https://www.ospreylang.dev/docs/proofs/formal-verification/)) | Language with compile-time promises (`@bound`, `@requires`, `@ensures`) and kernel-checked theorems | SharpLsp | `.osp`, `.ospml`, `osprey.toml` | `osprey <project> --check` ([VERIFY-ADAPTERS-OSPREY]) | Models of F# and C# code; not yet linked to .NET methods ([osprey#841](https://github.com/Nimblesite/osprey/issues/841)). |
-| **Sizzle** ([simon-ai-labs/sizzle](https://github.com/simon-ai-labs/sizzle), pilot `0.1.0-pilot.1`) | Inline C# contract attributes proved against compiled `net11.0` Release `.dll` via LeanCIL | SharpLsp (.NET bridge) | `.cs` (`[Verify]`, `Spec.Requires`, `Spec.Ensures`, `[Transition]` via `Sizzle.Contracts` / `Sizzle.Sdk`), `proofs/*.lean` | `dotnet build -c Release -p:SizzleVerifyOnBuild=true`, `sizzle verify / check / catalog / emit-lean / doctor / inspect`; build diagnostics `SIZ2001`/`SIZ2002` (refuted with concrete DLL counterexample), `SIZ3001` (unproved/drifted), `SIZ40xx` | **C#-only** (`net11.0` Release). Displays concrete counterexample witnesses only when Sizzle supplies `SIZ2001`/`SIZ2002`. |
+| **Osprey** (`0.51.1`, [docs](https://www.ospreylang.dev/docs/proofs/formal-verification/)) | Language with compile-time promises (`@bound`, `@requires`, `@ensures`) and kernel-checked theorems | SharpLsp | `.osp`, `.ospml`, `osprey.toml` | `osprey --check`, `--ast-json`, `--source-graph` ([VERIFY-ADAPTERS-OSPREY]) | Models of F# and C# code; not yet linked to .NET methods ([osprey#841](https://github.com/Nimblesite/osprey/issues/841)). |
+| **Sizzle** (later; [simon-ai-labs/sizzle](https://github.com/simon-ai-labs/sizzle), pilot `0.1.0-pilot.1`) | Inline C# contract attributes proved against compiled `net11.0` Release `.dll` via LeanCIL | SharpLsp (.NET bridge) | `.cs` (`[Verify]`, `Spec.Requires`, `Spec.Ensures`, `[Transition]` via `Sizzle.Contracts` / `Sizzle.Sdk`), `proofs/*.lean` | `dotnet build -c Release -p:SizzleVerifyOnBuild=true`, `sizzle verify / check / catalog / emit-lean / doctor / inspect`; build diagnostics `SIZ2001`/`SIZ2002` (refuted with concrete DLL counterexample), `SIZ3001` (unproved/drifted), `SIZ40xx` | **C#-only** (`net11.0` Release). Displays concrete counterexample witnesses only when Sizzle supplies `SIZ2001`/`SIZ2002`. |
 
 ### How LeanTesting Differs `[VERIFY-ECOSYSTEM-LEANTESTING]`
 
@@ -92,7 +92,7 @@ Formal verification tools for .NET fall into distinct roles. Every v1 tool claim
 1. **Muro** writes self-contained `.muro` specifications, executable `run` definitions, explicit proofs, and session/choreography protocols, and emits F#/C# xUnit tests (`--backend fsharp-test` / `--backend csharp-test`) or Lean 4 files. Model proofs in `.muro` or standalone `.lean` files carry **no link** to compiled .NET code and MUST be labeled *"model only, not linked to .NET code"*; passing generated tests NEVER increase formal proof counts.
 2. **LeanTesting** keeps hand-written .NET implementations and a **Lean 4** proof suite synchronized via `laws-manifest.json`, `[LeanLaw]` anchor diagnostics (`LT0001`–`LT0004`), method-level coverage baselines (`method_inventory.json`), and xUnit vector/oracle differential tests (`[LeanVectors]`, `[VerifiesLaw]`).
 
-In SharpLsp, LeanTesting, LeanCIL, and Sizzle all plug behind `lspkit_server::verify`'s `VerifierBackend` trait by advertising `code_bridge = true`, lighting up the exact same coverage summary, drift diagnostics, and CodeLens jumps between compiled F#/C# methods and their formal proofs.
+In SharpLsp, every code bridge plugs in behind `lspkit_server::verify`'s `VerifierBackend` trait by advertising `code_bridge = true`, which lights up the same coverage summary, drift diagnostics and CodeLens jumps between F#/C# methods and their proofs.
 
 ---
 
@@ -131,9 +131,11 @@ Opening a workspace with no matching proof/manifest files and no `[verify]` conf
 
 Every verifier child runs with a bounded timeout, explicit process termination on drop or `$/cancelRequest` (`-32800`), `MURO_NO_UPDATE_CHECK=1` for Muro (zero ambient network calls), and never executes workspace-configured binary paths in an untrusted VS Code workspace (`UNTRUSTED_WORKSPACE`, `-32015`).
 
+A check that runs code the workspace supplies is refused the same way, on save and on command, through the one gate `VerifyContext::require_trust`: a Lean file (elaboration runs its `#eval`s), a LeanTesting project (its build), and an Osprey project (its own checkers). A lone Osprey program or a Muro book runs no workspace code and is checked in any workspace.
+
 ### Upstream `lspkit` Boundary `[VERIFY-INVARIANTS-LSPKIT]`
 
-`lspkit` owns the verifier-neutral core (`crates/lspkit-server/src/verify` + `packages/lsp-profiler-ui/src/verify` + `docs/models/verify.td` + `proofs/VerificationState.lean`), published to crates.io and npm FIRST. SharpLsp depends on published `lspkit_server::verify` and `@nimblesite/lsp-profiler-ui` (`verify` export) only — never path dependencies, submodules, or duplicated core models. Neither ships as its own package: lspkit adds no new crates or npm names ([SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES]) and no feature flags ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS]). SharpLsp keeps exclusively the .NET bridges (`LeanTesting`, `LeanCIL`, `Sizzle`), Solution Explorer, Test Explorer, F#/C# CodeLens, Add Formal Verification wizard, and `.muro` language support.
+`lspkit` owns the verifier-neutral core (`crates/lspkit-server/src/verify` + `packages/lsp-profiler-ui/src/verify` + `docs/models/verify.td` + `proofs/VerificationState.lean`), published to crates.io and npm FIRST. SharpLsp depends on published `lspkit_server::verify` and `@nimblesite/lsp-profiler-ui` (`verify` export) only — never path dependencies, submodules, or duplicated core models. Neither ships as its own package: lspkit adds no new crates or npm names ([SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES]) and no feature flags ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS]). SharpLsp keeps exclusively its own backends (LeanTesting, Osprey), Solution Explorer, Test Explorer, F#/C# CodeLens, Add Formal Verification wizard, and `.muro` language support.
 
 ---
 
@@ -156,16 +158,15 @@ flowchart LR
             LEAN["LeanAdapter (batch + audit)"]
         end
         subgraph DOTNET["SharpLsp .NET Bridge Adapters"]
-            LT["LeanTestingAdapter (F# + C#)"]
-            LCIL["LeanCilAdapter (F# + C#)"]
-            SIZ["SizzleAdapter (C#-only)"]
+            LT["LeanTesting (F# + C#)"]
+            OSP["Osprey (F# + C#)"]
         end
     end
 
     VUI & SE & TE & WIZ -- "workspace/executeCommand<br/>sharplsp.lspVerify.*" --> VH
     VH -- "publishDiagnostics · codeLens · codeAction<br/>sharplsp/verify/stateChanged" --> VUI & SE & TE
     VH --> SVC
-    SVC --> MURO & LEAN & LT & LCIL & SIZ
+    SVC --> MURO & LEAN & LT & OSP
 ```
 
 ### LSP Mapping `[VERIFY-ARCHITECTURE-LSP]`
@@ -174,9 +175,9 @@ flowchart LR
 |---|---|
 | Discover verification | `executeCommandProvider.commands` lists every `sharplsp.lspVerify.*` command; live verifiers, availability and versions come from `sharplsp.lspVerify.capabilities` (`VerifyCapabilities`). Availability depends on `[verify]` tool paths and Workspace Trust, which load after `initialize`, so `initialize` advertises no verifier list and probes no tool |
 | Every verification operation | `workspace/executeCommand` with `sharplsp.lspVerify.<action>` and one JSON params object |
-| Proof failures, holes, axiom deps, drift, protocol mismatches | `textDocument/publishDiagnostics` for proof files on every state push, `source` = verifier ID, cleared on `didClose` (with `relatedInformation` for protocol parties & linked .NET methods); C# and F# files keep the compilers' diagnostics, lenses and actions |
-| Live per-declaration status & jumps | `textDocument/codeLens` (`✓ Proved`, `✗ Failed`, `? Unknown`, `⏱ Out of Fuel`, `↗ Go to Proof`, `▶ Run Generated Tests`) |
-| Quick follow-up actions | `textDocument/codeAction` (`Verify File`, `Generate F#/C# Tests`, `Open Linked Proof`) |
+| Proof failures, holes, axiom deps, drift, protocol mismatches | `textDocument/publishDiagnostics` for proof files whenever they change, `source` = verifier ID, kept when the file closes and cleared when it is deleted or proved (with `relatedInformation` for protocol parties & linked .NET methods); C# and F# files keep the compilers' diagnostics, lenses and actions |
+| Live per-declaration status & jumps | `textDocument/codeLens` (`✓ Proved`, `✗ Failed`, `? Unknown`, `⏱ Out of Fuel`, and on a linked method a jump to its proof) |
+| Quick follow-up actions | `textDocument/codeAction` (`Verify File`, `Generate F#/C# Tests` where the system can) |
 | Live state push | `lspVerify/stateChanged` notification carrying `VerificationWorkspaceReport` |
 | Cancellation | `$/cancelRequest` → `-32800` + immediate child process termination |
 
@@ -203,7 +204,7 @@ All commands are exposed via `lspkit_server::verify` under the `sharplsp.lspVeri
 |---|---|---|---|
 | `sharplsp.lspVerify.capabilities` | `{}` | `VerifyCapabilities` | List registered verifiers, capabilities, extensions, and availability |
 | `sharplsp.lspVerify.detectTools` | `DetectToolsParams` | `ToolDetectionReport` | Probe installed toolchains, versions, install hints, and workspace proof files |
-| `sharplsp.lspVerify.verifyFile` | `VerifyFileParams` | `VerificationFileReport` | Verify one proof file or bridged .NET source file |
+| `sharplsp.lspVerify.verifyFile` | `VerifyFileParams` | `VerificationFileReport` | Verify one proof file |
 | `sharplsp.lspVerify.verifyWorkspace` | `VerifyWorkspaceParams` | `VerificationWorkspaceReport` | Verify all active proof files and .NET code bridges in the workspace |
 | `sharplsp.lspVerify.generateTests` | `GenerateTestsParams` | `GeneratedArtifactReport` | Emit F# (`--backend fsharp-test`), C# (`--backend csharp-test`), or Lean 4 (`--backend lean`) artifacts |
 
@@ -250,19 +251,14 @@ Every backend sits behind the same `VerifierBackend` trait and all are equal ([V
 
 Provided by `lspkit-server`'s `verify` module ([LSP-VERIFY-ADAPTER-LEAN]): runs `lean --json` / `lake build` and enforces a strict soundness audit rejecting `sorry`, `admit`, and custom `axiom` declarations (`Verdict::Unknown { reason: Hole | AxiomDependency }`, never `Proved`). No home-grown infoview in v1.
 
-### LeanCIL Adapter (SharpLsp-owned, F# + C#) `[VERIFY-ADAPTERS-LEANCIL]`
-
-- **Discovery:** Activates when `leancil` is configured/installed or `verified.json` artifacts exist beside compiled F# or C# projects.
-- **Verification:** Reads `verified.json` reports and runs `leancil` verification against compiled Release `.dll` assemblies, mapping proved/failed CIL methods back to F# and C# source spans. Operates on CIL bytecode, so F# and C# are equally supported. LeanCIL produces proofs (no SMT counterexamples).
-
 ### LeanTesting Bridge Adapter (SharpLsp-owned) `[VERIFY-ADAPTERS-LEANTESTING]`
 
 - **Discovery:** Activates when `leantesting.json` or `laws-manifest.json` exists in the workspace; locates `leantesting` in configured path / `PATH` / `~/.dotnet/tools`.
-- **Code ↔ Proof Coverage:** Parses `laws-manifest.json`, `method_inventory.json`, `method_coverage_baseline.json`, and `conformance_vectors.json` directly in Rust.
-- **Obligations & Links:** Maps each law to a `VerificationObligation` carrying its `CodeBridgeLink` (source method + Lean theorem span), flagging drifted anchors (`LT0002`), unproved methods in the coverage denominator, and `sorry`/custom axiom violations.
+- **Tool:** three read-only `leantesting` commands (law verification, method inventory, coverage) and `laws-manifest.json`. Nothing in the project is regenerated or written.
+- **Obligations & Links:** each law is one `VerificationObligation` with its `CodeBridgeLink` (source method + Lean theorem). A theorem's short name that several namespaces declare gets no line rather than a wrong one. Methods without a law count in the coverage figure (`coverage.unproved_symbols`), not as rows.
 - **Lean re-checks every law:** `laws-manifest.json` is only a record. The backend builds each law's module with the project's own `lake` and asks Lean for the theorem's axioms on every run, so `Proved` never rests on the file. This runs the project's Lake configuration, so it needs a trusted workspace.
-- **Verdicts:** a broken source contract → `Failed`; source changed since the inventory → `Unknown { reason: MissingEvidence }` and a drifted link; a branching method no law covers → its own `Unknown` row at the method.
-- **Languages:** The tool's method inventory reads `*.cs` only, so method coverage and `LT` diagnostics are **C#-only**. The UI says so and never reports an F# coverage figure.
+- **Verdicts:** a broken source contract → `Failed`; source changed since the inventory, or no inventory at all → `Unknown { reason: MissingEvidence }` and a drifted link. Output the backend cannot read is an error, never a pass.
+- **Languages:** C# laws are anchored by attribute; F# laws are declared as contracts in the settings file. The tool's method inventory reads `*.cs` only, so the coverage figure is **C#-only** and F# never gets one.
 
 ### Muro Adapter (via `lspkit_server::verify`, pinned `v0.28.23`) `[VERIFY-ADAPTERS-MURO]`
 
@@ -279,18 +275,11 @@ Osprey ([ospreylang.dev](https://www.ospreylang.dev/docs/proofs/formal-verificat
 
 - **Discovery:** `.osp` and `.ospml` files. The project is the nearest `osprey.toml` at or above the file.
 - **Obligations:** each `@bound`, `@requires` and `@ensures` promise (`types=bounded`) and each `theorem` (`types=dependent`, checked by Osprey's proof kernel).
-- **Verification:** runs `osprey <project> --check`, never `osprey <file> --check`: a single-file check reports `ok` for promises the project check refuses ([osprey#839](https://github.com/Nimblesite/osprey/issues/839), [osprey#781](https://github.com/Nimblesite/osprey/issues/781)).
-- **Verdicts:** `bounded/out-of-range` and `dependent/kernel` → `Failed`, at the reported position. `bounded/unknown` → `Unknown { reason: MissingEvidence }`. A promise is `Proved` only when the project check passes **and** the file's `types=` header names the checker that reads it; a promise with no such header is `Unknown { reason: Unsupported }`, because Osprey ignores it silently.
+- **Verification:** a file in a project is checked as `osprey <project> --check`, a lone file as `osprey <file> --check`. Promises are read from the compiler's own `--ast-json` and `--source-graph`, never by matching text.
+- **Which checker reads a promise:** the first line that starts with exactly `// osprey: types=`, `//osprey: types=`, `# osprey: types=` or `#osprey: types=` names it; otherwise `[project].types`; otherwise none. Any other spelling is not a header, as in the compiler.
+- **Verdicts:** `bounded/out-of-range` and `dependent/kernel` → `Failed`, at the reported position. `bounded/unknown` → `Unknown { reason: MissingEvidence }`. A promise is `Proved` only when the check passes **and** its checker reads it.
+- **Never silent:** some Osprey versions answer `ok` for a promise nothing checks ([osprey#781](https://github.com/Nimblesite/osprey/issues/781), [osprey#839](https://github.com/Nimblesite/osprey/issues/839)). SharpLsp shows such a promise as `Unknown { reason: Unsupported }` with a warning on its own line, whichever Osprey is installed.
 - **Limits, stated in the UI:** proofs are about Osprey code, so they are listed under **Not linked to code** until Osprey can name a .NET method ([osprey#841](https://github.com/Nimblesite/osprey/issues/841)), and no tests are generated yet ([osprey#840](https://github.com/Nimblesite/osprey/issues/840)). The checkers need a checkout until they can be installed ([osprey#837](https://github.com/Nimblesite/osprey/issues/837)). A JSON report ([osprey#838](https://github.com/Nimblesite/osprey/issues/838)) will replace reading the text diagnostics.
-
-### Sizzle Adapter (SharpLsp-owned, C#-only) `[VERIFY-ADAPTERS-SIZZLE]`
-
-- **Discovery:** Activates for C# (`net11.0`) projects referencing `Sizzle.Sdk` / `Sizzle.Contracts` (`[Verify]`, `Spec.Requires`, `Spec.Ensures`, `[Transition]`) or when `sizzle` is installed ([simon-ai-labs/sizzle](https://github.com/simon-ai-labs/sizzle), pilot `0.1.0-pilot.1`). **C#-only** — never offered or claimed for F# files.
-- **Verification:** Runs `dotnet build -c Release`, reads `obj/sizzle/net11-release/result.json` (schema 3) and maps each result onto its C# method span:
-  - `SIZ2001` / `SIZ2002` (refuted against compiled DLL) → `Verdict::Failed` with a verifier-supplied `CounterexampleWitness` showing concrete inputs, expected value, and actual DLL output.
-  - `SIZ3001` / `SIZ3002` (proof open, or a resource limit reached) → `Verdict::Unknown { reason: MissingEvidence | OutOfFuel }`.
-  - `SIZ1101` (method outside the CIL model) → `Verdict::Unknown { reason: Unsupported }`.
-  - `SIZ40xx` (evidence missing, mismatched or altered) → `Verdict::Unknown { reason: ToolError }`.
 
 ---
 
@@ -315,7 +304,7 @@ Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export) under `sharplsp-exp
 ### In-Editor Decorations & CodeLens `[VERIFY-UI-DECORATIONS]`
 
 - **Gutter icons:** Per-declaration shield/check/cross/clock/question icons on proof files and bridged F#/C# methods, updated reactively from `VerifyStore`.
-- **CodeLens:** Status and navigation lenses above proof declarations and bridged F#/C# methods (`✓ Proved`, `✗ Failed`, `⏱ Unknown (Out of Fuel)`, `? Unknown`, `↗ Open Linked Proof`, `▶ Run Generated F#/C# Tests`). Model-only proofs clearly state *"model only"*.
+- **CodeLens:** Status and navigation lenses above proof declarations and bridged F#/C# methods (`✓ Proved`, `✗ Failed`, `⏱ Unknown (Out of Fuel)`, `? Unknown`, and on a linked method a jump to its proof). Model-only proofs clearly state *"model only"*.
 
 ### Add a Guarantee… `[VERIFY-UI-WIZARD]`
 
@@ -356,11 +345,27 @@ Additional systems are tracked separately (see [FORMAL-VERIFICATION-PLAN.md](../
 - **CsVerify** ([ashalkhakov/CsVerify](https://github.com/ashalkhakov/CsVerify)): ATS (*Applied Type System* / Xanadu)-inspired formal verification for plain **C#** (`CsVerify.Spec` with `Spec.Requires`/`Spec.Ensures`/`Spec.Invariant`/`Spec.Decreases`, linear views, Roslyn analyzers, Boogie + Z3 backend, optional `dotnet csverify erase`). C#-only; deferred until evaluated end-to-end.
 - **Rocq / Coq** (`coq-lsp` / `vsrocqtop`), **Dafny** (`dafny verify` / `dafny translate cs`), and **F\*** (`fstar.exe --ide`): deferred: each arrives as one more backend behind the same generic UI ([VERIFY-GENERIC]).
 
+After Coq, two more .NET bridges, each arriving with its working backend:
+
+### LeanCIL Adapter (SharpLsp-owned, F# + C#) `[VERIFY-ADAPTERS-LEANCIL]`
+
+- **Discovery:** Activates when `leancil` is configured/installed or `verified.json` artifacts exist beside compiled F# or C# projects.
+- **Verification:** Reads `verified.json` reports and runs `leancil` verification against compiled Release `.dll` assemblies, mapping proved/failed CIL methods back to F# and C# source spans. Operates on CIL bytecode, so F# and C# are equally supported. LeanCIL produces proofs (no SMT counterexamples).
+
+### Sizzle Adapter (SharpLsp-owned, C#-only) `[VERIFY-ADAPTERS-SIZZLE]`
+
+- **Discovery:** Activates for C# (`net11.0`) projects referencing `Sizzle.Sdk` / `Sizzle.Contracts` (`[Verify]`, `Spec.Requires`, `Spec.Ensures`, `[Transition]`) or when `sizzle` is installed ([simon-ai-labs/sizzle](https://github.com/simon-ai-labs/sizzle), pilot `0.1.0-pilot.1`). **C#-only** — never offered or claimed for F# files.
+- **Verification:** Runs `dotnet build -c Release`, reads `obj/sizzle/net11-release/result.json` (schema 3) and maps each result onto its C# method span:
+  - `SIZ2001` / `SIZ2002` (refuted against compiled DLL) → `Verdict::Failed` with a verifier-supplied `CounterexampleWitness` showing concrete inputs, expected value, and actual DLL output.
+  - `SIZ3001` / `SIZ3002` (proof open, or a resource limit reached) → `Verdict::Unknown { reason: MissingEvidence | OutOfFuel }`.
+  - `SIZ1101` (method outside the CIL model) → `Verdict::Unknown { reason: Unsupported }`.
+  - `SIZ40xx` (evidence missing, mismatched or altered) → `Verdict::Unknown { reason: ToolError }`.
+
 ---
 
 ## Formal Verification of the Verification Engine `[VERIFY-PROOFS]`
 
-1. **Verifier-neutral state machine (`lspkit/proofs/VerificationState.lean`, `[LSP-VERIFY-PROOFS]`):** Formally proves soundness of `classifyObligation` (32 inputs), commutative/associative `aggregateVerdicts` and `aggregateFreshness`, `isEffectiveProved`, `applyResult` generation monotonicity, and `markStaleOnEdit`. Emits `docs/models/verification-state-conformance.json` checked exhaustively by `crates/lspkit-server/src/verify`'s Rust CI test (failing CI on any drift between Lean and Rust).
+1. **Verifier-neutral state machine (`lspkit/proofs/VerificationState.lean`, `[LSP-VERIFY-PROOFS]`):** Formally proves soundness of `classifyObligation` (32 inputs), commutative/associative `aggregateVerdicts` and `aggregateFreshness`, `isEffectiveProved`, and that a late result counts exactly when its document was neither edited nor forgotten since the run began (`accepted_iff_not_superseded`). Emits `docs/models/verification-state-conformance.json` checked exhaustively by `crates/lspkit-server/src/verify`'s Rust CI test (failing CI on any drift between Lean and Rust).
 2. **.NET code-bridge invariants ([src/proofs/VerificationState.lean](../../src/proofs/VerificationState.lean)):** Built by `lake build --wfail` in `make _proofs-lean`, so a `sorry` (only a warning to plain `lean`) fails CI; then [src/proofs/AxiomAudit.lean](../../src/proofs/AxiomAudit.lean) fails CI when any declaration of any `src/proofs` model rests on an axiom beyond `propext`, `Classical.choice` and `Quot.sound` (`sorryAx` included), or when a model file is not imported by the audit. It proves:
    - `stale_never_effectively_proved` and `running_never_effectively_proved`;
    - `model_only_never_increases_method_coverage` and `adding_model_only_preserves_method_count`;
@@ -368,15 +373,15 @@ Additional systems are tracked separately (see [FORMAL-VERIFICATION-PLAN.md](../
    - `drifted_bridge_never_counts_proved` and `mismatched_revision_never_counts_proved`;
    - `method_coverage_iff`: an evidence item increments .NET method coverage if and only if `verdict = proved ∧ freshness = current ∧ origin = bridgedMethod false true`.
 
+3. **What each system may claim ([src/proofs/VerifierVerdicts.lean](../../src/proofs/VerifierVerdicts.lean)):** the verdict of a LeanTesting law (`lawVerdict`) and an Osprey promise (`promiseVerdict`), that an unchecked promise is never silent (`unchecked_is_never_silent`), that saves never run two checks of one file and lose none (`start_exclusive`, `start_loses_nothing`), that withdrawn trust stands (`withdrawn_trust_stands`), and that a push shows the latest result (`push_shows_latest`). It emits `docs/models/verifier-verdicts-conformance.json`, which the Rust tests replay on the shipped code.
+
 ---
 
 ## Testing `[VERIFY-TESTING]`
 
 - **Lean 4 proofs & conformance:** `make _proofs-lean` compiles `src/proofs/VerificationState.lean` with zero warnings; `lspkit` CI verifies `crates/lspkit-server/src/verify` against the Lean-emitted 32-row + 220-multiset conformance table.
 - **SharpLsp Rust .NET bridge & host tests:**
-  - Real **LeanTesting** manifest (`laws-manifest.json`, `method_inventory.json`, `conformance_vectors.json`) coverage and `LT0002` drift tests on F# and C# fixtures.
-  - Real **LeanCIL** `verified.json` mapping onto compiled F# and C# methods.
-  - Real **Sizzle** `SIZ2001`/`SIZ2002` counterexample witness parsing and `SIZ3001` unproved handling on C# fixtures (and verification that Sizzle never activates on F#).
+  - Real **LeanTesting** projects: a kept, a broken and a drifted law on F# and C#.
   - The [VERIFY-GENERIC-TESTING] suite, parameterised over every system × F# and C#, plus a check that editor code names no verifier ([VERIFY-GENERIC-NO-IDS]).
   - Real **Lean 4** and **Muro** end-to-end host routing, `[verify]` config validation, cancellation (`-32800`), and untrusted-workspace path rejection (`-32015`).
 - **VS Code E2E tests (registered in `test-chunks.json`):**

@@ -30,7 +30,10 @@ pub use inputs::{
     path_within, vanished_container,
 };
 pub use nuget::{SourceLocation, nuget_config_chain, source_location};
-pub use runtime::{beside_current_exe, has_name_suffix, has_stem, resolve_against, resolve_within};
+pub use runtime::{
+    beside_current_exe, find_upward, has_name_suffix, has_stem, real_path_of_missing,
+    resolve_against, resolve_within,
+};
 
 /// Convert a `file://` URI string to a native filesystem path string.
 ///
@@ -305,22 +308,6 @@ pub fn directory_of(path: impl AsRef<Path>) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// The first existing file `relative` names under `start` or one of its
-/// ancestors, nearest first: how a label written relative to some project or
-/// working directory is found from a file beneath it. Only plain relative
-/// names count: an absolute, prefixed or `..` path never escapes those folders.
-/// [SHARPLSP-ARCHITECTURE-PATHS]
-pub fn find_upward(start: &Path, relative: &str) -> Option<PathBuf> {
-    let plain = Path::new(relative)
-        .components()
-        .all(|part| matches!(part, std::path::Component::Normal(_)));
-    plain
-        .then_some(start)?
-        .ancestors()
-        .map(|directory| directory.join(relative))
-        .find(|candidate| candidate.is_file())
-}
-
 /// The [`comparison_key`] of the directory holding `path`, as two spellings of
 /// it compare; `None` for a root or a bare file name. [SHARPLSP-ARCHITECTURE-PATHS]
 pub fn directory_key(path: &str) -> Option<String> {
@@ -434,13 +421,6 @@ pub fn comparison_key(path: &str) -> String {
 /// The canonical `PathBuf` of an existing `path`, as a visited-set key. [SHARPLSP-ARCHITECTURE-PATHS]
 pub fn canonical_buf(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok()
-}
-
-/// The real path a file that no longer exists had, resolved through the folder it was in.
-/// [SHARPLSP-ARCHITECTURE-PATHS]
-pub fn real_path_of_missing(path: &Path) -> Option<PathBuf> {
-    let folder = canonical_path(&directory_of(path)?.to_string_lossy())?;
-    Some(PathBuf::from(folder).join(file_name_of(path)?))
 }
 
 /// The file name of the `stem` executable on this platform. [SHARPLSP-ARCHITECTURE-PATHS]

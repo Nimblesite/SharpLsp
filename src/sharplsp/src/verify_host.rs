@@ -320,8 +320,8 @@ fn buffer_checked(params: &Value) -> Option<PathBuf> {
 
 /// The native path of a text-document notification's `textDocument.uri`.
 fn document_path(params: &Value) -> Option<PathBuf> {
-    let uri = params.get("textDocument")?.get("uri")?.as_str()?;
-    paths::uri_to_path(uri).ok().map(PathBuf::from)
+    let uri = crate::dispatch::request_document_uri(params)?;
+    paths::uri_to_path(uri.as_str()).ok().map(PathBuf::from)
 }
 
 /// A verify error as the command's JSON-RPC error.

@@ -1,4 +1,4 @@
-// [VERIFY-GENERIC-TESTING] End-to-end custody tests for `make install-verifiers`.
+// [VERIFY-GENERIC-TESTING] End-to-end custody tests for `make _install-verifiers`.
 // Drives the real installer against a real local HTTP server to verify SHA-256
 // verification, marker short-circuiting, repin refresh, digest mismatch refusal,
 // and committed lockfile alignment with `src/proofs/lean-toolchain`.

@@ -14,7 +14,7 @@ use lspkit_server::verify::wire::{
 use lspkit_server::verify::{VerifierBackend, VerifyContext, VerifyError, paths as engine_paths};
 use serde::Deserialize;
 
-use super::{require_trust, saved_text};
+use super::saved_text;
 use crate::config_verify::VerifierId;
 use crate::paths;
 
@@ -87,7 +87,7 @@ impl VerifierBackend for OspreyBackend {
         let project = project_of(&file);
         let text = match (&project, &params.content) {
             (Some(_), _) => {
-                require_trust(ctx, "running an Osprey project's own checkers")?;
+                ctx.require_trust("running an Osprey project's own checkers")?;
                 saved_text(&file, params)?
             }
             (None, Some(text)) => text.clone(),

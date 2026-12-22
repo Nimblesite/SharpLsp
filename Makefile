@@ -29,12 +29,11 @@
 #   make uninstall-vsix               remove the installed extension
 #
 # First run on a new machine:
-#   make setup                        install toolchain dependencies
+#   make setup                        install toolchain dependencies and the
+#                                     verification systems the tests run
 #   make install-dotnet-10            install the .NET 10 SDK + runtime pinned in
 #                                     global.json, when no dotnet on the machine
 #                                     satisfies it
-#   make install-verifiers            install checksum-verified Muro, Osprey,
-#                                     Lean 4 and LeanTesting for workflow tests
 #
 # Release packaging is CI's, not a developer's, so it is private:
 # `_package-vsix-<platform>` for each of linux-x64, linux-arm64, darwin-arm64,
@@ -42,7 +41,7 @@
 # sidecars ONCE and emitting that platform's VSIX and its standalone server
 # archive ([DIST-ARCHIVE]); VERSION is optional and defaults to 0.0.0. Then
 # `_print-publish-commands`. Also private: `_screenshots`, `_website-build`,
-# `_website-dev`, `_test-website`, `_film` and `_uninstall-dotnet-10`.
+# `_website-dev`, `_test-website`, `_film`, `_install-verifiers` and `_uninstall-dotnet-10`.
 
 # ── OS detection ──────────────────────────────────────────────────
 # All recipes assume a POSIX shell. On Windows we use Git Bash (bundled with
@@ -150,9 +149,9 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
 
 # The public surface. Everything under it is an internal step or a CI leg.
 .PHONY: build ci test lint fmt clean audit setup _proofs _proofs-kani _proofs-lean \
-        reinstall-vsix install-vsix uninstall-vsix install-dotnet-10 install-verifiers
+        reinstall-vsix install-vsix uninstall-vsix install-dotnet-10
 
-.PHONY: _screenshots _test-release _website-build _website-dev _film _uninstall-dotnet-10 \
+.PHONY: _install-verifiers _screenshots _test-release _website-build _website-dev _film _uninstall-dotnet-10 \
         _package-vsix-linux-x64 _package-vsix-linux-arm64 \
         _package-vsix-darwin-arm64 _package-vsix-darwin-x64 \
         _package-vsix-win32-x64 _package-vsix-win32-arm64 \
@@ -1357,7 +1356,7 @@ _clean-rider:
 
 # ── Setup ─────────────────────────────────────────────────────────
 
-setup:
+setup: _install-verifiers
 	@echo "==> Setting up development environment..."
 	node src/build/vsix/resolve-symlink-stubs.mjs .claude/skills
 	cargo install cargo-llvm-cov || true
@@ -1370,7 +1369,7 @@ setup:
 # [VERIFY-GENERIC-TESTING] Checksum-verified Muro, Osprey, Lean 4 and LeanTesting
 # into $(VERIFIERS_DIR) for `verifiers::workflow_tests`. Cached across runs via
 # lock-digest markers.
-install-verifiers:
+_install-verifiers:
 	SHARPLSP_VERIFIERS_DIR="$(VERIFIERS_DIR)" node src/build/verifiers/install.mjs
 
 # ── .NET 10 SDK + Runtime install/uninstall ───────────────────────

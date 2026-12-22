@@ -12,6 +12,12 @@ use serde_json::json;
 use super::*;
 use lspkit_server::verify::wire::{Freshness, GenerateTestsParams, TargetLanguage, Verdict};
 
+#[cfg(unix)]
+#[path = "verify_host_tests/fake_muro.rs"]
+mod fake_muro;
+#[cfg(unix)]
+use fake_muro::{proving_muro, refuting_muro};
+
 /// How long a test waits for the engine to answer.
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -193,39 +199,6 @@ fn verify_commands_are_advertised_routed_and_validated() -> anyhow::Result<()> {
     );
     host.cancel(&json!({ "id": 5 }));
     Ok(())
-}
-
-/// A fake `muro` that proves every definition, so the test sees real engine state.
-#[cfg(unix)]
-fn proving_muro(dir: &Path) -> anyhow::Result<PathBuf> {
-    fake_muro(
-        dir,
-        r#"{"schema":"muro.check/v1","version":"0.28.23","files":[{"path":"Book.muro","version":"0.28.23","status":"proved","diagnostics":[],"definitions":[{"name":"ok","kind":"evidence","status":"proved","range":{"start":{"line":1,"column":1},"end":{"line":2,"column":1}},"messages":[],"reason":null,"parties":null}]}]}"#,
-    )
-}
-
-/// A fake `muro` whose protocol `meet` diverges between client and server.
-#[cfg(unix)]
-fn refuting_muro(dir: &Path) -> anyhow::Result<PathBuf> {
-    fake_muro(
-        dir,
-        r#"{"schema":"muro.check/v1","version":"0.28.23","files":[{"path":"Book.muro","version":"0.28.23","status":"failed","diagnostics":[],"definitions":[{"name":"handshake","kind":"meet","status":"failed","range":{"start":{"line":3,"column":1},"end":{"line":4,"column":1}},"messages":[{"severity":"error","text":"sessions diverge","range":{"start":{"line":3,"column":5},"end":{"line":3,"column":9}}}],"reason":null,"parties":[{"name":"Client","side":"left","range":{"start":{"line":1,"column":1},"end":{"line":1,"column":7}}},{"name":"Server","side":"right","range":{"start":{"line":2,"column":1},"end":{"line":2,"column":7}}}]}]}]}"#,
-    )
-}
-
-/// A fake `muro` at `dir` printing `report` for every check.
-#[cfg(unix)]
-fn fake_muro(dir: &Path, report: &str) -> anyhow::Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let script = dir.join("fake-muro.sh");
-    let probes = dir.join("probes.log");
-    let log = probes.to_string_lossy();
-    let body = format!(
-        "#!/bin/sh\n[ \"$1\" = --version ] && echo probe >> '{log}' && echo 'Muro v0.28.23' && exit 0\nprintf '%s\\n' '{report}'\n"
-    );
-    std::fs::write(&script, body)?;
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
-    Ok(script)
 }
 
 /// The proved book's lens shows its badge and re-verifies; its actions start with

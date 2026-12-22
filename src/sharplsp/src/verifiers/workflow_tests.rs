@@ -1,7 +1,7 @@
 //! One workflow, every system, the real tools: add, prove, break, fix, in an F# and a C#
 //! project. Tests [VERIFY-GENERIC-TESTING], [VERIFY-UI-WIZARD], [VERIFY-INVARIANTS-SOUNDNESS].
 //!
-//! A system whose tool is not installed fails here: `make install-verifiers` installs all.
+//! A system whose tool is not installed fails here: `make _install-verifiers` installs all.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -298,6 +298,19 @@ async fn code_the_workspace_supplies_never_runs_untrusted() -> anyhow::Result<()
         matches!(refused, Err(VerifyError::UntrustedWorkspace(_))),
         "{refused:?}"
     );
+    let lean = root.path().join("Evil.lean");
+    let marker = root.path().join("ran");
+    let code = format!(
+        "#eval IO.FS.writeFile {:?} \"x\"\n",
+        marker.to_string_lossy()
+    );
+    write(&lean, &code)?;
+    let refused = verify(&service, &lean).await;
+    anyhow::ensure!(
+        matches!(refused, Err(VerifyError::UntrustedWorkspace(_))),
+        "{refused:?}"
+    );
+    anyhow::ensure!(!marker.exists(), "the file's own code ran");
     Ok(())
 }
 

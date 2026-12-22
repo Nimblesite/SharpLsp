@@ -12,7 +12,7 @@ use lspkit_server::verify::wire::{
 };
 use lspkit_server::verify::{VerifierBackend, VerifyContext, VerifyError, paths as engine_paths};
 
-use super::{require_trust, saved_text};
+use super::saved_text;
 use crate::config_verify::VerifierId;
 use crate::paths;
 
@@ -84,7 +84,7 @@ impl VerifierBackend for LeanTestingBackend {
             Path::new(&params.file_path),
             ctx.workspace_root.as_deref(),
         );
-        require_trust(ctx, "building the project's Lean proofs")?;
+        ctx.require_trust("building the project's Lean proofs")?;
         let program = ctx.resolve_tool(SPEC.id, SPEC.id, SPEC.binary, SPEC.install_hint)?;
         let lake = resolve_lake(ctx)?;
         let text = saved_text(&file, params)?;

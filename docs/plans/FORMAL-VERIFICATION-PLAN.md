@@ -27,7 +27,7 @@ Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com
 - [x] Implement `lspkit/packages/lsp-profiler-ui/src/verify` (TypeScript 7 + `oxlint --type-aware` + `@preact/signals-core`): `VerifyStore`, Proof Explorer TreeView, reactive `FileDecorationProvider` badges, status bar ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85))
 - [x] Fix the release-review blockers before the first publish: Lean soundness and `#print axioms` audit, process-tree kill and output cap, `generateTests` confinement, coalesced state pushes, off-runtime scans, `verifiers` gating, untrusted-by-default, gutter icons ([lspkit#86](https://github.com/Nimblesite/lspkit/pull/86), merged; issues lspkit#87–#93 close after the release is verified)
 - [x] Fold `lsp-verify` into `lspkit-server` (`verify` module) and `lsp-verify-ui` into `@nimblesite/lsp-profiler-ui` (`verify` export): no new packages, no feature flags, so the existing OIDC release ships them ([SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES], [SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
-- [x] Release `lspkit-server` 0.14.0 and `@nimblesite/lsp-profiler-ui` 0.14.0 via lspkit's `release.yml` and bump SharpLsp to it
+- [x] Release `lspkit-server` 0.16.0 and `@nimblesite/lsp-profiler-ui` 0.16.0 via lspkit's `release.yml` and bump SharpLsp to it
 
 ---
 
@@ -36,10 +36,10 @@ Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com
 Depends on published `lspkit_server::verify` crate from Phase 1:
 
 - [x] Add `[verify]` configuration (`VerifyConfig`, `VerifyToolPaths`) in `src/sharplsp/src/config_verify.rs` (mounted on `SharpLspConfig`) with strict validation and `sharplsp/configuration` resolution ([VERIFY-CONFIG])
-- [x] Mount `lspkit_server::verify::VerificationService` on the host's services (`src/sharplsp/src/verify_host.rs`, beside the profiler): `sharplsp.lspVerify.*` commands advertised and routed, `$/cancelRequest`, `didChange` immediate staleness, `didClose` forget, `didSave` re-verify under `verify_on_save`, `lspVerify/stateChanged` pushes, CodeLens and code actions for verified files, and `[verify]` plus Workspace Trust applied at start and live ([VERIFY-ARCHITECTURE-LSP])
-- [x] Publish verification diagnostics for proof files (verifier `source`, protocol parties as `relatedInformation`, cleared on close); discovery through `executeCommandProvider` and `sharplsp.lspVerify.capabilities`, no `initialize`-time tool probe ([VERIFY-ARCHITECTURE-LSP])
+- [x] Mount `lspkit_server::verify::VerificationService` on the host's services (`src/sharplsp/src/verify_host.rs`, beside the profiler): `sharplsp.lspVerify.*` commands advertised and routed, `$/cancelRequest`, `didChange` immediate staleness, `didSave` re-verify under `verify_on_save`, `lspVerify/stateChanged` pushes, CodeLens and code actions for verified files, and `[verify]` plus Workspace Trust applied at start and live ([VERIFY-ARCHITECTURE-LSP])
+- [x] Publish verification diagnostics for proof files (verifier `source`, protocol parties as `relatedInformation`, kept on close, cleared on delete); discovery through `executeCommandProvider` and `sharplsp.lspVerify.capabilities`, no `initialize`-time tool probe ([VERIFY-ARCHITECTURE-LSP])
 - [ ] After Coq, add **LeanCIL** ([VERIFY-ADAPTERS-LEANCIL]) and **Sizzle** ([VERIFY-ADAPTERS-SIZZLE]) as further backends
-- [ ] Write Rust unit & E2E tests for LeanTesting, LeanCIL, Sizzle, Muro (`v0.28.23` F#/C# test origin parsing), real Lean 4 proofs, cancellation, and config validation ([VERIFY-TESTING])
+- [x] Write Rust unit & E2E tests for LeanTesting, Osprey, Muro (`v0.28.23` F#/C# test origin parsing), real Lean 4 proofs, cancellation, and config validation ([VERIFY-TESTING])
 
 ---
 
@@ -47,15 +47,15 @@ Depends on published `lspkit_server::verify` crate from Phase 1:
 
 The UI adds formal guarantees and proofs to C# and F# code through many systems and favours none ([VERIFY-GENERIC]). LeanTesting, Muro and Osprey ship together with equal treatment; Coq is next. Blocks the release.
 
-- [ ] Delete every verifier ID, name, version, extension and install hint from `verify-wizard.ts`, `verify-scaffold.ts` and `verify-host.ts`; the wizard reads the host's `VerifierInfo` ([VERIFY-GENERIC-NO-IDS])
-- [ ] Remove Muro's preselection, order lists by display name, and offer test generation by capability instead of `.muro` ([VERIFY-GENERIC-NEUTRAL], [VERIFY-GENERIC-CAPABILITIES])
-- [ ] Replace `paths.{muro,lean,lake}` with one `paths` map and move `defaultFuel` to `[verify.options.muro]` ([VERIFY-GENERIC-SETTINGS])
-- [ ] Backends own their starter proofs, supported languages and set-up step (lspkit `VerifierInfo` + `VerifierBackend`)
-- [ ] Proof Explorer groups by project and method instead of by verifier, in lspkit ([VERIFY-GENERIC-CODE])
-- [ ] **LeanTesting** backend, checked against the real `leantesting` 0.2.0 and Lean ([VERIFY-ADAPTERS-LEANTESTING])
-- [ ] **Osprey** backend, checked against the real `osprey` 0.51.1 ([VERIFY-ADAPTERS-OSPREY])
+- [x] Delete every verifier ID, name, version, extension and install hint from `verify-wizard.ts`, `verify-scaffold.ts` and `verify-host.ts`; the wizard reads the host's `VerifierInfo` ([VERIFY-GENERIC-NO-IDS])
+- [x] Remove Muro's preselection, order lists by display name, and offer test generation by capability instead of `.muro` ([VERIFY-GENERIC-NEUTRAL], [VERIFY-GENERIC-CAPABILITIES])
+- [x] Replace `paths.{muro,lean,lake}` with one `paths` map and move `defaultFuel` to `[verify.options.muro]` ([VERIFY-GENERIC-SETTINGS])
+- [x] Backends own their starter proofs, supported languages and set-up step (lspkit `VerifierInfo` + `VerifierBackend`)
+- [x] Proof Explorer groups by project and method instead of by verifier, in lspkit ([VERIFY-GENERIC-CODE])
+- [x] **LeanTesting** backend, checked against the real `leantesting` 0.2.0 and Lean ([VERIFY-ADAPTERS-LEANTESTING])
+- [x] **Osprey** backend, checked against the real `osprey` 0.51.1 ([VERIFY-ADAPTERS-OSPREY])
 - [x] File Osprey's gaps: [#837](https://github.com/Nimblesite/osprey/issues/837) install the checkers, [#838](https://github.com/Nimblesite/osprey/issues/838) JSON report, [#839](https://github.com/Nimblesite/osprey/issues/839) single-file false `ok`, [#840](https://github.com/Nimblesite/osprey/issues/840) F#/C# tests, [#841](https://github.com/Nimblesite/osprey/issues/841) links to .NET methods
-- [ ] A test registers an unknown system and drives the whole UI with it, no editor change ([VERIFY-GENERIC-OPEN])
+- [x] A test registers an unknown system and drives the whole UI with it, no editor change ([VERIFY-GENERIC-OPEN])
 - [ ] One parameterised end-to-end suite over every system × F# and C#, and a check that editor code names no verifier ([VERIFY-GENERIC-TESTING])
 
 ---

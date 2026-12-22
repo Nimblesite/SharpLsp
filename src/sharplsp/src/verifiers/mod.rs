@@ -10,7 +10,7 @@ use lspkit_server::verify::wire::{
     DiagnosticSeverityKind, Freshness, ObligationKind, SourceLocation, SourceRange, UnknownReason,
     Verdict, VerificationObligation, VerifyDiagnostic, VerifyFileParams,
 };
-use lspkit_server::verify::{VerificationService, VerifyContext, VerifyError};
+use lspkit_server::verify::{VerificationService, VerifyError};
 
 use crate::config_verify::VerifierId;
 use crate::proof_origin::TestOrigin;
@@ -120,15 +120,6 @@ fn problem(
         range,
         related,
     }
-}
-
-/// Refuse to run code the workspace supplies before the user trusts it
-/// ([VERIFY-INVARIANTS-SAFETY]).
-fn require_trust(ctx: &VerifyContext, what: &str) -> Result<(), VerifyError> {
-    if ctx.config.trusted_workspace {
-        return Ok(());
-    }
-    Err(VerifyError::UntrustedWorkspace(what.to_owned()))
 }
 
 /// The text of `file` on disk, which is what a whole-project check reads: unsaved text
