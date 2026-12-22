@@ -24,6 +24,8 @@ export function cueLog(clips) {
       await page.waitForTimeout(350);
       await page.mouse.move(PARK.x, PARK.y);
     },
+    /** Note that `label` happened now, for a composited film to cut or draw on. */
+    mark: (label) => cues.push({ t: (Date.now() - start) / 1000, label }),
     save: (name) => fs.writeFileSync(path.join(clips, `${name}.cues.json`), JSON.stringify(cues, null, 2)),
   };
 }

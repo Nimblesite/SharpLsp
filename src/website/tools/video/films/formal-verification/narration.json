@@ -1,64 +1,97 @@
 {
   "voice": "af_heart",
+  "speed": 1.06,
+  "score": "drive",
+  "entry": "sweep",
+  "pacing": { "opening": 0.6, "lead": 0.35, "gap": 0.3, "tail": 0.35, "closing": 3 },
   "say": {
     "SharpLsp": "Sharp L S P",
-    "LeanTesting": "Lean Testing",
     "F#": "F sharp",
     "C#": "C sharp"
   },
   "music": {
-    "en": "[Gentle music]",
-    "ja": "[穏やかな音楽]",
-    "zh": "[舒缓的音乐]"
+    "en": "[Driving electronic music]",
+    "ja": "[疾走感のある電子音楽]",
+    "zh": "[动感电子音乐]"
   },
   "lines": [
     {
+      "scene": "dots",
+      "en": "Here's a discount, in F#. You test five prices. They all pass.",
+      "ja": "これは F# で書いた割引の関数です。5 つの価格でテストすると、すべて合格します。",
+      "zh": "这是一个用 F# 写的折扣函数。你测试了五个价格，全部通过。"
+    },
+    {
+      "scene": "field",
+      "en": "But there are eighteen quintillion prices you could charge. What if one of them is wrong?",
+      "ja": "しかし、価格は 1,800 京通り以上あります。そのうちの 1 つが間違っていたら？",
+      "zh": "但可能的价格有一千八百多亿亿种。万一其中有一个是错的呢？"
+    },
+    {
+      "scene": "sweep",
+      "en": "A proof covers them all. Every price. Every percent. That's a formal guarantee, and SharpLsp puts it right in your editor.",
+      "ja": "証明は、そのすべてをカバーします。すべての価格、すべての割合です。これが形式的な保証です。SharpLsp なら、エディターの中で使えます。",
+      "zh": "证明能覆盖所有情况。每个价格，每个百分比。这就是形式化保证，SharpLsp 把它带进了你的编辑器。"
+    },
+    {
       "scene": "add",
-      "en": "This F# function takes a percentage off a price. It should never charge anyone more. To guarantee that, right-click in the code and choose Add a Guarantee.",
-      "ja": "この F# の関数は、価格から指定した割合を値引きします。値引き後に高くなることは、あってはいけません。それを保証するには、コードを右クリックして「Add a Guarantee…」を選びます。",
-      "zh": "这个 F# 函数会从价格中减去一定的百分比。打折后绝不应该更贵。要保证这一点，请在代码中右键单击，选择“Add a Guarantee…”。"
+      "en": "Right-click your code, and choose Add a Guarantee.",
+      "ja": "コードを右クリックして、「Add a Guarantee…」を選びます。",
+      "zh": "右键单击代码，选择“Add a Guarantee…”。"
     },
     {
       "scene": "choose",
-      "en": "Pick the proof system you like. If yours says Set up, install it first. We'll take the first one here, but the steps are the same for them all.",
-      "ja": "好きな証明システムを選びます。「Set up」と表示されていたら、先にインストールしてください。ここでは先頭のものを使いますが、手順はどれも同じです。",
-      "zh": "选择你喜欢的证明系统。如果显示“Set up”，请先安装它。这里我们用列表中的第一个，不过所有系统的步骤都一样。"
+      "en": "Pick any proof system on the list. If yours says Set up, install it first.",
+      "ja": "一覧から好きな証明システムを選びます。「Set up」と表示されていたら、先にインストールしてください。",
+      "zh": "从列表中选择任意一个证明系统。如果显示“Set up”，请先安装它。"
     },
     {
       "scene": "proved",
-      "en": "A small starter proof opens beside your code, and SharpLsp has already checked it. The tick means it holds. The status bar keeps count.",
-      "ja": "小さなひな形の証明がコードの横に開き、SharpLsp がすでに検査を終えています。チェックマークは、証明が成り立つという意味です。件数はステータスバーに表示されます。",
-      "zh": "一个小的入门证明会在代码旁边打开，SharpLsp 已经检查过它。对勾表示证明成立，状态栏会显示总数。"
+      "en": "A starter proof opens beside your code, already checked. The tick means it holds.",
+      "ja": "ひな形の証明が、検査済みの状態でコードの横に開きます。チェックマークは、証明が成り立つという意味です。",
+      "zh": "一个入门证明会在代码旁边打开，并且已经检查过。对勾表示证明成立。"
     },
     {
       "scene": "write",
-      "en": "Now make it yours. Write the same rule as your function, then say what must always be true: the discounted price is never more than the price. Save, and it's proved for every price and every percentage, not just the ones you'd think to test.",
-      "ja": "次は、自分のコードに合わせます。関数と同じ規則を書き、常に成り立つべきことを書きます。値引き後の価格は、元の価格を決して超えない、ということです。保存すると、テストで思いつく値だけでなく、すべての価格とすべての割合について証明されます。",
-      "zh": "现在把它改成你自己的。写下与函数相同的规则，再写出必须始终成立的事：折后价绝不高于原价。保存后，它对每个价格、每个百分比都得到了证明，而不只是你能想到去测试的那些。"
+      "en": "Now make it yours. Write your rule. Then make a promise: no discount ever raises a price. Save, and it's proved.",
+      "ja": "次は、自分のコードに合わせます。まず規則を書き、次に約束を書きます。割引で価格が上がることは決してない、という約束です。保存すると、証明されます。",
+      "zh": "现在把它改成你自己的。先写下规则，再写下承诺：任何折扣都不会让价格变高。保存，它就得到了证明。"
     },
     {
       "scene": "break",
-      "en": "Get the rule wrong and you'll know. Type a plus instead of a minus, save, and the proof fails, right where the promise is made. Put it back, and it's proved again.",
-      "ja": "規則を間違えると、すぐに分かります。マイナスの代わりにプラスを入力して保存すると、約束を書いたその場所で証明が失敗します。元に戻せば、また証明されます。",
-      "zh": "规则写错了，你会马上知道。把减号打成加号并保存，证明就会失败，而且就标在写下承诺的地方。改回来，它又得到了证明。"
+      "en": "And if you get it wrong? Type a plus instead of a minus, and the proof fails, right where you made the promise.",
+      "ja": "間違えたらどうなるでしょう？マイナスの代わりにプラスを入力すると、約束を書いたその場所で証明が失敗します。",
+      "zh": "如果写错了呢？把减号打成加号，证明就会失败，而且就标在你写下承诺的地方。"
+    },
+    {
+      "scene": "mend",
+      "en": "Put it back, and it holds again.",
+      "ja": "元に戻すと、また成り立ちます。",
+      "zh": "改回来，它又成立了。"
     },
     {
       "scene": "model",
-      "en": "Model only means the proof covers the rule you wrote here, not the compiled function. So when you change the function, change the rule too.",
-      "ja": "「model only」は、証明の対象がここに書いた規則であり、コンパイルされた関数ではないという意味です。関数を変えたら、規則も変えてください。",
-      "zh": "“model only”表示证明针对的是你在这里写的规则，而不是编译后的函数。所以修改函数时，也要修改规则。"
+      "en": "One thing to remember: the proof covers the rule you wrote, not the compiled function. When you change one, change the other.",
+      "ja": "1 つ覚えておいてください。証明の対象は、自分で書いた規則であり、コンパイルされた関数ではありません。片方を変えたら、もう片方も変えてください。",
+      "zh": "请记住一点：证明针对的是你写下的规则，而不是编译后的函数。改了其中一个，就要改另一个。"
     },
     {
       "scene": "others",
-      "en": "C# works the same way. Here are the other systems on the list, each added with the same two clicks: LeanTesting, Muro, and Osprey. Each starts you off with a proof that already passes, in its own language.",
-      "ja": "C# でも同じです。一覧にあるほかのシステムも、同じ 2 回のクリックで追加できます。LeanTesting、Muro、そして Osprey です。どれも、それぞれの言語で書かれた、すでに成り立つ証明から始められます。",
-      "zh": "C# 的用法也一样。列表中的其他系统同样只需点击两下即可添加：LeanTesting、Muro 和 Osprey。每个系统都会用自己的语言给你一个已经通过的证明作为起点。"
+      "en": "It works the same way in C#, and with every system on the list. Same two clicks. Same green tick.",
+      "ja": "C# でも、一覧のどのシステムでも、使い方は同じです。同じ 2 回のクリックで、同じ緑のチェックマークが付きます。",
+      "zh": "在 C# 中，以及使用列表中的任何系统，用法都一样。同样点击两下，同样的绿色对勾。"
     },
     {
       "scene": "explorer",
-      "en": "The Proof Explorer lists every proof, whichever system wrote it. Click one to open it. That's all there is to it.",
-      "ja": "Proof Explorer には、どのシステムのものでも、すべての証明が並びます。クリックすると開きます。使い方はこれだけです。",
-      "zh": "Proof Explorer 会列出所有证明，不管来自哪个系统。单击即可打开。用法就是这么简单。"
+      "en": "The Proof Explorer keeps every proof in one place. Click one to open it.",
+      "ja": "Proof Explorer には、すべての証明がまとまっています。クリックすると開きます。",
+      "zh": "Proof Explorer 把所有证明集中在一处。单击即可打开。"
+    },
+    {
+      "scene": "end",
+      "en": "SharpLsp is free and open source. Go and prove something.",
+      "ja": "SharpLsp は無料のオープンソースです。さあ、何かを証明してみましょう。",
+      "zh": "SharpLsp 免费且开源。去证明点什么吧。"
     }
   ]
 }
