@@ -23,6 +23,13 @@
     </ItemGroup>
 
     <ItemGroup>
+        <None
+            Include="..\..\..\docs\models\sidecar-common-conformance.json"
+            CopyToOutputDirectory="PreserveNewest"
+        />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\SharpLsp.Sidecar.Common\SharpLsp.Sidecar.Common.csproj" />
     </ItemGroup>
 </Project>
