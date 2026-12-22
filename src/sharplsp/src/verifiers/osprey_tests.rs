@@ -75,3 +75,26 @@ fn only_sources_of_one_project_change_each_others_verdicts() -> anyhow::Result<(
     }
     Ok(())
 }
+
+#[test]
+fn a_project_may_give_every_source_one_discipline() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    for (manifest, expected) in [
+        (
+            "[project]\nname = \"p\"\ntypes = \"bounded\"\n",
+            Some("bounded"),
+        ),
+        ("[project]\nname = \"p\"\n", None),
+        ("types = \"bounded\"\n", None),
+        ("[project]\ntypes = 7\n", None),
+        ("[project\n", None),
+    ] {
+        std::fs::write(root.path().join(PROJECT_FILE), manifest)?;
+        anyhow::ensure!(
+            project_types(root.path()).as_deref() == expected,
+            "{manifest}"
+        );
+    }
+    anyhow::ensure!(project_types(&root.path().join("gone")).is_none());
+    Ok(())
+}

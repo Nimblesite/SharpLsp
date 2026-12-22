@@ -85,9 +85,10 @@ impl Source {
 
 /// Take the statements only a discipline can parse out of `text`. Returns the rest, line
 /// for line, for Osprey's parser, and what was taken: the tree cannot hold them, so this
-/// follows the disciplines' own rule, one statement per line, by its first word.
-pub fn split(text: &str) -> (String, Source) {
-    let discipline = discipline(text);
+/// follows the disciplines' own rule, one statement per line, by its first word. A file
+/// without a header has the discipline its project gives every source, if any.
+pub fn split(text: &str, project_types: Option<&str>) -> (String, Source) {
+    let discipline = discipline(text).or(project_types).map(str::to_owned);
     let fact = FACTS
         .into_iter()
         .find(|(name, _)| discipline.as_deref() == Some(*name));
@@ -125,20 +126,23 @@ fn fact_promise(line: usize, text: &str, stated: &str, needs: &'static str) -> P
     }
 }
 
-/// The discipline in the `// osprey: types=<name>` header, which stands above all code.
-fn discipline(text: &str) -> Option<String> {
-    text.trim_start_matches('\u{feff}')
-        .lines()
-        .map(str::trim)
-        .take_while(|line| line.is_empty() || line.starts_with("//"))
-        .find_map(|line| {
-            line.trim_start_matches('/')
-                .trim_start()
-                .strip_prefix("osprey:")
-        })?
-        .split_whitespace()
-        .find_map(|option| option.strip_prefix("types="))
-        .map(str::to_owned)
+/// The spellings of the header Osprey reads.
+const HEADERS: [&str; 4] = [
+    "// osprey: types=",
+    "//osprey: types=",
+    "# osprey: types=",
+    "#osprey: types=",
+];
+
+/// The discipline the header names, by the compiler's own rule (`discipline_marker`): the
+/// first line that starts with one of these spellings, the rest of it being the name.
+/// Anything close to a header is a comment to Osprey, so it is one here: reading it more
+/// kindly would show a promise as kept that nothing checked.
+fn discipline(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).find_map(|line| {
+        let mut spellings = HEADERS.iter();
+        spellings.find_map(|header| line.strip_prefix(header).map(str::trim))
+    })
 }
 
 /// The promises in `osprey <file> --ast-json`.

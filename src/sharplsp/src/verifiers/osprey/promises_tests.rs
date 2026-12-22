@@ -3,27 +3,44 @@
 
 use super::*;
 
+/// Every answer here is `osprey 0.51.1`'s: a header it ignores is no header.
 #[test]
-fn the_header_names_a_discipline_only_above_the_code() {
+fn a_header_is_what_the_compiler_reads_as_one() {
     for (text, expected) in [
         ("// osprey: types=bounded\nnamespace a", Some("bounded")),
+        ("//osprey: types=bounded", Some("bounded")),
         (
-            "\u{feff}\n// note\n//osprey: flavor=ml types=dependent\n",
+            "\n// note\n  // osprey: types=dependent  \n",
             Some("dependent"),
         ),
-        ("namespace a\n// osprey: types=bounded", None),
+        ("namespace a\n// osprey: types=bounded", Some("bounded")),
+        ("# osprey: types=bounded", Some("bounded")),
+        ("// osprey: types=bounded extra", Some("bounded extra")),
+        ("/// osprey: types=bounded", None),
+        ("// osprey:types=bounded", None),
+        ("// osprey: flavor=ml types=bounded", None),
+        ("// Osprey: types=bounded", None),
+        ("//  osprey: types=bounded", None),
+        ("\u{feff}// osprey: types=bounded", None),
         ("// types=bounded", None),
-        ("// osprey: checked", None),
         ("", None),
     ] {
-        assert_eq!(discipline(text).as_deref(), expected, "{text:?}");
+        assert_eq!(discipline(text), expected, "{text:?}");
+        let (_, source) = split(text, None);
+        assert_eq!(source.discipline.as_deref(), expected, "{text:?}");
+        let (_, source) = split(text, Some("project"));
+        assert_eq!(
+            source.discipline.as_deref(),
+            expected.or(Some("project")),
+            "{text:?}"
+        );
     }
 }
 
 #[test]
 fn theorems_and_citations_are_taken_out_line_for_line() {
     let text = "// osprey: types=dependent\nmodule A\n    theorem two (n : Nat) : n = n := rfl\n    export f x = x\n";
-    let (rest, source) = split(text);
+    let (rest, source) = split(text, None);
     assert_eq!(
         rest,
         "// osprey: types=dependent\nmodule A\n\n    export f x = x\n"
@@ -36,7 +53,7 @@ fn theorems_and_citations_are_taken_out_line_for_line() {
     assert_eq!(names, [("two", 2, Some("dependent"))]);
 
     let cited = "// osprey: types=leanexport\nmodule T\n    uses lean Nat.add_comm from a.ndjson\n";
-    let (_, source) = split(cited);
+    let (_, source) = split(cited, None);
     let names: Vec<_> = source
         .promises
         .iter()
@@ -48,7 +65,7 @@ fn theorems_and_citations_are_taken_out_line_for_line() {
         "module A\n    theorem t : p\n",
         "// osprey: types=bounded\n    uses lean X from y\n",
     ] {
-        let (rest, source) = split(untouched);
+        let (rest, source) = split(untouched, None);
         assert_eq!((rest.as_str(), source.promises.len()), (untouched, 0));
     }
 }

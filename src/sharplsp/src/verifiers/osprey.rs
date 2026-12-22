@@ -94,7 +94,14 @@ impl VerifierBackend for OspreyBackend {
             (None, None) => saved_text(&file, params)?,
         };
         let check = osprey.check(&file, project.as_deref(), &text).await?;
-        let source = osprey.read(&file, &text, check.passed).await?;
+        let types = project.as_deref().and_then(project_types);
+        let source = osprey
+            .read(
+                &file,
+                promises::split(&text, types.as_deref()),
+                check.passed,
+            )
+            .await?;
         let mut report = report::build(&file, &source, &check);
         report.duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         Ok(report)
@@ -105,6 +112,15 @@ impl VerifierBackend for OspreyBackend {
 fn project_of(file: &Path) -> Option<PathBuf> {
     let marker = paths::find_upward(&paths::directory_of(file)?, PROJECT_FILE)?;
     paths::directory_of(marker)
+}
+
+/// The discipline `project` gives every source without a header of its own. A manifest that
+/// cannot be read gives none: the check says what is wrong with it.
+fn project_types(project: &Path) -> Option<String> {
+    let manifest = std::fs::read_to_string(project.join(PROJECT_FILE)).ok()?;
+    let manifest: toml::Table = toml::from_str(&manifest).ok()?;
+    let types = manifest.get("project")?.get("types")?;
+    types.as_str().map(str::to_owned)
 }
 
 /// Whether `proof` and `edited` belong to one Osprey project, whose check reads both.
@@ -219,15 +235,14 @@ impl Osprey {
         Ok(sources.any(|source| same_file(source, file)))
     }
 
-    /// The promises `text` makes. A file that does not parse was refused by the check,
+    /// The promises of a file split into its syntax and the rest. A file that does not parse was refused by the check,
     /// so nothing more is known about it; one that passed must be readable.
     async fn read(
         &self,
         file: &Path,
-        text: &str,
+        (tree, source): (String, promises::Source),
         passed: bool,
     ) -> Result<promises::Source, VerifyError> {
-        let (tree, source) = promises::split(text);
         let scratch = CheckTarget::prepare(file, Some(&tree), extension(file))?;
         let output = self.run(&scratch.path_string(), "--ast-json").await?;
         match promises::read(&output.stdout) {
