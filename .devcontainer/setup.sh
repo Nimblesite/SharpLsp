@@ -282,8 +282,6 @@ export DOTNET_ROOT="${DOTNET_ROOT}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
 export NODE_USE_ENV_PROXY=1
-export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
-export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 export PATH="${CARGO_BIN}:${DOTNET_ROOT}:/usr/local/bin:\$PATH"
 EOF
 as_root chmod 644 "$ENV_FILE"
@@ -294,27 +292,6 @@ HOOK=". $ENV_FILE"
 if ! grep -qxF "$HOOK" "$HOME/.bashrc" 2>/dev/null; then
     { printf '%s\n' "$HOOK"; cat "$HOME/.bashrc" 2>/dev/null || true; } > "$HOME/.bashrc.new"
     mv "$HOME/.bashrc.new" "$HOME/.bashrc"
-    as_root chmod 0644 /etc/profile.d/sharplsp-env.sh
-    for rc in "$HOME/.bashrc" "$HOME/.profile"; do
-        hook="[ -f /etc/profile.d/sharplsp-env.sh ] && . /etc/profile.d/sharplsp-env.sh"
-        if [ ! -f "$rc" ] || ! grep -Fqx "$hook" "$rc"; then
-            { printf '%s\n' "$hook"; [ -f "$rc" ] && cat "$rc"; } > "$rc.tmp" && mv "$rc.tmp" "$rc"
-        fi
-    done
-    grep -Eq '^BASH_ENV=' /etc/environment 2>/dev/null ||
-        printf 'BASH_ENV=/etc/profile.d/sharplsp-env.sh\n' | as_root tee -a /etc/environment >/dev/null
-    for kv in "DOTNET_ROOT=${DOTNET_ROOT}" "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}"; do
-        key="${kv%%=*}"
-        grep -Fqx "$kv" /etc/environment 2>/dev/null || { as_root sed -i "/^${key}=/d" /etc/environment 2>/dev/null || true; printf '%s\n' "$kv" | as_root tee -a /etc/environment >/dev/null; }
-    done
-    IFS=: read -ra path_dirs <<< "$EXTRA_PATH"
-    for dir in "${path_dirs[@]}"; do
-        [ "$dir" != /usr/local/bin ] && [ -d "$dir" ] || continue
-        for bin in "$dir"/*; do
-            [ -f "$bin" ] && [ -x "$bin" ] || continue
-            as_root ln -sfn "$bin" "/usr/local/bin/$(basename "$bin")"
-        done
-    done
 fi
 
 # Linked, so a shell that reads none of those files still finds them. Lean's own
