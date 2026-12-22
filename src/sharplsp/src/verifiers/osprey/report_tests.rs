@@ -201,6 +201,11 @@ fn refusals() -> Vec<(Promise, &'static str, Verdict)> {
         ),
         (
             ensures(),
+            "bounded/out-of-range: the value `Ledger.withdraw` is resumed with is in [250, 250], outside [0, 100]",
+            Verdict::Failed,
+        ),
+        (
+            ensures(),
             "bounded/out-of-range: argument `x` to `withdraw` is in [250, 250], outside [0, 100]",
             missing.clone(),
         ),
@@ -280,7 +285,6 @@ fn a_promise_nobody_read_is_unknown_even_when_everything_passed() {
         );
     }
     for ignored in [
-        Ignored::Control,
         Ignored::Homeless,
         Ignored::Comment,
         Ignored::Misspelt("@bound"),

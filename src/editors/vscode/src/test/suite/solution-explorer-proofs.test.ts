@@ -94,7 +94,7 @@ async function expectProofs(
 }
 
 /**
- * Wait until the editor has applied the exclusion: a file made beside `folder` is announced
+ * Wait until the editor is heard to skip `folder`: a file made beside `folder` is announced
  * and the one made in it just before is not. Leaves `announced` empty.
  */
 async function untilUnwatched(folder: string, announced: string[]): Promise<void> {
@@ -238,14 +238,8 @@ suite('Solution Explorer — Proofs folder', () => {
   test('proofs come and go in folders the editor never watches', async function () {
     this.timeout(LSP_RESPONSE_MS + 8 * POLL_MS);
     const provider = activeExplorerProvider<ProofRow>();
-    const files = vscode.workspace.getConfiguration('files');
-    const before = files.inspect('watcherExclude')?.workspaceValue;
-    // No event at all, on every OS: what Linux does to a folder made inside a brand-new one.
-    await files.update(
-      'watcherExclude',
-      { '**/unwatched-*/**': true, '**/unwatched-*': true },
-      vscode.ConfigurationTarget.Workspace,
-    );
+    // The test host excludes `unwatched-*` (.vscode-test.mjs): no event at all, on every OS,
+    // which is what Linux does to a folder made inside a brand-new one.
     const scratch = fs.mkdtempSync(path.join(requireWorkspaceRoot(), 'unwatched-'));
     const announced: string[] = [];
     const watcher = vscode.workspace.createFileSystemWatcher('**/*');
@@ -285,7 +279,6 @@ suite('Solution Explorer — Proofs folder', () => {
     } finally {
       vscode.Disposable.from(watcher, ...listeners).dispose();
       provider.clear();
-      await files.update('watcherExclude', before, vscode.ConfigurationTarget.Workspace);
       fs.rmSync(scratch, { recursive: true, force: true });
     }
   });
