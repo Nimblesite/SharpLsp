@@ -36,7 +36,7 @@ const SPEC: ToolVerifierSpec = ToolVerifierSpec {
     display_name: "Osprey",
     summary: "Models logic as small programs and proves they finish, have no side effects and stay in range.",
     extensions: &[".osp", ".ospml"],
-    manifest_files: &[PROJECT_FILE],
+    manifest_files: &[],
     binary: "osprey",
     install_hint: "https://www.ospreylang.dev/docs/installation/",
     homepage: "https://www.ospreylang.dev/docs/proofs/formal-verification/",

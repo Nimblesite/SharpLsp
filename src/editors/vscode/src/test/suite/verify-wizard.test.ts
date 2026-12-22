@@ -16,6 +16,7 @@ import type { LanguageClient } from 'vscode-languageclient/node';
 import type { verify } from '@nimblesite/lsp-profiler-ui';
 import { App } from '../../app.js';
 import { CMD_VERIFY_ADD } from '../../constants.js';
+import { openProof } from '../../proof-files.js';
 import {
   type AddVerificationResult,
   buildVerifierPickItems,
@@ -24,6 +25,7 @@ import {
   runAddVerificationWizard,
 } from '../../verify-wizard.js';
 import { assertReachableCommand } from './extension-manifest-kit';
+import { removeDirRecursive, requireWorkspaceRoot } from './test-helpers';
 import { installUiStubs } from './ui-stubs';
 
 function makeVerifier(
@@ -98,6 +100,51 @@ suite('Add a Guarantee wizard — F# first, neutral single-pick, host-owned scaf
     assert.strictEqual(items[4]?.description, '$(tools) Set up');
   });
 
+  test('proofs share one column beside the code, however many are opened from wherever', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-proof-column-'));
+    const write = (name: string, text: string): string => {
+      const file = path.join(root, name);
+      fs.writeFileSync(file, text, 'utf8');
+      return file;
+    };
+    const columns = (): string[][] =>
+      vscode.window.tabGroups.all.map(({ tabs }) => tabs.map(({ label }) => label));
+    try {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      const app = new App();
+      app.verifiers.value = [
+        makeVerifier('zpf', 'ZProof', true, ''),
+        makeVerifier('acorn', 'Acorn', true, ''),
+      ];
+      const code = await vscode.workspace.openTextDocument(write('Code.fs', 'module Code\n'));
+      await vscode.window.showTextDocument(code, vscode.ViewColumn.One);
+
+      await openProof(app, write('A.zpf', 'one\ntwo\nthree\n'), 1);
+      assert.deepStrictEqual(columns(), [['Code.fs'], ['A.zpf']], 'beside the code');
+      assert.strictEqual(vscode.window.activeTextEditor?.selection.active.line, 1);
+
+      // The proof has the focus now: the next one, of another system, joins it.
+      await openProof(app, write('B.acorn', ''), 99);
+      assert.strictEqual(columns().length, 2, 'no third column');
+      assert.strictEqual(
+        vscode.window.activeTextEditor?.document.uri.fsPath.endsWith('B.acorn'),
+        true,
+      );
+      assert.strictEqual(vscode.window.activeTextEditor.viewColumn, vscode.ViewColumn.Two);
+      assert.strictEqual(vscode.window.activeTextEditor.selection.active.line, 0, 'clamped');
+
+      // From the code again, and with the code's own column holding no proof.
+      await vscode.window.showTextDocument(code, vscode.ViewColumn.One);
+      await openProof(app, path.join(root, 'A.zpf'));
+      assert.strictEqual(columns().length, 2);
+      assert.strictEqual(vscode.window.activeTextEditor.viewColumn, vscode.ViewColumn.Two);
+      assert.deepStrictEqual(columns()[0], ['Code.fs'], 'the code stays where it is');
+    } finally {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      removeDirRecursive(root);
+    }
+  });
+
   test('drives the full wizard with an UNKNOWN proof system via sharplsp/verify/add and non-executing Set Up', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-verify-wiz-'));
     const origCreateTerminal = vscode.window.createTerminal;
@@ -159,7 +206,7 @@ suite('Add a Guarantee wizard — F# first, neutral single-pick, host-owned scaf
         const addCall = recordedRequests.find((r) => r.method === 'sharplsp/verify/add');
         // The temporary project lives outside the editor workspace.
         assert.deepStrictEqual(addCall?.params, {
-          workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? fsDir,
+          workspaceRoot: requireWorkspaceRoot(),
           projectPath: fsProj,
           verifier: 'zproof',
         });
@@ -271,7 +318,7 @@ suite('Add a Guarantee wizard — F# first, neutral single-pick, host-owned scaf
         vscode.window as unknown as { createTerminal: typeof vscode.window.createTerminal }
       ).createTerminal = origCreateTerminal;
       await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-      fs.rmSync(root, { recursive: true, force: true });
+      removeDirRecursive(root);
     }
   });
 });

@@ -27,7 +27,7 @@ Built and published in `Nimblesite/lspkit` FIRST ([lspkit#82](https://github.com
 - [x] Implement `lspkit/packages/lsp-profiler-ui/src/verify` (TypeScript 7 + `oxlint --type-aware` + `@preact/signals-core`): `VerifyStore`, Proof Explorer TreeView, reactive `FileDecorationProvider` badges, status bar ([lspkit#85](https://github.com/Nimblesite/lspkit/pull/85))
 - [x] Fix the release-review blockers before the first publish: Lean soundness and `#print axioms` audit, process-tree kill and output cap, `generateTests` confinement, coalesced state pushes, off-runtime scans, `verifiers` gating, untrusted-by-default, gutter icons ([lspkit#86](https://github.com/Nimblesite/lspkit/pull/86), merged; issues lspkit#87–#93 close after the release is verified)
 - [x] Fold `lsp-verify` into `lspkit-server` (`verify` module) and `lsp-verify-ui` into `@nimblesite/lsp-profiler-ui` (`verify` export): no new packages, no feature flags, so the existing OIDC release ships them ([SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES], [SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS])
-- [x] Release `lspkit-server` 0.16.0 and `@nimblesite/lsp-profiler-ui` 0.16.0 via lspkit's `release.yml` and bump SharpLsp to it
+- [x] Release `lspkit-server` 0.17.0 and `@nimblesite/lsp-profiler-ui` 0.17.0 via lspkit's `release.yml` and bump SharpLsp to it
 
 ---
 

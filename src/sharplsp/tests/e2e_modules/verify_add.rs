@@ -58,6 +58,49 @@ fn verdict(client: &mut LspClient, file: &Value) -> Value {
         .unwrap_or(answer)
 }
 
+/// The opened proof shows its verdict above every guarantee, on a line that exists, and
+/// clicking it checks the file its system checks. Tests [VERIFY-UI-DECORATIONS].
+fn proof_wears_its_verdict(client: &mut LspClient, system: &str, added: &Value) {
+    let opened = Path::new(added["openFile"].as_str().expect("the file to open"));
+    let text = std::fs::read_to_string(opened).expect("the opened proof");
+    let lenses = document_request(client, "textDocument/codeLens", &path_to_file_uri(opened));
+    let lenses = lenses["result"].as_array().cloned().unwrap_or_default();
+    assert!(
+        !lenses.is_empty(),
+        "{system}: no verdict in {}",
+        opened.display()
+    );
+    for lens in &lenses {
+        let title = lens["command"]["title"].as_str().unwrap_or_default();
+        assert!(title.starts_with("✓ Proved"), "{system}: {lens}");
+        let line = lens["range"]["start"]["line"].as_u64().map(usize::try_from);
+        let line = line.expect("a line").expect("a small line");
+        let declared = text.lines().nth(line).unwrap_or_default();
+        assert!(
+            declared.contains("keep"),
+            "{system}: {declared:?} at {line}"
+        );
+        let checked = &lens["command"]["arguments"][0]["file_path"];
+        assert_eq!(
+            verdict(client, checked),
+            "Proved",
+            "{system}: a click checks it"
+        );
+    }
+    // Another system may check the same file: its promises still show once.
+    let own = verdict(client, &added["openFile"]);
+    assert_eq!(own, "Proved", "{system}: the opened file on its own");
+    let again = document_request(client, "textDocument/codeLens", &path_to_file_uri(opened));
+    let again = again["result"].as_array().map_or(0, Vec::len);
+    assert_eq!(again, lenses.len(), "{system}: each promise once");
+    let marker = Path::new(added["verifyFile"].as_str().expect("the checked file"));
+    if marker != opened {
+        let lenses = document_request(client, "textDocument/codeLens", &path_to_file_uri(marker));
+        let shown = lenses["result"].as_array().map_or(0, Vec::len);
+        assert_eq!(shown, 0, "{system}: verdicts of another file: {lenses}");
+    }
+}
+
 /// Add every system to both projects, checking each new proof at once and all of them after.
 fn every_system_joins(config: Option<&str>) -> anyhow::Result<String> {
     let (folder, mut client) = open(config, true)?;
@@ -72,6 +115,7 @@ fn every_system_joins(config: Option<&str>) -> anyhow::Result<String> {
                 "Proved",
                 "{system} in {project}"
             );
+            proof_wears_its_verdict(&mut client, system, &added["result"]);
             proofs.push((system, file));
         }
     }

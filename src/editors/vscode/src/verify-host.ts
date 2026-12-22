@@ -21,7 +21,12 @@ import {
 } from './constants.js';
 import * as log from './log.js';
 import { fileStemOf, hasExtension } from './paths.js';
-import { fetchVerifierCapabilities, owningProjectOf, verifierMatchesFile } from './proof-files.js';
+import {
+  fetchVerifierCapabilities,
+  openProof,
+  owningProjectOf,
+  verifierMatchesFile,
+} from './proof-files.js';
 import { effect } from './signals.js';
 import { solutionProjects } from './solution.js';
 import { ExplorerNode } from './tree-nodes.js';
@@ -84,7 +89,7 @@ export function registerVerify(app: App, context: vscode.ExtensionContext): Shar
   });
   context.subscriptions.push(
     wireVerifyContextKeys(app),
-    wireProofDocumentBridge(app),
+    wireProofDocumentBridge(app, ui.store.workspaceReport),
     new vscode.Disposable(stop),
     new vscode.Disposable(() => {
       listeners.clear();
@@ -218,13 +223,7 @@ async function runOpenProof(app: App, target: unknown): Promise<void> {
       ? Math.max(0, Math.trunc(target.line))
       : 0;
   await runSafe(app, 'Open Linked Proof', async () => {
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
-    const line = Math.min(rawLine, Math.max(0, doc.lineCount - 1));
-    const pos = new vscode.Position(line, 0);
-    await vscode.window.showTextDocument(doc, {
-      viewColumn: vscode.ViewColumn.Beside,
-      selection: new vscode.Range(pos, pos),
-    });
+    await openProof(app, filePath, rawLine);
   });
 }
 

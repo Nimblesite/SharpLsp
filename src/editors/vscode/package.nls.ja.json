@@ -157,7 +157,7 @@
   "cmd.verify.add": "保証を追加…",
   "view.verifyExplorer.name": "証明エクスプローラー",
   "viewWelcome.verifyExplorer.none": "保証はまだありません。\n[保証を追加…](command:sharplsp.verify.add)",
-  "viewWelcome.verifyExplorer.unchecked": "証明はまだ検証されていません。\n[すべて検証](command:sharplsp.verify.workspace)",
+  "viewWelcome.verifyExplorer.unchecked": "検証済みの保証はまだありません。\n[すべて検証](command:sharplsp.verify.workspace)",
   "cmd.verify.file": "ファイルを検証",
   "cmd.verify.workspace": "すべて検証",
   "cmd.verify.generateTests": "証明からテストを生成",

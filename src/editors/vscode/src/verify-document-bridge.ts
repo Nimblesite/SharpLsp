@@ -12,18 +12,25 @@ import {
   type LanguageClient,
   State,
 } from 'vscode-languageclient/node';
+import type { verify } from '@nimblesite/lsp-profiler-ui';
 import { proofDocumentFilters } from './proof-files.js';
 import { effect } from './signals.js';
 import { CMD_VERIFY_FILE, CMD_VERIFY_GENERATE_TESTS } from './constants.js';
 import type { App } from './app.js';
 
-/** Forward lifecycle, CodeLens, and CodeActions for host-advertised proof files. */
-export function wireProofDocumentBridge(app: App): vscode.Disposable {
+/**
+ * Forward lifecycle, CodeLens, and CodeActions for host-advertised proof files. Lenses are
+ * asked for again whenever `report` changes: a check ends long after its file was opened.
+ */
+export function wireProofDocumentBridge(
+  app: App,
+  report: verify.VerifyStore['workspaceReport'],
+): vscode.Disposable {
   const stop = effect(() => {
     const client = app.client.value;
     const filters = proofDocumentFilters(app.verifiers.value);
     if (client === undefined || filters.length === 0) return;
-    const bridge = vscode.Disposable.from(...mountProofBridge(client, filters));
+    const bridge = vscode.Disposable.from(...mountProofBridge(client, filters, report));
     return () => {
       bridge.dispose();
     };
@@ -34,11 +41,21 @@ export function wireProofDocumentBridge(app: App): vscode.Disposable {
 function mountProofBridge(
   client: LanguageClient,
   filters: readonly vscode.DocumentFilter[],
+  report: verify.VerifyStore['workspaceReport'],
 ): readonly vscode.Disposable[] {
+  const changed = new vscode.EventEmitter<void>();
+  const stop = report.subscribe(() => {
+    changed.fire();
+  });
   const matches = (doc: vscode.TextDocument): boolean => vscode.languages.match(filters, doc) > 0;
   return [
+    new vscode.Disposable(() => {
+      stop();
+      changed.dispose();
+    }),
     ...forwardDocuments(client, matches),
     vscode.languages.registerCodeLensProvider(filters, {
+      onDidChangeCodeLenses: changed.event,
       provideCodeLenses: async (doc, token) => await requestProofCodeLenses(client, doc, token),
     }),
     vscode.languages.registerCodeActionsProvider(filters, {

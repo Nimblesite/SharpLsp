@@ -55,10 +55,10 @@ tracing-opentelemetry = "0.34"
 anyhow = "1"
 
 # Shared toolkit, profiler and verification engine ([PROFILER-SHARED-LIBRARY], [VERIFY-ARCHITECTURE-LSP]), https://lspkit.dev
-lsp-profiler = "0.16.0"
+lsp-profiler = "0.17.0"
 thiserror = "2"
-lspkit = "0.16.0"
-lspkit-server = "0.16.0"
+lspkit = "0.17.0"
+lspkit-server = "0.17.0"
 # The semantic memo; the version lspkit-server memoizes diagnostics with. [DEFINITION-CACHE]
 salsa = "0.28.5"
 globset = "0.4"

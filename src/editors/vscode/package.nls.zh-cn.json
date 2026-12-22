@@ -157,7 +157,7 @@
   "cmd.verify.add": "添加保证…",
   "view.verifyExplorer.name": "证明资源管理器",
   "viewWelcome.verifyExplorer.none": "尚无保证。\n[添加保证…](command:sharplsp.verify.add)",
-  "viewWelcome.verifyExplorer.unchecked": "证明尚未验证。\n[全部验证](command:sharplsp.verify.workspace)",
+  "viewWelcome.verifyExplorer.unchecked": "尚无已检查的保证。\n[全部验证](command:sharplsp.verify.workspace)",
   "cmd.verify.file": "验证文件",
   "cmd.verify.workspace": "全部验证",
   "cmd.verify.generateTests": "从证明生成测试",

@@ -60,7 +60,7 @@ fn each_system_is_added_beside_the_others_and_nothing_is_overwritten() -> anyhow
         let again = add(&request)?;
         assert_eq!(again.created, Vec::<std::path::PathBuf>::new());
         assert_eq!(
-            again.open_file, first.verify_file,
+            again.open_file, first.open_file,
             "the proof already there is shown"
         );
         assert_eq!(std::fs::read_to_string(&first.verify_file)?, "mine");

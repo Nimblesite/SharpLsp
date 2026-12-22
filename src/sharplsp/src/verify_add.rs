@@ -79,9 +79,8 @@ pub fn add(params: &AddParams) -> Result<AddResult> {
         .with_context(|| format!("refusing to write {}", config_path.display()))?;
     let starter = starter(params.verifier, &stem);
     let verify_file = folder.join(&starter.verify);
-    let known = verify_file.is_file();
     let mut written = Written::default();
-    if !known {
+    if !verify_file.is_file() {
         written.starter(&folder, &starter)?;
     }
     if let Some(text) = listed {
@@ -94,12 +93,10 @@ pub fn add(params: &AddParams) -> Result<AddResult> {
         files = created.len(),
         "proof added"
     );
+    // A project laid out in its author's own way may keep its proofs elsewhere.
+    let proof = Some(folder.join(&starter.open)).filter(|proof| proof.is_file());
     Ok(AddResult {
-        open_file: if known {
-            verify_file.clone()
-        } else {
-            folder.join(&starter.open)
-        },
+        open_file: proof.unwrap_or_else(|| verify_file.clone()),
         verify_file,
         created,
     })

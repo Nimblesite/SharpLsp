@@ -172,12 +172,18 @@ fn a_violated_contract_no_law_relies_on_still_fails_the_project() -> anyhow::Res
         violations: vec![("orphan".to_owned(), "gone".to_owned())],
         ..Checks::default()
     };
-    let (found, overall) = row(&project, &broken)?;
+    let settings = project.root.join("leantesting.json");
+    let report = build(&settings, &project, &broken, &proved());
+    let [law, contract] = report.obligations.as_slice() else {
+        anyhow::bail!("the law and the violation: {report:?}");
+    };
     anyhow::ensure!(
-        found.verdict == Verdict::Proved && found.bridge.is_none(),
-        "a model: {found:?}"
+        law.verdict == Verdict::Proved && law.bridge.is_none(),
+        "a model: {law:?}"
     );
-    anyhow::ensure!(overall == Verdict::Failed);
+    anyhow::ensure!(contract.verdict == Verdict::Failed, "{contract:?}");
+    anyhow::ensure!(contract.reason.as_deref() == Some("orphan: gone"));
+    anyhow::ensure!(report.verdict == Verdict::Failed);
     Ok(())
 }
 

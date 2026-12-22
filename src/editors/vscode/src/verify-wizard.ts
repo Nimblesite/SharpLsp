@@ -20,7 +20,7 @@ import {
   isProjectFile,
   resolvePath,
 } from './paths.js';
-import { fetchVerifierCapabilities, owningProjectOf } from './proof-files.js';
+import { fetchVerifierCapabilities, openProof, owningProjectOf } from './proof-files.js';
 import { solutionProjects } from './solution.js';
 import type { ExplorerNode } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
@@ -261,15 +261,10 @@ async function finishWizardSelection(
   chosen: verify.Wire.VerifierInfo,
 ): Promise<string> {
   // The proof opening beside the code with its verdict says it all: no message on success.
-  await openProofBeside(result.openFile);
+  await openProof(app, result.openFile);
   if (chosen.available) await checkNewProof(app, result.verifyFile, chosen);
   else await offerVerifierSetup(chosen);
   return result.openFile;
-}
-
-async function openProofBeside(filePath: string): Promise<void> {
-  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
-  await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside });
 }
 
 async function checkNewProof(

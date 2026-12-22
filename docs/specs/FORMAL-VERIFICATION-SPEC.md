@@ -292,14 +292,15 @@ Every VS Code UI surface projects reactive Signals from `App` and `@nimblesite/l
 Mounted from `@nimblesite/lsp-profiler-ui` (`verify` export) under `sharplsp-explorer` (`sharplsp.verify.explorer`):
 
 - **Starts from the user's code** ([VERIFY-GENERIC-CODE]): **Project** → **Method** → **Guarantee**, for C# and F# alike. Each guarantee shows its verdict and, in muted text, the system that checked it. Results from several systems for one method sit together under that method.
-- Proofs not linked to code are listed after the projects under **Not linked to code**, so a model proof is never mistaken for a guarantee about the program.
+- A guarantee reads as what its author wrote above it, and as its name when nothing is written there. A definition that merely checks promises nothing, so it is not listed or counted.
+- Proofs not linked to code are listed after the projects under **Not linked to code**, each with its project beside its system, so a model proof is never mistaken for a guarantee about the program.
 - Verdict + freshness glyphs: `✓` only when `Verdict::Proved` AND `Freshness::Current`; `✗` for `Failed`; `⏱` for `Unknown(OutOfFuel | Timeout)` (still counted as Unknown); `?` for other `Unknown`; `⟳` for `Running`; dimmed stale state for `Stale`.
 - Toolbar: **Verify All**, only while the workspace has proof files, and **Add a Guarantee…**. Nothing else.
 - Empty view, one sentence and one button: **Add a Guarantee…** without proof files, **Verify All** when there are some that have not been checked.
 
 ### Solution Explorer Badges & Proof Files `[VERIFY-UI-SOLUTION-EXPLORER]`
 
-- Proof files (every extension and manifest name the host's `VerifierInfo` lists) beside a `.fsproj` or `.csproj` appear under a `Proofs` node inside their project in Solution Explorer.
+- Proof files (every extension and project-file name the host's `VerifierInfo` lists, which are the files a system checks, never its settings or build files) beside a `.fsproj` or `.csproj` appear under a `Proofs` node inside their project in Solution Explorer.
 - Reactive `FileDecorationProvider` from `@nimblesite/lsp-profiler-ui` (`verify` export) paints live proof badges on proof files and bridged F#/C# files (immediately retiring `✓` on edit when freshness becomes `Stale`).
 
 ### In-Editor Decorations & CodeLens `[VERIFY-UI-DECORATIONS]`
@@ -313,7 +314,7 @@ Invoked via `sharplsp.verify.add` (Command Palette, right-click in a C# or F# ed
 
 1. **What do you want to guarantee?** Invoked on a method, file or project, that answer is already known and this step is skipped. Otherwise the user picks one of their C# or F# projects.
 2. **How?** One list of the systems that support that language, from the host's `VerifierInfo`: name, one plain sentence on what it is good for, and "Installed" or "Set up". Nothing is preselected ([VERIFY-GENERIC-NEUTRAL]).
-3. **Done.** The host writes that system's starter; the editor opens it beside the code and verifies it at once. The proof with its verdict is the confirmation: success shows no message, and a check that could not run says why. A missing tool gets one **Set Up** action with the backend's own install step, never a dead end.
+3. **Done.** The host writes that system's starter; the editor opens it beside the code, in the column that already shows a proof if there is one, and verifies it at once. The proof with its verdict is the confirmation: success shows no message, and a check that could not run says why. A missing tool gets one **Set Up** action with the backend's own install step, never a dead end.
 
 The host owns the starter and any `sharplsp.toml` edit, so every editor offers the same wizard for every system and names none ([VERIFY-GENERIC-NO-IDS]):
 

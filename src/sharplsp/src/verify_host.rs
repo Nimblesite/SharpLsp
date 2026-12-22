@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use lsp_server::{Message, Notification, Request, Response};
 use lspkit_server::verify::commands::command_names as verify_command_names;
-use lspkit_server::verify::wire::{VerificationWorkspaceReport, methods};
+use lspkit_server::verify::paths::normalize_string;
+use lspkit_server::verify::wire::{VerificationFileReport, VerificationWorkspaceReport, methods};
 use lspkit_server::verify::{VerificationService, VerifyConfig, VerifyError, VerifyEvents};
 use serde_json::Value;
 use tokio::sync::OnceCell;
@@ -90,7 +91,7 @@ impl VerifyEvents for Events {
         let latest = Some(Arc::new(report.clone()));
         let previous = self.host.verification.set(latest);
         let previous = previous.as_deref();
-        if lsp::shown_on_methods(previous) != lsp::shown_on_methods(Some(report))
+        if lsp::shown_on_lenses(previous) != lsp::shown_on_lenses(Some(report))
             && let Err(error) = crate::target_framework::refresh(
                 &self.host,
                 &self.sender,
@@ -240,7 +241,7 @@ impl VerifyHost {
     }
 
     /// Answer `textDocument/codeLens` and `textDocument/codeAction` for a proof file
-    /// the engine holds a report for; C# and F# files, bridged or not, stay with the
+    /// the engine holds a report about; C# and F# files, bridged or not, stay with the
     /// compilers' own lenses and actions, and every other request with the server.
     pub fn answer_document(
         &mut self,
@@ -252,15 +253,17 @@ impl VerifyHost {
         if !lens && req.method != "textDocument/codeAction" {
             return false;
         }
-        let Some(report) = document_path(&req.params)
-            .filter(|p| is_proof_file(p))
-            .and_then(|p| self.service.file_report(&p))
-        else {
+        let Some(shown) = document_path(&req.params).filter(|path| is_proof_file(path)) else {
+            return false;
+        };
+        let shown = normalize_string(&shown);
+        let Some(report) = self.report_on(&shown) else {
             return false;
         };
         if lens {
-            let lenses = Response::new_ok(req.id.clone(), lsp::code_lenses(&report));
-            command_host::send(sender, lenses, "verify");
+            let workspace = self.state.verification.get();
+            let lenses = lsp::code_lenses(workspace.as_deref(), &shown);
+            command_host::send(sender, Response::new_ok(req.id.clone(), lenses), "verify");
             return true;
         }
         let (service, generators) = (Arc::clone(&self.service), Arc::clone(&self.generators));
@@ -274,6 +277,19 @@ impl VerifyHost {
         self.in_flight
             .spawn(&req.id, "verify", work, runtime, sender);
         true
+    }
+
+    /// The report on the proof file `shown`, or on the project that declares guarantees in it.
+    fn report_on(&self, shown: &str) -> Option<VerificationFileReport> {
+        let own = self.service.file_report(Path::new(shown));
+        own.or_else(|| {
+            let workspace = self.state.verification.get();
+            let mut files = workspace.iter().flat_map(|report| &report.files);
+            let declares = |file: &&VerificationFileReport| {
+                file.obligations.iter().any(|row| row.file_path == shown)
+            };
+            files.find(declares).cloned()
+        })
     }
 
     /// Consume a `$/cancelRequest`; unknown and completed IDs are harmless.

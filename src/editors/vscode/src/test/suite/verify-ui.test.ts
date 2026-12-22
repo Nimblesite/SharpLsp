@@ -15,8 +15,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { type LanguageClient, State } from 'vscode-languageclient/node';
 import { verify } from '@nimblesite/lsp-profiler-ui';
 import { App } from '../../app.js';
+import { Signal } from '../../signals.js';
 import {
   CMD_VERIFY_ADD,
   CMD_VERIFY_FILE,
@@ -39,13 +41,15 @@ import {
   projectNameForFile,
   resolveTargetLanguage,
 } from '../../verify-host.js';
-import { remapVerifyCommand } from '../../verify-document-bridge.js';
+import { remapVerifyCommand, wireProofDocumentBridge } from '../../verify-document-bridge.js';
 import { activeLspClient } from './context-menu-kit';
 import { assertReachableCommand } from './extension-manifest-kit';
 import { authoredPackageJson } from './run-debug-kit';
-import { EXTENSION_ID } from './test-helpers';
+import { EXTENSION_ID, pollUntilResult, removeDirRecursive } from './test-helpers';
 import { LSP_RESPONSE_MS } from './test-timeouts';
 import { installUiStubs } from './ui-stubs';
+
+const POLL_MS = 10_000;
 
 function makeObligation(
   filePath: string,
@@ -89,7 +93,97 @@ function makeFileReport(
   };
 }
 
+/** A server that answers lens requests with `verdict` for whatever system asked it. */
+function lensServer(verdict: () => string | undefined): {
+  readonly client: LanguageClient;
+  readonly asked: () => number;
+} {
+  let asked = 0;
+  const range = new vscode.Range(0, 0, 0, 0);
+  const client = {
+    state: State.Running,
+    sendNotification: async () => undefined,
+    sendRequest: async () => {
+      asked += 1;
+      const title = verdict();
+      return title === undefined ? [] : [{ title }];
+    },
+    code2ProtocolConverter: {
+      asOpenTextDocumentParams: () => ({}),
+      asCloseTextDocumentParams: () => ({}),
+      asCodeLensParams: () => ({}),
+      asTextDocumentIdentifier: () => ({}),
+      asRange: () => ({}),
+    },
+    protocol2CodeConverter: {
+      asCodeLenses: async (raw: { title: string }[]) =>
+        raw.map(({ title }) => new vscode.CodeLens(range, { title, command: 'zproof.none' })),
+      asCodeActionResult: async () => [],
+    },
+  } as unknown as LanguageClient;
+  return { client, asked: () => asked };
+}
+
 suite('Formal verification UI — generic host, stripped toolbar, unknown system & soundness', () => {
+  test('an open proof asks for its verdicts again when a slow check ends, and only then', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-proof-lens-'));
+    const app = new App();
+    const report = new Signal<verify.Wire.VerificationWorkspaceReport | undefined>(undefined);
+    let verdict: string | undefined;
+    const { client, asked } = lensServer(() => verdict);
+    app.client.value = client;
+    app.verifiers.value = [
+      { id: 'slow', display_name: 'Slow', extensions: ['.slowproof'], manifest_files: [] },
+    ] as unknown as verify.Wire.VerifierInfo[];
+    const bridge = wireProofDocumentBridge(app, report);
+    const askedAfter = async (change: () => void): Promise<number> => {
+      const before = asked();
+      change();
+      await pollUntilResult(
+        async () => asked(),
+        (now) => now > before,
+        POLL_MS,
+      );
+      return asked() - before;
+    };
+    const publish = (generation: number): void => {
+      report.value = { generation } as unknown as verify.Wire.VerificationWorkspaceReport;
+    };
+    try {
+      const file = path.join(root, 'A.slowproof');
+      fs.writeFileSync(file, 'theorem a\n', 'utf8');
+      const document = await vscode.workspace.openTextDocument(file);
+      const shown = await askedAfter(() => void vscode.window.showTextDocument(document));
+      assert.ok(shown > 0, 'opening the proof asks once, before its check has ended');
+
+      for (const [generation, title] of ['✓ Proved', '✗ Failed', '◌ Code changed'].entries()) {
+        verdict = title;
+        const again = await askedAfter(() => {
+          publish(generation);
+        });
+        assert.ok(again > 0, `${title} is asked for without anyone touching the editor`);
+        const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+          'vscode.executeCodeLensProvider',
+          document.uri,
+        );
+        assert.deepStrictEqual(
+          lenses.map((lens) => lens.command?.title),
+          [title],
+        );
+      }
+
+      bridge.dispose();
+      const settled = asked();
+      publish(9);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      assert.strictEqual(asked(), settled, 'a bridge that is gone asks nothing');
+    } finally {
+      bridge.dispose();
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      removeDirRecursive(root);
+    }
+  });
+
   test('mounts verify UI, strips superfluous UI, drives an unknown system, and enforces soundness', async function () {
     this.timeout(LSP_RESPONSE_MS * 3);
     const ext = vscode.extensions.getExtension<SharpLspExtensionApi>(EXTENSION_ID);

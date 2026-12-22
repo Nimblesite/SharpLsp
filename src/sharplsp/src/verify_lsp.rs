@@ -25,10 +25,12 @@ fn range(span: &SourceRange) -> Value {
     })
 }
 
-/// One lens per obligation: its verdict badge, clicking re-verifies the file.
-pub fn code_lenses(report: &VerificationFileReport) -> Value {
-    file_code_lenses(COMMAND_PREFIX, report)
-        .into_iter()
+/// One lens per guarantee the workspace lists in `shown`, so a proof says what the Proof
+/// Explorer does: its verdict badge, clicking re-verifies the reported file.
+pub fn code_lenses(workspace: Option<&VerificationWorkspaceReport>, shown: &str) -> Value {
+    let files = workspace.into_iter().flat_map(|report| &report.files);
+    files
+        .flat_map(|file| file_code_lenses(COMMAND_PREFIX, file, shown))
         .map(|lens| {
             json!({
                 "range": range(&lens.range),
@@ -117,14 +119,33 @@ pub fn linked(
         .collect()
 }
 
-/// Everything the lenses on C# and F# methods show, how long a check took aside.
-pub fn shown_on_methods(
-    report: Option<&VerificationWorkspaceReport>,
-) -> Vec<(&str, String, Option<&String>, &CodeBridgeLink)> {
-    linked(report)
-        .into_iter()
-        .map(|(row, link)| (&*row.name, obligation_badge(row), row.detail.as_ref(), link))
-        .collect()
+/// What one guarantee's lenses show, and where.
+#[derive(PartialEq)]
+pub struct Shown<'a> {
+    /// Its proof file.
+    file: &'a str,
+    /// Its line there.
+    line: i64,
+    /// Its verdict in words.
+    badge: String,
+    /// What it promises.
+    promise: &'a str,
+    /// The method it speaks about.
+    link: Option<&'a CodeBridgeLink>,
+}
+
+/// Everything the lenses on proofs and on C# and F# methods show, how long a check took aside.
+pub fn shown_on_lenses(report: Option<&VerificationWorkspaceReport>) -> Vec<Shown<'_>> {
+    let files = report.into_iter().flat_map(|report| &report.files);
+    let rows = files.flat_map(|file| &file.obligations);
+    rows.map(|row| Shown {
+        file: &row.file_path,
+        line: row.range.start_line,
+        badge: obligation_badge(row),
+        promise: row.detail.as_ref().unwrap_or(&row.name),
+        link: row.bridge.as_ref(),
+    })
+    .collect()
 }
 
 /// Whether `file` has other problems than it had in `previous`.

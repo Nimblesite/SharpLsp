@@ -95,6 +95,28 @@ export function verifierMatchesFile(verifier: ProofFileSource, filePath: string)
   return (verifier.manifest_files ?? []).some((name) => name.trim().toLowerCase() === baseName);
 }
 
+/**
+ * Show a proof beside the code, in the column that already shows one: proofs opened one
+ * after another never pile up columns. Implements [VERIFY-UI-WIZARD].
+ */
+export async function openProof(app: App, filePath: string, line = 0): Promise<void> {
+  const document = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+  const start = new vscode.Position(Math.min(line, Math.max(0, document.lineCount - 1)), 0);
+  await vscode.window.showTextDocument(document, {
+    viewColumn: proofColumn(app) ?? vscode.ViewColumn.Beside,
+    selection: new vscode.Range(start, start),
+  });
+}
+
+/** The first column with a proof in any of its tabs. */
+function proofColumn(app: App): vscode.ViewColumn | undefined {
+  const verifiers = app.verifiers.peek();
+  const showsProof = ({ input }: vscode.Tab): boolean =>
+    input instanceof vscode.TabInputText &&
+    verifiers.some((verifier) => verifierMatchesFile(verifier, input.uri.fsPath));
+  return vscode.window.tabGroups.all.find(({ tabs }) => tabs.some(showsProof))?.viewColumn;
+}
+
 /** Parse a `sharplsp.lspVerify.capabilities` response into typed `VerifierInfo` entries. */
 export function parseVerifierCapabilities(raw: unknown): readonly verify.Wire.VerifierInfo[] {
   if (!isRecord(raw) || !Array.isArray(raw.verifiers)) return [];
