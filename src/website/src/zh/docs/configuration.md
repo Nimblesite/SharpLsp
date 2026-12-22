@@ -81,6 +81,7 @@ extensions = []
 verifiers = []
 verify_on_save = true
 timeout_secs = 30
+install_tools = true
 
 [verify.paths]
 # 将任意验证工具名称映射到可执行文件路径；未列出的工具从 PATH 中查找。

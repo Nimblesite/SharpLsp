@@ -197,6 +197,7 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
     assertContributedSetting('sharplsp.verify.verifiers', []);
     assertContributedSetting('sharplsp.verify.verifyOnSave', true);
     assertContributedSetting('sharplsp.verify.timeoutSecs', 30);
+    assertContributedSetting('sharplsp.verify.installTools', true);
     assertContributedSetting('sharplsp.verify.paths', {});
     assertTrustRestricted('sharplsp.verify.paths');
     assert.deepEqual(verifySettings(), {}, 'nothing set: sharplsp.toml stays in charge');
@@ -231,6 +232,7 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
     try {
       await setVerify('verifiers', ['lean', 'muro']);
       await setVerify('verifyOnSave', false);
+      await setVerify('installTools', false);
       await setVerify('paths', {
         customVerifier: '/opt/custom/bin/verifier',
         otherTool: '/opt/other/bin/tool',
@@ -240,6 +242,7 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
       assert.deepEqual(layer, {
         verifiers: ['lean', 'muro'],
         verify_on_save: false,
+        install_tools: false,
         paths: {
           customVerifier: '/opt/custom/bin/verifier',
           otherTool: '/opt/other/bin/tool',
@@ -256,7 +259,7 @@ suite('Muro language — a proof book opens, colours and comments as Muro', () =
       );
     } finally {
       // Interaction 3 — clearing them leaves no residue.
-      for (const key of ['verifiers', 'verifyOnSave', 'paths']) {
+      for (const key of ['verifiers', 'verifyOnSave', 'installTools', 'paths']) {
         await setVerify(key, undefined);
       }
     }

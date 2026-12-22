@@ -397,6 +397,13 @@
           "scope": "resource",
           "order": 32
         },
+        "sharplsp.verify.installTools": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%setting.verify.installTools%",
+          "scope": "machine",
+          "order": 34
+        },
         "sharplsp.verify.paths": {
           "type": "object",
           "additionalProperties": {

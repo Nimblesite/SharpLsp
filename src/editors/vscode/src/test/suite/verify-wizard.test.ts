@@ -26,7 +26,7 @@ import {
 } from '../../verify-wizard.js';
 import { assertReachableCommand } from './extension-manifest-kit';
 import { removeDirRecursive, requireWorkspaceRoot } from './test-helpers';
-import { installUiStubs } from './ui-stubs';
+import { installUiStubs, type PromptLog } from './ui-stubs';
 
 function makeVerifier(
   id: string,
@@ -313,6 +313,110 @@ suite('Add a Guarantee wizard — F# first, neutral single-pick, host-owned scaf
       } finally {
         stubNoServer.restore();
       }
+    } finally {
+      (
+        vscode.window as unknown as { createTerminal: typeof vscode.window.createTerminal }
+      ).createTerminal = origCreateTerminal;
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      removeDirRecursive(root);
+    }
+  });
+
+  test('says what picking a missing system leads to, checks what installs itself and refuses what cannot', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slsp-verify-install-'));
+    const origCreateTerminal = vscode.window.createTerminal;
+    try {
+      const project = path.join(root, 'Ledger.Fs.fsproj');
+      fs.writeFileSync(project, '<Project Sdk="Microsoft.NET.Sdk" />\n', 'utf8');
+      const proof = path.join(root, 'Ledger.zpf');
+      fs.writeFileSync(proof, '// starter\n', 'utf8');
+      const missing = (id: string, name: string, install: unknown, hint: string): unknown => ({
+        ...makeVerifier(id, name, false, hint),
+        install,
+      });
+      const none = 'Birch 2.0 has no build for this computer';
+      const listed = [
+        missing('zproof', 'ZProof', 'automatic', 'installed when it is first needed'),
+        missing('birch', 'Birch', 'unsupported', none),
+        missing('cedar', 'Cedar', 'manual', 'https://example.invalid/cedar'),
+        missing('dogwood', 'Dogwood', 'someday', ''),
+        makeVerifier('elm', 'Elm', true, ''),
+      ];
+      const added: unknown[] = [];
+      const app = new App();
+      app.client.value = {
+        sendRequest: async (method: string, params: unknown): Promise<unknown> => {
+          if (method === 'workspace/executeCommand') return { verifiers: listed };
+          added.push(params);
+          return { verifyFile: proof, openFile: proof, created: [proof] };
+        },
+      } as unknown as LanguageClient;
+      const checked: string[] = [];
+      const outcomes: (Error | undefined)[] = [undefined, new Error('the disk is full')];
+      app.verifyUi.value = {
+        ui: {
+          verifyFile: async (file: string): Promise<void> => {
+            checked.push(file);
+            const outcome = outcomes.shift();
+            if (outcome !== undefined) throw outcome;
+          },
+        },
+      } as never;
+      let terminals = 0;
+      (vscode.window as unknown as { createTerminal: () => unknown }).createTerminal =
+        (): unknown => {
+          terminals += 1;
+          return { show: () => undefined, sendText: () => undefined };
+        };
+      const choose = async (name: string): Promise<[string | undefined, PromptLog]> => {
+        const stubs = installUiStubs();
+        stubs.queuePick(name);
+        try {
+          const opened = await runAddVerificationWizard(app, { projectFilePath: project } as never);
+          return [opened, stubs.log];
+        } finally {
+          stubs.restore();
+        }
+      };
+
+      // Interaction 1: the system that installs itself is added and checked: no terminal, no page.
+      const [opened, first] = await choose('ZProof');
+      const items = first.quickPickItems[0] as vscode.QuickPickItem[];
+      assert.deepStrictEqual(
+        items.map(({ label, description }) => [label, description]),
+        [
+          ['Birch', '$(circle-slash) Not available'],
+          ['Cedar', '$(tools) Set up'],
+          ['Dogwood', '$(tools) Set up'],
+          ['Elm', '$(check) Installed'],
+          ['ZProof', '$(cloud-download) Installs automatically'],
+        ],
+      );
+      assert.strictEqual(items[0]?.detail, none, 'the reason, before it is picked');
+      assert.strictEqual(items[4]?.detail, 'ZProof formal guarantees');
+      assert.strictEqual(opened, proof);
+      assert.deepStrictEqual(checked, [proof], 'the check is what installs it');
+      assert.deepStrictEqual([first.infoMessages, first.errorMessages, terminals], [[], [], 0]);
+
+      // Interaction 2: an installation that fails is told, and the proof stays to try again.
+      const [kept, second] = await choose('ZProof');
+      assert.strictEqual(kept, proof);
+      assert.deepStrictEqual(second.errorMessages, [
+        'ZProof could not check the new proof: the disk is full',
+      ]);
+      assert.deepStrictEqual([checked.length, second.infoMessages, terminals], [2, [], 0]);
+
+      // Interaction 3: a system without a build writes nothing.
+      const writes = added.length;
+      const [refused, third] = await choose('Birch');
+      assert.strictEqual(refused, undefined);
+      assert.deepStrictEqual(third.warningMessages, [`${none}.`]);
+      assert.deepStrictEqual([added.length, checked.length], [writes, 2]);
+
+      // Interaction 4: where installing is off, the user is shown the way and stays in control.
+      const [, fourth] = await choose('Cedar');
+      assert.deepStrictEqual(fourth.infoActions, [['Set Up']]);
+      assert.deepStrictEqual([added.length, checked.length], [writes + 1, 2]);
     } finally {
       (
         vscode.window as unknown as { createTerminal: typeof vscode.window.createTerminal }

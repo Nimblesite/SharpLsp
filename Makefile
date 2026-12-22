@@ -912,6 +912,7 @@ _proofs-lean:
 	cd src/proofs && lake build --wfail && lake env lean AxiomAudit.lean
 	(cd src/proofs && lean --run VerificationState.lean) | diff -u docs/models/dotnet-verification-coverage-conformance.json -
 	(cd src/proofs && printf 'import VerifierVerdicts\n#eval VerifierVerdicts.printTables\n' | lake env lean --stdin) | diff -u docs/models/verifier-verdicts-conformance.json -
+	(cd src/proofs && printf 'import ToolInstall\n#eval ToolInstall.printTables\n' | lake env lean --stdin) | diff -u docs/models/tool-install-conformance.json -
 	(cd src/proofs && printf 'import «SharpLsp.Sidecar.Common»\n#eval SharpLsp.Sidecar.Common.printTables\n' | lake env lean --stdin) | diff -u docs/models/sidecar-common-conformance.json -
 
 lint: build _lint-rust _lint-zed _lint-vsix _lint-dotnet

@@ -3,9 +3,9 @@
  * Lists F# projects first, reads every available proof system strictly from the
  * host's `VerifierInfo` (sorted A–Z by display name, nothing preselected),
  * delegates the starter proof to `sharplsp/verify/add`,
- * opens the proof beside the editor, and offers one non-executing **Set Up**
- * action when a chosen tool is missing.
- * Implements [VERIFY-UI-WIZARD], [VERIFY-GENERIC-NO-IDS], [VERIFY-GENERIC-NEUTRAL].
+ * opens the proof beside the editor and checks it, for which the host installs a
+ * missing tool. Where it does not, one non-executing **Set Up** action is offered.
+ * Implements [VERIFY-UI-WIZARD], [VERIFY-INSTALL], [VERIFY-GENERIC-NO-IDS], [VERIFY-GENERIC-NEUTRAL].
  */
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -20,7 +20,12 @@ import {
   isProjectFile,
   resolvePath,
 } from './paths.js';
-import { fetchVerifierCapabilities, openProof, owningProjectOf } from './proof-files.js';
+import {
+  fetchVerifierCapabilities,
+  type ListedVerifier,
+  openProof,
+  owningProjectOf,
+} from './proof-files.js';
 import { solutionProjects } from './solution.js';
 import type { ExplorerNode } from './tree-nodes.js';
 import { getErrorMessage } from './utils.js';
@@ -41,7 +46,7 @@ interface TargetPickItem extends vscode.QuickPickItem {
 }
 
 export interface VerifierPickItem extends vscode.QuickPickItem {
-  readonly verifier: verify.Wire.VerifierInfo;
+  readonly verifier: ListedVerifier;
 }
 
 /** Response returned by the host's `sharplsp/verify/add` request ([VERIFY-UI-WIZARD]). */
@@ -66,17 +71,25 @@ export function discoverWizardTargets(projectPaths: readonly string[]): readonly
 
 /** Build neutral single-pick items sorted A–Z by display name, with nothing preselected. */
 export function buildVerifierPickItems(
-  verifiers: readonly verify.Wire.VerifierInfo[],
+  verifiers: readonly ListedVerifier[],
 ): readonly VerifierPickItem[] {
   return [...verifiers]
     .sort((a, b) => a.display_name.localeCompare(b.display_name))
     .map((verifier) => ({
       label: verifier.display_name,
-      description: verifier.available ? '$(check) Installed' : '$(tools) Set up',
-      detail: verifier.summary,
+      description: toolState(verifier),
+      detail: verifier.install === 'unsupported' ? verifier.install_hint : verifier.summary,
       picked: false,
       verifier,
     }));
+}
+
+/** What picking `verifier` leads to, said before it is picked ([VERIFY-UI-WIZARD]). */
+function toolState(verifier: ListedVerifier): string {
+  if (verifier.available) return '$(check) Installed';
+  if (verifier.install === 'automatic') return '$(cloud-download) Installs automatically';
+  if (verifier.install === 'unsupported') return '$(circle-slash) Not available';
+  return '$(tools) Set up';
 }
 
 /** Register the `sharplsp.verify.add` guided wizard command. */
@@ -211,8 +224,8 @@ async function pickVerifier(
   app: App,
   lsp: LanguageClient,
   target: WizardTarget,
-): Promise<verify.Wire.VerifierInfo | undefined> {
-  let verifiers: readonly verify.Wire.VerifierInfo[];
+): Promise<ListedVerifier | undefined> {
+  let verifiers: readonly ListedVerifier[];
   try {
     verifiers = await fetchVerifierCapabilities(app, lsp);
   } catch (error) {
@@ -230,6 +243,10 @@ async function pickVerifier(
     title: `Add a Guarantee to ${target.label}`,
     placeHolder: 'Choose a verification system',
   });
+  if (picked?.verifier.install === 'unsupported') {
+    void vscode.window.showWarningMessage(`${picked.verifier.install_hint}.`);
+    return undefined;
+  }
   return picked?.verifier;
 }
 
@@ -237,7 +254,7 @@ async function applyWizardSelection(
   app: App,
   lsp: LanguageClient,
   target: WizardTarget,
-  chosen: verify.Wire.VerifierInfo,
+  chosen: ListedVerifier,
 ): Promise<string | undefined> {
   if (!vscode.workspace.isTrusted) {
     void vscode.window.showWarningMessage('Trust this workspace before adding a guarantee.');
@@ -258,20 +275,17 @@ async function applyWizardSelection(
 async function finishWizardSelection(
   app: App,
   result: AddVerificationResult,
-  chosen: verify.Wire.VerifierInfo,
+  chosen: ListedVerifier,
 ): Promise<string> {
   // The proof opening beside the code with its verdict says it all: no message on success.
   await openProof(app, result.openFile);
-  if (chosen.available) await checkNewProof(app, result.verifyFile, chosen);
+  const ready = chosen.available || chosen.install === 'automatic';
+  if (ready) await checkNewProof(app, result.verifyFile, chosen);
   else await offerVerifierSetup(chosen);
   return result.openFile;
 }
 
-async function checkNewProof(
-  app: App,
-  filePath: string,
-  chosen: verify.Wire.VerifierInfo,
-): Promise<void> {
+async function checkNewProof(app: App, filePath: string, chosen: ListedVerifier): Promise<void> {
   try {
     await app.verifyUi.peek()?.ui.verifyFile(filePath);
   } catch (error) {
