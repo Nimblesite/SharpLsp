@@ -270,14 +270,13 @@ EOF
 # 5. One environment for every shell. Login shells read profile.d, Codex and
 # Antigravity read ~/.bashrc, Claude reads CLAUDE_ENV_FILE.
 ENV_FILE=/etc/profile.d/sharplsp-env.sh
-VERIFIER_PATHS="$(node src/build/verifiers/install.mjs --print-paths | paste -sd: -)"
 as_root mkdir -p "$(dirname "$ENV_FILE")"
 as_root tee "$ENV_FILE" >/dev/null <<EOF
 export DOTNET_ROOT="${DOTNET_ROOT}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
 export NODE_USE_ENV_PROXY=1
-export PATH="${CARGO_BIN}:${VERIFIER_PATHS}:${DOTNET_ROOT}:/usr/local/bin:\$PATH"
+export PATH="${CARGO_BIN}:${DOTNET_ROOT}:/usr/local/bin:\$PATH"
 EOF
 as_root chmod 644 "$ENV_FILE"
 
@@ -289,8 +288,8 @@ if ! grep -qxF "$HOOK" "$HOME/.bashrc" 2>/dev/null; then
     mv "$HOME/.bashrc.new" "$HOME/.bashrc"
 fi
 
-# A shell that reads none of those files still finds the commands. Lean's folder
-# also holds a clang, which must not hide the system's.
+# Linked, so a shell that reads none of those files still finds them. Lean's own
+# folder stays off PATH: it holds a clang that would hide the system's.
 VERIFIERS="$HOME/.sharplsp/verifiers"
 for tool in "$CARGO_BIN"/* "$VERIFIERS"/bin/* "$VERIFIERS"/lean/bin/{lean,lake} "$VERIFIERS"/osprey/osprey; do
     link="/usr/local/bin/$(basename "$tool")"
