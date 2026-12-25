@@ -75,14 +75,17 @@ impl Fake {
         Ok(self.log()?.len())
     }
 
+    /// Every request received after `mark`, in order: method and payload.
+    pub(crate) fn after(&self, mark: usize) -> Result<Vec<(String, Vec<u8>)>> {
+        Ok(self.log()?.into_iter().skip(mark).collect())
+    }
+
     /// The payloads of every `method` request received after `mark`.
     pub(crate) fn since(&self, mark: usize, method: &str) -> Result<Vec<Vec<u8>>> {
-        Ok(self
-            .log()?
-            .iter()
-            .skip(mark)
+        let after = self.after(mark)?.into_iter();
+        Ok(after
             .filter(|(name, _)| name == method)
-            .map(|(_, payload)| payload.clone())
+            .map(|(_, payload)| payload)
             .collect())
     }
 

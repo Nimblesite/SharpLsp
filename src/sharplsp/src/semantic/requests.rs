@@ -49,8 +49,7 @@ const CONTENT_MODIFIED: i32 = -32801;
 const SUPERSEDED: i32 = -32802;
 
 /// How long a request superseded by something other than its own document's
-/// change keeps being asked again before it answers `ContentModified` after
-/// all. A reload re-arms the file watcher, and a watcher under load reports
+/// change keeps being asked again before it answers `ContentModified`. A reload re-arms the file watcher, and a watcher under load reports
 /// lost events many times a second; each report ends the attempt in flight at
 /// once, so the bound is time, never a number of attempts.
 pub const RETRY_BUDGET: Duration = Duration::from_secs(30);

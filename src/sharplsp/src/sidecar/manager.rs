@@ -37,6 +37,8 @@ mod warm_up;
 
 #[cfg(test)]
 mod arrival_order_tests;
+#[cfg(test)]
+mod busy_edit_tests;
 
 #[cfg(test)]
 mod preemption_rules_tests;

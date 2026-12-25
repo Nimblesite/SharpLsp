@@ -96,10 +96,12 @@ pub(super) fn workspace_independent(method: &str) -> bool {
 }
 
 impl SidecarManager {
-    /// Let the host parse and accept edits while the compiler opens a workspace.
-    /// The next compiler request reconciles the path from the VFS. [PERF-PROGRESSIVE-LOAD]
+    /// Let the host parse and accept edits while the compiler opens a workspace
+    /// or works on another request: the input loop never waits for it (#237).
+    /// The next compiler request reconciles the path from the VFS.
+    /// [PERF-PROGRESSIVE-LOAD] [SHARPLSP-ARCHITECTURE-ROUTING]
     pub(crate) fn defer_editor_update(&self, path: &str) -> bool {
-        if !self.loading_workspace() {
+        if !self.loading_workspace() && self.transport.try_lock().is_ok() {
             return false;
         }
         self.session
