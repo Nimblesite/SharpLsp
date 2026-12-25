@@ -42,6 +42,8 @@ pub(crate) use warm_up::SETTLE as WARM_UP_SETTLE;
 mod arrival_order_tests;
 #[cfg(test)]
 mod busy_edit_tests;
+#[cfg(test)]
+mod hand_over_model_tests;
 
 #[cfg(test)]
 mod preemption_rules_tests;

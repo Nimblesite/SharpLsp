@@ -3,7 +3,8 @@
 //! lock acquisition that found it idle; a busy or loading one is owed the path,
 //! and the next request hands the latest text over before it is asked. A
 //! hand-over that fails keeps what it did not deliver.
-//! Modelled in `src/proofs/EditorHandOver.lean`.
+//! Modelled in `src/proofs/EditorHandOver.lean`, whose table
+//! `hand_over_model_tests.rs` replays on this code.
 //! [SHARPLSP-ARCHITECTURE-ROUTING] [PERF-PROGRESSIVE-LOAD]
 use anyhow::Result;
 

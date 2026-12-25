@@ -1,7 +1,7 @@
 //! Rehydrate compiler inputs before a respawn can answer semantic queries.
 //! Implements [DIAG-TRUTH-GUARANTEES]; computed diagnostics remain solely in Salsa.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -36,8 +36,9 @@ pub(super) struct SessionInputs {
     pending: AtomicBool,
     /// Three replaceable protocol inputs, never computed semantic results.
     inputs: Mutex<Inputs>,
-    /// Only the paths to reconcile, coalesced while a solution holds the compiler.
-    pub(super) pending_editor_paths: Mutex<HashSet<String>>,
+    /// Only the paths to reconcile, coalesced while a solution holds the
+    /// compiler, and handed over in path order.
+    pub(super) pending_editor_paths: Mutex<BTreeSet<String>>,
 }
 
 impl SessionInputs {

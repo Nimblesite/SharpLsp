@@ -2,9 +2,8 @@
 //! the buffer, and the next request hands the latest text over before it is
 //! answered. [SHARPLSP-ARCHITECTURE-ROUTING] [PERF-PROGRESSIVE-LOAD] (#237)
 //!
-//! Ties the shipped code to `src/proofs/EditorHandOver.lean`: the test walks
-//! `busyCompilerHearsNothing`, `idleCompilerIsToldAtOnce`,
-//! `onlyTheLatestTextIsHandedOver` and `everyRequestSeesTheLatestText`.
+//! These drive the real entry points (`didChange`, `didClose`) and closed
+//! files; `hand_over_model_tests.rs` replays the proved table.
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

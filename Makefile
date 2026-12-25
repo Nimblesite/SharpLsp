@@ -921,6 +921,7 @@ _proofs-lean:
 	(cd src/proofs && printf 'import VerifierVerdicts\n#eval VerifierVerdicts.printTables\n' | lake env lean --stdin) | diff -u docs/models/verifier-verdicts-conformance.json -
 	(cd src/proofs && printf 'import ToolInstall\n#eval ToolInstall.printTables\n' | lake env lean --stdin) | diff -u docs/models/tool-install-conformance.json -
 	(cd src/proofs && printf 'import WriteQueue\n#eval SharpLsp.WriteQueue.printTables\n' | lake env lean --stdin) | diff -u docs/models/write-queue-conformance.json -
+	(cd src/proofs && printf 'import EditorHandOver\n#eval SharpLsp.EditorHandOver.printTables\n' | lake env lean --stdin) | diff -u docs/models/editor-hand-over-conformance.json -
 	(cd src/proofs && printf 'import GeneratedTests\n#eval GeneratedTests.printTables\n' | lake env lean --stdin) | diff -u docs/models/generated-tests-conformance.json -
 	(cd src/proofs && printf 'import «SharpLsp.Sidecar.Common»\n#eval SharpLsp.Sidecar.Common.printTables\n' | lake env lean --stdin) | diff -u docs/models/sidecar-common-conformance.json -
 
