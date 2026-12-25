@@ -15,17 +15,12 @@ use crate::semantic::SidecarDidChangeReq;
 use crate::sidecar::transport::FramedTransport;
 
 impl SessionInputs {
-    /// Take one owed path, releasing the mutex before any compiler I/O. It is
+    /// Take the first owed path, releasing the mutex before any compiler I/O. It is
     /// taken before its text is read, so an edit during the hand-over owes it again.
     fn next_editor_path(&self) -> Result<Option<String>> {
         self.pending_editor_paths
             .lock()
-            .map(|mut paths| {
-                let next = paths.iter().next().cloned();
-                next.inspect(|path| {
-                    let _taken = paths.remove(path);
-                })
-            })
+            .map(|mut paths| paths.pop_first())
             .map_err(|error| anyhow::anyhow!("pending editor paths poisoned: {error}"))
     }
 }
