@@ -37,7 +37,7 @@ pub(super) struct SessionInputs {
     /// Three replaceable protocol inputs, never computed semantic results.
     inputs: Mutex<Inputs>,
     /// Only the paths to reconcile, coalesced while a solution holds the compiler.
-    pending_editor_paths: Mutex<HashSet<String>>,
+    pub(super) pending_editor_paths: Mutex<HashSet<String>>,
 }
 
 impl SessionInputs {
@@ -70,14 +70,6 @@ impl SessionInputs {
             .map(|inputs| inputs.clone())
             .map_err(|error| anyhow::anyhow!("compiler inputs poisoned: {error}"))
     }
-
-    /// Drain the coalesced paths without retaining the mutex during compiler I/O.
-    fn take_editor_paths(&self) -> Result<HashSet<String>> {
-        self.pending_editor_paths
-            .lock()
-            .map(|mut paths| std::mem::take(&mut *paths))
-            .map_err(|error| anyhow::anyhow!("pending editor paths poisoned: {error}"))
-    }
 }
 
 /// These calls can use a compiler before it has a current semantic workspace.
@@ -96,33 +88,6 @@ pub(super) fn workspace_independent(method: &str) -> bool {
 }
 
 impl SidecarManager {
-    /// Let the host parse and accept edits while the compiler opens a workspace
-    /// or works on another request: the input loop never waits for it (#237).
-    /// The next compiler request reconciles the path from the VFS. Modelled by
-    /// `edit` and `handOver` in `src/proofs/EditorHandOver.lean`.
-    /// [PERF-PROGRESSIVE-LOAD] [SHARPLSP-ARCHITECTURE-ROUTING]
-    pub(crate) fn defer_editor_update(&self, path: &str) -> bool {
-        if !self.loading_workspace() && self.transport.try_lock().is_ok() {
-            return false;
-        }
-        self.session
-            .pending_editor_paths
-            .lock()
-            .is_ok_and(|mut paths| {
-                let _ = paths.insert(path.to_owned());
-                true
-            })
-    }
-
-    /// Whether `path` has a deferred editor update not yet flushed to this compiler.
-    pub(crate) fn has_deferred_editor_update(&self, path: &str) -> bool {
-        self.session.pending_editor_paths.lock().is_ok_and(|paths| {
-            paths
-                .iter()
-                .any(|held| paths::native_paths_equal(held, path))
-        })
-    }
-
     /// Whether compiler-dependent requests would wait for a workspace open.
     pub(crate) fn loading_workspace(&self) -> bool {
         self.workspace.try_lock().is_err()
@@ -162,42 +127,6 @@ impl SidecarManager {
         let response = response?;
         self.finish_recovery(connection, method, recovered).await?;
         Ok(response)
-    }
-
-    /// Read the latest editor state under the transport lock before semantic work.
-    /// A close uses disk text and drops the compiler's overlay even during startup.
-    async fn reconcile_editor_updates(
-        &self,
-        connection: &mut Option<FramedTransport>,
-    ) -> Result<()> {
-        for file_path in self.session.take_editor_paths()? {
-            self.reconcile_editor_path(connection, file_path).await?;
-        }
-        Ok(())
-    }
-
-    /// Apply the latest buffer, or drop the overlay if the document was closed.
-    async fn reconcile_editor_path(
-        &self,
-        connection: &mut Option<FramedTransport>,
-        file_path: String,
-    ) -> Result<()> {
-        let (method, text) = match self.host.vfs.get_content_for_path_canonical(&file_path) {
-            Some(text) => ("textDocument/didChange", Ok(text)),
-            None => ("textDocument/didClose", std::fs::read_to_string(&file_path)),
-        };
-        if let Ok(new_text) = text {
-            self.replay_overlay(
-                connection,
-                method,
-                &SidecarDidChangeReq {
-                    file_path,
-                    new_text,
-                },
-            )
-            .await?;
-        }
-        Ok(())
     }
 
     /// Workspace-independent protocol operations retain the next semantic caller's replay obligation.
@@ -365,7 +294,7 @@ impl SidecarManager {
     /// the respawn; failing the restore over it respawned the compiler and
     /// replayed the same buffer without end. Only a compiler that stops
     /// answering fails the restore. [DIAG-TRUTH-RECOVERY]
-    async fn replay_overlay(
+    pub(super) async fn replay_overlay(
         &self,
         connection: &mut Option<FramedTransport>,
         method: &str,

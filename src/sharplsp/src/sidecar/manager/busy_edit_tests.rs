@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 
 use crate::host_state::Host;
 use crate::paths;
-use crate::sidecar::fake_compiler::{Fake, Faults, answering, empty};
+use crate::sidecar::fake_compiler::{Fake, Fault, Faults, answering, empty};
 use crate::tree_sitter_parse::LangId;
 
 /// How long the held compiler waits for its release.
@@ -172,6 +172,99 @@ fn edits_and_closes_return_at_once_while_the_compiler_is_busy_and_reach_it_befor
     assert!(
         !manager.has_deferred_editor_update(&edited),
         "nothing is kept twice"
+    );
+    Ok(())
+}
+
+/// A compiler that hangs up on the second buffer it is handed.
+fn hanging_up_on_the_second_buffer() -> Faults {
+    let handed = std::sync::atomic::AtomicUsize::new(0);
+    Arc::new(move |method, _| {
+        let second = method == "textDocument/didChange"
+            && handed.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1;
+        second.then_some(Fault::HangUp)
+    })
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn a_hand_over_that_fails_keeps_every_buffer_the_compiler_did_not_take() -> Result<()> {
+    let host = Host::default();
+    let runtime = Arc::new(tokio::runtime::Runtime::new()?);
+    let dir = tempfile::tempdir()?;
+    let faults = hanging_up_on_the_second_buffer();
+    let fake = Fake::connect_faulting(&host, &runtime, LangId::CSharp, answering(empty()), faults);
+    let manager = Arc::clone(&fake.manager);
+    let owed: Vec<String> = ["One.cs", "Two.cs", "Three.cs"]
+        .iter()
+        .map(|name| dir.path().join(name).to_string_lossy().into_owned())
+        .collect();
+    for path in &owed {
+        host.vfs
+            .open(paths::path_to_lsp_uri(path)?, 1, format!("// {path}"));
+        assert!(manager.defer_editor_update(path), "{path} is owed");
+    }
+
+    let mark = fake.mark()?;
+    let asked = runtime.block_on(manager.request("textDocument/hover", Vec::new()));
+    assert!(asked.is_err(), "the request fails with its hand-over");
+    let taken = fake.replayed(mark)?;
+    assert_eq!(taken.len(), 2, "the compiler hung up on the second buffer");
+    let delivered = taken.first().context("one buffer was delivered")?;
+    assert!(
+        fake.since(mark, "textDocument/hover")?.is_empty(),
+        "the request never reached the compiler"
+    );
+    for path in &owed {
+        assert_eq!(
+            manager.has_deferred_editor_update(path),
+            path != delivered,
+            "only the delivered buffer stops being owed: {path}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn an_edit_an_idle_compiler_cannot_take_stays_owed() -> Result<()> {
+    let host = Host::default();
+    let runtime = Arc::new(tokio::runtime::Runtime::new()?);
+    let dir = tempfile::tempdir()?;
+    let edited = dir.path().join("Edited.cs").to_string_lossy().into_owned();
+    let dying: Faults = Arc::new(|_, _| Some(Fault::HangUp));
+    let fake = Fake::connect_faulting(&host, &runtime, LangId::CSharp, answering(empty()), dying);
+    let manager = Arc::clone(&fake.manager);
+    host.vfs.open(
+        paths::path_to_lsp_uri(&edited)?,
+        1,
+        "class Kept {}".to_owned(),
+    );
+
+    let mark = fake.mark()?;
+    crate::semantic::notify_did_change(&edited, "class Kept {}", &runtime, Some(&manager));
+    assert_eq!(
+        fake.replayed(mark)?,
+        std::slice::from_ref(&edited),
+        "the idle compiler was told"
+    );
+    assert!(
+        manager.has_deferred_editor_update(&edited),
+        "the edit the compiler died on is still owed"
+    );
+    let told = runtime.block_on(manager.editor_update("textDocument/didClose", &edited, || {
+        anyhow::bail!("unreadable")
+    }));
+    assert_eq!(
+        told.err().map(|error| error.to_string()),
+        Some("unreadable".to_owned()),
+        "a close whose text cannot be read reports it"
     );
     Ok(())
 }

@@ -88,6 +88,22 @@ impl SidecarManager {
         answer
     }
 
+    /// Ask a compiler whose transport the caller already holds, so the caller
+    /// never waits for a turn. [SHARPLSP-ARCHITECTURE-ROUTING]
+    pub(super) async fn request_held(
+        &self,
+        connection: &mut Option<FramedTransport>,
+        method: &str,
+        payload: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        if self.is_shutting_down() {
+            bail!("{} sidecar is shutting down", self.name);
+        }
+        self.session.remember(method, &payload)?;
+        self.deliver(connection, method, payload, request_budget(method), None)
+            .await
+    }
+
     /// Ask the held compiler, or a new one when the held one died before the request
     /// reached it: its process may exit after [`Self::discard_exited`] saw it running.
     /// Modelled by `retryStep` in `src/proofs/SidecarProtocol.lean`.

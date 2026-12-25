@@ -19,6 +19,7 @@ use super::transport::{FramedTransport, ProgressOutput};
 mod connect;
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
+mod hand_over;
 mod health;
 mod launch;
 #[cfg(test)]

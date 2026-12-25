@@ -6,7 +6,11 @@ The input loop never waits for a compiler. An edit or a close that arrives
 while the compiler works on a request, or opens a workspace, only marks its
 path as pending (`SidecarManager::defer_editor_update`). Every request hands
 the pending paths' current buffers over before it is asked
-(`reconcile_editor_updates` in `src/sharplsp/src/sidecar/manager/recovery.rs`).
+(`reconcile_editor_updates` in `src/sharplsp/src/sidecar/manager/hand_over.rs`).
+Whether the compiler is busy is read and acted on under one acquisition of its
+transport (`SidecarManager::editor_update`), so `busy` is one atomic fact here
+as it is in the code. A hand-over can fail part way: it takes one path at a
+time, and what it did not deliver stays pending (`failedHandOver`).
 
 Proves:
 1. An edit never depends on the compiler: it is a total step that leaves the
@@ -17,6 +21,8 @@ Proves:
 4. Only the latest text of a path is handed over, once: a request leaves
    nothing pending.
 5. A busy compiler hears nothing of an edit until the next request.
+6. A hand-over that fails part way loses nothing: every path it did not
+   deliver is still pending, and the next request that succeeds delivers it.
 -/
 
 namespace SharpLsp.EditorHandOver
@@ -42,6 +48,8 @@ inductive Step (Path Text : Type) where
   | ask
   /-- The compiler answered. -/
   | answered
+  /-- A request whose hand-over failed after delivering only these paths. -/
+  | failedAsk (delivered : Path → Bool)
 
 variable {Path Text : Type} [DecidableEq Path]
 
@@ -63,11 +71,20 @@ def handOver (state : State Path Text) : State Path Text :=
     compiler := fun path => if state.pending path then state.host path else state.compiler path,
     pending := fun _ => false }
 
+/-- `reconcile_editor_updates` failing part way: only the delivered pending
+    paths take the host's text, and only they stop being pending. -/
+def failedHandOver (state : State Path Text) (delivered : Path → Bool) : State Path Text :=
+  { state with
+    compiler := fun path =>
+      if state.pending path && delivered path then state.host path else state.compiler path,
+    pending := fun path => state.pending path && !delivered path }
+
 /-- One step of the host. -/
 def step (state : State Path Text) : Step Path Text → State Path Text
   | .edit path text => edit state path text
   | .ask => { handOver state with busy := true }
   | .answered => { state with busy := false }
+  | .failedAsk delivered => failedHandOver state delivered
 
 /-- Every step in order. -/
 def run (state : State Path Text) (steps : List (Step Path Text)) : State Path Text :=
@@ -117,6 +134,27 @@ omit [DecidableEq Path] in
 theorem handOverOwesNothing (state : State Path Text) (path : Path) :
     (handOver state).pending path = false := rfl
 
+omit [DecidableEq Path] in
+/-- A failed hand-over forgets nothing: a pending path it did not deliver is
+    still pending. -/
+theorem failedHandOverKeepsWhatItDidNotDeliver (state : State Path Text)
+    (delivered : Path → Bool) (path : Path) (owed : state.pending path = true)
+    (missed : delivered path = false) :
+    (failedHandOver state delivered).pending path = true := by
+  simp [failedHandOver, owed, missed]
+
+omit [DecidableEq Path] in
+/-- A failed hand-over leaves the paths that are not pending in step. -/
+theorem failedHandOverKeepsInStep (state : State Path Text) (inStep : InStep state)
+    (delivered : Path → Bool) : InStep (failedHandOver state delivered) := by
+  intro path settled
+  cases owed : state.pending path with
+  | false => simp [failedHandOver, owed, inStep path owed]
+  | true =>
+    cases took : delivered path with
+    | true => simp [failedHandOver, owed, took]
+    | false => simp [failedHandOver, owed, took] at settled
+
 /-- Every step keeps the paths that are not pending in step. -/
 theorem stepKeepsInStep (state : State Path Text) (inStep : InStep state)
     (next : Step Path Text) : InStep (step state next) := by
@@ -136,6 +174,7 @@ theorem stepKeepsInStep (state : State Path Text) (inStep : InStep state)
         exact inStep path settled
   | ask => exact handOverIsCurrent state inStep path
   | answered => exact inStep path settled
+  | failedAsk delivered => exact failedHandOverKeepsInStep state inStep delivered path settled
 
 /-- The invariant holds after any run that began in step. -/
 theorem runKeepsInStep (steps : List (Step Path Text)) (state : State Path Text)
