@@ -1,5 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using SharpLsp.Sidecar.Common;
 
 namespace SharpLsp.Sidecar.CSharp.Tests;
@@ -79,23 +77,11 @@ public sealed class NewerSdkRazorFixture : IDisposable
     /// </summary>
     private static byte[] NewerRazorCompiler()
     {
-        var roslyn = Compile(
-            "Microsoft.CodeAnalysis",
-            """
-            [assembly: System.Reflection.AssemblyVersion("99.0.0.0")]
-
-            namespace Microsoft.CodeAnalysis
-            {
-                public sealed class GeneratorAttribute : System.Attribute { }
-            }
-            """,
-            []
-        );
-        return Emit(
-            Compile(
+        return FabricatedAssembly.Emit(
+            FabricatedAssembly.Compile(
                 "Microsoft.CodeAnalysis.Razor.Compiler",
-                """
-                [assembly: System.Reflection.AssemblyVersion("99.0.0.0")]
+                $$"""
+                [assembly: System.Reflection.AssemblyVersion("{{FabricatedAssembly.NewerVersion}}")]
 
                 namespace Microsoft.NET.Sdk.Razor.SourceGenerators
                 {
@@ -103,30 +89,8 @@ public sealed class NewerSdkRazorFixture : IDisposable
                     public sealed class RazorSourceGenerator { }
                 }
                 """,
-                [roslyn.ToMetadataReference()]
+                [FabricatedAssembly.NewerRoslyn().ToMetadataReference()]
             )
         );
-    }
-
-    private static CSharpCompilation Compile(
-        string name,
-        string source,
-        IEnumerable<MetadataReference> references
-    )
-    {
-        return CSharpCompilation.Create(
-            name,
-            [CSharpSyntaxTree.ParseText(source)],
-            [.. Basic.Reference.Assemblies.Net100.References.All, .. references],
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-        );
-    }
-
-    private static byte[] Emit(CSharpCompilation compilation)
-    {
-        using var image = new MemoryStream();
-        var emitted = compilation.Emit(image);
-        Assert.True(emitted.Success, string.Join('\n', emitted.Diagnostics));
-        return image.ToArray();
     }
 }

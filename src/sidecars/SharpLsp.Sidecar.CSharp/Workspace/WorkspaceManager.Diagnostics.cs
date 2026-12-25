@@ -149,7 +149,7 @@ internal sealed partial class WorkspaceManager
                 "The requested compiler semantic model is unavailable."
             );
         }
-        var diagnostics = MapDiagnostics(filePath, model, ct);
+        var diagnostics = KnownDiagnostics(filePath, document.Project, model, ct);
         diagnostics.AddRange(
             MapAnalyzerDiagnostics(filePath, ScriptReferences.Unresolved(model, ct))
         );
@@ -164,6 +164,22 @@ internal sealed partial class WorkspaceManager
         diagnostics.AddRange(await DeadCodeAsync(document, ct).ConfigureAwait(false));
         LogAnswer(filePath, diagnostics);
         return SuccessfulDiagnostics(diagnostics);
+    }
+
+    /// <summary>
+    /// The compiler's findings in the document that it can know: not that a partial
+    /// member lacks its implementation part while a generator that writes such parts
+    /// needs a newer compiler than the one running ([DIAG-CATEGORIES-ANALYZER], #636).
+    /// </summary>
+    private List<DiagnosticResult> KnownDiagnostics(
+        string filePath,
+        Project project,
+        SemanticModel model,
+        CancellationToken ct
+    )
+    {
+        var found = model.GetDiagnostics(cancellationToken: ct);
+        return MapAnalyzerDiagnostics(filePath, UnwrittenParts.Known(_state, project, found));
     }
 
     /// <summary>

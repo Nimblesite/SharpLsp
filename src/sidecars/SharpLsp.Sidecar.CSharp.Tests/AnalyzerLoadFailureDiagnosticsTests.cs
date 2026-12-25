@@ -65,7 +65,10 @@ public sealed class AnalyzerLoadFailureDiagnosticsTests : IDisposable
         var opened = await ProjectlessWorkspaceFixture.OpenAsync(manager, _csprojPath);
         Assert.False(opened.IsError, opened.Match(_ => "ok", error => error));
 
-        var diagnostics = await ProjectDiagnosticsAsync(manager, _csprojPath);
+        var diagnostics = await ProjectlessWorkspaceFixture.ProjectDiagnosticsAsync(
+            manager,
+            _csprojPath
+        );
 
         // The load failure is never dropped: the project reports the SDK build's
         // own code, at the project URI, zero-length range at line zero.
@@ -83,22 +86,15 @@ public sealed class AnalyzerLoadFailureDiagnosticsTests : IDisposable
 
         // A second pull stays stable: the failure is reported again, not laundered
         // into a clean empty answer once the load result is cached.
-        var pulledAgain = await ProjectDiagnosticsAsync(manager, _csprojPath);
+        var pulledAgain = await ProjectlessWorkspaceFixture.ProjectDiagnosticsAsync(
+            manager,
+            _csprojPath
+        );
         _ = Assert.Single(pulledAgain, diagnostic => diagnostic.Code == "CS8032");
 
         // The document keeps answering beside the failure — the broken reference
         // never poisons ordinary per-file diagnostics.
         var document = await ProjectlessWorkspaceFixture.DiagnosticsAsync(manager, _sourcePath);
         Assert.DoesNotContain(document, diagnostic => diagnostic.Code == "CS8032");
-    }
-
-    private static async Task<List<DiagnosticResult>> ProjectDiagnosticsAsync(
-        WorkspaceManager manager,
-        string projectPath
-    )
-    {
-        var result = await manager.GetProjectDiagnosticsAsync(projectPath).ConfigureAwait(false);
-        Assert.False(result.IsError, result.Match(_ => "ok", error => error));
-        return result.Match(value => value, _ => []);
     }
 }

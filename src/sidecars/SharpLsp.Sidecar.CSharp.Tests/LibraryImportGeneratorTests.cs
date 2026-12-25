@@ -93,5 +93,11 @@ public sealed class LibraryImportGeneratorTests : IDisposable
             .Select(d => $"{d.Code}: {d.Message}")
             .ToList();
         Assert.Empty(callerErrors);
+
+        // The implementation parts are there because the SDK's generator wrote them, not
+        // because their absence was withheld: no generator of the project failed to load.
+        var atProject = await manager.GetProjectDiagnosticsAsync(_csprojPath);
+        Assert.True(atProject.IsOk, atProject.IsError ? !atProject : string.Empty);
+        Assert.DoesNotContain(+atProject, d => d.Code is "CS9057" or "CS8032");
     }
 }

@@ -68,6 +68,17 @@ internal sealed class ProjectlessWorkspaceFixture : IDisposable
         return result.Match(value => value, _ => []);
     }
 
+    /// <summary>Every diagnostic the sidecar reports at the project <paramref name="path"/> itself.</summary>
+    public static async Task<List<DiagnosticResult>> ProjectDiagnosticsAsync(
+        WorkspaceManager manager,
+        string path
+    )
+    {
+        var result = await manager.GetProjectDiagnosticsAsync(path).ConfigureAwait(false);
+        Assert.False(result.IsError, result.Match(_ => "ok", error => error));
+        return result.Match(value => value, _ => []);
+    }
+
     /// <summary>The <c>SLSPC0001</c> tier-2 degradation notice for a path, if one is published.</summary>
     public static DiagnosticResult? Degradation(IEnumerable<DiagnosticResult> diagnostics)
     {
