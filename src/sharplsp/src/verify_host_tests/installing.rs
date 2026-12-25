@@ -10,6 +10,9 @@ use crate::verifiers::install::tests::server::Answer;
 mod bench;
 use bench::Bench;
 
+#[path = "installing/model.rs"]
+mod model;
+
 /// The error a failed installation ends in.
 fn failed(reason: &str) -> String {
     format!("-32010: Muro could not be installed: {reason}. Verify again to retry.")

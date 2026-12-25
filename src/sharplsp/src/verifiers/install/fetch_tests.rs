@@ -47,6 +47,31 @@ async fn a_cut_download_goes_on_where_it_stopped() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Wherever a download is cut, the server is asked for what `ToolInstall.resume_completes`
+/// is proved about. Tests [VERIFY-PROOFS].
+#[tokio::test]
+async fn a_download_cut_anywhere_arrives_as_it_is_proved_to() -> anyhow::Result<()> {
+    let mut downloads = tokio::task::JoinSet::new();
+    for row in super::super::tests::proved("downloads", 12)? {
+        let cuts: Vec<u8> = serde_json::from_value(row["cuts"].clone())?;
+        let mut arrived: Vec<Vec<u8>> = serde_json::from_value(row["arrived"].clone())?;
+        let file = arrived.pop().unwrap_or_default();
+        let script: Vec<Answer> = cuts.into_iter().map(Answer::Cut).collect();
+        let server = Server::start(&file, &script)?;
+        let _running = downloads.spawn(async move {
+            let (ended, sink, _) = fetch(&server.pin()).await;
+            let asked: Vec<usize> = arrived.iter().map(Vec::len).collect();
+            (row, ended, sink == file, server.asked.get() == asked)
+        });
+    }
+    while let Some(download) = downloads.join_next().await {
+        let (row, ended, whole, asked) = download?;
+        ended?;
+        anyhow::ensure!(whole && asked, "{row}: whole {whole}, asked {asked}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_download_cut_again_and_again_ends_while_it_gets_further() -> anyhow::Result<()> {
     let server = Server::start(TOOL, &[Answer::Cut(5); 6])?;

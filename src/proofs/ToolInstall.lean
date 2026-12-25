@@ -13,8 +13,10 @@ The rules `src/sharplsp/src/verifiers/install` ships, for every proof system ali
 4. a download that was cut goes on without a byte twice or missing;
 5. a reason is told once.
 
-`printTables` prints the decision table. `docs/models/tool-install-conformance.json` holds
-it, and a Rust test checks every row against the shipped functions.
+`printTables` prints a table for each rule. `docs/models/tool-install-conformance.json` holds
+them, and Rust tests hold the shipped functions to every row: `policy_tests.rs` (1),
+`config_verify_tests.rs` (2), `verify_host_tests/installing/model.rs` (3), `fetch_tests.rs`
+(4) and `install/tests.rs` (5).
 -/
 
 namespace ToolInstall
@@ -240,19 +242,26 @@ def Offer.name : Offer → String
   | .manual => "manual"
   | .unsupported => "unsupported"
 
-/-- Every combination of `count` facts. -/
-def combinations : Nat → List (List Bool)
+/-- Every list of `count` of `choices`. -/
+def choose {Choice : Type} (choices : List Choice) : Nat → List (List Choice)
   | 0 => [[]]
-  | count + 1 => [false, true].flatMap fun fact => (combinations count).map (fact :: ·)
+  | count + 1 => choices.flatMap fun choice => (choose choices count).map (choice :: ·)
 
-theorem combinations_complete (facts : List Bool) : facts ∈ combinations facts.length := by
-  induction facts with
-  | nil => simp [combinations]
-  | cons fact rest rest_in =>
-    simp only [List.length_cons, combinations, List.mem_flatMap, List.mem_map]
-    exact ⟨fact, by cases fact <;> simp, rest, rest_in, rfl⟩
+theorem choose_complete {Choice : Type} {choices : List Choice} (picked : List Choice)
+    (known : ∀ choice ∈ picked, choice ∈ choices) : picked ∈ choose choices picked.length := by
+  induction picked with
+  | nil => simp [choose]
+  | cons choice rest rest_in =>
+    simp only [List.length_cons, choose, List.mem_flatMap, List.mem_map]
+    exact ⟨choice, known choice (by simp), rest,
+      rest_in fun other inRest => known other (by simp [inRest]), rfl⟩
 
-def row : List Bool → Option String
+/-- Every list of one to `most` of `choices`. -/
+def chooseUpTo {Choice : Type} (choices : List Choice) (most : Nat) : List (List Choice) :=
+  (List.range most).flatMap fun fewer => choose choices (fewer + 1)
+
+/-- Every combination of facts. -/
+def factRow : List Bool → Option String
   | [configured, found, placed, supported, trusted, enabled] =>
     let step := decide { configured, found, placed, supported, trusted, enabled }
     some <| s!"\{\"configured\": {configured}, \"found\": {found}, \"placed\": {placed}, " ++
@@ -260,8 +269,89 @@ def row : List Bool → Option String
       s!"\"step\": \"{step.name}\", \"offer\": \"{(offer step).name}\"}"
   | _ => none
 
-/-- Print the table (`make _proofs-lean`). -/
+def json {Item : Type} [ToString Item] : Option Item → String
+  | some item => toString item
+  | none => "null"
+
+def jsonList (items : List String) : String := s!"[{", ".intercalate items}]"
+
+/-- What the user's file, the repository's file and the editor say of installing. -/
+def layerRow (layers : List (Option Bool)) : String :=
+  s!"\{\"layers\": {jsonList (layers.map json)}, \"allowed\": {allowed layers}}"
+
+/-- What the server sends in answer to one request for the tool. -/
+inductive Sent where
+  | whole | other | cut | nothing
+  deriving DecidableEq, Repr
+
+def Sent.name : Sent → String
+  | .whole => "whole"
+  | .other => "other"
+  | .cut => "cut"
+  | .nothing => "nothing"
+
+/-- One installation, from its request to its end, whatever that is. -/
+def Sent.events : Sent → List (Event String)
+  | .whole => [.arrive "pinned", .unpack, .place, .stop]
+  | .other => [.arrive "other", .unpack, .place, .stop]
+  | .cut => [.arrive "part", .stop]
+  | .nothing => [.stop]
+
+/-- The folder before and after each of `sent`. -/
+def folders (folder : Folder String) : List Sent → List (Folder String)
+  | [] => [folder]
+  | sent :: rest => folder :: folders (sent.events.foldl (step "pinned") folder) rest
+
+def folderRow (before : Option String) (sent : List Sent) : String :=
+  let start : Folder String := { placed := before, download := none, unpacked := none }
+  let shown := (folders start sent).map fun folder => s!"\"{folder.placed.getD "nothing"}\""
+  s!"\{\"sent\": {jsonList (sent.map fun sent => s!"\"{sent.name}\"")}, \"placed\": {jsonList shown}}"
+
+/-- The file downloads are of. -/
+def file : List Nat := List.range 8
+
+/-- What had arrived at each request, when the server stops after `cuts` bytes and then sends
+all that is left. -/
+def requests (arrived : List Nat) : List Nat → List (List Nat)
+  | [] => if arrived = file then [arrived] else [arrived, resume file arrived file.length]
+  | cut :: cuts =>
+    if arrived = file then [arrived] else arrived :: requests (resume file arrived cut) cuts
+
+def downloadRow (cuts : List Nat) : String :=
+  let shown := (requests [] cuts).map fun arrived => jsonList (arrived.map toString)
+  s!"\{\"cuts\": {jsonList (cuts.map toString)}, \"arrived\": {jsonList shown}}"
+
+/-- What happens to one tool's refusals: a check fails for a reason, or the user is told. -/
+inductive Turn where
+  | refused (message : String)
+  | tell
+
+def Turn.name : Turn → String
+  | .refused message => message
+  | .tell => "tell"
+
+/-- Everything the user hears over `turns`. -/
+def heard (known : Option Refusal) : List Turn → List String
+  | [] => []
+  | .refused message :: turns => heard (refuse known message) turns
+  | .tell :: turns => (tell known).1.toList ++ heard (tell known).2 turns
+
+def toldRow (turns : List Turn) : String :=
+  let quoted := fun (text : String) => s!"\"{text}\""
+  s!"\{\"turns\": {jsonList (turns.map (quoted ·.name))}, \"heard\": {jsonList ((heard none turns).map quoted)}}"
+
+def table (name : String) (rows : List String) : String :=
+  s!"  \"{name}\": [\n    " ++ ",\n    ".intercalate rows ++ "\n  ]"
+
+/-- Print the tables (`make _proofs-lean`). -/
 def printTables : IO Unit :=
-  IO.println ("[\n  " ++ ",\n  ".intercalate ((combinations 6).filterMap row) ++ "\n]")
+  let tables := [
+    table "steps" ((choose [false, true] 6).filterMap factRow),
+    table "layers" ((choose [none, some true, some false] 3).map layerRow),
+    table "folders" ([none, some "before"].flatMap fun before =>
+      (chooseUpTo [Sent.whole, .other, .cut, .nothing] 2).map (folderRow before)),
+    table "downloads" ((chooseUpTo [1, 3, 7] 2).map downloadRow),
+    table "told" ((chooseUpTo [.refused "one", .refused "two", .tell] 4).map toldRow)]
+  IO.println ("{\n" ++ ",\n".intercalate tables ++ "\n}")
 
 end ToolInstall

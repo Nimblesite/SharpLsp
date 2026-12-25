@@ -724,24 +724,20 @@ suite('Test Explorer e2e — xUnit, NUnit and MSTest across C# and F#', () => {
   test('the three awkward FQN shapes survive discovery verbatim', async function () {
     this.timeout(DOTNET_CLI_MS);
     const ids = await ensureTree();
-    assert.strictEqual(
-      FS_SPACED_FACT,
-      'Fs.Xunit.Fixtures.adds two numbers with spaces',
+    assert.ok(
+      ids.includes('Fs.Xunit.Fixtures.adds two numbers with spaces'),
       'the spaced F# name, asserted character for character',
     );
-    assert.strictEqual(
-      FS_NUNIT_CASE,
-      'Fs.Nunit.Fixtures.adds case(2,2,4)',
+    assert.ok(
+      ids.includes('Fs.Nunit.Fixtures.adds case(2,2,4)'),
       'the F# NUnit case name mixes a SPACE and PARENTHESES in one FQN',
     );
-    assert.strictEqual(
-      CS_NUNIT_CASE,
-      'Cs.Nunit.Fixtures.CalculatorTests.Adds_Case(2,2,4)',
+    assert.ok(
+      ids.includes('Cs.Nunit.Fixtures.CalculatorTests.Adds_Case(2,2,4)'),
       'the C# NUnit case name, character for character',
     );
-    assert.strictEqual(
-      FS_MSTEST_NESTED,
-      'Fs.Mstest.Fixtures+CalculatorTests.AddsTwoNumbers',
+    assert.ok(
+      ids.includes('Fs.Mstest.Fixtures+CalculatorTests.AddsTwoNumbers'),
       'the F# MSTest nested-type name, character for character',
     );
     assert.strictEqual(

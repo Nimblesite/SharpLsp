@@ -20,6 +20,8 @@ mod fake_muro;
 mod installing;
 #[cfg(unix)]
 use fake_muro::{proving_muro, refuting_muro};
+#[path = "verify_host_tests/model.rs"]
+mod model;
 
 /// How long a test waits for the engine to answer.
 const WAIT: Duration = Duration::from_secs(20);

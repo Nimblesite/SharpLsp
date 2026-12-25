@@ -1,8 +1,9 @@
 import * as assert from 'node:assert/strict';
 import { execFileSync, execSync } from 'node:child_process';
 import * as vscode from 'vscode';
+import { type LanguageClient, State } from 'vscode-languageclient/node';
+import { type SharpLspStatusBar } from '../../status.js';
 import {
-  EXTENSION_ID,
   closeAllEditors,
   findSharpLspBinary,
   openCSharpFile,
@@ -13,6 +14,17 @@ import {
 } from './test-helpers';
 import { COMMAND_MS, LSP_RESPONSE_MS, SERVER_RESTART_MS, SIDECAR_COLD_MS } from './test-timeouts';
 import { useLspTestSuite } from './lsp-suite-kit';
+import { requireExtensionExports } from './extension-manifest-kit';
+
+interface LiveExtension {
+  readonly getLspClient: () => LanguageClient | undefined;
+  readonly statusBar?: SharpLspStatusBar;
+}
+
+/** What the running extension shows and talks through. */
+function liveExtension(): LiveExtension {
+  return requireExtensionExports('statusBar') as LiveExtension;
+}
 
 suite('LSP Lifecycle', () => {
   const tmpDir = useLspTestSuite('lifecycle-');
@@ -54,16 +66,17 @@ suite('LSP Lifecycle', () => {
   test('status bar item is visible after activation', async function () {
     this.timeout(COMMAND_MS);
 
-    // Open a file to guarantee activation.
-    await openCSharpFile(tmpDir(), 'status.cs', 'class Status { }');
+    // An answered request means the server runs, so the bar must say so.
+    await openCSharpOutline(tmpDir(), 'status.cs', 'class Status { }', SIDECAR_COLD_MS);
 
-    const ext = vscode.extensions.getExtension(EXTENSION_ID);
-    assert.ok(ext?.isActive, 'Extension should be active');
-
-    // We can't directly inspect the status bar from tests, but we can
-    // verify the extension activated without crashing — the status bar
-    // is created during activation.
-    assert.ok(true, 'Extension activated with status bar creation');
+    const { statusBar } = liveExtension();
+    assert.ok(statusBar, 'activation must put a status bar item up');
+    assert.match(
+      statusBar.text,
+      /^\$\((flame|loading~spin)\) SharpLsp/,
+      'a running server shows as running, or as loading its solution',
+    );
+    assert.notStrictEqual(statusBar.tooltip, '', 'hovering the item must explain it');
   });
 
   // ── File Cycling ─────────────────────────────────────────────
@@ -283,19 +296,36 @@ suite('LSP Lifecycle', () => {
   test('server handles malformed C# without crashing', async function () {
     this.timeout(LSP_RESPONSE_MS + 5_000);
 
-    const { uri } = await openCSharpFile(
-      tmpDir(),
-      'malformed.cs',
-      'class { this is not valid C# code }{{{',
-    );
-
-    // Should not crash — tree-sitter is error-tolerant.
-    await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
-      'vscode.executeDocumentSymbolProvider',
-      uri,
-    );
-    // May or may not find partial symbols; the point is it doesn't crash.
-    assert.ok(true, 'Server did not crash on malformed input');
+    const client = liveExtension().getLspClient();
+    assert.ok(client, 'the language client must be running');
+    // The client restarts a server that died, so a crash only shows as a change of state.
+    const states: string[] = [];
+    const watching = client.onDidChangeState(({ newState }) => states.push(State[newState]));
+    try {
+      const { uri } = await openCSharpFile(
+        tmpDir(),
+        'malformed.cs',
+        'class { this is not valid C# code }{{{',
+      );
+      await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+        'vscode.executeDocumentSymbolProvider',
+        uri,
+      );
+      const next = await openCSharpOutline(
+        tmpDir(),
+        'after-malformed.cs',
+        'class Survivor { void Answers() { } }',
+        LSP_RESPONSE_MS,
+      );
+      assertContainsAll(
+        flattenSymbolNames(next.symbols),
+        ['Survivor', 'Answers'],
+        'the next file must still be answered',
+      );
+      assert.deepStrictEqual(states, [], 'the server must not stop or restart on malformed code');
+    } finally {
+      watching.dispose();
+    }
   });
 });
 

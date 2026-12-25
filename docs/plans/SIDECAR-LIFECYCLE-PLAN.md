@@ -617,7 +617,7 @@ item and its required evidence are complete.
 - [ ] Search the tree for old independent spawn, health, crash sleep, transport mutex, and shutdown
       owners; remove or document every remaining occurrence.
 - [ ] Attach platform-specific passing evidence to #150 and close only when fatal/status/log behavior
-      is proven.
+      is shown on each platform.
 - [ ] Attach concurrent-host Windows+Unix evidence to #151 and close only when no collision/steal is
       possible.
 - [ ] Attach measured attempt/backoff evidence to #152 and close only when requests cannot create a

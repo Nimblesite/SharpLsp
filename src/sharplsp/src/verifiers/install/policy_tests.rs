@@ -1,18 +1,12 @@
 //! Holds the shipped rules to the table `src/proofs/ToolInstall.lean` proves.
 //! Tests [VERIFY-INSTALL-RULES], [VERIFY-PROOFS].
 
-use serde_json::Value;
-
+use super::super::tests::proved;
 use super::*;
-
-/// The proved table.
-const PROVED: &str = include_str!("../../../../../docs/models/tool-install-conformance.json");
 
 #[test]
 fn every_combination_of_facts_takes_the_proved_step() -> anyhow::Result<()> {
-    let rows: Vec<Value> = serde_json::from_str(PROVED)?;
-    anyhow::ensure!(rows.len() == 64, "every combination of six facts");
-    for row in rows {
+    for row in proved("steps", 64)? {
         let fact = |name: &str| row[name] == true;
         let step = decide(Facts {
             configured: fact("configured"),

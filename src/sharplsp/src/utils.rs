@@ -265,7 +265,7 @@ pub fn log_filter_directive(rust_log: Option<&str>) -> String {
 
 /// Map a host logging mode or `RUST_LOG` directive to the Serilog minimum level
 /// name that both C# and F# sidecars consume (#564). A named mode has its own
-/// level (`src/proofs/LoggingModes.lean`); any other directive gives sidecars the
+/// level; any other directive gives sidecars the
 /// host filter's most verbose enabled level, wherever it is named.
 /// [SIDECAR-OBSERVABILITY]
 pub fn sidecar_log_level_for(spec: &str) -> &'static str {

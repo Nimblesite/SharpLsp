@@ -55,6 +55,31 @@ public sealed class ProofConformanceTests
     }
 
     [Fact]
+    public async Task EveryConversationIsWrittenAndReadBackAsProved()
+    {
+        foreach (var row in Rows("talks"))
+        {
+            var stream = new MemoryStream();
+            var transport = new FramedTransport(stream);
+            await using var lease = transport.ConfigureAwait(true);
+            foreach (var message in Messages(row, "sent"))
+            {
+                await transport.WriteFrameAsync(message).ConfigureAwait(true);
+            }
+            Assert.Equal(Bytes(row, "wire"), stream.ToArray());
+            stream.Position = 0;
+            foreach (var message in Messages(row, "read"))
+            {
+                Assert.Equal(
+                    message,
+                    await transport.ReadFrameAsync().ConfigureAwait(true)
+                );
+            }
+            Assert.Null(await transport.ReadFrameAsync().ConfigureAwait(true));
+        }
+    }
+
+    [Fact]
     public void EveryPathIsSpelledAsProved()
     {
         var project = NativePaths.Temp("conformance");
@@ -101,6 +126,16 @@ public sealed class ProofConformanceTests
 
     private static byte[] Bytes(JsonElement row, string field)
     {
-        return [.. row.GetProperty(field).EnumerateArray().Select(value => value.GetByte())];
+        return Bytes(row.GetProperty(field));
+    }
+
+    private static byte[] Bytes(JsonElement list)
+    {
+        return [.. list.EnumerateArray().Select(value => value.GetByte())];
+    }
+
+    private static byte[][] Messages(JsonElement row, string field)
+    {
+        return [.. row.GetProperty(field).EnumerateArray().Select(Bytes)];
     }
 }

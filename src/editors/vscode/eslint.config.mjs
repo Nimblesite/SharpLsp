@@ -1,5 +1,6 @@
 import tseslint from 'typescript-eslint';
 import eslint from '@eslint/js';
+import noHollowAssertion from './eslint/no-hollow-assertion.mjs';
 import noModuleState from './eslint/no-module-state.mjs';
 
 /** `_`-prefixed names opt out of the unused check, in source and tests alike. */
@@ -180,7 +181,10 @@ export default tseslint.config(
   {
     // Test files — relaxed
     files: ['src/test/**/*.ts'],
+    plugins: { sharplsp: { rules: { 'no-hollow-assertion': noHollowAssertion } } },
     rules: {
+      // A check nothing can fail only looks like one ([VERIFY-PROOF-GUARD]).
+      'sharplsp/no-hollow-assertion': 'error',
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',
       '@typescript-eslint/no-unsafe-call': 'off',

@@ -88,3 +88,7 @@ pub fn on_disk(file: &Path) -> VerifyFileParams {
         generate_tests: None,
     }
 }
+
+#[cfg(test)]
+#[path = "verify_rechecks_tests.rs"]
+mod tests;

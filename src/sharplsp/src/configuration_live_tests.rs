@@ -179,3 +179,64 @@ fn apply_log_level_reloads_host_filter_and_sidecar_level_across_modes() {
         assert_eq!(last, expected_filter, "mode {mode} filter mismatch");
     }
 }
+
+/// `VerifierVerdicts.withdrawn_trust_stands` and `trust_is_never_assumed`, on the shipped
+/// handler: a change with settings the server rejects still changes trust, and one that says
+/// nothing about trust never does. Tests [VERIFY-PROOFS].
+#[test]
+fn trust_and_settings_change_as_they_are_proved_to() -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    for row in crate::verifiers::proved("trust", 12)? {
+        let root = tempfile::tempdir()?;
+        let (connection, _editor) = lsp_server::Connection::memory();
+        let host = Host::default();
+        host.set_workspace_trusted(row["trusted"] == true);
+        let configuration = crate::configuration::Configuration::new(root.path().to_path_buf());
+        let config = configuration.config()?;
+        let solution =
+            workspace_open::SolutionChoice::new(None, None, &config, &connection.sender, true);
+        let mut services = crate::host_services(
+            &host,
+            root.path(),
+            configuration,
+            solution,
+            &config,
+            &connection,
+            &runtime,
+        );
+        let old = services.verify.engine();
+        let on_save = if row["accepted"] == true {
+            json!(!old.verify_on_save)
+        } else {
+            json!("new")
+        };
+        let mut settings = json!({ "sharplsp": { "verify": { "verify_on_save": on_save } } });
+        if !row["trust"].is_null() {
+            settings["workspaceTrusted"] = row["trust"].clone();
+        }
+        let change = json!({ "settings": settings });
+        settings_changed(
+            &host,
+            &mut services,
+            &change,
+            [None, None],
+            &runtime,
+            &connection.sender,
+        );
+        let now = services.verify.engine();
+        let kept = now.verify_on_save == old.verify_on_save;
+        anyhow::ensure!(
+            kept == (row["after"]["settings"] == "old"),
+            "{row}: settings"
+        );
+        anyhow::ensure!(
+            row["after"]["trusted"] == now.trusted_workspace,
+            "{row}: the engine"
+        );
+        anyhow::ensure!(
+            row["after"]["trusted"] == host.workspace_trusted.get(),
+            "{row}: the host"
+        );
+    }
+    Ok(())
+}

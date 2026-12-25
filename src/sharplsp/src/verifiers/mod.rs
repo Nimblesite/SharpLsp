@@ -161,6 +161,15 @@ fn saved_text(file: &Path, params: &VerifyFileParams) -> Result<String, VerifyEr
 const PROVED_TABLES: &str =
     include_str!("../../../../docs/models/verifier-verdicts-conformance.json");
 
+/// The rows proved about `rule`; there are `count`.
+#[cfg(test)]
+pub(crate) fn proved(rule: &str, count: usize) -> anyhow::Result<Vec<serde_json::Value>> {
+    let mut tables: serde_json::Value = serde_json::from_str(PROVED_TABLES)?;
+    let rows: Vec<serde_json::Value> = serde_json::from_value(tables[rule].take())?;
+    anyhow::ensure!(rows.len() == count, "{rule}: {} rows", rows.len());
+    Ok(rows)
+}
+
 #[cfg(test)]
 #[path = "workflow_tests.rs"]
 mod workflow_tests;

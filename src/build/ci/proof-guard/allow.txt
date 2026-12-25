@@ -1,0 +1,46 @@
+# [PROOF-GUARD] path | phrase on the line, or N lines | reason
+# Rules, not claims.
+AGENTS.md | If you ***can*** use formal verification, you ***must*** use formal verification. Formal verificationmaxxing all the way | a rule for new work
+AGENTS.md | formal verification ratcheted up wherever it reaches | a rule for new work
+AGENTS.md | a feature is finished and proven | a rule for new work; proven by its tests
+AGENTS.md | 📐 **Formally verified**: its state machines, ordering, bounds and parsing rules are proved | what a feature needs before it is committed
+.agents/rules/vscode-extension.md | with its state logic formally verified | what a UI change needs before it goes in
+.agents/skills/factory/SKILL.md | formal verification ratcheted up wherever it reaches | a rule for new work
+docs/specs/SHARPLSP-SPEC.md | A feature is finished and proven, or it does not go into the pull request | a rule for new work; proven by its tests
+# Idioms: an assumption, or something a test or a run showed.
+.agents/skills/factory/SKILL.md | assume every change is broken until proven otherwise | an idiom
+.agents/skills/release/SKILL.md | assuming each change is broken until proven otherwise | an idiom
+docs/plans/CI-FLAKES-PLAN.md | is likely but not proven by the log | says the opposite of a claim
+docs/plans/CSDEVKIT-PARITY-PLAN.md | proven by `test-explorer-fsharp-frameworks.test.ts` | an end-to-end test shows it
+docs/plans/DIAGNOSTICS-PLAN.md | independently SDK-proven FS0039 | the SDK reports the same error
+docs/plans/DIAGNOSTICS-PLAN.md | reviewed, proven private changes | an idiom
+docs/plans/LSPKIT-MEMORY-ADOPTION-PLAN.md | The five proven leaks | heap measurements show them
+docs/plans/PROFILER-PLAN.md | which proved nothing | says the opposite of a claim
+docs/specs/DIAGNOSTICS-SPEC.md | metadata that cannot be proven unchanged | the case the code has to give up on
+docs/specs/DIAGNOSTICS-STATIC-ANALYZERS-SPEC.md | If cross-language identity cannot be proven | the case the analyzer has to stay silent on
+docs/specs/PACKAGE-MAINTENANCE-SPEC.md | (cannot be proven unused) | the case that is not offered
+docs/specs/PROFILER-SPEC.md | F# is proven by `profiler-fsharp-e2e.test.ts` | an end-to-end test shows it
+docs/specs/SHARPLSP-SPEC.md | (proven by [OmniSharp] | another project uses the same API
+docs/specs/SIDECAR-LIFECYCLE-SPEC.md | the workspace's proven floor | the size a trim reached
+docs/specs/SOLUTION-EXPLORER-SPEC.md | (proved by FCS hover/diagnostics, never mocked) | a test asks the real compiler
+docs/specs/TEST-EXPLORER-SPEC.md | proved with a test compiled behind `#if` | an end-to-end test shows it
+src/website/src/blog/dotnet-framework-multi-targeting-csharp-fsharp.md | ## Proven on real repositories | runs on real repositories
+src/website/src/blog/microsoft-testing-platform-mtp-dotnet-test-csharp-fsharp.md | so every MTP case is proven in F# as well as C# | end-to-end tests in both languages
+# True, and tied: Kani runs the shipped functions of src/load-state (make _proofs-kani).
+docs/specs/SHARPLSP-SPEC.md | #### Formal verification `[PERF-PROGRESSIVE-LOAD-PROOFS]` | its table names each Kani file
+docs/specs/SHARPLSP-SPEC.md | job "Formal verification" | the name of the CI job
+docs/specs/SHARPLSP-SPEC.md | Nothing else in progressive load is formally verified | says the opposite of a claim
+docs/specs/SHARPLSP-SPEC.md | so a theorem there says nothing about what ships | says the opposite of a claim
+docs/plans/CI-FLAKES-PLAN.md | Formal verification | the name of the CI job
+src/website/src/blog/csharp-vs-code-decompiled-source-instant-solution-load.md | is formally verified in CI: Kani proves the shipped Rust code | pending_proofs.rs and coalesce_proofs.rs
+# The product: SharpLsp shows the results of the user's own proof systems.
+docs/plans/LSPKIT-CONSOLIDATION-PLAN.md | Formal verification core & UI | the name of a feature
+src/website/src/docs/commands.md | ## Testing & Formal Verification | the name of a feature
+src/website/tools/video/README.md | 3 lines | the name of a film, of a page and of a sound
+src/website/tools/video/films/formal-verification/film.html | <title>Formal verification</title> | the name of a film
+docs/designs/verification/README.md | 5 lines | what the verification UI shows for a user's proof
+docs/plans/FORMAL-VERIFICATION-PLAN.md | 6 lines | the plan of the verification feature; it says that VerificationState.lean ties to nothing
+docs/specs/FORMAL-VERIFICATION-SPEC.md | 36 lines | the spec of the verification feature, and [VERIFY-PROOFS], which names each model and its replay
+src/website/src/docs/formal-verification.md | 15 lines | teaches the feature, with a user's own rule as the example
+src/website/src/ja/docs/formal-verification.md | 7 lines | the same page in Japanese
+src/website/src/zh/docs/formal-verification.md | 7 lines | the same page in Chinese

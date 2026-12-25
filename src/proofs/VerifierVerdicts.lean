@@ -11,8 +11,11 @@ alike ([VERIFY-INVARIANTS-SOUNDNESS], [VERIFY-ADAPTERS-LEANTESTING],
 4. withdrawing Workspace Trust stands even when the settings beside it are rejected;
 5. publishing only what changed shows the editor exactly the latest problems.
 
-`printTables` prints the verdict tables. `docs/models/verifier-verdicts-conformance.json`
-holds them, and the Rust tests check every row against the shipped functions.
+`printTables` prints a table for each rule. `docs/models/verifier-verdicts-conformance.json`
+holds them, and Rust tests hold the shipped functions to every row: `report_tests.rs` of
+LeanTesting (1), `report_tests.rs` and `promises_tests.rs` of Osprey (2),
+`verify_rechecks_tests.rs` (3), `configuration_live_tests.rs` (4) and
+`verify_host_tests/model.rs` (5).
 -/
 
 namespace VerifierVerdicts
@@ -209,17 +212,21 @@ theorem trust_is_never_assumed {Config : Type} (now : Applied Config)
     (accepted : Option Config) (h : now.trusted = false) :
     (settingsChanged now none accepted).trusted = false := h
 
-/-- `verify_lsp::problems_changed`: send a file's problems only when they are new. -/
+/-- `verify_lsp::problems_changed`. -/
+def problemsChanged {Problems : Type} [DecidableEq Problems] (before now : Problems) : Bool :=
+  before ≠ now
+
+/-- `Events::on_state_changed`: send a file's problems only when they are new. -/
 def push {File Problems : Type} [DecidableEq Problems] (before now shown : File → Problems) :
     File → Problems :=
-  fun file => if before file = now file then shown file else now file
+  fun file => if problemsChanged (before file) (now file) then now file else shown file
 
 /-- An editor that showed the last report shows this one, though unchanged files are not sent. -/
 theorem push_shows_latest {File Problems : Type} [DecidableEq Problems]
     (before now shown : File → Problems) (synced : shown = before) :
     push before now shown = now := by
   funext file
-  simp only [push, synced]
+  simp only [push, problemsChanged, synced]
   split <;> simp_all
 
 def Reason.name : Reason → String
@@ -268,11 +275,54 @@ def promiseRows : List String :=
       s!"\{\"checked\": {checked}, \"refuted\": {refuted}, \"passed\": {passed}, " ++
         s!"\"verdict\": {(promiseVerdict facts).json}, \"warned\": {warned facts}}"
 
+def json {Item : Type} [ToString Item] : Option Item → String
+  | some item => toString item
+  | none => "null"
+
+def jsonList (items : List String) : String := s!"[{", ".intercalate items}]"
+
+/-- Everything `current` and `exact` can be to each other. -/
+def agreedRows : List String :=
+  let names := [none, some "\"bounded\"", some "\"dependent\""]
+  names.flatMap fun current => names.map fun exact =>
+    s!"\{\"current\": {json current}, \"exact\": {json exact}, \"agreed\": {json (agreed current exact)}}"
+
+/-- Files saved together, over and over: apart, overlapping, and one inside another. -/
+def saves : List (Batch Nat) := [[0], [1], [2], [0, 1], [1, 2]]
+
+/-- The files of `batch`, each once and in order. -/
+def filesOf (batch : Batch Nat) : String :=
+  jsonList (((List.range 3).filter (· ∈ batch)).map toString)
+
+/-- The running checks after three saves, when none finishes in between. -/
+def saveRows : List String :=
+  saves.flatMap fun first => saves.flatMap fun second => saves.map fun third =>
+    let running := [first, second, third].foldl start []
+    s!"\{\"saves\": {jsonList ([first, second, third].map filesOf)}, \"running\": {jsonList (running.map filesOf)}}"
+
+/-- Every change of trust, sent with settings that are accepted and with ones that are not. -/
+def trustRows : List String :=
+  [false, true].flatMap fun trusted => [none, some true, some false].flatMap fun trust =>
+    [none, some "new"].map fun accepted =>
+      let after := settingsChanged { config := "old", trusted } trust accepted
+      s!"\{\"trusted\": {trusted}, \"trust\": {json trust}, \"accepted\": {accepted.isSome}, " ++
+        s!"\"after\": \{\"settings\": \"{after.config}\", \"trusted\": {after.trusted}}}"
+
+/-- What an editor that showed a file's earlier problems shows after the next report. -/
+def pushRows : List String :=
+  let problems := ["", "a", "b", "ab"]
+  problems.flatMap fun before => problems.map fun now =>
+    let shown := push (fun () => before) (fun () => now) (fun () => before) ()
+    s!"\{\"before\": \"{before}\", \"now\": \"{now}\", " ++
+      s!"\"sent\": {problemsChanged before now}, \"shown\": \"{shown}\"}"
+
 def table (name : String) (rows : List String) : String :=
   s!"  \"{name}\": [\n    " ++ ",\n    ".intercalate rows ++ "\n  ]"
 
 /-- Print the tables (`make _proofs-lean`). -/
 def printTables : IO Unit :=
-  IO.println ("{\n" ++ table "laws" lawRows ++ ",\n" ++ table "promises" promiseRows ++ "\n}")
+  let tables := [table "laws" lawRows, table "promises" promiseRows, table "agreed" agreedRows,
+    table "saves" saveRows, table "trust" trustRows, table "pushes" pushRows]
+  IO.println ("{\n" ++ ",\n".intercalate tables ++ "\n}")
 
 end VerifierVerdicts

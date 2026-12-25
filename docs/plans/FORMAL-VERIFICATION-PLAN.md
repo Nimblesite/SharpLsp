@@ -77,6 +77,9 @@ Depends on published `@nimblesite/lsp-profiler-ui` (`verify` export) package fro
 - [x] Add VS Code E2E tests on real F# (`.fsproj`) and C# (`.csproj`) + `.muro`/`.lean` solutions, register in `test-chunks.json`, and run Deslop + lints ([VERIFY-TESTING])
 - [x] Add Formal Verification documentation (Muro, Lean 4) to website EN/JA/ZH pages (#717)
 - [x] Gate `src/proofs` in CI: `lake build --wfail` (a `sorry` is only a warning to plain `lean`) plus `AxiomAudit.lean`, which fails on any non-standard axiom (`sorryAx` included) or a model file it does not import ([VERIFY-PROOFS])
+- [x] Fail CI on a proof nothing ties to shipped code, on a document that claims one, and on an extension test that cannot fail ([VERIFY-PROOF-GUARD])
+- [ ] Tie each condemned model in `src/build/ci/proof-guard/manifest.txt` to the shipped code with a replayed table, or delete it, before 8 January 2027 ([VERIFY-PROOF-GUARD])
+- [ ] Run Overwatch, the overfitting detector, over the changed files in CI once it has passed its own acceptance gates ([VERIFY-PROOF-GUARD])
 - [x] Harden the shipped UI from the factory review: Go to Proof Definition refuses absolute and `..` labels; Proofs folder discovery runs single-flight and keeps an unchanged list; the Proofs folder icon is neutral (no verdict before a run); Muro `->` ends a word in the grammar and `wordPattern` ([VERIFY-UI-TEST-EXPLORER], [VERIFY-UI-SOLUTION-EXPLORER], [VERIFY-UI-MURO-LANG])
 
 ---
