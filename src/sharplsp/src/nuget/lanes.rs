@@ -44,7 +44,9 @@ pub type Turn = tokio::sync::oneshot::Receiver<()>;
 /// A place in the one queue of project-file writes (package installs,
 /// compile-item edits, added references). The input loop takes it in arrival
 /// order before the write leaves the loop, so two edits of one project reach
-/// the compiler in the order the user made them. [SHARPLSP-ARCHITECTURE-ROUTING]
+/// the compiler in the order the user made them. Modelled in
+/// `src/proofs/WriteQueue.lean` (`writesRunInArrivalOrder`, `oneWriteAtATime`,
+/// `neverStalls`, `arrivingNeverWaits`). [SHARPLSP-ARCHITECTURE-ROUTING]
 pub struct WriteTurn {
     /// The write queued before this one, if any still runs.
     before: Option<Turn>,

@@ -2,6 +2,7 @@ import Lean
 import ActiveProjectLoadOrder
 import BuildSettling
 import EditorHandOver
+import WriteQueue
 import ExplorerReadAhead
 import FSharpReaderCache
 import FixAllBatching

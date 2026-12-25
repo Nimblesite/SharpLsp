@@ -163,6 +163,8 @@ fn edited(fake: &Fake, mark: usize) -> Result<Vec<(String, String)>> {
         .collect()
 }
 
+/// Ties the shipped queue to `src/proofs/WriteQueue.lean`: the test walks
+/// `arrivingNeverWaits`, `writesRunInArrivalOrder` and `neverStalls`.
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
