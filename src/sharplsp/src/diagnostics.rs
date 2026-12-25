@@ -347,13 +347,18 @@ async fn publish_entered(
     fetch_and_publish_gated(sidecar, sender, uri, path, tag, generation, cancel).await;
 }
 
-/// Editors that do not pull diagnostics use the same per-document truth with generation-gated pushes.
+/// Editors that do not pull diagnostics use the same per-document truth with
+/// generation-gated pushes. What was published for a document the compiler no
+/// longer lists is cleared first: a deleted source, a folder moved away or
+/// another solution leaves nothing shown for it. [DIAG-PUSH-GATE] (#636)
 async fn publish_solution(
     sidecar: &SidecarManager,
     sender: &crossbeam_channel::Sender<Message>,
     filter: &[String],
 ) -> Result<()> {
-    for path in crate::pull_diagnostics::paths_for_sidecar(sidecar, filter).await? {
+    let listed = crate::pull_diagnostics::paths_for_sidecar(sidecar, filter).await?;
+    membership::clear_left(sidecar, &listed, sender)?;
+    for path in listed {
         let uri = crate::paths::path_to_lsp_uri(&path)?;
         publish_entered(sidecar, sender, &uri, &path).await;
     }

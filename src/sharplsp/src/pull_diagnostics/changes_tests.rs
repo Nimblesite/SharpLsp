@@ -17,6 +17,9 @@ mod consumed;
 #[path = "changes_gate_tests.rs"]
 mod gate;
 
+#[path = "changes_gone_tests.rs"]
+mod gone;
+
 #[expect(
     clippy::panic_in_result_fn,
     reason = "test assertions intentionally fail while Result carries fixture I/O errors"
