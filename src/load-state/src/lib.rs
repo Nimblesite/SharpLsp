@@ -1,5 +1,4 @@
-//! `SharpLsp`'s solution-load bookkeeping: pure, dependency-free and proved with
-//! Kani (`make kani`). The host's explorer cache counts pending read-aheads with
+//! `SharpLsp`'s solution-load bookkeeping: pure and dependency-free. The host's explorer cache counts pending read-aheads with
 //! [`pending`], its explorer worker answers queued requests with [`coalesce`],
 //! and cached answers are served only while [`fresh`] holds.
 //! Implements [PERF-PROGRESSIVE-LOAD].

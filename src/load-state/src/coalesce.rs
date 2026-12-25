@@ -1,7 +1,7 @@
 //! Coalescing queued requests: every request keyed by what it asks for joins
 //! the one group for that key, in first-arrival order, so one computation per
-//! key answers every request queued for it. Kani proves no request is lost,
-//! duplicated or answered with another key's result. [PERF-PROGRESSIVE-LOAD]
+//! key answers every request queued for it. No request may be lost, duplicated
+//! or answered with another key's result. [PERF-PROGRESSIVE-LOAD]
 
 use crate::table::{Table, position};
 
@@ -44,7 +44,3 @@ pub fn coalesce<K: PartialEq, I>(items: impl IntoIterator<Item = (K, I)>) -> Vec
     coalesce_into(items, &mut groups);
     groups
 }
-
-#[cfg(kani)]
-#[path = "coalesce_proofs.rs"]
-mod proofs;

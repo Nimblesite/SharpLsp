@@ -3,7 +3,7 @@ name = "sharplsp-load-state"
 version = { workspace = true }
 edition = { workspace = true }
 license = { workspace = true }
-description = "SharpLsp's solution-load bookkeeping, proved with Kani"
+description = "SharpLsp's solution-load bookkeeping"
 publish = false
 # Intentionally omits `rust-version.workspace = true` and has no dependencies, so
 # `cargo kani -p sharplsp-load-state` (Kani 0.68.0 bundles rustc 1.100.0-nightly)
