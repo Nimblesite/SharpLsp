@@ -31,8 +31,10 @@ const FIRST_PAUSE: Duration = Duration::from_millis(500);
 const LONGEST_PAUSE: Duration = Duration::from_secs(8);
 
 /// How long the edits must rest before the walk warms the workspace again:
-/// long enough that typing never starts a walk it would abandon at once.
-pub(crate) const SETTLE: Duration = Duration::from_secs(5);
+/// a walk after an edit re-checks what the edit invalidated, 13 to 16 s of
+/// processor time on this repository's own F# projects, so an ordinary pause in
+/// typing must not start one.
+pub(crate) const SETTLE: Duration = Duration::from_secs(30);
 
 /// What the compiler's checks must answer for: a walk serves exactly one.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
