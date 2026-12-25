@@ -140,7 +140,7 @@ impl Switched {
 /// navigation cache and re-publishes diagnostics, THEN announces. [NETFX-CONTEXT]
 pub fn handle_set(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<Switched> {
     let params: FrameworkParams = serde_json::from_value(req.params)?;
@@ -148,12 +148,11 @@ pub fn handle_set(
         .target_framework
         .as_deref()
         .context("sharplsp/setTargetFramework requires targetFramework")?;
-    let context = forward(
-        runtime.into(),
-        sidecar,
-        "workspace/setTargetFramework",
-        &params,
-    )?;
+    let caller = crate::utils::Caller {
+        runtime,
+        cancel: None,
+    };
+    let context = forward(caller, sidecar, "workspace/setTargetFramework", &params)?;
     info!(uri = %params.text_document.uri.as_str(), framework, "Target framework switched");
     Ok(Switched {
         document: params.text_document,

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::take;
 use crate::host_state::Host;
 use crate::sidecar::fake_compiler::{Fake, answering, empty};
+use crate::tree_sitter_parse::LangId;
 
 /// How long `take` may hold the loop.
 const PROMPT: Duration = Duration::from_secs(2);
@@ -259,5 +260,160 @@ fn an_edit_and_an_import_leave_the_loop_and_say_why_no_project_can_be_edited() -
     let back = hand_over(request(7, "workspace/executeCommand", other));
     assert!(back.is_some(), "another command stays with its own route");
     assert!(client.recv_timeout(QUIET).is_err(), "each answers once");
+    Ok(())
+}
+
+/// The request a busy compiler holds.
+const SLOW: &str = "textDocument/references";
+/// What the fake compiler hears for a framework switch.
+const SWITCHED: &str = "workspace/setTargetFramework";
+
+/// A compiler that switches to whatever framework it is asked for.
+fn switching() -> crate::sidecar::fake_compiler::Answers {
+    std::sync::Arc::new(|method, heard| {
+        let asked = heard.last().filter(|_| method == SWITCHED);
+        let wire = asked.and_then(|(_, payload)| {
+            rmp_serde::from_slice::<(String, Option<String>)>(payload).ok()
+        });
+        let Some((_, framework)) = wire else {
+            return empty();
+        };
+        let context = (framework, ["net48", "net8.0"], Some("/work/Lib.csproj"));
+        rmp_serde::to_vec(&context).unwrap_or_default()
+    })
+}
+
+/// A compiler that holds [`SLOW`] until released, and says when it began.
+fn holding() -> (
+    crate::sidecar::fake_compiler::Faults,
+    std::sync::mpsc::Receiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (started, began) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new((started, released));
+    let faults: crate::sidecar::fake_compiler::Faults = std::sync::Arc::new(move |method, _| {
+        if method == SLOW
+            && let Ok(gate) = gate.lock()
+        {
+            let _told = gate.0.send(());
+            let _released = gate.1.recv_timeout(PATIENCE);
+        }
+        None
+    });
+    (faults, began, release)
+}
+
+/// What the editor hears for one switch to `framework`, answered under `id`:
+/// the change, then the refresh it accepts, then the answer.
+fn heard_switch(client: &crossbeam_channel::Receiver<Message>, document: &str) -> Result<Value> {
+    let next = || {
+        client
+            .recv_timeout(PATIENCE)
+            .context("the editor hears more")
+    };
+    let Message::Notification(changed) = next()? else {
+        anyhow::bail!("the change is announced first");
+    };
+    let Message::Request(refresh) = next()? else {
+        anyhow::bail!("the refresh follows the change");
+    };
+    let Message::Response(answer) = next()? else {
+        anyhow::bail!("the answer comes last");
+    };
+    anyhow::ensure!(changed.method == crate::target_framework::CHANGED);
+    anyhow::ensure!(changed.params.pointer("/textDocument/uri") == Some(&json!(document)));
+    anyhow::ensure!(refresh.method == "workspace/codeLens/refresh");
+    let context = answer.response_result.ok().context("the switch answers")?;
+    anyhow::ensure!(changed.params.get("active") == context.get("active"));
+    Ok(json!({"id": answer.id.to_string(), "context": context}))
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn a_framework_switch_never_holds_the_loop_and_switches_apply_in_the_order_asked() -> Result<()> {
+    let host = Host::default();
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (sender, client) = crossbeam_channel::unbounded();
+    let (faults, began, release) = holding();
+    let fake = Fake::connect_faulting(&host, &runtime, LangId::CSharp, switching(), faults);
+    let capabilities = json!({"workspace": {"codeLens": {"refreshSupport": true}}});
+    crate::target_framework::remember_client(&host, &serde_json::from_value(capabilities)?);
+    let hand_over = |req: Request| {
+        take(
+            &host,
+            req,
+            runtime.handle(),
+            &sender,
+            [Some(&fake.manager), None],
+        )
+    };
+    let document = "file:///work/Lib.cs";
+    let switch = |id: i32, framework: Value| {
+        let params = json!({"textDocument": {"uri": document}, "targetFramework": framework});
+        request(id, "sharplsp/setTargetFramework", params)
+    };
+
+    // The compiler is busy: two switches leave the loop at once and wait.
+    let slow = std::sync::Arc::clone(&fake.manager);
+    let asking = runtime.spawn(async move { slow.request(SLOW, Vec::new()).await });
+    began
+        .recv_timeout(PATIENCE)
+        .context("the compiler is busy")?;
+    let mark = fake.mark()?;
+    let started = Instant::now();
+    assert!(hand_over(switch(1, json!("net48"))).is_none());
+    assert!(hand_over(switch(2, json!("net8.0"))).is_none());
+    assert!(started.elapsed() < PROMPT, "the loop is free at once");
+    assert!(
+        client.recv_timeout(QUIET).is_err(),
+        "nothing is announced yet"
+    );
+
+    // The compiler answers: each switch is applied, announced and answered in order.
+    release.send(())?;
+    let _answered = runtime.block_on(asking)??;
+    let context = |active: &str| json!({"active": active, "available": ["net48", "net8.0"], "project": "/work/Lib.csproj"});
+    assert_eq!(
+        [
+            heard_switch(&client, document)?,
+            heard_switch(&client, document)?
+        ],
+        [
+            json!({"id": "1", "context": context("net48")}),
+            json!({"id": "2", "context": context("net8.0")})
+        ]
+    );
+    let asked: Vec<(String, Option<String>)> = fake
+        .since(mark, SWITCHED)?
+        .iter()
+        .map(|payload| Ok(rmp_serde::from_slice(payload)?))
+        .collect::<Result<_>>()?;
+    let path = crate::paths::uri_to_path(document)?;
+    assert_eq!(
+        asked,
+        [
+            (path.clone(), Some("net48".to_owned())),
+            (path, Some("net8.0".to_owned()))
+        ],
+        "the compiler switched in the order asked"
+    );
+
+    // A switch that names no framework fails as its own error, with the reason.
+    assert!(hand_over(switch(3, Value::Null)).is_none());
+    let refused = reply(&client)?;
+    let error = refused.response_result.err().context("a refusal")?;
+    assert_eq!(
+        (refused.id, error.code, error.message.as_str()),
+        (
+            3.into(),
+            -32603,
+            "sharplsp/setTargetFramework requires targetFramework"
+        )
+    );
+    assert!(client.recv_timeout(QUIET).is_err(), "and announces nothing");
     Ok(())
 }

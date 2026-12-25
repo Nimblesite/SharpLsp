@@ -94,7 +94,7 @@ pub fn request_in_background(
 /// Implements [NETFX-CONTEXT] and [DIAG-PUSH-GATE].
 pub fn publish_now(
     host: &Host,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     targets: Vec<PushTarget>,
     sender: &crossbeam_channel::Sender<Message>,
 ) {
@@ -107,7 +107,7 @@ pub fn publish_now(
         still_pushing(pushes).await
     });
     for (sidecar, uri, file_path) in unfinished {
-        request_in_background(runtime.handle(), sidecar, sender.clone(), uri, file_path);
+        request_in_background(runtime, sidecar, sender.clone(), uri, file_path);
     }
 }
 

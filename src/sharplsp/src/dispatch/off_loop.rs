@@ -1,4 +1,4 @@
-//! `NuGet` and project-file requests answer from their own task: they wait on
+//! `NuGet`, project-file and framework-switch requests answer from their own task: they wait on
 //! nuget.org, the `dotnet` CLI, a project's restore lane or an `MSBuild` edit,
 //! and the input loop must keep reading meanwhile (#237). The ones that write
 //! a project file still run one at a time, in arrival order.
@@ -31,24 +31,29 @@ const METHODS: [&str; 9] = [
     "sharplsp/nuget/consolidate",
 ];
 
+/// The switch of a project's active target framework. [NETFX-CONTEXT]
+const SWITCH: &str = "sharplsp/setTargetFramework";
+
 /// Whether `req` is answered here: a `NuGet` request, a compile-item edit
 /// (#493, [SE-ADD-FILE-REQUEST]) or the reference behind an import quick fix
 /// ([REFACTOR-IMPORT-REFERENCE]).
 fn owns(req: &Request) -> bool {
     METHODS.contains(&req.method.as_str())
+        || req.method == SWITCH
         || project_edit::edit_for(&req.method).is_some()
         || import_command::is_import_command(req)
 }
 
-/// The requests that write a project file: they run one at a time, in the
-/// order they arrived.
+/// The `NuGet` requests that write a project file. They, the compile-item
+/// edits, an import's reference and a framework switch change what a compiler
+/// answers from, so they run one at a time, in the order they arrived.
 const WRITES: [&str; 3] = [
     "sharplsp/nuget/install",
     "sharplsp/nuget/uninstall",
     "sharplsp/nuget/consolidate",
 ];
 
-/// Whether `req` writes a project file.
+/// Whether `req` changes what a compiler answers from.
 fn writes(req: &Request) -> bool {
     !METHODS.contains(&req.method.as_str()) || WRITES.contains(&req.method.as_str())
 }
@@ -98,6 +103,7 @@ fn route(
     let [csharp, fsharp] = engines;
     match req.method.as_str() {
         "workspace/executeCommand" => import_command::handle(&req, runtime, sender.clone(), csharp),
+        SWITCH => switch(host, req, runtime, sender, engines),
         method if project_edit::edit_for(method).is_some() => {
             project_edit::handle(host, req, runtime, csharp)
         }
@@ -115,6 +121,22 @@ fn route(
         "sharplsp/nuget/unused" => handlers::handle_unused(req, runtime, csharp, fsharp),
         _ => handlers::handle_consolidate(host, req, runtime, sender.clone(), engines),
     }
+}
+
+/// Switch the project's framework, drop what the switch made stale, publish
+/// the open documents again, and only then tell the editor. [NETFX-CONTEXT]
+fn switch(
+    host: &Host,
+    req: Request,
+    runtime: &Handle,
+    sender: &Sender<Message>,
+    [csharp, fsharp]: [Option<&Arc<SidecarManager>>; 2],
+) -> Result<Value> {
+    let owner = crate::dispatch::pick_sidecar(host, &req, csharp, fsharp);
+    let switched = crate::target_framework::handle_set(req, runtime, owner)?;
+    host.memo.invalidate();
+    crate::diagnostic_publish::republish_open_diagnostics(host, runtime, csharp, fsharp, sender);
+    switched.announce(host, sender)
 }
 
 #[cfg(test)]

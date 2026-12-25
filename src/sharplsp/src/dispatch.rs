@@ -15,13 +15,11 @@ use lsp_types::{
 };
 use tracing::{debug, error};
 
-use crate::diagnostic_publish::{
-    converge_provisional_publication, republish_open_diagnostics, sidecar_for_uri,
-};
+use crate::diagnostic_publish::{converge_provisional_publication, sidecar_for_uri};
 use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
-use crate::{code_actions, handlers, nuget, semantic, solution_load, target_framework};
+use crate::{code_actions, handlers, nuget, semantic, solution_load};
 
 mod custom;
 mod off_loop;
@@ -107,36 +105,29 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
 /// Hand `req` to the route that owns its method. Every document query a
 /// compiler answers left for the shared dispatcher before this.
 fn route(req: Request, ctx: RequestContext<'_>) -> Result<serde_json::Value> {
-    let sidecar = pick_sidecar(ctx.host, &req, ctx.csharp, ctx.fsharp);
-    workspace_route(req, ctx, sidecar).unwrap_or_else(|req| handle_custom_request(req, ctx))
+    workspace_route(req, ctx).unwrap_or_else(|req| handle_custom_request(req, ctx))
 }
 
-/// A switch of the active target framework ([NETFX-CONTEXT]) and solution loading.
-fn workspace_route(
-    req: Request,
-    ctx: RequestContext<'_>,
-    sidecar: Option<&Arc<SidecarManager>>,
-) -> Routed {
-    let host = ctx.host;
+/// Solution loading, the one request whose work is the loop's own.
+fn workspace_route(req: Request, ctx: RequestContext<'_>) -> Routed {
     let RequestContext {
+        host,
         connection,
         runtime,
         csharp,
         fsharp,
         ..
     } = ctx;
-    Ok(match req.method.as_str() {
-        "sharplsp/setTargetFramework" => target_framework::handle_set(req, runtime, sidecar)
-            .and_then(|switched| {
-                host.memo.invalidate();
-                republish_open_diagnostics(host, runtime, csharp, fsharp, connection);
-                switched.announce(host, &connection.sender)
-            }),
-        "sharplsp/loadSolution" => {
-            solution_load::handle(host, req, runtime, [csharp, fsharp], connection)
-        }
-        _ => return Err(req),
-    })
+    if req.method != "sharplsp/loadSolution" {
+        return Err(req);
+    }
+    Ok(solution_load::handle(
+        host,
+        req,
+        runtime,
+        [csharp, fsharp],
+        connection,
+    ))
 }
 
 /// Build the shared success/error response for foreground and background requests.
