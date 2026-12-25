@@ -49,8 +49,14 @@ pub(crate) struct RequestContext<'a> {
 type Routed = std::result::Result<Result<serde_json::Value>, Request>;
 
 /// Answer `req` inside its telemetry span, recording its duration and outcome.
+/// One that leaves the loop is measured by its own task instead: the network,
+/// the `dotnet` CLI, a restore and a compiler never hold the loop (#237).
 pub(crate) fn answer(req: Request, ctx: RequestContext<'_>) -> Result<()> {
-    let host = ctx.host;
+    let (host, engines) = (ctx.host, [ctx.csharp, ctx.fsharp]);
+    let (runtime, sender) = (ctx.runtime.handle(), &ctx.connection.sender);
+    let Some(req) = off_loop::take(host, req, runtime, sender, engines) else {
+        return Ok(());
+    };
     let (method, started) = (req.method.clone(), std::time::Instant::now());
     let answered =
         crate::telemetry::request_span(host, &method).in_scope(|| handle_request(req, ctx));
@@ -77,10 +83,6 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
     if ctx.explorer.take(&req) {
         return Ok(());
     }
-    // The network, the `dotnet` CLI and a restore never hold the loop (#237).
-    let Some(req) = off_loop::take(host, req, runtime.handle(), sender, sidecars) else {
-        return Ok(());
-    };
     let (id, method) = (req.id.clone(), req.method.clone());
     let result = route(req, ctx);
     sender.send(Message::Response(request_response(id, &method, result)))?;

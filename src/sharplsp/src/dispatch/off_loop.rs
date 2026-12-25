@@ -1,8 +1,9 @@
-//! `NuGet`, project-file, framework-switch and hot reload requests answer from
-//! their own task: they wait on nuget.org, the `dotnet` CLI, a project's restore
-//! lane, an `MSBuild` edit or a compilation, and the input loop must keep reading
-//! meanwhile (#237). The ones that change a project or the running program still
-//! run one at a time, in arrival order, and nothing ends one that has begun.
+//! `NuGet`, project-file, framework-switch and hot reload requests, and the
+//! resolve step of a choice the user made, answer from their own task: they wait
+//! on nuget.org, the `dotnet` CLI, a project's restore lane, an `MSBuild` edit
+//! or a compiler, and the input loop must keep reading meanwhile (#237). The
+//! ones that change a project or the running program still run one at a time, in
+//! arrival order. Nothing ends one that has begun, and none is asked twice.
 //! [SHARPLSP-ARCHITECTURE-ROUTING]
 
 use std::sync::Arc;
@@ -10,14 +11,16 @@ use std::sync::Arc;
 use anyhow::Result;
 use crossbeam_channel::Sender;
 use lsp_server::{Message, Request};
+use lsp_types::request::{CodeActionResolveRequest, Request as _, ResolveCompletionItem};
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tracing::warn;
 
+use super::pick_sidecar;
 use crate::host_state::Host;
 use crate::nuget::{handlers, update};
 use crate::sidecar::manager::SidecarManager;
-use crate::{hot_reload, import_command, project_edit};
+use crate::{code_actions, hot_reload, import_command, project_edit, semantic};
 
 /// The `NuGet` requests answered here.
 const METHODS: [&str; 9] = [
@@ -35,11 +38,23 @@ const METHODS: [&str; 9] = [
 /// The switch of a project's active target framework. [NETFX-CONTEXT]
 const SWITCH: &str = "sharplsp/setTargetFramework";
 
+/// The resolve step of an accepted completion or a chosen code action. A
+/// compiler gives an action out once, and a completion item is a place in the
+/// last list it offered, so a reload that ended this step, or asked it again,
+/// would lose the user's quick fix or add another item's `using`.
+/// [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN] [REFACTOR-NEVER-SILENT]
+const CHOICES: [&str; 2] = [
+    ResolveCompletionItem::METHOD,
+    CodeActionResolveRequest::METHOD,
+];
+
 /// Whether `req` is answered here: a `NuGet` request, a compile-item edit
-/// (#493, [SE-ADD-FILE-REQUEST]), a framework switch, a hot reload step or the
-/// reference behind an import quick fix ([REFACTOR-IMPORT-REFERENCE]).
+/// (#493, [SE-ADD-FILE-REQUEST]), a framework switch, a hot reload step, a
+/// resolve step or the reference behind an import quick fix
+/// ([REFACTOR-IMPORT-REFERENCE]).
 fn owns(req: &Request) -> bool {
     METHODS.contains(&req.method.as_str())
+        || CHOICES.contains(&req.method.as_str())
         || [SWITCH, hot_reload::METHOD].contains(&req.method.as_str())
         || project_edit::edit_for(&req.method).is_some()
         || import_command::is_import_command(req)
@@ -57,7 +72,9 @@ const WRITES: [&str; 3] = [
 
 /// Whether `req` changes what a compiler answers from.
 fn writes(req: &Request) -> bool {
-    !METHODS.contains(&req.method.as_str()) || WRITES.contains(&req.method.as_str())
+    let method = req.method.as_str();
+    let reads = METHODS.contains(&method) || CHOICES.contains(&method);
+    !reads || WRITES.contains(&method)
 }
 
 /// Take such a request off the input loop and answer it when its work is
@@ -88,7 +105,7 @@ pub(crate) fn take(
         crate::telemetry::record_request(&host, &method, started.elapsed(), result.is_ok());
         let response = crate::dispatch::request_response(id, &method, result);
         if let Err(error) = sender.send(Message::Response(response)) {
-            warn!(%error, method, "NuGet answer not delivered");
+            warn!(%error, method, "Answer not delivered");
         }
     }));
     None
@@ -107,6 +124,14 @@ fn route(
         "workspace/executeCommand" => import_command::handle(&req, runtime, sender.clone(), csharp),
         SWITCH => switch(host, req, runtime, sender, engines),
         hot_reload::METHOD => hot_reload::handle(req, runtime, csharp),
+        ResolveCompletionItem::METHOD => {
+            let owner = pick_sidecar(host, &req, csharp, fsharp);
+            semantic::completion::handle_completion_resolve(req, runtime.into(), owner)
+        }
+        CodeActionResolveRequest::METHOD => {
+            let owner = pick_sidecar(host, &req, csharp, fsharp);
+            code_actions::handle_code_action_resolve(host, req, runtime, owner)
+        }
         method if project_edit::edit_for(method).is_some() => {
             project_edit::handle(host, req, runtime, csharp)
         }
@@ -135,7 +160,7 @@ fn switch(
     sender: &Sender<Message>,
     [csharp, fsharp]: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<Value> {
-    let owner = crate::dispatch::pick_sidecar(host, &req, csharp, fsharp);
+    let owner = pick_sidecar(host, &req, csharp, fsharp);
     let switched = crate::target_framework::handle_set(req, runtime, owner)?;
     host.memo.invalidate();
     crate::diagnostic_publish::republish_open_diagnostics(host, runtime, csharp, fsharp, sender);
@@ -147,5 +172,5 @@ fn switch(
 mod tests;
 
 #[cfg(test)]
-#[path = "hot_reload_tests.rs"]
-mod hot_reload_tests;
+#[path = "unrepeatable_tests.rs"]
+mod unrepeatable_tests;
