@@ -29,6 +29,10 @@ pub fn start(
                         send_load_progress(progress, &sender);
                         continue;
                     }
+                    CompilerEvent::Warm => {
+                        refresh_lenses(sidecar.host(), &sender);
+                        continue;
+                    }
                 };
                 let method = notification.method.as_deref();
                 if let Err(error) = refresh(sidecar.host(), method, &sender) {
@@ -39,6 +43,15 @@ pub fn start(
                 }
             }
         }));
+    }
+}
+
+/// The readers an edit left behind are checked again: ask for the lens
+/// counts they feed. [SHARPLSP-FEATURES-WARM-UP] (#314)
+fn refresh_lenses(host: &Host, sender: &crossbeam_channel::Sender<Message>) {
+    let asked = crate::target_framework::refresh(host, sender, "workspace/codeLens/refresh");
+    if let Err(error) = asked {
+        warn!(%error, "Lens refresh after the warm-up not delivered");
     }
 }
 

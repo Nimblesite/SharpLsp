@@ -66,9 +66,9 @@ impl SidecarManager {
             new_text: text()?,
         };
         let payload = rmp_serde::to_vec(&update)?;
-        self.request_held(connection, method, payload)
-            .await
-            .map(drop)
+        let _told = self.request_held(connection, method, payload).await?;
+        self.buffer_handed_over();
+        Ok(())
     }
 
     /// Owe the compiler `path`: the next request hands its latest text over.
@@ -122,6 +122,8 @@ impl SidecarManager {
             file_path,
             new_text,
         };
-        self.replay_overlay(connection, method, &overlay).await
+        self.replay_overlay(connection, method, &overlay).await?;
+        self.buffer_handed_over();
+        Ok(())
     }
 }

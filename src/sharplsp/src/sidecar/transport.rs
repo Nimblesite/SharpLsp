@@ -225,7 +225,7 @@ mod load_progress_order {
                 CompilerEvent::LoadProgress(event) => {
                     event.params["phase"].as_str().map(str::to_owned)
                 }
-                CompilerEvent::Sidecar(_) => None,
+                CompilerEvent::Sidecar(_) | CompilerEvent::Warm => None,
             })
             .collect();
         assert_eq!(phases, ["loaded", "ready"]);

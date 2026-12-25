@@ -149,6 +149,9 @@ pub(crate) enum CompilerEvent {
     Sidecar(Envelope),
     /// An already-decoded project step or the host's terminal progress event.
     LoadProgress(lsp_server::Notification),
+    /// The walk an edit started has warmed every project again: lens counts
+    /// answered meanwhile may be stale. [SHARPLSP-FEATURES-WARM-UP]
+    Warm,
 }
 
 /// Each single-consumer queue hands its receiver out once.

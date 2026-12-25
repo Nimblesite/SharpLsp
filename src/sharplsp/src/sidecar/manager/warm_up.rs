@@ -4,7 +4,10 @@
 //! One request warms one project, so diagnostics interleave between them. An
 //! interactive request preempts the request in flight like any background
 //! work; the walk retries that project after a pause, from the checks the
-//! compiler already holds. A newer open abandons the walk for its own.
+//! compiler already holds. A newer open abandons the walk for its own. An
+//! edit leaves the readers of the edited project answering from their last
+//! check (#314), so once edits settle the walk runs again, and its end asks
+//! the editor for its lenses again.
 //! Implements [SHARPLSP-FEATURES-WARM-UP].
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +18,7 @@ use lspkit::sidecar::cancellation::RequestCancelled;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-use super::SidecarManager;
+use super::{CompilerEvent, SidecarManager};
 use crate::tree_sitter_parse::LangId;
 
 /// The compiler request that warms one project's check.
@@ -27,10 +30,23 @@ const FIRST_PAUSE: Duration = Duration::from_millis(500);
 /// The longest pause between preempted attempts.
 const LONGEST_PAUSE: Duration = Duration::from_secs(8);
 
-/// The workspace opens the warm-up serves, and whether its task runs.
-pub(super) struct WarmUp {
+/// How long the edits must rest before the walk warms the workspace again:
+/// long enough that typing never starts a walk it would abandon at once.
+const SETTLE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+/// What the compiler's checks must answer for: a walk serves exactly one.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Wanted {
     /// Bumped by every successful `workspace/open`.
-    opened: watch::Sender<u64>,
+    opened: u64,
+    /// Bumped by every buffer the compiler is handed.
+    edited: u64,
+}
+
+/// What the warm-up serves, and whether its task runs.
+pub(super) struct WarmUp {
+    /// The workspace and buffers the compiler holds now.
+    wanted: watch::Sender<Wanted>,
     /// Set once the warm-up task runs, so each manager runs one.
     running: AtomicBool,
 }
@@ -38,7 +54,7 @@ pub(super) struct WarmUp {
 impl Default for WarmUp {
     fn default() -> Self {
         Self {
-            opened: watch::channel(0).0,
+            wanted: watch::channel(Wanted::default()).0,
             running: AtomicBool::new(false),
         }
     }
@@ -47,41 +63,60 @@ impl Default for WarmUp {
 impl SidecarManager {
     /// Record a completed `workspace/open`: the warm-up walks the new workspace.
     pub(crate) fn workspace_opened(&self) {
-        self.warm_up
-            .opened
-            .send_modify(|generation| *generation += 1);
+        self.warm_up.wanted.send_modify(|wanted| wanted.opened += 1);
+    }
+
+    /// Record a buffer the compiler was handed. F# readers of the edited
+    /// project answer from their last check until something checks them again
+    /// (#314), so the walk warms the workspace once the edits settle.
+    pub(crate) fn buffer_handed_over(&self) {
+        self.warm_up.wanted.send_modify(|wanted| wanted.edited += 1);
     }
 
     /// Warm each opened workspace's projects in the background, once per
     /// manager and only for the F# compiler; any other call returns at once.
+    /// A walk that follows an edit ends by asking the editor for its lenses
+    /// again: their counts may have come from readers not yet checked.
     pub async fn start_warm_up(self: Arc<Self>) {
         if self.language != Some(LangId::FSharp)
             || self.warm_up.running.swap(true, Ordering::AcqRel)
         {
             return;
         }
-        let mut opened = self.warm_up.opened.subscribe();
+        let mut wanted = self.warm_up.wanted.subscribe();
+        let mut warm = Wanted::default();
         loop {
-            let generation = *opened.borrow_and_update();
-            if generation > 0 {
-                self.warm(&opened, generation).await;
+            let walk = *wanted.borrow_and_update();
+            if walk.opened > 0 && self.warm(&wanted, walk).await {
+                if walk.opened == warm.opened && walk.edited != warm.edited {
+                    self.lenses_stale();
+                }
+                warm = walk;
             }
-            if opened.changed().await.is_err() {
+            if !settled(&mut wanted, walk).await {
                 return;
             }
         }
     }
 
-    /// Warm `generation`'s projects one request at a time, until every one is
-    /// warm, a newer open supersedes it, or the compiler fails otherwise.
-    async fn warm(&self, opened: &watch::Receiver<u64>, generation: u64) {
+    /// Tell the host the walk an edit started is done.
+    fn lenses_stale(&self) {
+        if self.notifications_tx.send(CompilerEvent::Warm).is_err() {
+            warn!(sidecar = %self.name, "Lens refresh after the warm-up not delivered");
+        }
+    }
+
+    /// Warm `walk`'s projects one request at a time. True once every one is
+    /// warm; false when a newer open or edit supersedes the walk, or the
+    /// compiler fails otherwise.
+    async fn warm(&self, wanted: &watch::Receiver<Wanted>, walk: Wanted) -> bool {
         let mut index = 0_usize;
         let mut pause = FIRST_PAUSE;
-        while *opened.borrow() == generation && !self.is_shutting_down() {
+        while *wanted.borrow() == walk && !self.is_shutting_down() {
             match self.warm_one(index).await {
                 Ok(total) if index + 1 >= total => {
                     info!(sidecar = %self.name, projects = total, "Compiler workspace warm");
-                    return;
+                    return *wanted.borrow() == walk;
                 }
                 Ok(_) => (index, pause) = (index + 1, FIRST_PAUSE),
                 Err(error) if error.is::<RequestCancelled>() => {
@@ -90,10 +125,11 @@ impl SidecarManager {
                 }
                 Err(error) => {
                     warn!(sidecar = %self.name, error = %format!("{error:#}"), "Compiler warm-up stopped");
-                    return;
+                    return false;
                 }
             }
         }
+        false
     }
 
     /// Warm the `index`-th project; the compiler answers with how many it holds.
@@ -103,4 +139,21 @@ impl SidecarManager {
             .await?;
         Ok(rmp_serde::from_slice(&answer)?)
     }
+}
+
+/// Wait until what the compiler holds differs from `walk`, then, unless a new
+/// workspace opened, until the edits have rested for [`SETTLE`]. False once
+/// the manager is gone.
+async fn settled(wanted: &mut watch::Receiver<Wanted>, walk: Wanted) -> bool {
+    if *wanted.borrow() == walk && wanted.changed().await.is_err() {
+        return false;
+    }
+    while wanted.borrow_and_update().opened == walk.opened {
+        match tokio::time::timeout(SETTLE, wanted.changed()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_closed)) => return false,
+            Err(_rested) => return true,
+        }
+    }
+    true
 }
