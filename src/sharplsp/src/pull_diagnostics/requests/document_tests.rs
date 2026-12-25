@@ -336,3 +336,87 @@ fn the_loops_own_syntax_answer_and_failure_reply_without_asking_a_compiler() -> 
     }
     Ok(())
 }
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture errors"
+)]
+fn a_workspace_symbol_search_leaves_the_loop_holds_no_document_and_finds_both_languages()
+-> Result<()> {
+    let input = Loop::start()?;
+    let (fsharp, csharp) = (document("Library.fs")?, document("Renderer.cs")?);
+    let (fsharp, csharp): (lsp_types::Uri, lsp_types::Uri) = (fsharp.parse()?, csharp.parse()?);
+    let vfs = &input.host.vfs;
+    vfs.open(
+        fsharp.clone(),
+        1,
+        "module Library\nlet render x = x\n".to_owned(),
+    );
+    let source = "class Renderer { void Render() {} int unrelated; }";
+    vfs.open(csharp.clone(), 1, source.to_owned());
+
+    let search = Request {
+        id: 80.into(),
+        method: "workspace/symbol".to_owned(),
+        params: json!({"query": "rend"}),
+    };
+    assert!(
+        input.hand_over(&search, None)?,
+        "the search leaves the loop"
+    );
+    assert!(input.client.recv_timeout(QUIET).is_err(), "F# is held");
+
+    // The loop keeps taking edits of the very documents being searched.
+    let (edited, changed) = (input.host.clone(), mpsc::channel());
+    let (first, second) = (fsharp.clone(), csharp.clone());
+    drop(std::thread::spawn(move || {
+        edited.vfs.change(&first, 2, "module Library\n".to_owned());
+        edited.vfs.change(&second, 2, "class Later {}".to_owned());
+        let _sent = changed.0.send(());
+    }));
+    let free = changed.1.recv_timeout(PATIENCE);
+    assert!(
+        free.is_ok(),
+        "no document is locked while the compiler answers"
+    );
+
+    input.release.send(())?;
+    let answered = reply(&input.client)?;
+    assert_eq!(answered.id, search.id);
+    let found = answered.response_result.ok().context("an answer")?;
+    let mut names: Vec<(String, String)> = found
+        .as_array()
+        .context("a list of symbols")?
+        .iter()
+        .filter_map(|symbol| {
+            let name = symbol.get("name")?.as_str()?.to_owned();
+            let uri = symbol.pointer("/location/uri")?.as_str()?.to_owned();
+            Some((name, uri))
+        })
+        .collect();
+    names.sort();
+    let (fsharp, csharp) = (fsharp.as_str().to_owned(), csharp.as_str().to_owned());
+    assert_eq!(
+        names,
+        [
+            ("Render".to_owned(), csharp.clone()),
+            ("Renderer".to_owned(), csharp),
+            ("render".to_owned(), fsharp),
+        ],
+        "the C# tree and the F# compiler both answer, and only what matches"
+    );
+
+    // A newer keystroke cancels the search in flight at once.
+    let stale = Request {
+        id: 81.into(),
+        ..search
+    };
+    assert!(input.hand_over(&stale, None)?);
+    input.requests.cancel(&json!({"id": 81}));
+    let cancelled = reply(&input.client)?;
+    let error = cancelled.response_result.err().context("an answer")?;
+    assert_eq!((cancelled.id, error.code), (81.into(), -32800));
+    input.release.send(())?;
+    Ok(())
+}

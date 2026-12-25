@@ -1,7 +1,8 @@
 //! Document queries a compiler answers besides hover, navigation and the
 //! editor queries: the outline of an F# or Razor document, a Razor document's
-//! folds, selection ranges and linked tags, and the resolve and prepare steps
-//! of completion, code actions and rename. They run off the input loop like
+//! folds, selection ranges and linked tags, the resolve and prepare steps of
+//! completion, code actions and rename, the workspace symbol search and the
+//! extension's own compiler requests. They run off the input loop like
 //! the rest, so a compiler busy with one never keeps the loop from reading the
 //! next message (#237). A document's own change does not end them: clients
 //! ask again after an edit, and a resolve belongs to the item the user chose.
@@ -14,6 +15,7 @@ use lsp_server::Request;
 use lsp_types::request::{
     CodeActionResolveRequest, DocumentSymbolRequest, FoldingRangeRequest, LinkedEditingRange,
     PrepareRenameRequest, Request as _, ResolveCompletionItem, SelectionRangeRequest,
+    WorkspaceSymbolRequest,
 };
 use serde_json::Value;
 
@@ -22,6 +24,7 @@ use crate::sidecar::manager::SidecarManager;
 use crate::utils::Caller;
 use crate::{
     code_actions, document_symbols, hot_reload, project_sources, razor, semantic, target_framework,
+    workspace_symbol_query,
 };
 
 /// The syntax queries: the input loop answers them from its own tree where
@@ -52,7 +55,8 @@ const EXTENSION: [&str; 4] = [
 
 /// Whether `method` is answered here.
 pub(crate) fn owns(method: &str) -> bool {
-    SYNTAX.contains(&method) || STEPS.contains(&method) || EXTENSION.contains(&method)
+    let search = method == WorkspaceSymbolRequest::METHOD;
+    SYNTAX.contains(&method) || STEPS.contains(&method) || EXTENSION.contains(&method) || search
 }
 
 /// Answer one of the queries [`owns`] names through the compiler that owns
@@ -64,6 +68,7 @@ pub(super) fn answer(
     [sidecar, csharp, fsharp]: [Option<&Arc<SidecarManager>>; 3],
 ) -> Result<Value> {
     match req.method.as_str() {
+        WorkspaceSymbolRequest::METHOD => workspace_symbol_query::handle(host, req, caller, fsharp),
         "sharplsp/targetFramework" => target_framework::handle_get(req, caller, sidecar),
         razor::HTML_PROJECTION => razor::handle_html_projection(req, caller, csharp),
         "sharplsp/hotReload" => hot_reload::handle(req, caller, csharp),

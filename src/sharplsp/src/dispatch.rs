@@ -21,10 +21,7 @@ use crate::diagnostic_publish::{
 use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
-use crate::{
-    code_actions, handlers, nuget, semantic, solution_load, target_framework,
-    workspace_symbol_query,
-};
+use crate::{code_actions, handlers, nuget, semantic, solution_load, target_framework};
 
 mod custom;
 
@@ -113,8 +110,7 @@ fn route(req: Request, ctx: RequestContext<'_>) -> Result<serde_json::Value> {
     workspace_route(req, ctx, sidecar).unwrap_or_else(|req| handle_custom_request(req, ctx))
 }
 
-/// Workspace symbols, the active target framework ([NETFX-CONTEXT]) and
-/// solution loading.
+/// A switch of the active target framework ([NETFX-CONTEXT]) and solution loading.
 fn workspace_route(
     req: Request,
     ctx: RequestContext<'_>,
@@ -122,7 +118,6 @@ fn workspace_route(
 ) -> Routed {
     let host = ctx.host;
     let RequestContext {
-        parsers,
         connection,
         runtime,
         csharp,
@@ -130,9 +125,6 @@ fn workspace_route(
         ..
     } = ctx;
     Ok(match req.method.as_str() {
-        WorkspaceSymbolRequest::METHOD => {
-            workspace_symbol_query::handle(host, req, parsers, runtime, fsharp)
-        }
         "sharplsp/setTargetFramework" => target_framework::handle_set(req, runtime, sidecar)
             .and_then(|switched| {
                 host.memo.invalidate();

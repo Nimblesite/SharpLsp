@@ -14,40 +14,53 @@ use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::syntax::{extract_symbol_name, ts_range_to_lsp};
 use crate::tree_sitter_parse::{LangId, TsParsers};
+use crate::utils::Caller;
 
-/// Answer `workspace/symbol` over every open document.
+/// Answer `workspace/symbol` over every open document, off the input loop:
+/// an editor asks once per keystroke of the search, and each open F# document
+/// costs a compiler round trip (#237). The open documents are listed first, so
+/// no document-store lock is held while a compiler answers.
 pub(crate) fn handle(
     host: &Host,
     req: Request,
-    parsers: &TsParsers,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     fsharp_sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let params: lsp_types::WorkspaceSymbolParams = serde_json::from_value(req.params)?;
     let query = params.query.to_lowercase();
+    let parsers = TsParsers::new();
     let mut symbols = Vec::new();
-    for entry in host.vfs.iter() {
-        let uri = entry.key().clone();
-        let Some(lang) = LangId::from_uri(&uri, &host.templates).filter(|lang| lang.has_grammar())
-        else {
-            continue;
-        };
-        if matches!(lang, LangId::FSharp) {
-            collect_fsharp(&uri, runtime, fsharp_sidecar, &query, &mut symbols);
-            continue;
+    for (uri, lang, content) in open_documents(host) {
+        if caller
+            .cancel
+            .is_some_and(lspkit_server::CancellationToken::is_cancelled)
+        {
+            break;
         }
-        let content = entry.value().content.clone();
-        if let Ok(tree) = parsers.parse(lang, &content) {
-            collect_matching(
-                &uri,
-                tree.root_node(),
-                content.as_bytes(),
-                &query,
-                &mut symbols,
-            );
+        if matches!(lang, LangId::FSharp) {
+            collect_fsharp(&uri, caller, fsharp_sidecar, &query, &mut symbols);
+        } else if let Ok(tree) = parsers.parse(lang, &content) {
+            let source = content.as_bytes();
+            collect_matching(&uri, tree.root_node(), source, &query, &mut symbols);
         }
     }
     Ok(serde_json::to_value(symbols)?)
+}
+
+/// Every open document in a language with a grammar, with its text where the
+/// host itself searches it: the compiler holds an F# document's text.
+fn open_documents(host: &Host) -> Vec<(Uri, LangId, String)> {
+    let grammar =
+        |uri: &Uri| LangId::from_uri(uri, &host.templates).filter(|lang| lang.has_grammar());
+    host.vfs
+        .iter()
+        .filter_map(|entry| {
+            let lang = grammar(entry.key())?;
+            let own = !matches!(lang, LangId::FSharp);
+            let content = own.then(|| entry.value().content.clone());
+            Some((entry.key().clone(), lang, content.unwrap_or_default()))
+        })
+        .collect()
 }
 
 /// Append the FCS-sourced workspace symbols matching `query` for one open F#
@@ -55,7 +68,7 @@ pub(crate) fn handle(
 /// nothing, never fails the whole search.
 fn collect_fsharp(
     uri: &Uri,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     fsharp_sidecar: Option<&Arc<SidecarManager>>,
     query: &str,
     symbols: &mut Vec<SymbolInformation>,
@@ -66,7 +79,7 @@ fn collect_fsharp(
     let Ok(file_path) = crate::paths::uri_to_path(uri.as_str()) else {
         return;
     };
-    let Ok(found) = document_symbols::fsharp_workspace_symbols(runtime, sidecar, uri, file_path)
+    let Ok(found) = document_symbols::fsharp_workspace_symbols(caller, sidecar, uri, file_path)
     else {
         return;
     };

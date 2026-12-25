@@ -117,12 +117,12 @@ fn map_symbol(item: &SidecarDocumentSymbol) -> DocumentSymbol {
 /// the Solution Explorer — these come from the FCS sidecar. Unfiltered; the caller
 /// applies the query match. `[SHARPLSP-FEATURES-NAVIGATION]`, `[FS-WORKSPACE-SYMBOL]`
 pub(crate) fn fsharp_workspace_symbols(
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: &Arc<SidecarManager>,
     uri: &lsp_types::Uri,
     file_path: String,
 ) -> Result<Vec<lsp_types::SymbolInformation>> {
-    let items = fetch_fsharp_document_symbols(runtime, sidecar, file_path)?;
+    let items = fetch_fsharp_document_symbols(caller, sidecar, file_path)?;
     let mut out = Vec::new();
     for item in &items {
         flatten_workspace_symbol(uri, item, None, &mut out);
