@@ -336,6 +336,8 @@ internal sealed partial class WorkspaceManager : IDisposable
                 // The host eagerly opened a workspace folder, but it contains no projects.
                 // We cannot load a directory as a file-based app. Instead, we succeed
                 // initialization but defer actual workspace creation until a file is opened.
+                // A solution of projects held from an earlier open goes: its projects left.
+                await UnloadProjectsAsync(path, ct).ConfigureAwait(false);
                 _state.IsProjectless.Value = true;
                 _state.IsProjectlessDirectory.Value = true;
                 return new VoidResult.Ok<Unit, string>(Unit.Value);

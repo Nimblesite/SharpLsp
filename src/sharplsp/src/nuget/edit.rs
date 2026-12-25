@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 
 use crate::sidecar::manager::SidecarManager;
 /// Result of a single-file edit operation.
@@ -69,7 +69,7 @@ struct EditResponse {
 /// Add (or version-update) a package entry via the sidecar.
 pub fn add_package(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     file_path: &str,
     package_id: &str,
     version: &str,
@@ -100,7 +100,7 @@ pub async fn add_package_async(
 /// Remove a package entry via the sidecar.
 pub fn remove_package(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     file_path: &str,
     package_id: &str,
     element: PackageElement,
@@ -187,7 +187,7 @@ impl CompileEdit {
 /// Edit a `<Compile Include>` item via the sidecar's `MSBuild` document model.
 pub fn compile_item_edit(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     kind: CompileEdit,
     file_path: &str,
     include: &str,
@@ -218,7 +218,7 @@ struct ProjectReferenceWire {
 /// [REFACTOR-IMPORT-REFERENCE]
 pub fn add_project_reference(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     file_path: &str,
     reference_path: &str,
 ) -> Result<EditOutcome> {
@@ -238,7 +238,7 @@ pub fn add_project_reference(
 /// Serialize the request, round-trip it through the sidecar, and decode the outcome.
 fn dispatch(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     method: &str,
     file_path: &str,
     package_id: &str,
@@ -258,7 +258,7 @@ fn dispatch(
 /// names the file so failures point at the edit that failed.
 fn round_trip<Req: serde::Serialize>(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     method: &str,
     request: Req,
     file_path: &str,

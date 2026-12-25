@@ -78,12 +78,12 @@ pub(crate) struct CompileItemsParams {
 /// or beside the project when there are none. `[SE-ADD-FILE-COMMAND]`
 pub(crate) fn handle_compile_items(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: crate::utils::Caller<'_>,
     fsharp_sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<Value> {
     let params: CompileItemsParams = serde_json::from_value(req.params)?;
     let sidecar = fsharp_sidecar.context("F# sidecar unavailable for project/compileItems")?;
-    let items = runtime.block_on(request_compile_items(
+    let items = caller.runtime.block_on(request_compile_items(
         &params.project_path,
         sidecar.asking(),
     ))?;

@@ -9,14 +9,12 @@ use crate::host_state::Host;
 use crate::sidecar::manager::{CompilerEvent, SidecarManager};
 
 /// Wire both engines' idle notification readers before workspace initialization.
-/// `sidecars` are the F# and then the C# engine.
 pub fn start(
     sidecars: [Option<&Arc<SidecarManager>>; 2],
     runtime: &tokio::runtime::Runtime,
     sender: &crossbeam_channel::Sender<Message>,
 ) {
-    for (sidecar, fsharp) in sidecars.into_iter().zip([true, false]) {
-        let Some(sidecar) = sidecar else { continue };
+    for sidecar in sidecars.into_iter().flatten() {
         let Some(mut notifications) = sidecar.take_notification_receiver() else {
             continue;
         };
@@ -29,16 +27,29 @@ pub fn start(
                         send_load_progress(progress, &sender);
                         continue;
                     }
+                    CompilerEvent::Warm => {
+                        refresh_lenses(sidecar.host(), &sender);
+                        continue;
+                    }
                 };
                 let method = notification.method.as_deref();
                 if let Err(error) = refresh(sidecar.host(), method, &sender) {
                     warn!(%error, "Sidecar diagnostic event failed");
                 }
                 if method == Some("diagnostics/refresh") {
-                    republish(&sidecar, fsharp, &sender);
+                    republish(&sidecar, &sender);
                 }
             }
         }));
+    }
+}
+
+/// The readers an edit left behind are checked again: ask for the lens
+/// counts they feed. [SHARPLSP-FEATURES-WARM-UP] (#314)
+fn refresh_lenses(host: &Host, sender: &crossbeam_channel::Sender<Message>) {
+    let asked = crate::target_framework::refresh(host, sender, "workspace/codeLens/refresh");
+    if let Err(error) = asked {
+        warn!(%error, "Lens refresh after the warm-up not delivered");
     }
 }
 
@@ -51,18 +62,14 @@ fn send_load_progress(event: Notification, sender: &crossbeam_channel::Sender<Me
 
 /// Push clients have no refresh request: the documents the compiler lists are
 /// reconciled with what was published for them. [SCRIPT-RELOAD-CLOSURE]
-fn republish(
-    sidecar: &Arc<SidecarManager>,
-    fsharp: bool,
-    sender: &crossbeam_channel::Sender<Message>,
-) {
+fn republish(sidecar: &Arc<SidecarManager>, sender: &crossbeam_channel::Sender<Message>) {
     let host = sidecar.host();
     if super::state::is_pull(host) {
         return;
     }
     let (sender, sidecar) = (sender.clone(), Arc::clone(sidecar));
     drop(tokio::spawn(async move {
-        if let Err(error) = crate::diagnostics::reconcile(&sidecar, fsharp, &sender).await {
+        if let Err(error) = crate::diagnostics::reconcile(&sidecar, &sender).await {
             warn!(%error, "Published diagnostics not reconciled");
         }
     }));

@@ -301,12 +301,14 @@ pub fn closed(
 ) -> Result<()> {
     let path = paths::uri_to_path(uri.as_str())?;
     let [csharp, fsharp] = sidecars;
-    if crate::diagnostic_publish::sidecar_for_uri(host, uri, csharp, fsharp)
-        .is_some_and(|compiler| compiler.defer_editor_update(&path))
-    {
+    let Some(compiler) = crate::diagnostic_publish::sidecar_for_uri(host, uri, csharp, fsharp)
+    else {
         return Ok(());
-    }
-    runtime.block_on(update_source(host, uri, &path, sidecars))
+    };
+    let told = compiler.editor_update("textDocument/didClose", &path, || {
+        Ok(crate::sidecar::manager::closed_text(&path)?)
+    });
+    runtime.block_on(told)
 }
 
 /// Complete the actual compiler mutation before dependent pulls are invalidated.

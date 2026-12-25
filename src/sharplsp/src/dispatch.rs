@@ -9,26 +9,20 @@ use lsp_server::{Connection, Message, Request, Response};
 use lsp_types::{
     Uri,
     request::{
-        CodeActionResolveRequest, DocumentDiagnosticRequest, DocumentSymbolRequest,
-        FoldingRangeRequest, HoverRequest, LinkedEditingRange, PrepareRenameRequest, Request as _,
-        ResolveCompletionItem, SelectionRangeRequest, WorkspaceDiagnosticRequest,
-        WorkspaceSymbolRequest,
+        DocumentSymbolRequest, FoldingRangeRequest, HoverRequest, Request as _,
+        SelectionRangeRequest,
     },
 };
 use tracing::{debug, error};
 
-use crate::diagnostic_publish::{
-    converge_provisional_publication, republish_open_diagnostics, sidecar_for_uri,
-};
+use crate::diagnostic_publish::sidecar_for_uri;
 use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
-use crate::{
-    code_actions, document_symbols, handlers, nuget, razor, semantic, solution_load,
-    target_framework, workspace_symbol_query,
-};
+use crate::{code_actions, handlers, nuget, semantic, solution_load};
 
 mod custom;
+mod off_loop;
 
 use custom::handle_custom_request;
 
@@ -39,8 +33,6 @@ pub(crate) struct RequestContext<'a> {
     pub(crate) host: &'a Host,
     /// The tree-sitter parsers.
     pub(crate) parsers: &'a TsParsers,
-    /// The cached syntax trees of open documents.
-    pub(crate) trees: &'a Trees,
     /// The client connection responses go out on.
     pub(crate) connection: &'a Connection,
     /// The runtime sidecar calls run on.
@@ -57,8 +49,14 @@ pub(crate) struct RequestContext<'a> {
 type Routed = std::result::Result<Result<serde_json::Value>, Request>;
 
 /// Answer `req` inside its telemetry span, recording its duration and outcome.
+/// One that leaves the loop is measured by its own task instead: the network,
+/// the `dotnet` CLI, a restore and a compiler never hold the loop (#237).
 pub(crate) fn answer(req: Request, ctx: RequestContext<'_>) -> Result<()> {
-    let host = ctx.host;
+    let (host, engines) = (ctx.host, [ctx.csharp, ctx.fsharp]);
+    let (runtime, sender) = (ctx.runtime.handle(), &ctx.connection.sender);
+    let Some(req) = off_loop::take(host, req, runtime, sender, engines) else {
+        return Ok(());
+    };
     let (method, started) = (req.method.clone(), std::time::Instant::now());
     let answered =
         crate::telemetry::request_span(host, &method).in_scope(|| handle_request(req, ctx));
@@ -86,147 +84,41 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
         return Ok(());
     }
     let (id, method) = (req.id.clone(), req.method.clone());
-    let document_uri = request_document_uri(&req.params);
     let result = route(req, ctx);
-    // BEFORE the response is sent: a semantic answer computed from an
-    // upgraded tier-1 compilation must never reach the editor while the
-    // published diagnostics still show the tier-2 placeholder.
-    // [SCRIPT-FILEBASED-REFERENCES-FALLBACK], [DIAG-PUSH-GATE]
-    if result.is_ok() && reveals_semantic_state(&method) {
-        converge_provisional_publication(
-            host,
-            document_uri.as_ref(),
-            runtime.handle(),
-            ctx.csharp,
-            ctx.fsharp,
-            sender,
-        );
-    }
     sender.send(Message::Response(request_response(id, &method, result)))?;
     Ok(())
 }
 
-/// Hand `req` to the first route that owns its method; the sidecar that owns
-/// the request's document serves every semantic route.
+/// Hand `req` to the route that owns its method. Every document query a
+/// compiler answers left for the shared dispatcher before this.
 fn route(req: Request, ctx: RequestContext<'_>) -> Result<serde_json::Value> {
-    let host = ctx.host;
-    let sidecar = pick_sidecar(host, &req, ctx.csharp, ctx.fsharp);
-    syntax_route(req, ctx, sidecar)
-        .or_else(|req| semantic_route(req, ctx, sidecar))
-        .or_else(|req| workspace_route(req, ctx, sidecar))
-        .unwrap_or_else(|req| handle_custom_request(req, ctx))
+    workspace_route(req, ctx).unwrap_or_else(|req| handle_custom_request(req, ctx))
 }
 
-/// Syntax-only (tree-sitter, Rust) for C#; documentSymbol for F# is
-/// served by the sidecar's richer FCS items once its workspace is ready.
-/// During loading, Rust supplies the outline. The other syntax features — foldingRange,
-/// selectionRange, linkedEditingRange — run on the F# tree-sitter grammar for
-/// both languages. Razor has no grammar, so the C# sidecar answers every one
-/// of its syntax requests, selection ranges chained out to the whole document.
-/// [SHARPLSP-FEATURES-NAVIGATION] [RAZOR-ARCHITECTURE-ROUTING]
-fn syntax_route(
-    req: Request,
-    ctx: RequestContext<'_>,
-    sidecar: Option<&Arc<SidecarManager>>,
-) -> Routed {
-    let host = ctx.host;
+/// Solution loading, the one request whose work is the loop's own.
+fn workspace_route(req: Request, ctx: RequestContext<'_>) -> Routed {
     let RequestContext {
-        parsers,
-        trees,
-        runtime,
-        csharp,
-        ..
-    } = ctx;
-    let razor = request_lang(host, &req) == Some(LangId::Razor);
-    Ok(match req.method.as_str() {
-        DocumentSymbolRequest::METHOD => match request_lang(host, &req) {
-            Some(LangId::FSharp) if sidecar.is_some_and(|engine| engine.loading_workspace()) => {
-                handlers::handle_document_symbols(host, req, parsers, trees)
-            }
-            Some(LangId::FSharp | LangId::Razor) => {
-                document_symbols::handle_via_sidecar(req, runtime, sidecar)
-            }
-            _ => handlers::handle_document_symbols(host, req, parsers, trees),
-        },
-        FoldingRangeRequest::METHOD if razor => razor::handle_folding_ranges(req, runtime, csharp),
-        SelectionRangeRequest::METHOD if razor => {
-            razor::handle_selection_ranges(req, runtime, csharp)
-        }
-        LinkedEditingRange::METHOD if razor => {
-            razor::handle_linked_editing_range(req, runtime, csharp)
-        }
-        FoldingRangeRequest::METHOD => handlers::handle_folding_ranges(host, req, parsers, trees),
-        SelectionRangeRequest::METHOD => {
-            handlers::handle_selection_ranges(host, req, parsers, trees)
-        }
-        LinkedEditingRange::METHOD => {
-            handlers::handle_linked_editing_range(host, req, parsers, trees)
-        }
-        _ => return Err(req),
-    })
-}
-
-/// Item resolves, rename preparation and code actions use the document's own
-/// compiler. No formatting route: `CSharpier` and
-/// Fantomas own it (`docs/designs/FORMATTING.md`).
-fn semantic_route(
-    req: Request,
-    ctx: RequestContext<'_>,
-    sidecar: Option<&Arc<SidecarManager>>,
-) -> Routed {
-    let host = ctx.host;
-    let runtime = ctx.runtime;
-    Ok(match req.method.as_str() {
-        ResolveCompletionItem::METHOD => {
-            semantic::completion::handle_completion_resolve(req, runtime, sidecar)
-        }
-        // [RENAME-PREPARE], [RENAME-APPLY], [RENAME-CROSSLANGUAGE]
-        PrepareRenameRequest::METHOD => {
-            semantic::rename::handle_prepare_rename(req, runtime, sidecar)
-        }
-        CodeActionResolveRequest::METHOD => {
-            code_actions::handle_code_action_resolve(host, req, runtime, sidecar)
-        }
-        _ => return Err(req),
-    })
-}
-
-/// Workspace symbols, the active target framework ([NETFX-CONTEXT]) and
-/// solution loading.
-fn workspace_route(
-    req: Request,
-    ctx: RequestContext<'_>,
-    sidecar: Option<&Arc<SidecarManager>>,
-) -> Routed {
-    let host = ctx.host;
-    let RequestContext {
-        parsers,
+        host,
         connection,
         runtime,
         csharp,
         fsharp,
         ..
     } = ctx;
-    Ok(match req.method.as_str() {
-        WorkspaceSymbolRequest::METHOD => {
-            workspace_symbol_query::handle(host, req, parsers, runtime, fsharp)
-        }
-        "sharplsp/targetFramework" => target_framework::handle_get(req, runtime, sidecar),
-        "sharplsp/setTargetFramework" => target_framework::handle_set(req, runtime, sidecar)
-            .and_then(|switched| {
-                host.memo.invalidate();
-                republish_open_diagnostics(host, runtime, csharp, fsharp, connection);
-                switched.announce(host, &connection.sender)
-            }),
-        "sharplsp/loadSolution" => {
-            solution_load::handle(host, req, runtime, [csharp, fsharp], connection)
-        }
-        _ => return Err(req),
-    })
+    if req.method != "sharplsp/loadSolution" {
+        return Err(req);
+    }
+    Ok(solution_load::handle(
+        host,
+        req,
+        runtime,
+        [csharp, fsharp],
+        connection,
+    ))
 }
 
 /// Build the shared success/error response for foreground and background requests.
-fn request_response(
+pub(crate) fn request_response(
     id: lsp_server::RequestId,
     method: &str,
     result: Result<serde_json::Value>,
@@ -253,42 +145,93 @@ pub(crate) fn request_document_uri(params: &serde_json::Value) -> Option<Uri> {
         .and_then(|raw| raw.parse().ok())
 }
 
-/// Whether a request's answer can reveal semantic (sidecar) state — the
-/// tier-1 reference upgrade in particular — to the editor. Syntax-only,
-/// pull-diagnostic, workspace-scoped, and custom requests cannot, so they
-/// skip the provisional-publication convergence.
-/// [SCRIPT-FILEBASED-REFERENCES-FALLBACK]
-fn reveals_semantic_state(method: &str) -> bool {
-    !matches!(
-        method,
-        DocumentSymbolRequest::METHOD
-            | FoldingRangeRequest::METHOD
-            | SelectionRangeRequest::METHOD
-            | LinkedEditingRange::METHOD
-            | DocumentDiagnosticRequest::METHOD
-            | WorkspaceDiagnosticRequest::METHOD
-            | WorkspaceSymbolRequest::METHOD
-    ) && !method.starts_with("sharplsp/")
-}
-
 // ── Hover and Navigation Pre-validation ───────────────────────────
 
-/// The answer the syntax tree alone gives a hover or navigation request:
-/// `null` where the position holds no symbol, so no compiler is asked. Hover
-/// rejects whitespace and comments; navigation rejects comments and strings.
-/// [REFERENCES-ROUTING] [DEFINITION-ROUTING] [HOVER-ROUTING]
-pub(crate) fn settled_without_compiler(req: &Request, trees: &Trees) -> Option<serde_json::Value> {
+/// What the input loop alone knows of a request's answer, and where it comes from.
+#[derive(Clone, Copy)]
+pub(crate) struct Syntax<'a> {
+    /// The root of the host state.
+    host: &'a Host,
+    /// The tree-sitter parsers.
+    parsers: &'a TsParsers,
+    /// The cached syntax trees of open documents.
+    trees: &'a Trees,
+    /// The F# sidecar, whose outline the loop draws while its workspace loads.
+    fsharp: Option<&'a Arc<SidecarManager>>,
+}
+
+impl<'a> Syntax<'a> {
+    /// What the loop knows now: its parsers, its trees and the F# sidecar.
+    pub(crate) const fn new(
+        host: &'a Host,
+        parsers: &'a TsParsers,
+        trees: &'a Trees,
+        fsharp: Option<&'a Arc<SidecarManager>>,
+    ) -> Self {
+        Self {
+            host,
+            parsers,
+            trees,
+            fsharp,
+        }
+    }
+}
+
+/// The answer the syntax tree alone gives a request, so no compiler is asked:
+/// `null` for a hover or navigation where the position holds no symbol (hover
+/// rejects whitespace and comments; navigation rejects comments and strings),
+/// and the whole answer of a syntax query in a language with a grammar. It is
+/// exported as the request's span, since no compiler work opens one.
+/// [REFERENCES-ROUTING] [DEFINITION-ROUTING] [HOVER-ROUTING] [SHARPLSP-TECHNOLOGY-TELEMETRY]
+pub(crate) fn settled_without_compiler(
+    req: &Request,
+    syntax: Syntax<'_>,
+) -> Option<Result<serde_json::Value>> {
+    if semantic::requests::document::SYNTAX.contains(&req.method.as_str()) {
+        return syntax_answer(req, syntax);
+    }
     let no_symbol = match req.method.as_str() {
-        HoverRequest::METHOD => handlers::hover_has_no_symbol(req, trees),
+        HoverRequest::METHOD => handlers::hover_has_no_symbol(req, syntax.trees),
         method if semantic::requests::handles(method) => {
-            handlers::is_non_symbol_position(req, trees)
+            handlers::is_non_symbol_position(req, syntax.trees)
         }
         _ => false,
     };
     no_symbol.then(|| {
-        debug!(method = %req.method, "skipped: no symbol at the position");
-        serde_json::Value::Null
+        let exported = crate::telemetry::request_span(syntax.host, &req.method);
+        exported.in_scope(|| debug!(method = %req.method, "skipped: no symbol at the position"));
+        Ok(serde_json::Value::Null)
     })
+}
+
+/// A syntax query's answer from the loop's own tree, or none where a compiler
+/// is the parser: Razor has no grammar, and an F# outline is the sidecar's
+/// richer FCS items once its workspace is ready (Rust supplies it during
+/// loading). Folds, selection ranges and linked tags run on the tree-sitter
+/// grammars for C# and F#. [SHARPLSP-FEATURES-NAVIGATION] [RAZOR-ARCHITECTURE-ROUTING]
+fn syntax_answer(req: &Request, syntax: Syntax<'_>) -> Option<Result<serde_json::Value>> {
+    let Syntax {
+        host,
+        parsers,
+        trees,
+        fsharp,
+    } = syntax;
+    let lang = request_lang(host, req);
+    let outline = req.method == DocumentSymbolRequest::METHOD;
+    let from_compiler = match lang {
+        Some(LangId::Razor) => true,
+        Some(LangId::FSharp) => outline && !fsharp.is_some_and(|engine| engine.loading_workspace()),
+        _ => false,
+    };
+    let answer = match req.method.as_str() {
+        _ if from_compiler => return None,
+        DocumentSymbolRequest::METHOD => handlers::handle_document_symbols,
+        FoldingRangeRequest::METHOD => handlers::handle_folding_ranges,
+        SelectionRangeRequest::METHOD => handlers::handle_selection_ranges,
+        _ => handlers::handle_linked_editing_range,
+    };
+    let exported = crate::telemetry::request_span(host, &req.method);
+    Some(exported.in_scope(|| answer(host, req.clone(), parsers, trees)))
 }
 
 // ── Language-Based Sidecar Routing ────────────────────────────────
@@ -360,3 +303,7 @@ fn nested_uri(params: &serde_json::Value, outer: &str) -> Option<Uri> {
         .and_then(|value| value.as_str())
         .and_then(|raw| raw.parse::<Uri>().ok())
 }
+
+#[cfg(test)]
+#[path = "dispatch/syntax_tests.rs"]
+mod syntax_tests;

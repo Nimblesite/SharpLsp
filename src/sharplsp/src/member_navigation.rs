@@ -7,12 +7,12 @@
 
 use std::sync::Arc;
 
+use crate::utils::Caller;
 use anyhow::{Context, Result};
 use lsp_server::Request;
 use lsp_types::{DocumentSymbol, Position, SymbolKind, TextDocumentIdentifier};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::runtime::Runtime;
 use tracing::debug;
 
 use crate::document_symbols;
@@ -52,11 +52,11 @@ struct AdjacentMemberResponse {
 /// Handle `sharplsp/adjacentMember`; `engines` are the C# and F# sidecars.
 pub fn handle(
     req: Request,
-    parsers: &TsParsers,
     host: &Host,
-    runtime: &Runtime,
+    caller: Caller<'_>,
     engines: [Option<&Arc<SidecarManager>>; 2],
 ) -> Result<Value> {
+    let parsers = &TsParsers::new();
     let params: AdjacentMemberParams = serde_json::from_value(req.params)?;
     let path = crate::paths::uri_to_path(params.text_document.uri.as_str())?;
     let symbols = match LangId::from_uri(&params.text_document.uri, &host.templates) {
@@ -64,8 +64,8 @@ pub fn handle(
         Some(LangId::FSharp) if engines[1].is_some_and(|e| e.loading_workspace()) => {
             syntax_symbols(&path, parsers, host)?
         }
-        Some(LangId::Razor) => sidecar_symbols(runtime, engines[0], path)?,
-        Some(LangId::FSharp) => sidecar_symbols(runtime, engines[1], path)?,
+        Some(LangId::Razor) => sidecar_symbols(caller, engines[0], path)?,
+        Some(LangId::FSharp) => sidecar_symbols(caller, engines[1], path)?,
         Some(LangId::Template) | None => anyhow::bail!("unsupported file type"),
     };
     let mut starts = Vec::new();
@@ -84,12 +84,12 @@ fn syntax_symbols(path: &str, parsers: &TsParsers, host: &Host) -> Result<Vec<Do
 
 /// An F# or Razor document's symbols, from the sidecar that outlines it.
 fn sidecar_symbols(
-    runtime: &Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
     path: String,
 ) -> Result<Vec<DocumentSymbol>> {
     let sidecar = sidecar.context("the language service for this file is not running")?;
-    document_symbols::sidecar_symbols(runtime, sidecar, path)
+    document_symbols::sidecar_symbols(caller, sidecar, path)
 }
 
 /// Where every member's own name starts, namespaces aside, at any depth.

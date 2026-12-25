@@ -11,7 +11,8 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { MODE } from './debug-fixture-programs';
-import { CMD_CONTINUE } from './debug-drive-kit';
+import { CMD_CONTINUE, stepAndStop } from './debug-drive-kit';
+import { continueToCompletion } from './debug-inspect-kit';
 import {
   armBreakpoints,
   assertCleanSession,
@@ -43,6 +44,22 @@ function routableOutput(recorder: DapRecorder): ReturnType<DapRecorder['events']
     `every output event must carry a routable category; seen: ${[...new Set(categories)].join(', ')}`,
   );
   return events;
+}
+
+/** The lines printed either side of the first pause arrived once each, in program order. */
+function assertPrintedOnceInOrder(recorder: DapRecorder, why: string): void {
+  const printed = recorder.outputText();
+  assert.ok(
+    printed.indexOf('total=8') < printed.indexOf('done plain 45'),
+    `${why}: output must stay in program order`,
+  );
+  eq(
+    printed.split('total=8').length - 1,
+    1,
+    `${why}: the line delivered before the pause must appear exactly ONCE, not be replayed on ` +
+      'resume - a duplicated console is a console the user stops trusting',
+  );
+  eq(printed.split('done plain 45').length - 1, 1, `${why}: as must the final line`);
 }
 
 /** A `runInTerminal` request names the command it wants run. */
@@ -275,8 +292,11 @@ suite('Debug output routing — internalConsole, integratedTerminal and stdin', 
     'output written before and after a pause arrives once, in program order',
     debuggee,
     async ({ fixture, recorder }) => {
-      // Interaction 1 — stop AFTER the program has printed its first line.
-      armBreakpoints(fixture, 'main-inspect');
+      // Interaction 1 — stop AFTER the program has printed its first line, and
+      // once more after its last. The bundled adapter can drop what it has read
+      // when the program exits in the same moment ([DEBUG-ADAPTER-GAPS], #758),
+      // so the last line is read while the program is still there to print it.
+      armBreakpoints(fixture, 'main-inspect', 'main-return');
       await startDebuggee(debuggee(), { mode: MODE.plain, extra: { console: 'internalConsole' } });
       const [stop] = await recorder.waitForStops(1);
       assert.ok(stop, 'the debuggee must reach the statement after its first print');
@@ -293,20 +313,9 @@ suite('Debug output routing — internalConsole, integratedTerminal and stdin', 
 
       // Interaction 2 — resume. The remaining output must arrive, and the
       // earlier output must not be replayed.
-      await vscode.commands.executeCommand(CMD_CONTINUE);
+      await stepAndStop(recorder, CMD_CONTINUE);
       await recorder.waitForOutput('done plain 45');
-      const finished = recorder.outputText();
-      assert.ok(
-        finished.indexOf('total=8') < finished.indexOf('done plain 45'),
-        'output must stay in program order across a pause',
-      );
-      eq(
-        finished.split('total=8').length - 1,
-        1,
-        'and the line delivered before the pause must appear exactly ONCE, not be replayed on ' +
-          'resume - a duplicated console is a console the user stops trusting',
-      );
-      eq(finished.split('done plain 45').length - 1, 1, 'as must the final line');
+      assertPrintedOnceInOrder(recorder, 'across a pause');
 
       // Interaction 3 — every event carries a routable category, and the session
       // ends without an error.
@@ -315,12 +324,13 @@ suite('Debug output routing — internalConsole, integratedTerminal and stdin', 
         events.every((event) => typeof event.body['output'] === 'string'),
         'and every one of them carries the text it is meant to show',
       );
-      await assertRanToCompletion(recorder, 0, 'a paused-then-resumed internalConsole launch');
+      await continueToCompletion(recorder, 'a paused-then-resumed internalConsole launch');
+      assertPrintedOnceInOrder(recorder, 'and the end of the program replays none of it');
       deepEq(recorder.errors, [], 'with no adapter transport error');
       assertCleanSession(debuggee(), 'output across a pause');
-      // Interaction 4 - output survived a real PAUSE, which means the adapter
+      // Interaction 4 - output survived two real PAUSES, which means the adapter
       // buffered nothing and replayed nothing.
-      eq(recorder.stops().length, 1, 'exactly one pause happened');
+      eq(recorder.stops().length, 2, 'exactly the two armed pauses happened');
       eq(recorder.events('terminated').length, 1, 'and the session ended once');
       eq(recorder.events('exited').length, 1, 'with the debuggee exiting once');
       assert.ok(

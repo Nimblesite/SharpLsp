@@ -101,7 +101,7 @@ fn lsp_item(item: SidecarCompletionItem, uri: &Uri, file_path: &str) -> Completi
 /// Handle `completionItem/resolve` — fetches additional text edits (e.g. using directives).
 pub fn handle_completion_resolve(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let Some(sidecar) = sidecar else {
@@ -112,7 +112,7 @@ pub fn handle_completion_resolve(
         return Ok(serde_json::to_value(item)?);
     };
     let result = request_sidecar::<SidecarCompletionResolveResult, _>(
-        runtime,
+        caller,
         sidecar,
         "completionItem/resolve",
         &request,
@@ -127,7 +127,7 @@ pub fn handle_completion_resolve(
 fn resolve_request(data: Option<&serde_json::Value>) -> Option<SidecarCompletionResolveReq> {
     let data = data?;
     let file_path = data.get("file_path")?.as_str()?;
-    let index = i32::try_from(data.get("index")?.as_i64()?).ok()?;
+    let index = data.get("index")?.as_i64()?;
     (!file_path.is_empty() && index >= 0).then(|| SidecarCompletionResolveReq {
         file_path: file_path.to_string(),
         index,
@@ -179,8 +179,8 @@ struct SidecarCompletionItem {
     detail: Option<String>,
     /// Optional text to insert (may differ from label).
     insert_text: Option<String>,
-    /// Sidecar-internal index used for resolve requests.
-    index: i32,
+    /// The number the sidecar gave the item, sent back to resolve it.
+    index: i64,
     /// Edit that replaces the identifier span at the caret so acceptance does
     /// not append the member name to the trigger text (GitHub #178).
     /// Implements [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-EDIT].
@@ -198,8 +198,8 @@ struct SidecarCompletionItem {
 struct SidecarCompletionResolveReq {
     /// Absolute filesystem path of the document.
     file_path: String,
-    /// Sidecar-internal index identifying the completion item.
-    index: i32,
+    /// The item's number.
+    index: i64,
 }
 
 /// Sidecar response containing additional text edits for a resolved completion.

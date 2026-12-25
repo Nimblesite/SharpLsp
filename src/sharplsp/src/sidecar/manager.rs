@@ -19,6 +19,8 @@ use super::transport::{FramedTransport, ProgressOutput};
 mod connect;
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
+mod hand_over;
+pub(crate) use hand_over::closed_text;
 mod health;
 mod launch;
 #[cfg(test)]
@@ -34,9 +36,14 @@ use request::request_budget;
 mod shutdown;
 mod slow;
 mod warm_up;
+pub(crate) use warm_up::SETTLE as WARM_UP_SETTLE;
 
 #[cfg(test)]
 mod arrival_order_tests;
+#[cfg(test)]
+mod busy_edit_tests;
+#[cfg(test)]
+mod hand_over_model_tests;
 
 #[cfg(test)]
 mod preemption_rules_tests;
@@ -146,6 +153,9 @@ pub(crate) enum CompilerEvent {
     Sidecar(Envelope),
     /// An already-decoded project step or the host's terminal progress event.
     LoadProgress(lsp_server::Notification),
+    /// The walk an edit started has warmed every project again: lens counts
+    /// answered meanwhile may be stale. [SHARPLSP-FEATURES-WARM-UP]
+    Warm,
 }
 
 /// Each single-consumer queue hands its receiver out once.

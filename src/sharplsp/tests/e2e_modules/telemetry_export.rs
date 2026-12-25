@@ -83,12 +83,20 @@ fn holds(bytes: &[u8], text: &str) -> bool {
         .any(|window| window == text.as_bytes())
 }
 
+/// How many times `bytes` holds `text`.
+fn count(bytes: &[u8], text: &str) -> usize {
+    bytes
+        .windows(text.len())
+        .filter(|window| *window == text.as_bytes())
+        .count()
+}
+
 /// One short session: open a document and ask syntax requests about it.
 fn session(environment: &[(&str, &OsStr)]) {
     let mut client = LspClient::spawn_in_with_env(Stdio::null(), None, environment);
     drop(client.initialize());
     let uri = "file:///telemetry/Program.cs";
-    client.open_document(uri, "namespace Telemetry;\n\npublic class SecretMarker123\n{\n    public int Value { get; set; }\n}\n");
+    client.open_document(uri, "namespace Telemetry;\n\npublic class SecretMarker123\n{\n    public int Value { get; set; }\n}\n// The end.\n");
     for _ in 0..3 {
         let symbols = client.request(
             "textDocument/documentSymbol",
@@ -101,6 +109,20 @@ fn session(environment: &[(&str, &OsStr)]) {
         json!({"textDocument": {"uri": uri}}),
     );
     assert!(folds.get("error").is_none(), "{folds}");
+    let folder = tempfile::tempdir().unwrap();
+    // This one leaves the input loop and answers from its own task.
+    let targets = client.request(
+        "sharplsp/nuget/targets",
+        json!({"workspaceRoot": folder.path()}),
+    );
+    assert!(targets.get("error").is_none(), "{targets}");
+    // The server answers this one by itself: a comment holds no symbol.
+    let nowhere = client.request(
+        "textDocument/definition",
+        json!({"textDocument": {"uri": uri}, "position": {"line": 6, "character": 5}}),
+    );
+    assert!(nowhere.get("error").is_none(), "{nowhere}");
+    assert_eq!(nowhere.get("result"), Some(&Value::Null), "{nowhere}");
     // A semantic request: the class name on line 2 is asked of the compiler.
     let hovered = hover(&mut client, uri, 2, 15);
     assert_hover_ok(&hovered);
@@ -129,9 +151,12 @@ fn spans_and_metrics_reach_an_otlp_collector_only_when_one_is_named() {
         "rpc.method",
         "textDocument/documentSymbol",
         "textDocument/foldingRange",
+        "textDocument/definition",
     ] {
         assert!(holds(&traces, expected), "spans name {expected}");
     }
+    // A request that leaves the input loop is measured once, by its own task.
+    assert_eq!(count(&traces, "sharplsp/nuget/targets"), 1, "one span");
     // The compiler exchange of the hover is a span of its own, by compiler.
     for expected in ["sidecar.request", "C# (Roslyn)", "textDocument/hover"] {
         assert!(holds(&traces, expected), "spans name {expected}");

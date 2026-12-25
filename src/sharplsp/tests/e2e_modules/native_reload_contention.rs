@@ -126,16 +126,12 @@ EndGlobal"#,
     // And the reloads still HAPPEN: the first stormed source must eventually be
     // adopted and published, pinning the #466 discovery this scheduling change
     // must preserve. Silence here would mean the fix simply stopped reloading.
+    // The last reload can end before the probe is sent, and then every notice
+    // it owes is read ahead of the probe's answer.
     let adoption = Instant::now();
-    loop {
-        let msg = client.recv();
-        if msg["method"].as_str() == Some("textDocument/publishDiagnostics")
-            && msg["params"]["uri"]
-                .as_str()
-                .is_some_and(|uri| uri.contains("Storm0.cs"))
-        {
-            break;
-        }
+    let mut adopted = probed.notices.iter().any(publishes_storm0);
+    while !adopted {
+        adopted = publishes_storm0(&client.recv());
         assert!(
             adoption.elapsed() < Duration::from_mins(2),
             "the stormed source Storm0.cs must be adopted and published within 120s",
@@ -145,17 +141,29 @@ EndGlobal"#,
     client.shutdown_and_exit();
 }
 
+/// Whether `notice` publishes the first stormed source's diagnostics.
+fn publishes_storm0(notice: &Value) -> bool {
+    notice["method"].as_str() == Some("textDocument/publishDiagnostics")
+        && notice["params"]["uri"]
+            .as_str()
+            .is_some_and(|uri| uri.contains("Storm0.cs"))
+}
+
 /// One `sharplsp/configuration` round trip with its elapsed time.
 fn configuration_probe(client: &mut LspClient) -> Probe {
     let started = Instant::now();
-    let value = client.request("sharplsp/configuration", json!({}));
+    let (value, notices) =
+        client.request_collecting_notifications("sharplsp/configuration", json!({}));
     Probe {
         value,
+        notices,
         elapsed: started.elapsed(),
     }
 }
 
 struct Probe {
     value: Value,
+    /// Every notice read ahead of the answer.
+    notices: Vec<Value>,
     elapsed: Duration,
 }

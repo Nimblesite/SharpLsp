@@ -94,7 +94,7 @@ pub fn request_in_background(
 /// Implements [NETFX-CONTEXT] and [DIAG-PUSH-GATE].
 pub fn publish_now(
     host: &Host,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     targets: Vec<PushTarget>,
     sender: &crossbeam_channel::Sender<Message>,
 ) {
@@ -107,7 +107,7 @@ pub fn publish_now(
         still_pushing(pushes).await
     });
     for (sidecar, uri, file_path) in unfinished {
-        request_in_background(runtime.handle(), sidecar, sender.clone(), uri, file_path);
+        request_in_background(runtime, sidecar, sender.clone(), uri, file_path);
     }
 }
 
@@ -347,13 +347,18 @@ async fn publish_entered(
     fetch_and_publish_gated(sidecar, sender, uri, path, tag, generation, cancel).await;
 }
 
-/// Editors that do not pull diagnostics use the same per-document truth with generation-gated pushes.
+/// Editors that do not pull diagnostics use the same per-document truth with
+/// generation-gated pushes. What was published for a document the compiler no
+/// longer lists is cleared first: a deleted source, a folder moved away or
+/// another solution leaves nothing shown for it. [DIAG-PUSH-GATE] (#636)
 async fn publish_solution(
     sidecar: &SidecarManager,
     sender: &crossbeam_channel::Sender<Message>,
     filter: &[String],
 ) -> Result<()> {
-    for path in crate::pull_diagnostics::paths_for_sidecar(sidecar, filter).await? {
+    let listed = crate::pull_diagnostics::paths_for_sidecar(sidecar, filter).await?;
+    membership::clear_left(sidecar, &listed, sender)?;
+    for path in listed {
         let uri = crate::paths::path_to_lsp_uri(&path)?;
         publish_entered(sidecar, sender, &uri, &path).await;
     }

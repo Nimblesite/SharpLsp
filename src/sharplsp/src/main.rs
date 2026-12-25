@@ -390,7 +390,8 @@ fn main_loop(
                 let Some(req) = answer_by_service(req, services, connection, runtime)? else {
                     continue;
                 };
-                let settled = dispatch::settled_without_compiler(&req, &trees);
+                let syntax = dispatch::Syntax::new(host, &parsers, &trees, fsharp_sidecar);
+                let settled = || dispatch::settled_without_compiler(&req, syntax);
                 if diagnostic_requests.dispatch(host, &req, runtime, settled)? {
                     continue;
                 }
@@ -400,7 +401,6 @@ fn main_loop(
                     dispatch::RequestContext {
                         host,
                         parsers: &parsers,
-                        trees: &trees,
                         connection,
                         runtime,
                         csharp: csharp_sidecar,

@@ -47,6 +47,7 @@ pub mod session_helpers;
 // ── Test sub-modules ──────────────────────────────────────────────
 pub mod build_monitor;
 pub mod call_hierarchy_tests;
+pub mod close_hands_back;
 pub mod code_action_never_silent;
 pub mod code_action_watched_reload;
 pub mod code_actions_tests;
@@ -90,6 +91,7 @@ pub mod full_stack_features;
 pub mod full_stack_hierarchy;
 pub mod full_stack_semantic;
 pub mod globalconfig_refresh;
+pub mod gone_files_push;
 pub mod hot_reload;
 pub mod hover;
 pub mod idle_logging;
@@ -289,18 +291,7 @@ impl LspClient {
 
     /// Send a request and wait for its response through server-originated messages.
     pub fn request(&mut self, method: &str, params: Value) -> Value {
-        let id = self.next_id();
-        self.send(&with_member(
-            json!({"jsonrpc": "2.0", "id": id, "method": method}),
-            "params",
-            params,
-        ));
-        loop {
-            let msg = self.recv();
-            if msg.get("method").is_none() && msg["id"].as_i64() == Some(i64::from(id)) {
-                return msg;
-            }
-        }
+        self.request_collecting_notifications(method, params).0
     }
 
     /// Send a notification (no response expected).
@@ -424,10 +415,11 @@ impl LspClient {
         let mut notifications = Vec::new();
         loop {
             let msg = self.recv();
-            if msg.get("id").is_some() {
+            if msg.get("id").is_none() {
+                notifications.push(msg);
+            } else if msg.get("method").is_none() && msg["id"].as_i64() == Some(i64::from(id)) {
                 return (msg, notifications);
             }
-            notifications.push(msg);
         }
     }
 

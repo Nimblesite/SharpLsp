@@ -1,0 +1,18 @@
+[
+  {"arrived": 0, "started": 0, "ended": 0, "mayStart": [], "mayFinish": []},
+  {"arrived": 1, "started": 0, "ended": 0, "mayStart": [0], "mayFinish": []},
+  {"arrived": 1, "started": 1, "ended": 0, "mayStart": [], "mayFinish": [0]},
+  {"arrived": 1, "started": 1, "ended": 1, "mayStart": [], "mayFinish": []},
+  {"arrived": 2, "started": 0, "ended": 0, "mayStart": [0], "mayFinish": []},
+  {"arrived": 2, "started": 1, "ended": 0, "mayStart": [], "mayFinish": [0]},
+  {"arrived": 2, "started": 1, "ended": 1, "mayStart": [1], "mayFinish": []},
+  {"arrived": 2, "started": 2, "ended": 1, "mayStart": [], "mayFinish": [1]},
+  {"arrived": 2, "started": 2, "ended": 2, "mayStart": [], "mayFinish": []},
+  {"arrived": 3, "started": 0, "ended": 0, "mayStart": [0], "mayFinish": []},
+  {"arrived": 3, "started": 1, "ended": 0, "mayStart": [], "mayFinish": [0]},
+  {"arrived": 3, "started": 1, "ended": 1, "mayStart": [1], "mayFinish": []},
+  {"arrived": 3, "started": 2, "ended": 1, "mayStart": [], "mayFinish": [1]},
+  {"arrived": 3, "started": 2, "ended": 2, "mayStart": [2], "mayFinish": []},
+  {"arrived": 3, "started": 3, "ended": 2, "mayStart": [], "mayFinish": [2]},
+  {"arrived": 3, "started": 3, "ended": 3, "mayStart": [], "mayFinish": []}
+]

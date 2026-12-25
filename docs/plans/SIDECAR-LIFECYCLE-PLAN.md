@@ -545,8 +545,7 @@ item and its required evidence are complete.
 - [x] Launch Unix sidecars as leaders of dedicated process groups without placing the Rust host in the
       group.
 - [x] On planned Unix hard termination, signal only the current generation's group and escalate within
-      a bound. The [ownership proof](../../src/proofs/ProcessGroupOwnership.lean) checks that the
-      group matches the supervisor's current child.
+      a bound. The supervisor signals a group only when it matches its current child.
 - [x] On macOS and Linux, after an acknowledged shutdown, observe the sidecar's exit without reaping
       it and stop any remaining members of its verified group before releasing the leader's PID.
 - [x] On hard parent death, dispose the listener and exit without an IPC shutdown request; on

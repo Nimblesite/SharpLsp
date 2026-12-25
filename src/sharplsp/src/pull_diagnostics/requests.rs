@@ -24,6 +24,8 @@ pub(super) use refusal::settled_refusal;
 use refusal::{Interrupted, rpc_error};
 
 #[cfg(test)]
+mod document_tests;
+#[cfg(test)]
 mod rpc_error_tests;
 
 /// Backend wiring, retained independently of a single request's lifetime.
@@ -159,30 +161,33 @@ impl Requests {
     }
 
     /// Register before scheduling, so an immediate cancellation cannot get lost.
-    /// `settled` is an answer the input loop already knows, such as `null`
-    /// for a position holding no symbol; it still replies through here, where
-    /// the request was registered.
+    /// `settled` finds the answer, or the failure, the input loop knows by
+    /// itself, such as `null` for a position holding no symbol or a syntax
+    /// query's whole answer; it still replies through here, where the request
+    /// was registered, and its work counts in the request's duration.
+    /// [SHARPLSP-TECHNOLOGY-TELEMETRY]
     pub fn dispatch(
         &self,
         host: &Host,
         request: &Request,
         runtime: &tokio::runtime::Runtime,
-        settled: Option<Value>,
+        settled: impl FnOnce() -> Option<Result<Value>>,
     ) -> Result<bool> {
         if !handles(request) {
             return Ok(false);
         }
+        let started = std::time::Instant::now();
+        let start = settled().map_or(Start::Now, Start::Settled);
         let reply = ReplyGate::default();
         let store = super::state::store(host)?;
         let revision = diagnostic(request).then(|| store.revision());
         let snapshot = (reply.clone(), store.clone(), revision);
         let (dispatcher, context) = (self.dispatcher.clone(), self.context.clone());
-        let start = settled.map_or(Start::Now, Start::Settled);
         let future = prepare(&dispatcher, &context, request.clone(), snapshot, start);
         queued::release(host, &request_id(request)?);
         let future = future?;
         let (request, sender) = (request.clone(), self.context.sender.clone());
-        let (host, started) = (host.clone(), std::time::Instant::now());
+        let host = host.clone();
         drop(runtime.spawn(async move {
             let host = &host;
             let mut result = future.await;
@@ -238,8 +243,8 @@ impl Requests {
 enum Start {
     /// At once.
     Now,
-    /// With an answer the input loop already knows; no work is done.
-    Settled(Value),
+    /// With an answer or a failure the input loop already knows; no work is done.
+    Settled(Result<Value>),
     /// After a pause, for a request asked again while a reload settles. The
     /// pause is part of the registered attempt, so a cancellation ends it.
     After(std::time::Duration),
@@ -306,12 +311,14 @@ async fn compute(
     start: Start,
 ) -> HandlerResult {
     let pause = match start {
-        Start::Settled(value) => return HandlerResult::Ok(value),
+        Start::Settled(Ok(value)) => return HandlerResult::Ok(value),
+        Start::Settled(Err(error)) => return failed(&request.method, &error),
         Start::After(pause) => pause,
         Start::Now => std::time::Duration::ZERO,
     };
     // An editor request's own failure reaches the user as it is.
     let user = crate::semantic::requests::user_request(&request.method);
+    let method = &request.method.clone();
     let cancel = snapshot.cancel.clone();
     let host = context.host.clone();
     let worker = async move {
@@ -325,11 +332,15 @@ async fn compute(
     };
     match result {
         Ok(value) => HandlerResult::Ok(value),
-        Err(error) if user && !error.is::<Interrupted>() => {
-            HandlerResult::Err(JsonRpcError::new(-32603, format!("{error:#}")))
-        }
+        Err(error) if user && !error.is::<Interrupted>() => failed(method, &error),
         Err(error) => HandlerResult::Err(rpc_error(&host, &error)),
     }
+}
+
+/// A request's own failure, as the internal error the user reads.
+fn failed(method: &str, error: &anyhow::Error) -> HandlerResult {
+    warn!(method, error = %format_args!("{error:#}"), "Request failed");
+    HandlerResult::Err(JsonRpcError::new(-32603, format!("{error:#}")))
 }
 
 /// Execute compiler pulls outside the foreground protocol loop.

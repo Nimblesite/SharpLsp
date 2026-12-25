@@ -109,6 +109,10 @@ fn resolved_auto_import_completion_produces_a_real_compilable_project() {
         item["textEdit"]["range"]["end"],
         json!({"line": 3, "character": 48})
     );
+    // The editor lists again elsewhere before the accept arrives. The item keeps its own import.
+    let later = position_request(&mut client, "textDocument/completion", &uri, (4, 0));
+    assert_rpc_ok(&later, "a later list, of another place");
+    assert_ne!(later["result"], response["result"], "the two lists differ");
     let resolved = client.request("completionItem/resolve", item.clone());
     assert_rpc_ok(&resolved, "resolve the import required by acceptance");
     assert_eq!(resolved["result"]["label"], item["label"]);
@@ -122,6 +126,8 @@ fn resolved_auto_import_completion_produces_a_real_compilable_project() {
         1,
         "one namespace import, without duplicate edits"
     );
+    let import = imports[0]["newText"].as_str().map(str::trim);
+    assert_eq!(import, Some("using System.Text;"), "the item's own import");
     let mut edits = imports.clone();
     edits.push(item["textEdit"].clone());
     let accepted = apply_text_edits(SOURCE, &edits);

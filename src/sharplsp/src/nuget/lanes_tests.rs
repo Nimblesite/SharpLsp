@@ -9,6 +9,9 @@ use std::time::Duration;
 use super::{lane, package_restore_turn};
 use crate::host_state::Host;
 
+#[path = "lanes_model_tests.rs"]
+mod model;
+
 #[test]
 #[expect(
     clippy::panic_in_result_fn,

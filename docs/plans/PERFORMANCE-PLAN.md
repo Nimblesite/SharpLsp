@@ -27,7 +27,7 @@ responsive editor UI.
       `WorkspaceRestoreConcurrencyTests`, `FSharpWorkspaceLoading.fs`
 - [x] A failed Roslyn solution restore leaves independent projects available for semantic queries.
       Failed projects retain syntax features, and repaired projects rejoin on reopen —
-      `WorkspaceRestoreGateTests`, `progressive_load_partial.rs`, `RestoreFailureClosure.lean`
+      `WorkspaceRestoreGateTests`, `progressive_load_partial.rs`
 - [x] Reuse one Roslyn BuildHost for mixed-solution C# roots that share an SDK pin,
       preserving F# ownership and avoiding watcher reloads — `WorkspaceManagerFSharpOwnershipTests.cs`,
       `progressive_load.rs`
@@ -46,7 +46,7 @@ responsive editor UI.
 - [x] Order the load: the project owning the active editor first, then its
       references, then the rest of the solution (follow-up optimization) —
       `ProjectLoadOrder.cs`, `ProjectLoadOrderTests.cs`, `FSharpWorkspaceLoading.fs`,
-      `RoslynProjectLoading.cs`, `WorkspaceRestore.cs`, `ActiveProjectLoadOrder.lean`
+      `RoslynProjectLoading.cs`, `WorkspaceRestore.cs`
 
 ### Progressive Load Benchmarks (macOS arm64, .NET SDK 11.0.100, net10.0)
 

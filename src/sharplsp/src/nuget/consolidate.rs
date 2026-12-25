@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 use tracing::info;
 
 use crate::sidecar::manager::SidecarManager;
@@ -43,7 +43,7 @@ pub fn consolidate(
     solution_path: &str,
     dry_run: bool,
     sidecar: Option<&Arc<SidecarManager>>,
-    runtime: &Runtime,
+    runtime: &Handle,
 ) -> Result<ConsolidateResponse> {
     let solution_dir = crate::paths::directory_of(solution_path)
         .with_context(|| format!("solution has no parent dir: {solution_path}"))?;
@@ -140,7 +140,7 @@ fn apply(
     cpm_enabled: bool,
     shared: &[SharedPackage],
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
 ) -> Result<ConsolidateResponse> {
     let props_path = ensure_props(solution_dir)?;
     let props_str = props_path.to_string_lossy().to_string();
@@ -186,7 +186,7 @@ fn strip_from_projects(
     package_id: &str,
     modified: &mut Vec<String>,
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
 ) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for project in projects {
@@ -321,7 +321,7 @@ mod tests {
         let a = write_project(td.path(), "A/A", a);
         let b = write_project(td.path(), "B/B", b);
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let resp = consolidate(&sln.to_string_lossy(), dry_run, None, &runtime).unwrap();
+        let resp = consolidate(&sln.to_string_lossy(), dry_run, None, runtime.handle()).unwrap();
         (td, a, b, resp)
     }
 

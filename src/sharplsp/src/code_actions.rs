@@ -97,7 +97,7 @@ pub fn handle_code_action(
 pub fn handle_code_action_resolve(
     host: &Host,
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let request_id = req.id;

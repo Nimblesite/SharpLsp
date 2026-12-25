@@ -39,8 +39,9 @@ pub(super) fn answer(
     host: &Host,
     req: Request,
     caller: Caller<'_>,
-    sidecar: Option<&Arc<SidecarManager>>,
+    engines: [Option<&Arc<SidecarManager>>; 3],
 ) -> Result<Value> {
+    let [sidecar, ..] = engines;
     match req.method.as_str() {
         CodeActionRequest::METHOD => code_action(host, req, caller, sidecar),
         Completion::METHOD => completion(host, req, caller, sidecar),
@@ -51,6 +52,9 @@ pub(super) fn answer(
             semantic_tokens::handle_delta(req, caller, sidecar)
         }
         SignatureHelpRequest::METHOD => signature_help::handle(req, caller, sidecar),
+        method if super::document::owns(method) => {
+            super::document::answer(host, req, caller, engines)
+        }
         _ => hierarchy::answer(req, caller, sidecar),
     }
 }

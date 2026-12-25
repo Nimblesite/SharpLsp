@@ -278,7 +278,8 @@ fn drain_progress(
                     .unwrap_or_default()
                     .to_owned(),
             )),
-            crate::sidecar::manager::CompilerEvent::Sidecar(_) => None,
+            crate::sidecar::manager::CompilerEvent::Sidecar(_)
+            | crate::sidecar::manager::CompilerEvent::Warm => None,
         })
         .collect()
 }

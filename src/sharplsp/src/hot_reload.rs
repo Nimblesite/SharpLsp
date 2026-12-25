@@ -64,10 +64,15 @@ struct HotReloadResponse {
     diagnostics: Vec<String>,
 }
 
+/// The editor's request for one step of a hot reload session.
+pub const METHOD: &str = "sharplsp/hotReload";
+
 /// Forward `sharplsp/hotReload` to the C# sidecar without changing its payload.
+/// A step changes the running program's baseline, so once asked it is never
+/// given up: the editor must learn what the compiler did.
 pub fn handle(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     csharp_sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let sidecar = csharp_sidecar.context("sharplsp/hotReload requires the C# sidecar")?;

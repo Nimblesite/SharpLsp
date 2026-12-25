@@ -5,7 +5,7 @@ use lsp_server::Request;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 use tracing::debug;
 
 use super::{cli, lanes, types};
@@ -64,7 +64,7 @@ struct Declaration {
 }
 
 /// Handle `sharplsp/nuget/updatePreview`. [NUGET-REQUESTS-UPDATE-CONFIRM]
-pub fn handle_preview(host: &Host, req: Request, runtime: &Runtime) -> Result<serde_json::Value> {
+pub fn handle_preview(host: &Host, req: Request, runtime: &Handle) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/updatePreview");
     let params: UpdatePreviewParams = serde_json::from_value(req.params)?;
     let target = params.target;

@@ -19,7 +19,7 @@ use crate::host_state::Host;
 use crate::semantic::SidecarLocationListResult;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::LangId;
-use crate::utils::{SidecarFileReq, SidecarPositionReq};
+use crate::utils::{Caller, SidecarFileReq, SidecarPositionReq};
 
 /// Completion trigger characters that only Razor markup uses.
 pub const MARKUP_TRIGGERS: [&str; 2] = ["<", "@"];
@@ -56,12 +56,12 @@ pub fn is_markup_trigger_outside_razor(host: &Host, params: &CompletionParams) -
 /// Handle `textDocument/foldingRange` for a Razor document via the C# sidecar.
 pub fn handle_folding_ranges(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let params: FoldingRangeParams = serde_json::from_value(req.params)?;
     let request = file_request(&params.text_document.uri)?;
-    let folds: Vec<(u32, u32)> = fetch(runtime, sidecar, "textDocument/foldingRange", &request)?;
+    let folds: Vec<(u32, u32)> = fetch(caller, sidecar, "textDocument/foldingRange", &request)?;
     let ranges: Vec<FoldingRange> = folds.into_iter().map(to_folding_range).collect();
     Ok(serde_json::to_value(ranges)?)
 }
@@ -71,7 +71,7 @@ pub fn handle_folding_ranges(
 /// lists the document. Implements [RAZOR-ARCHITECTURE-HTML].
 pub fn handle_html_projection(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let params: HtmlProjectionParams = serde_json::from_value(req.params)?;
@@ -80,7 +80,7 @@ pub fn handle_html_projection(
         file.file_path,
         params.position.map(|at| (at.line, at.character)),
     );
-    let projection: Option<(String,)> = fetch(runtime, sidecar, HTML_PROJECTION, &request)?;
+    let projection: Option<(String,)> = fetch(caller, sidecar, HTML_PROJECTION, &request)?;
     Ok(projection_answer(projection))
 }
 
@@ -103,18 +103,14 @@ fn file_request(uri: &Uri) -> Result<SidecarFileReq> {
 /// sidecar: the start and end tag names of the element at the position.
 pub fn handle_linked_editing_range(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let params: LinkedEditingRangeParams = serde_json::from_value(req.params)?;
     let at = &params.text_document_position_params;
     let request = SidecarPositionReq::at(&at.text_document.uri, at.position)?;
-    let found: SidecarLocationListResult = fetch(
-        runtime,
-        sidecar,
-        "textDocument/linkedEditingRange",
-        &request,
-    )?;
+    let found: SidecarLocationListResult =
+        fetch(caller, sidecar, "textDocument/linkedEditingRange", &request)?;
     linked_ranges(&found)
 }
 
@@ -136,7 +132,7 @@ fn linked_ranges(found: &SidecarLocationListResult) -> Result<serde_json::Value>
 /// parents. Implements [RAZOR-FEATURES-SELECTION].
 pub fn handle_selection_ranges(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let params: SelectionRangeParams = serde_json::from_value(req.params)?;
@@ -149,7 +145,7 @@ pub fn handle_selection_ranges(
             .collect(),
     };
     let chains: Vec<SidecarRangeList> =
-        fetch(runtime, sidecar, "textDocument/selectionRange", &request)?;
+        fetch(caller, sidecar, "textDocument/selectionRange", &request)?;
     Ok(serde_json::to_value(selection_ranges(&chains))?)
 }
 
@@ -197,7 +193,7 @@ fn nest(ranges: &[(u32, u32, u32, u32)]) -> Option<lsp_types::SelectionRange> {
 
 /// Send one request to the sidecar that owns Razor and decode its answer.
 fn fetch<T: serde::de::DeserializeOwned>(
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
     method: &str,
     request: &impl serde::Serialize,
@@ -206,7 +202,8 @@ fn fetch<T: serde::de::DeserializeOwned>(
         anyhow::bail!("C# sidecar unavailable; cannot answer {method} for a Razor document");
     };
     let payload = rmp_serde::to_vec(request)?;
-    let bytes = runtime.block_on(sidecar.request(method, payload))?;
+    let exchange = sidecar.request_cancellable(method, payload, caller.cancel);
+    let bytes = caller.runtime.block_on(exchange)?;
     Ok(rmp_serde::from_slice(&bytes)?)
 }
 
@@ -295,7 +292,7 @@ mod tests {
             serde_json::json!({ "textDocument": { "uri": "file:///a/Board.razor" } }),
         );
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
-        let error = handle_html_projection(req, &runtime, None).expect_err("no sidecar");
+        let error = handle_html_projection(req, (&runtime).into(), None).expect_err("no sidecar");
         assert!(error.to_string().contains(HTML_PROJECTION), "{error}");
     }
 
@@ -311,7 +308,8 @@ mod tests {
             "textDocument/linkedEditingRange".into(),
             serde_json::json!({ "textDocument": board, "position": { "line": 6, "character": 2 } }),
         );
-        let error = handle_linked_editing_range(linked, &runtime, None).expect_err("no sidecar");
+        let error =
+            handle_linked_editing_range(linked, (&runtime).into(), None).expect_err("no sidecar");
         assert!(error.to_string().contains("linkedEditingRange"), "{error}");
 
         let folds = Request::new(
@@ -319,7 +317,7 @@ mod tests {
             "textDocument/foldingRange".into(),
             serde_json::json!({ "textDocument": board }),
         );
-        let error = handle_folding_ranges(folds, &runtime, None).expect_err("no sidecar");
+        let error = handle_folding_ranges(folds, (&runtime).into(), None).expect_err("no sidecar");
         assert!(error.to_string().contains("foldingRange"), "{error}");
     }
 

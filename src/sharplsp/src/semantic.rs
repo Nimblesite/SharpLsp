@@ -28,7 +28,7 @@ use lsp_types::{
     ReferenceParams, Uri,
 };
 use lspkit_server::CancellationToken;
-use tracing::{debug, warn};
+use tracing::debug;
 
 use crate::host_state::Host;
 use crate::paths::path_to_lsp_uri;
@@ -256,29 +256,11 @@ pub fn notify_did_change(
     runtime: &tokio::runtime::Runtime,
     sidecar: Option<&Arc<SidecarManager>>,
 ) {
-    if sidecar.is_some_and(|compiler| compiler.defer_editor_update(file_path)) {
-        return;
-    }
-    runtime.block_on(notify_did_change_async(file_path, new_text, sidecar));
-}
-
-/// Async core of [`notify_did_change`], reused by the background reload pass.
-pub async fn notify_did_change_async(
-    file_path: &str,
-    new_text: &str,
-    sidecar: Option<&Arc<SidecarManager>>,
-) {
-    let Some(sidecar) = sidecar else { return };
-    let request = SidecarDidChangeReq {
-        file_path: file_path.to_string(),
-        new_text: new_text.to_string(),
-    };
-    let Ok(payload) = rmp_serde::to_vec(&request) else {
-        warn!("Failed to serialize didChange request");
-        return;
-    };
-    let sidecar = Arc::clone(sidecar);
-    if let Err(err) = sidecar.request("textDocument/didChange", payload).await {
+    let Some(compiler) = sidecar else { return };
+    let told = compiler.editor_update("textDocument/didChange", file_path, || {
+        Ok(new_text.to_owned())
+    });
+    if let Err(err) = runtime.block_on(told) {
         debug!("Sidecar didChange failed: {err:#}");
     }
 }

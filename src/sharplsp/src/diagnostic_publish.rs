@@ -66,10 +66,10 @@ pub(crate) fn converge_provisional_publication(
 /// of the switch only after them. [NETFX-CONTEXT]
 pub(crate) fn republish_open_diagnostics(
     host: &Host,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     csharp_sidecar: Option<&Arc<SidecarManager>>,
     fsharp_sidecar: Option<&Arc<SidecarManager>>,
-    connection: &Connection,
+    sender: &crossbeam_channel::Sender<lsp_server::Message>,
 ) {
     if pull_diagnostics::state::is_pull(host) {
         if let Err(error) = pull_diagnostics::state::invalidate(host) {
@@ -82,7 +82,7 @@ pub(crate) fn republish_open_diagnostics(
         .iter()
         .filter_map(|entry| push_target(host, entry.key(), csharp_sidecar, fsharp_sidecar))
         .collect();
-    diagnostics::publish_now(host, runtime, open, &connection.sender);
+    diagnostics::publish_now(host, runtime, open, sender);
 }
 
 /// Where a document's diagnostics come from: the sidecar its language routes

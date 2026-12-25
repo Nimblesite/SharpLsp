@@ -37,7 +37,7 @@ internal sealed partial record CompletionItem(
     [property: Key(1)] string Kind,
     [property: Key(2)] string? Detail,
     [property: Key(3)] string? InsertText,
-    [property: Key(4)] int Index,
+    [property: Key(4)] long Index,
     [property: Key(5)] TextEditResult? TextEdit,
     [property: Key(6)] string? Documentation,
     [property: Key(7)] string? SortText
@@ -46,7 +46,7 @@ internal sealed partial record CompletionItem(
 [MessagePackObject(AllowPrivate = true)]
 internal sealed partial record CompletionResolveRequest(
     [property: Key(0)] string FilePath,
-    [property: Key(1)] int Index
+    [property: Key(1)] long Index
 );
 
 [MessagePackObject(AllowPrivate = true)]

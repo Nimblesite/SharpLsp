@@ -73,7 +73,7 @@ State derived from disk is refreshed by [`project-deps-store.ts`](../../src/edit
 
 The store owns the watcher scope and project timestamps in Signals. Retracking a project MUST preserve the timestamp of its parsed snapshot so an edit missed by native watchers is still detected by the guard.
 
-The Solution Explorer owns the projects in its current workspace-symbol response. The NuGet Browser owns its current targets while its panel is open. The store MUST release a project's dependency snapshot, timestamp, watcher, and debounce timer when the last consumer releases it. A change to one consumer's project set publishes at most one dependency snapshot. [Project ownership proof](../../src/proofs/ProjectWatchOwnership.lean)
+The Solution Explorer owns the projects in its current workspace-symbol response. The NuGet Browser owns its current targets while its panel is open. The store MUST release a project's dependency snapshot, timestamp, watcher, and debounce timer when the last consumer releases it. A change to one consumer's project set publishes at most one dependency snapshot.
 
 ### Project-dependencies Watcher `[VSCODE-REACTIVITY-WATCHERS-PROJECTS]`
 
@@ -106,7 +106,7 @@ Centralized derivation in `explorer-state.ts` derives `explorerTree`, `explorerP
 - `activeEditorUri`, `explorerVisible`, `autoRevealEnabled`, `explorerTree` → reactive `treeView.reveal` effect
 - `treeSelection` → reactive `sharplsp.fsProjectSelected` context key effect
 
-A repaint MUST NOT be lost. A signal holds one value, so two derivations that write one signal in the same batch deliver only the last write: a row repaint that replaced a whole-tree repaint left VS Code showing rows no later event could reach ([#743](https://github.com/Nimblesite/SharpLsp/issues/743)). Each repaint source therefore has exactly one writer, and the progress and symbols derivations rerun for their own input alone. [Repaint delivery proof](../../src/proofs/ProgressiveExplorer.lean)
+A repaint MUST NOT be lost. A signal holds one value, so two derivations that write one signal in the same batch deliver only the last write: a row repaint that replaced a whole-tree repaint left VS Code showing rows no later event could reach ([#743](https://github.com/Nimblesite/SharpLsp/issues/743)). Each repaint source therefore has exactly one writer, and the progress and symbols derivations rerun for their own input alone.
 
 `SharpLspStatusBar` ([status.ts](../../src/editors/vscode/src/status.ts)) and the Solution Explorer progress bar ([load-progress.ts](../../src/editors/vscode/src/load-progress.ts)) subscribe to `loadPhase` and `loadProgress` so background solution progress updates reactively and clears automatically when loading completes.
 

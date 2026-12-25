@@ -184,6 +184,10 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
 # stopping to tell them which one they should have put on PATH first. Only a
 # machine where NO root satisfies it is a real missing-SDK error.
 #
+# The `dotnet` on PATH is often a link (`/usr/bin/dotnet` to `/usr/share/dotnet`
+# on Linux packages, `/usr/local/bin/dotnet` in containers): the root is where
+# the link points, because the SDKs sit beside the real host, not the link.
+#
 # The choice is exported, not just used here, so MSBuild, the sidecars, the test
 # hosts and every other child process run against the same SDK the build
 # resolved. It is probed once per make process and inherited by the recursive
@@ -191,6 +195,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
 ifeq ($(origin SHARPLSP_DOTNET_ROOT),undefined)
 SHARPLSP_DOTNET_ROOT := $(shell \
 	on_path="$$(command -v dotnet$(EXE_EXT) 2>/dev/null)"; \
+	on_path="$$(realpath "$$on_path" 2>/dev/null || readlink -f "$$on_path" 2>/dev/null || echo "$$on_path")"; \
 	for root in "$${on_path:+$$(dirname "$$on_path")}" "$$HOME/.dotnet" \
 		/usr/local/share/dotnet "$$LOCALAPPDATA/Microsoft/dotnet" \
 		"$$ProgramFiles/dotnet"; do \
@@ -915,6 +920,8 @@ _proofs-lean:
 	(cd src/proofs && lean --run VerificationState.lean) | diff -u docs/models/dotnet-verification-coverage-conformance.json -
 	(cd src/proofs && printf 'import VerifierVerdicts\n#eval VerifierVerdicts.printTables\n' | lake env lean --stdin) | diff -u docs/models/verifier-verdicts-conformance.json -
 	(cd src/proofs && printf 'import ToolInstall\n#eval ToolInstall.printTables\n' | lake env lean --stdin) | diff -u docs/models/tool-install-conformance.json -
+	(cd src/proofs && printf 'import WriteQueue\n#eval SharpLsp.WriteQueue.printTables\n' | lake env lean --stdin) | diff -u docs/models/write-queue-conformance.json -
+	(cd src/proofs && printf 'import EditorHandOver\n#eval SharpLsp.EditorHandOver.printTables\n' | lake env lean --stdin) | diff -u docs/models/editor-hand-over-conformance.json -
 	(cd src/proofs && printf 'import GeneratedTests\n#eval GeneratedTests.printTables\n' | lake env lean --stdin) | diff -u docs/models/generated-tests-conformance.json -
 	(cd src/proofs && printf 'import «SharpLsp.Sidecar.Common»\n#eval SharpLsp.Sidecar.Common.printTables\n' | lake env lean --stdin) | diff -u docs/models/sidecar-common-conformance.json -
 

@@ -22,6 +22,7 @@ use crate::signal::Signal;
 use crate::tree_sitter_parse::LangId;
 use crate::{hierarchy, host_state::Host};
 
+pub(crate) mod document;
 pub(crate) mod editor;
 
 /// The requests answered here: each names one position of one document.
@@ -48,10 +49,10 @@ const CONTENT_MODIFIED: i32 = -32801;
 const SUPERSEDED: i32 = -32802;
 
 /// How long a request superseded by something other than its own document's
-/// change keeps being asked again before it answers `ContentModified` after
-/// all. A reload re-arms the file watcher, and a watcher under load reports
-/// lost events many times a second; each report ends the attempt in flight at
-/// once, so the bound is time, never a number of attempts.
+/// change keeps being asked again before it answers `ContentModified`. A reload
+/// re-arms the file watcher, and a watcher under load reports lost events many
+/// times a second; each report ends the attempt in flight at once, so the bound
+/// is time, never a number of attempts.
 pub const RETRY_BUDGET: Duration = Duration::from_secs(30);
 
 /// The pause before a request is asked again, which lets a reload begin
@@ -125,11 +126,15 @@ pub fn finished(host: &Host, request: &Request) {
 
 /// Whether a superseded request is asked again: its document has not changed
 /// since the request arrived, so what superseded it was a lost watcher event
-/// or a reload, which every request shares, never an edit of its own.
+/// or a reload, which every request shares, never an edit of its own. No edit
+/// ends a [`document`] query, so whatever superseded one was such an event.
 pub fn asks_again(host: &Host, request: &Request, result: &HandlerResult) -> bool {
     let superseded = matches!(result, HandlerResult::Err(error) if error.code == SUPERSEDED);
     if !superseded || !user_request(&request.method) {
         return false;
+    }
+    if document::owns(&request.method) {
+        return true;
     }
     host.requests.order.read(|order| {
         let arrival = order.arrived.get(&request.id.to_string());
@@ -142,10 +147,10 @@ pub fn asks_again(host: &Host, request: &Request, result: &HandlerResult) -> boo
     })
 }
 
-/// Whether `method` is a user's own position request — one of [`METHODS`], a
-/// hierarchy or a rename — whose failure reaches the user, never a retriggered pull.
+/// Whether a failure of `method` reaches the user, never a retriggered pull.
 pub fn user_request(method: &str) -> bool {
-    handles(method) || hierarchy::METHODS.contains(&method) || method == "textDocument/rename"
+    let rename = method == "textDocument/rename";
+    handles(method) || hierarchy::METHODS.contains(&method) || rename || document::owns(method)
 }
 
 /// Whether `method` is answered here.
@@ -155,7 +160,7 @@ pub fn handles(method: &str) -> bool {
 
 /// Whether the shared dispatcher owns this compiler-backed editor request.
 pub(crate) fn handles_background(method: &str) -> bool {
-    handles(method) || editor::methods().any(|owned| owned == method)
+    handles(method) || editor::methods().any(|owned| owned == method) || document::owns(method)
 }
 
 /// A document changed: requests arriving inside the debounce window wait it
@@ -221,11 +226,19 @@ pub fn answer(
     }
     let uri = crate::dispatch::request_document_uri(&request.params);
     let value = if editor_query {
-        editor::answer(host, request, route.caller(), route.primary.as_ref())?
+        editor::answer(
+            host,
+            request,
+            route.caller(),
+            [route.primary.as_ref(), csharp, fsharp],
+        )?
     } else {
         navigation(host, request, route, fsharp, uri.as_ref())?
     };
-    // Before the answer is sent: see `dispatch::handle_request`. [DIAG-PUSH-GATE]
+    // Before the answer is sent: a semantic answer computed from an upgraded
+    // tier-1 compilation must never reach the editor while the published
+    // diagnostics still show the tier-2 placeholder.
+    // [SCRIPT-FILEBASED-REFERENCES-FALLBACK], [DIAG-PUSH-GATE]
     crate::diagnostic_publish::converge_provisional_publication(
         host,
         uri.as_ref(),
@@ -287,214 +300,4 @@ pub fn superseded(method: &str, result: HandlerResult) -> HandlerResult {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_superseded_semantic_requests_answer_content_modified() {
-        let superseded_error = || HandlerResult::Err(JsonRpcError::new(SUPERSEDED, "superseded"));
-        let code = |result: HandlerResult| match result {
-            HandlerResult::Err(error) => Some(error.code),
-            _ => None,
-        };
-        for method in METHODS.into_iter().chain(editor::methods()) {
-            assert!(handles_background(method));
-            assert_eq!(
-                code(superseded(method, superseded_error())),
-                Some(CONTENT_MODIFIED),
-                "{method} drops silently"
-            );
-            let cancelled = HandlerResult::Err(JsonRpcError::new(-32800, "cancelled"));
-            assert_eq!(code(superseded(method, cancelled)), Some(-32800));
-        }
-        for method in ["textDocument/codeLens", "textDocument/diagnostic"] {
-            assert!(!handles(method));
-            let kept = superseded(method, superseded_error());
-            assert_eq!(code(kept), Some(SUPERSEDED), "{method} still retriggers");
-        }
-        let answered = superseded("textDocument/hover", HandlerResult::Ok(Value::Null));
-        assert!(matches!(answered, HandlerResult::Ok(Value::Null)));
-    }
-
-    #[test]
-    fn a_request_superseded_by_anything_but_its_own_edit_is_asked_again() {
-        let request = |id: i32, method: &str| Request {
-            id: id.into(),
-            method: method.to_owned(),
-            params: Value::Null,
-        };
-        let host = Host::default();
-        let superseded_error = || HandlerResult::Err(JsonRpcError::new(SUPERSEDED, "superseded"));
-        let (hover, key) = (request(880_001, "textDocument/hover"), "/retry/program.cs");
-        assert!(
-            !asks_again(&host, &hover, &superseded_error()),
-            "unknown until it arrives"
-        );
-        arrived(&host, &hover, key);
-        assert!(
-            asks_again(&host, &hover, &superseded_error()),
-            "a reload superseded it"
-        );
-        let cancelled = HandlerResult::Err(JsonRpcError::new(-32800, "cancelled"));
-        assert!(!asks_again(&host, &hover, &cancelled), "a cancel is final");
-        assert!(!asks_again(&host, &hover, &HandlerResult::Ok(Value::Null)));
-        let lens = request(880_002, "textDocument/codeLens");
-        arrived(&host, &lens, key);
-        assert!(
-            !asks_again(&host, &lens, &superseded_error()),
-            "a lens retriggers"
-        );
-
-        // Another document's change is not its own; its own ends it.
-        document_changed(&host, "/retry/other.cs");
-        assert!(asks_again(&host, &hover, &superseded_error()));
-        document_changed(&host, key);
-        assert!(
-            !asks_again(&host, &hover, &superseded_error()),
-            "its own edit ends it"
-        );
-        // A request that arrives after the edit is not ended by it.
-        let later = request(880_003, "textDocument/definition");
-        arrived(&host, &later, key);
-        assert!(asks_again(&host, &later, &superseded_error()));
-        finished(&host, &later);
-        assert!(
-            !asks_again(&host, &later, &superseded_error()),
-            "answered requests are forgotten"
-        );
-        finished(&host, &hover);
-        finished(&host, &lens);
-    }
-
-    /// A rename a reload superseded is the user's gesture, not a retrigger:
-    /// it is asked again, and its own edit still ends it.
-    #[test]
-    fn a_rename_superseded_by_a_reload_is_asked_again() {
-        let rename = Request {
-            id: 880_004.into(),
-            method: "textDocument/rename".to_owned(),
-            params: Value::Null,
-        };
-        let host = Host::default();
-        let superseded_error = || HandlerResult::Err(JsonRpcError::new(SUPERSEDED, "superseded"));
-        let key = "/retry/rename.fs";
-        arrived(&host, &rename, key);
-        assert!(
-            asks_again(&host, &rename, &superseded_error()),
-            "a reload superseded it"
-        );
-        let code = match superseded(&rename.method, superseded_error()) {
-            HandlerResult::Err(error) => Some(error.code),
-            _ => None,
-        };
-        assert_eq!(
-            code,
-            Some(SUPERSEDED),
-            "out of budget it stays retryable, never dropped as content modified"
-        );
-        document_changed(&host, key);
-        assert!(
-            !asks_again(&host, &rename, &superseded_error()),
-            "its own edit ends it"
-        );
-        finished(&host, &rename);
-    }
-
-    #[test]
-    fn a_large_answer_streams_in_order_and_small_ones_do_not() {
-        use std::cell::RefCell;
-        let token = ProgressToken::String("refs".to_owned());
-        let sent: RefCell<Vec<(ProgressToken, Value)>> = RefCell::new(Vec::new());
-        let partial = |token: &ProgressToken, value: &Value| {
-            sent.borrow_mut().push((token.clone(), value.clone()));
-            Ok(())
-        };
-        let answer = |count: u32| Value::Array((0..count).map(Value::from).collect());
-
-        let large = streamed(Some(&token), answer(450), &partial).ok();
-        assert_eq!(large, Some(serde_json::json!([])), "the response is empty");
-        let sizes: Vec<usize> = sent
-            .borrow()
-            .iter()
-            .map(|(_, chunk)| chunk.as_array().map_or(0, Vec::len))
-            .collect();
-        assert_eq!(sizes, [200, 200, 50]);
-        assert!(
-            sent.borrow()
-                .iter()
-                .all(|(sent_under, _)| *sent_under == token)
-        );
-        let all: Vec<Value> = sent
-            .borrow()
-            .iter()
-            .flat_map(|(_, chunk)| chunk.as_array().cloned().unwrap_or_default())
-            .collect();
-        assert_eq!(Value::Array(all), answer(450), "every location, in order");
-
-        sent.borrow_mut().clear();
-        assert_eq!(
-            streamed(Some(&token), answer(200), &partial).ok(),
-            Some(answer(200))
-        );
-        assert_eq!(
-            streamed(None, answer(450), &partial).ok(),
-            Some(answer(450))
-        );
-        assert_eq!(
-            streamed(Some(&token), Value::Null, &partial).ok(),
-            Some(Value::Null)
-        );
-        assert!(sent.borrow().is_empty(), "nothing else is streamed");
-
-        let ended = |_: &ProgressToken, _: &Value| anyhow::bail!("request cancelled");
-        assert!(streamed(Some(&token), answer(450), &ended).is_err());
-    }
-
-    #[test]
-    fn only_references_ask_for_partial_results() {
-        let request = |method: &str, params: Value| Request {
-            id: 1.into(),
-            method: method.to_owned(),
-            params,
-        };
-        let with_token = serde_json::json!({"partialResultToken": "refs"});
-        assert_eq!(
-            partial_token(&request("textDocument/references", with_token.clone())),
-            Some(ProgressToken::String("refs".to_owned()))
-        );
-        let numbered = serde_json::json!({"partialResultToken": 7});
-        assert_eq!(
-            partial_token(&request("textDocument/references", numbered)),
-            Some(ProgressToken::Number(7))
-        );
-        assert_eq!(
-            partial_token(&request("textDocument/definition", with_token)),
-            None
-        );
-        let without = serde_json::json!({"textDocument": {"uri": "file:///a.cs"}});
-        assert_eq!(
-            partial_token(&request("textDocument/references", without)),
-            None
-        );
-    }
-
-    #[test]
-    fn the_debounce_window_runs_from_the_last_edit() {
-        let host = Host::default();
-        let configure = |window| host.requests.debounce_ms.set(window);
-        assert_eq!(configure(0), 150, "the default window");
-        edited(&host);
-        assert_eq!(
-            remaining(&host),
-            Duration::ZERO,
-            "a zero window never waits"
-        );
-        assert_eq!(configure(60_000), 0);
-        edited(&host);
-        let left = remaining(&host);
-        assert!(left > Duration::from_secs(59) && left <= Duration::from_secs(60));
-        assert_eq!(configure(150), 60_000);
-        std::thread::sleep(Duration::from_millis(160));
-        assert_eq!(remaining(&host), Duration::ZERO, "the window has passed");
-    }
-}
+mod tests;

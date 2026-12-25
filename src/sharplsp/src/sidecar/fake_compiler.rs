@@ -1,6 +1,6 @@
 //! A fake compiler on an in-memory stream: answers each request from a
 //! closure and records what it received, for host tests of the sidecar session.
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use anyhow::Result;
 
@@ -75,14 +75,17 @@ impl Fake {
         Ok(self.log()?.len())
     }
 
+    /// Every request received after `mark`, in order: method and payload.
+    pub(crate) fn after(&self, mark: usize) -> Result<Vec<(String, Vec<u8>)>> {
+        Ok(self.log()?.into_iter().skip(mark).collect())
+    }
+
     /// The payloads of every `method` request received after `mark`.
     pub(crate) fn since(&self, mark: usize, method: &str) -> Result<Vec<Vec<u8>>> {
-        Ok(self
-            .log()?
-            .iter()
-            .skip(mark)
+        let after = self.after(mark)?.into_iter();
+        Ok(after
             .filter(|(name, _)| name == method)
-            .map(|(_, payload)| payload.clone())
+            .map(|(_, payload)| payload)
             .collect())
     }
 
@@ -155,4 +158,25 @@ pub(crate) fn answering(graph: Vec<u8>) -> Answers {
         "workspace/diagnostics/documents" => graph.clone(),
         _ => empty(),
     })
+}
+
+/// How long a held request waits for its release.
+const HOLD: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// A compiler that holds each `held` request until released, one message a
+/// request, and says when it began.
+pub(crate) fn holding(held: &'static str) -> (Faults, mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (started, began) = mpsc::channel::<()>();
+    let (release, released) = mpsc::channel::<()>();
+    let gate = Mutex::new((started, released));
+    let faults: Faults = Arc::new(move |method, _| {
+        if method == held
+            && let Ok(gate) = gate.lock()
+        {
+            let _told = gate.0.send(());
+            let _released = gate.1.recv_timeout(HOLD);
+        }
+        None
+    });
+    (faults, began, release)
 }
