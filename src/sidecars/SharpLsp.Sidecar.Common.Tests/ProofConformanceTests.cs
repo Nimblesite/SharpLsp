@@ -70,10 +70,7 @@ public sealed class ProofConformanceTests
             stream.Position = 0;
             foreach (var message in Messages(row, "read"))
             {
-                Assert.Equal(
-                    message,
-                    await transport.ReadFrameAsync().ConfigureAwait(true)
-                );
+                Assert.Equal(message, await transport.ReadFrameAsync().ConfigureAwait(true));
             }
             Assert.Null(await transport.ReadFrameAsync().ConfigureAwait(true));
         }
