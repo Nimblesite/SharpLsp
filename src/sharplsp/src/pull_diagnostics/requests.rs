@@ -161,31 +161,33 @@ impl Requests {
     }
 
     /// Register before scheduling, so an immediate cancellation cannot get lost.
-    /// `settled` is an answer, or a failure, the input loop already knows,
-    /// such as `null` for a position holding no symbol or a syntax query's
-    /// whole answer; it still replies through here, where the request was
-    /// registered.
+    /// `settled` finds the answer, or the failure, the input loop knows by
+    /// itself, such as `null` for a position holding no symbol or a syntax
+    /// query's whole answer; it still replies through here, where the request
+    /// was registered, and its work counts in the request's duration.
+    /// [SHARPLSP-TECHNOLOGY-TELEMETRY]
     pub fn dispatch(
         &self,
         host: &Host,
         request: &Request,
         runtime: &tokio::runtime::Runtime,
-        settled: Option<Result<Value>>,
+        settled: impl FnOnce() -> Option<Result<Value>>,
     ) -> Result<bool> {
         if !handles(request) {
             return Ok(false);
         }
+        let started = std::time::Instant::now();
+        let start = settled().map_or(Start::Now, Start::Settled);
         let reply = ReplyGate::default();
         let store = super::state::store(host)?;
         let revision = diagnostic(request).then(|| store.revision());
         let snapshot = (reply.clone(), store.clone(), revision);
         let (dispatcher, context) = (self.dispatcher.clone(), self.context.clone());
-        let start = settled.map_or(Start::Now, Start::Settled);
         let future = prepare(&dispatcher, &context, request.clone(), snapshot, start);
         queued::release(host, &request_id(request)?);
         let future = future?;
         let (request, sender) = (request.clone(), self.context.sender.clone());
-        let (host, started) = (host.clone(), std::time::Instant::now());
+        let host = host.clone();
         drop(runtime.spawn(async move {
             let host = &host;
             let mut result = future.await;

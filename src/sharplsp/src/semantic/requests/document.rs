@@ -23,8 +23,8 @@ use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::Caller;
 use crate::{
-    code_actions, document_symbols, hot_reload, member_navigation, project_sources, razor,
-    semantic, target_framework, workspace_symbol_query,
+    code_actions, document_symbols, member_navigation, project_sources, razor, semantic,
+    target_framework, workspace_symbol_query,
 };
 
 /// The syntax queries: the input loop answers them from its own tree where
@@ -45,13 +45,11 @@ const STEPS: [&str; 3] = [
 
 /// The editor extension's own requests that only ask a compiler: the status
 /// bar's framework on every editor switch, a Razor document's HTML on every
-/// completion, an F# project's compile order, the next or previous member
-/// and a hot reload.
-const EXTENSION: [&str; 5] = [
+/// completion, an F# project's compile order and the next or previous member.
+const EXTENSION: [&str; 4] = [
     "sharplsp/adjacentMember",
     "sharplsp/targetFramework",
     razor::HTML_PROJECTION,
-    "sharplsp/hotReload",
     "sharplsp/project/compileItems",
 ];
 
@@ -74,7 +72,6 @@ pub(super) fn answer(
         "sharplsp/adjacentMember" => member_navigation::handle(req, host, caller, [csharp, fsharp]),
         "sharplsp/targetFramework" => target_framework::handle_get(req, caller, sidecar),
         razor::HTML_PROJECTION => razor::handle_html_projection(req, caller, csharp),
-        "sharplsp/hotReload" => hot_reload::handle(req, caller, csharp),
         "sharplsp/project/compileItems" => {
             project_sources::handle_compile_items(req, caller, fsharp)
         }

@@ -221,7 +221,7 @@ impl Loop {
     /// Hand `request` over as the input loop does; whether it left the loop.
     fn hand_over(&self, request: &Request, settled: Option<Result<Value>>) -> Result<bool> {
         self.requests
-            .dispatch(&self.host, request, &self.runtime, settled)
+            .dispatch(&self.host, request, &self.runtime, || settled)
     }
 }
 
@@ -427,5 +427,49 @@ fn a_workspace_symbol_search_leaves_the_loop_holds_no_document_and_finds_both_la
     let error = cancelled.response_result.err().context("an answer")?;
     assert_eq!((cancelled.id, error.code), (81.into(), -32800));
     input.release.send(())?;
+    Ok(())
+}
+
+/// A solution switch or a rescan ends the attempt in flight, never the query:
+/// the user's search, resolve or outline is asked again. Its own document's
+/// change ends none of them either.
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture errors"
+)]
+fn a_reload_after_an_edit_loses_no_document_query() -> Result<()> {
+    let open = Request {
+        id: 200.into(),
+        method: "sharplsp/loadSolution".to_owned(),
+        params: json!({"solutionPath": "/x/Other.sln"}),
+    };
+    for (request, expected) in queries()? {
+        let (input, method) = (Loop::start()?, request.method.clone());
+        let ingress = input.requests.cancellation_handle();
+        Requests::observe(&input.host, &ingress, &request)?;
+        assert!(input.hand_over(&request, None)?, "{method} leaves the loop");
+        assert!(
+            input.client.recv_timeout(QUIET).is_err(),
+            "{method} is held"
+        );
+        if let Some(uri) = crate::dispatch::extract_document_uri(&request) {
+            let edit = lsp_server::Notification {
+                method: "textDocument/didChange".to_owned(),
+                params: json!({"textDocument": {"uri": uri.as_str(), "version": 2}}),
+            };
+            Requests::changed(&input.host, &ingress, &edit);
+        }
+        Requests::observe(&input.host, &ingress, &open)?;
+        let early = input.client.recv_timeout(QUIET);
+        assert!(early.is_err(), "{method} was given up: {early:?}");
+        // The attempt that was ended, then the one that asked again.
+        input.release.send(())?;
+        input.release.send(())?;
+        let answered = reply(&input.client)?;
+        assert_eq!(answered.id, request.id, "{method} answers under its own ID");
+        let found = answered.response_result.ok();
+        assert_eq!(found, Some(expected), "{method} answers after the reload");
+    }
     Ok(())
 }

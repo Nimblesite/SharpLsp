@@ -1,7 +1,8 @@
-//! `NuGet`, project-file and framework-switch requests answer from their own task: they wait on
-//! nuget.org, the `dotnet` CLI, a project's restore lane or an `MSBuild` edit,
-//! and the input loop must keep reading meanwhile (#237). The ones that write
-//! a project file still run one at a time, in arrival order.
+//! `NuGet`, project-file, framework-switch and hot reload requests answer from
+//! their own task: they wait on nuget.org, the `dotnet` CLI, a project's restore
+//! lane, an `MSBuild` edit or a compilation, and the input loop must keep reading
+//! meanwhile (#237). The ones that change a project or the running program still
+//! run one at a time, in arrival order, and nothing ends one that has begun.
 //! [SHARPLSP-ARCHITECTURE-ROUTING]
 
 use std::sync::Arc;
@@ -16,7 +17,7 @@ use tracing::warn;
 use crate::host_state::Host;
 use crate::nuget::{handlers, update};
 use crate::sidecar::manager::SidecarManager;
-use crate::{import_command, project_edit};
+use crate::{hot_reload, import_command, project_edit};
 
 /// The `NuGet` requests answered here.
 const METHODS: [&str; 9] = [
@@ -35,18 +36,19 @@ const METHODS: [&str; 9] = [
 const SWITCH: &str = "sharplsp/setTargetFramework";
 
 /// Whether `req` is answered here: a `NuGet` request, a compile-item edit
-/// (#493, [SE-ADD-FILE-REQUEST]) or the reference behind an import quick fix
-/// ([REFACTOR-IMPORT-REFERENCE]).
+/// (#493, [SE-ADD-FILE-REQUEST]), a framework switch, a hot reload step or the
+/// reference behind an import quick fix ([REFACTOR-IMPORT-REFERENCE]).
 fn owns(req: &Request) -> bool {
     METHODS.contains(&req.method.as_str())
-        || req.method == SWITCH
+        || [SWITCH, hot_reload::METHOD].contains(&req.method.as_str())
         || project_edit::edit_for(&req.method).is_some()
         || import_command::is_import_command(req)
 }
 
 /// The `NuGet` requests that write a project file. They, the compile-item
-/// edits, an import's reference and a framework switch change what a compiler
-/// answers from, so they run one at a time, in the order they arrived.
+/// edits, an import's reference, a framework switch and a hot reload step change
+/// what a compiler answers from, so they run one at a time, in the order they
+/// arrived.
 const WRITES: [&str; 3] = [
     "sharplsp/nuget/install",
     "sharplsp/nuget/uninstall",
@@ -104,6 +106,7 @@ fn route(
     match req.method.as_str() {
         "workspace/executeCommand" => import_command::handle(&req, runtime, sender.clone(), csharp),
         SWITCH => switch(host, req, runtime, sender, engines),
+        hot_reload::METHOD => hot_reload::handle(req, runtime, csharp),
         method if project_edit::edit_for(method).is_some() => {
             project_edit::handle(host, req, runtime, csharp)
         }
@@ -142,3 +145,7 @@ fn switch(
 #[cfg(test)]
 #[path = "off_loop_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hot_reload_tests.rs"]
+mod hot_reload_tests;

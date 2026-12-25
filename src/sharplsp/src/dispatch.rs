@@ -10,12 +10,12 @@ use lsp_types::{
     Uri,
     request::{
         DocumentSymbolRequest, FoldingRangeRequest, HoverRequest, Request as _,
-        SelectionRangeRequest, WorkspaceSymbolRequest,
+        SelectionRangeRequest,
     },
 };
 use tracing::{debug, error};
 
-use crate::diagnostic_publish::{converge_provisional_publication, sidecar_for_uri};
+use crate::diagnostic_publish::sidecar_for_uri;
 use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
@@ -82,22 +82,7 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
         return Ok(());
     };
     let (id, method) = (req.id.clone(), req.method.clone());
-    let document_uri = request_document_uri(&req.params);
     let result = route(req, ctx);
-    // BEFORE the response is sent: a semantic answer computed from an
-    // upgraded tier-1 compilation must never reach the editor while the
-    // published diagnostics still show the tier-2 placeholder.
-    // [SCRIPT-FILEBASED-REFERENCES-FALLBACK], [DIAG-PUSH-GATE]
-    if result.is_ok() && reveals_semantic_state(&method) {
-        converge_provisional_publication(
-            host,
-            document_uri.as_ref(),
-            runtime.handle(),
-            ctx.csharp,
-            ctx.fsharp,
-            sender,
-        );
-    }
     sender.send(Message::Response(request_response(id, &method, result)))?;
     Ok(())
 }
@@ -158,14 +143,6 @@ pub(crate) fn request_document_uri(params: &serde_json::Value) -> Option<Uri> {
         .and_then(|raw| raw.parse().ok())
 }
 
-/// Whether a request's answer can reveal semantic (sidecar) state — the
-/// tier-1 reference upgrade in particular — to the editor. Workspace-scoped
-/// and custom requests cannot, so they skip the provisional-publication
-/// convergence. [SCRIPT-FILEBASED-REFERENCES-FALLBACK]
-fn reveals_semantic_state(method: &str) -> bool {
-    method != WorkspaceSymbolRequest::METHOD && !method.starts_with("sharplsp/")
-}
-
 // ── Hover and Navigation Pre-validation ───────────────────────────
 
 /// What the input loop alone knows of a request's answer, and where it comes from.
@@ -201,8 +178,9 @@ impl<'a> Syntax<'a> {
 /// The answer the syntax tree alone gives a request, so no compiler is asked:
 /// `null` for a hover or navigation where the position holds no symbol (hover
 /// rejects whitespace and comments; navigation rejects comments and strings),
-/// and the whole answer of a syntax query in a language with a grammar.
-/// [REFERENCES-ROUTING] [DEFINITION-ROUTING] [HOVER-ROUTING]
+/// and the whole answer of a syntax query in a language with a grammar. It is
+/// exported as the request's span, since no compiler work opens one.
+/// [REFERENCES-ROUTING] [DEFINITION-ROUTING] [HOVER-ROUTING] [SHARPLSP-TECHNOLOGY-TELEMETRY]
 pub(crate) fn settled_without_compiler(
     req: &Request,
     syntax: Syntax<'_>,
@@ -218,7 +196,8 @@ pub(crate) fn settled_without_compiler(
         _ => false,
     };
     no_symbol.then(|| {
-        debug!(method = %req.method, "skipped: no symbol at the position");
+        let exported = crate::telemetry::request_span(syntax.host, &req.method);
+        exported.in_scope(|| debug!(method = %req.method, "skipped: no symbol at the position"));
         Ok(serde_json::Value::Null)
     })
 }
@@ -249,7 +228,8 @@ fn syntax_answer(req: &Request, syntax: Syntax<'_>) -> Option<Result<serde_json:
         SelectionRangeRequest::METHOD => handlers::handle_selection_ranges,
         _ => handlers::handle_linked_editing_range,
     };
-    Some(answer(host, req.clone(), parsers, trees))
+    let exported = crate::telemetry::request_span(host, &req.method);
+    Some(exported.in_scope(|| answer(host, req.clone(), parsers, trees)))
 }
 
 // ── Language-Based Sidecar Routing ────────────────────────────────
