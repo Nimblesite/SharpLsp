@@ -20,6 +20,7 @@ use tracing::{info, warn};
 use crate::config::{CONFIG_FILE_NAME, SharpLspConfig, find_config_file};
 use crate::configuration::user_config_file;
 use crate::host_state::Host;
+use crate::pull_diagnostics::state::Setting;
 use crate::sidecar::manager::SidecarManager;
 use crate::{HostServices, paths, pull_diagnostics, workspace_open};
 
@@ -178,11 +179,11 @@ pub(crate) fn reconfigure(
         .solution
         .settings_changed(host, &services.configuration, compilers, runtime);
     if services.applied.server.log_level != config.server.log_level {
-        configure_logging(host, &config.server.log_level, compilers, runtime);
+        configure_logging(host, &config.server.log_level);
     }
     if changed(&services.applied.analyzers, &config.analyzers) {
         let _previous = host.analyzers.set(config.analyzers.clone());
-        configure_analyzers(&config, compilers, runtime);
+        configure_analyzers(host, &config);
     }
     // Both travel to the compilers with the diagnostic configuration below.
     host.configure(&config);
@@ -206,23 +207,13 @@ pub(crate) fn reconfigure(
 
 /// Apply `[server] log_level` live on the host and push the matching Serilog
 /// minimum level to every running sidecar (#564). [SIDECAR-OBSERVABILITY]
-fn configure_logging(
-    host: &Host,
-    level: &str,
-    compilers: Compilers<'_>,
-    runtime: &tokio::runtime::Runtime,
-) {
+fn configure_logging(host: &Host, level: &str) {
     let reloaded = host.apply_log_level(level);
-    let sidecar_level = host.sidecar_log_level();
-    runtime.block_on(async {
-        for compiler in compilers.into_iter().flatten() {
-            workspace_open::configure_logging(compiler, &sidecar_level).await;
-        }
-    });
+    push(host, Setting::Logging);
     if reloaded {
         info!(
             log_level = level,
-            sidecar_log_level = %sidecar_level,
+            sidecar_log_level = %host.sidecar_log_level(),
             "Logging mode applied live"
         );
     } else {
@@ -233,18 +224,18 @@ fn configure_logging(
     }
 }
 
-/// Push the analyzer settings to every compiler before diagnostics refresh, so
-/// the next pull is analyzed under them.
-fn configure_analyzers(
-    config: &SharpLspConfig,
-    compilers: Compilers<'_>,
-    runtime: &tokio::runtime::Runtime,
-) {
-    runtime.block_on(async {
-        for compiler in compilers.into_iter().flatten() {
-            workspace_open::configure_analyzers(compiler, &config.analyzers).await;
-        }
-    });
+/// Tell every compiler a live setting from its own task: a busy compiler
+/// never holds the input loop (#237). [SHARPLSP-ARCHITECTURE-ROUTING]
+fn push(host: &Host, setting: Setting) {
+    if let Err(error) = pull_diagnostics::state::push(host, setting) {
+        warn!(%error, ?setting, "Live setting not sent to the compilers");
+    }
+}
+
+/// Send the analyzer settings to every compiler; each analyzes its reports
+/// again once it has applied them.
+fn configure_analyzers(host: &Host, config: &SharpLspConfig) {
+    push(host, Setting::Analyzers);
     info!(
         dead_code = config.analyzers.dead_code,
         monorepo = config.analyzers.monorepo,

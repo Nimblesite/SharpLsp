@@ -14,6 +14,9 @@ use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::signal::Signal;
 
+mod live;
+pub(crate) use live::{Setting, configure, push};
+
 /// The pull model's part of the host's state. [SHARPLSP-ARCHITECTURE-STATE]
 #[derive(Default)]
 pub(crate) struct Pull {
@@ -203,44 +206,6 @@ pub(super) fn inbound(host: &Host) -> Result<Option<crossbeam_channel::Sender<Me
 /// The actual selected solution can live outside the editor's workspace folder.
 pub fn workspace(host: &Host) -> Result<Option<String>> {
     with_session(host, |session| Ok(session.workspace.clone()))
-}
-
-/// Replace validated policy and refresh affected reports. Each compiler is sent
-/// the policy on its own: one busy loading a solution never holds the session
-/// every pull needs, the caller, or the other compiler. [DIAG-CONFIG] (#723)
-pub fn configure(host: &Host, config: &DiagnosticsConfig) -> Result<()> {
-    let (pushes, runtime) = with_session(host, |session| {
-        session.store.invalidate();
-        session.config = config.clone();
-        let pushes: Vec<_> = session
-            .engines
-            .iter()
-            .cloned()
-            .zip(session.pushes.iter().cloned())
-            .collect();
-        Ok((pushes, session.runtime.clone()))
-    })?;
-    for (engine, turn) in pushes {
-        drop(runtime.spawn(push_policy(engine, turn)));
-    }
-    invalidate(host)
-}
-
-/// Send `engine` the live policy once its previous push is done, then refresh
-/// the reports it analyzes under it.
-async fn push_policy(engine: Arc<SidecarManager>, turn: Arc<tokio::sync::Mutex<()>>) {
-    let _turn = turn.lock().await;
-    let config = configuration(engine.host());
-    let pushed = crate::workspace_open::configure_diagnostics(
-        &engine,
-        config.analyzers_enabled,
-        config.auto_restore_on_open,
-    )
-    .await;
-    match pushed {
-        Ok(()) => refresh_after(engine.host(), PullStore::invalidate),
-        Err(error) => warn!(sidecar = %engine.name(), %error, "Diagnostic policy not applied"),
-    }
 }
 
 /// A compiler `WorkspaceChanged` refreshes future snapshots without superseding
