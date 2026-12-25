@@ -26,13 +26,11 @@ Proves:
 5. A busy compiler hears nothing of an edit until the next request.
 6. A hand-over that fails part way loses nothing: every path it did not
    deliver is still pending.
-7. Opening a workspace sends every buffer it lists (`replay_overlays`). An edit
-   that lands while they are on their way reaches the compiler before the next
-   answer, because what was owed is settled before the buffers are read;
-   settling it afterwards loses the edit.
 
-Tied to the shipped code: `printTables` below is replayed on `SidecarManager`,
-and `busy_edit_tests.rs` lands edits in the middle of a replay.
+Opening a workspace is one of the steps, so 2 and 3 cover an edit that lands
+while the buffers it lists are on their way (`replay_overlays`).
+
+Tied to the shipped code: `printTables` below is replayed on `SidecarManager`.
 -/
 
 namespace SharpLsp.EditorHandOver
@@ -56,6 +54,8 @@ inductive Step (Path Text : Type) where
   | edit (path : Path) (text : Text)
   /-- A request takes the compiler: the pending buffers are handed over first. -/
   | ask
+  /-- A workspace opens: the compiler is sent the buffers it lists. -/
+  | opens (listed : Path → Bool)
   /-- The compiler answered. -/
   | answered
 
@@ -91,10 +91,19 @@ def failedHandOver (state : State Path Text) (delivered : Path → Bool) : State
       if state.pending path && delivered path then state.host path else state.compiler path,
     pending := fun path => state.pending path && !delivered path }
 
+/-- `replay_overlays`, which nothing is handed over before: the listed paths
+    stop being pending, then their buffers are read and sent, owed or not. A
+    pending path the workspace does not list stays pending. -/
+def replay (state : State Path Text) (listed : Path → Bool) : State Path Text :=
+  { state with
+    compiler := fun path => if listed path then state.host path else state.compiler path,
+    pending := fun path => state.pending path && !listed path }
+
 /-- One step of the host. -/
 def step (state : State Path Text) : Step Path Text → State Path Text
   | .edit path text => edit state path text
   | .ask => { handOver state with busy := true }
+  | .opens listed => { replay state listed with busy := true }
   | .answered => { state with busy := false }
 
 /-- Every step in order. -/
@@ -168,6 +177,18 @@ theorem failedHandOverKeepsInStep (state : State Path Text) (inStep : InStep sta
     | true => simp [failedHandOver, owed, took]
     | false => simp [failedHandOver, owed, took] at settled
 
+omit [DecidableEq Path] in
+/-- A replay leaves the paths that are not pending in step: what it settled, it
+    sent. -/
+theorem replayKeepsInStep (state : State Path Text) (inStep : InStep state)
+    (listed : Path → Bool) : InStep (replay state listed) := by
+  intro path settled
+  cases sent : listed path with
+  | true => simp [replay, sent]
+  | false =>
+    simp [replay, sent] at settled ⊢
+    exact inStep path settled
+
 /-- Every step keeps the paths that are not pending in step. -/
 theorem stepKeepsInStep (state : State Path Text) (inStep : InStep state)
     (next : Step Path Text) : InStep (step state next) := by
@@ -185,6 +206,7 @@ theorem stepKeepsInStep (state : State Path Text) (inStep : InStep state)
       · simp [step, edit, busy, set, same]
       · simpa [step, edit, busy, set, same, handOver] using handOverIsCurrent state inStep path
   | ask => exact handOverIsCurrent state inStep path
+  | opens listed => exact replayKeepsInStep state inStep listed path settled
   | answered => exact inStep path settled
 
 /-- The invariant holds after any run that began in step. -/
@@ -216,54 +238,11 @@ theorem onlyTheLatestTextIsHandedOver (state : State Path Text) (inStep : InStep
   rw [current.1]
   exact editIsKept _ path last
 
-/-! ## Opening a workspace while the user types -/
-
-/-- `replay_overlays`: the paths `listed` by the workspace stop being pending,
-    then their buffers are read and sent, owed or not, by a compiler that is
-    busy from there on. -/
-def replay (state : State Path Text) (listed : Path → Bool) : State Path Text :=
-  { state with
-    compiler := fun path => if listed path then state.host path else state.compiler path,
-    pending := fun path => state.pending path && !listed path,
-    busy := true }
-
-omit [DecidableEq Path] in
-/-- A replay keeps the paths that are not pending in step: what it settled, it
-    sent. -/
-theorem replayKeepsInStep (state : State Path Text) (inStep : InStep state)
-    (listed : Path → Bool) : InStep (replay state listed) := by
-  intro path settled
-  cases sent : listed path with
-  | true => simp [replay, sent]
-  | false =>
-    simp [replay, sent] at settled ⊢
-    exact inStep path settled
-
-/-- Whatever the user types while a workspace opens, the next request is
-    answered from it. -/
-theorem editsDuringAReplayReachTheCompiler (state : State Path Text)
-    (inStep : InStep state) (listed : Path → Bool) (typed : List (Step Path Text))
-    (path : Path) :
-    let asked := step (run (replay state listed) typed) .ask
-    asked.compiler path = asked.host path :=
-  (everyRequestSeesTheLatestText typed _ (replayKeepsInStep state inStep listed) path).1
-
-/-- The order matters: a replay that settles the paths it sent only once they
-    have arrived forgets an edit that landed meanwhile, and the next request is
-    answered from the text the user replaced. -/
-theorem settlingAfterwardsLosesAnEdit :
-    let opened : State Nat Nat :=
-      { host := fun _ => 0, compiler := fun _ => 0, pending := fun _ => false, busy := false }
-    let typed := run (replay opened fun _ => true) [.edit 0 1]
-    let asked := step { typed with pending := fun _ => false } .ask
-    asked.host 0 = 1 ∧ asked.compiler 0 = 0 := by
-  decide
-
 /-! ## The table the shipped hand-over is replayed against
 
-`printTables` prints every script of a request and four more acts on two paths,
-closed by a request, and every shorter one a failed hand-over ends, with the
-state after each act. `docs/models/editor-hand-over-conformance.json`
+`printTables` prints every script of a request or a workspace open and four
+more acts on two paths, closed by a request, and every shorter one a failed
+hand-over ends, with the state after each act. `docs/models/editor-hand-over-conformance.json`
 holds it (`make _proofs-lean` diffs the two), and a Rust test plays each script
 on the shipped `SidecarManager` and checks the compiler's texts, the owed paths
 and whether the compiler is busy after every act. -/
@@ -274,7 +253,10 @@ inductive Act where
   | edit (path : Nat)
   /-- A request starts, and is held. -/
   | ask
-  /-- The held request is answered. -/
+  /-- A workspace that lists path 0 only opens, and is held once that path's
+      buffer has reached the compiler. -/
+  | opens
+  /-- What was held is answered. -/
   | answered
   /-- A request whose hand-over fails: the compiler dies on this pending path. -/
   | died (path : Nat)
@@ -284,12 +266,13 @@ inductive Act where
 def after (state : State Nat Nat) (text : Nat) : Act → State Nat Nat
   | .edit path => step state (.edit path text)
   | .ask => step state .ask
+  | .opens => step state (.opens (· == 0))
   | .answered => step state .answered
   | .died path => failedHandOver state fun other => decide (other < path)
 
 /-- Every act the host can go on from: one request holds the compiler at a time. -/
 def acts (state : State Nat Nat) : List Act :=
-  [.edit 0, .edit 1, if state.busy then .answered else .ask]
+  [.edit 0, .edit 1] ++ if state.busy then [.answered] else [.ask, .opens]
 
 /-- The deaths that can end a script: an idle compiler dies on a path it is
     handed, which only a pending one is. -/
@@ -315,6 +298,7 @@ def scripts : Nat → Nat → State Nat Nat → List (List Act)
 def Act.named : Act → String
   | .edit path => s!"\"act\": \"edit\", \"path\": {path}"
   | .ask => "\"act\": \"ask\""
+  | .opens => "\"act\": \"opens\""
   | .answered => "\"act\": \"answered\""
   | .died path => s!"\"act\": \"died\", \"path\": {path}"
 
@@ -327,11 +311,13 @@ def observed : Nat → State Nat Nat → List Act → List String
       s!"\"owed\": {[0, 1].filter next.pending}, \"busy\": {next.busy}}") ::
         observed (text + 1) next rest
 
-/-- The table's scripts: a request takes the compiler, then four acts follow, so
-    edits meet a busy compiler, both paths can be owed at once, and a compiler
-    can die after it took one of them. -/
+/-- The table's scripts: a request or a workspace open takes the compiler, then
+    four acts follow, so edits meet a busy compiler, one that is in the middle
+    of a replay too, both paths can be owed at once, and a compiler can die
+    after it took one of them. -/
 def table : List (List Act) :=
-  (scripts 4 2 (after start 1 .ask)).map (.ask :: ·)
+  [.ask, .opens].flatMap fun first =>
+    (scripts 4 2 (after start 1 first)).map (first :: ·)
 
 /-- Print the table (`make _proofs-lean`). -/
 def printTables : IO Unit :=
