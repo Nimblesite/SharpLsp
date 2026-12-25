@@ -294,3 +294,15 @@ fn test_full_stack_pushed_findings_are_cleared_when_every_fsharp_project_leaves_
         "FS0001",
     );
 }
+
+/// The C# library project compiling every source beside it.
+const CSHARP_LIBRARY: &str = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net9.0</TargetFramework>\n    <OutputType>Library</OutputType>\n  </PropertyGroup>\n</Project>";
+
+#[test]
+fn test_full_stack_pushed_findings_are_cleared_when_every_csharp_project_leaves_the_workspace() {
+    every_project_leaves(
+        ("App.csproj", CSHARP_LIBRARY),
+        ("Broken.cs", BROKEN_CS),
+        "CS0029",
+    );
+}
