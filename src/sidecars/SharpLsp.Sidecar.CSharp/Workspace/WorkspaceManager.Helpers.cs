@@ -113,10 +113,13 @@ internal sealed partial class WorkspaceManager
             return [];
         }
 
-        _state.Completions.Value = new OfferedCompletions(completions, document, target.Origin);
+        var first = _state.Completions.Offer(
+            completions.ItemsList.Count,
+            new OfferedCompletions(completions, document, target.Origin)
+        );
         var editSpan = ComputeCompletionEditSpan(service, text, position);
         return RazorResults.MapCompletions(
-            MapCompletionItems(completions, editSpan),
+            MapCompletionItems(completions, first, editSpan),
             target.Origin
         );
     }
@@ -147,13 +150,14 @@ internal sealed partial class WorkspaceManager
 
     private static List<CompletionItem> MapCompletionItems(
         CompletionList completions,
+        long first,
         LinePositionSpan editSpan
     )
     {
         var results = new List<CompletionItem>(completions.ItemsList.Count);
         for (var i = 0; i < completions.ItemsList.Count; i++)
         {
-            results.Add(MapOneCompletionItem(completions.ItemsList[i], i, editSpan));
+            results.Add(MapOneCompletionItem(completions.ItemsList[i], first + i, editSpan));
         }
 
         return results;
@@ -161,7 +165,7 @@ internal sealed partial class WorkspaceManager
 
     private static CompletionItem MapOneCompletionItem(
         Microsoft.CodeAnalysis.Completion.CompletionItem item,
-        int index,
+        long index,
         LinePositionSpan editSpan
     )
     {
@@ -188,21 +192,18 @@ internal sealed partial class WorkspaceManager
     }
 
     internal async Task<CompletionResolveResult> ResolveCompletionAsync(
-        int index,
+        long index,
         CancellationToken ct
     )
     {
         var result = new CompletionResolveResult(AdditionalEdits: []);
-        if (
-            _state.Completions.Value is not { } offered
-            || index < 0
-            || index >= offered.List.ItemsList.Count
-        )
+        if (_state.Completions.Value.Holding(index) is not { } list)
         {
             return result;
         }
 
-        var roslynItem = offered.List.ItemsList[index];
+        var offered = list.Value;
+        var roslynItem = offered.List.ItemsList[(int)(index - list.First)];
         var service = CompletionService.GetService(offered.Document);
         if (service is null)
         {

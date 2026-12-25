@@ -105,7 +105,7 @@ internal sealed class CSharpState : SidecarState
 
     // ── What the editor was last offered ────────────────────────────
 
-    public Signal<OfferedCompletions?> Completions { get; } = new(null);
+    public Signal<OfferedLists<OfferedCompletions>> Completions { get; } = new(new(0, []));
 
     /// <summary>The code actions still resolvable.</summary>
     public Signal<OfferedActions> Actions { get; } = new(new OfferedActions(0, []));

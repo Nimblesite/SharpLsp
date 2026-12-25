@@ -39,9 +39,9 @@ const METHODS: [&str; 9] = [
 const SWITCH: &str = "sharplsp/setTargetFramework";
 
 /// The resolve step of an accepted completion or a chosen code action. A
-/// compiler gives an action out once, and a completion item is a place in the
-/// last list it offered, so a reload that ended this step, or asked it again,
-/// would lose the user's quick fix or add another item's `using`.
+/// compiler gives an action out once and holds only its newest completion lists,
+/// so a reload that ended this step, or asked it again later, would lose the
+/// user's quick fix or the `using` their completion needs.
 /// [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN] [REFACTOR-NEVER-SILENT]
 const CHOICES: [&str; 2] = [
     ResolveCompletionItem::METHOD,

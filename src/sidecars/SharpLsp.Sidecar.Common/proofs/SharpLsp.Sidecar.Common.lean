@@ -4,6 +4,8 @@ Guarantees for `SharpLsp.Sidecar.Common`, the code both .NET sidecars share.
 * `Framing` models `Ipc/FramedTransport.cs`: whatever one side writes, the other
   side reads back exactly, and a cut-off or oversized frame is never delivered.
 * `Paths` models the pure text rules of `NativePaths*.cs` ([SHARPLSP-ARCHITECTURE-PATHS]).
+* `Offers` models `OfferedLists.cs`: a choice from a list is answered from that list or
+  not at all ([SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN], #756).
 
 These are models of the C#, not the C# itself. `printTables` writes what the
 models answer for many inputs, and `ProofConformanceTests.cs` checks that the
@@ -338,11 +340,160 @@ theorem ordinary_path_is_untouched (path : Text) (ordinary : ¬ verbatim <+: pat
 
 end Paths
 
+namespace Offers
+
+variable {Value : Type}
+
+/-- `OfferedList`: a list the editor was given, its items numbered from `first`. -/
+structure Offered (Value : Type) where
+  first : Nat
+  count : Nat
+  value : Value
+
+/-- `OfferedLists`: the lists held, oldest first, and the number the next one starts at. -/
+structure Lists (Value : Type) where
+  next : Nat
+  newest : List (Offered Value)
+
+/-- `Kept`. -/
+def kept : Nat := 4
+
+/-- Whether `number` is one of the list's items. -/
+def Offered.has (list : Offered Value) (number : Nat) : Bool :=
+  decide (list.first ≤ number) && decide (number < list.first + list.count)
+
+/-- `Holding`. -/
+def holding (lists : Lists Value) (number : Nat) : Option (Offered Value) :=
+  lists.newest.find? (·.has number)
+
+/-- The list an offer adds. -/
+def added (lists : Lists Value) (offer : Nat × Value) : Offered Value :=
+  { first := lists.next, count := offer.1, value := offer.2 }
+
+/-- `With`: one more list of `offer.1` items, without the oldest once there are too many. -/
+def offered (lists : Lists Value) (offer : Nat × Value) : Lists Value :=
+  { next := lists.next + offer.1,
+    newest := (lists.newest ++ [added lists offer]).drop (lists.newest.length + 1 - kept) }
+
+/-- Later offers, in turn. -/
+def run (lists : Lists Value) (later : List (Nat × Value)) : Lists Value :=
+  later.foldl offered lists
+
+/-- Nothing was offered yet. -/
+def start : Lists Value := { next := 0, newest := [] }
+
+/-- Every number held was given out already. -/
+def Given (lists : Lists Value) : Prop :=
+  ∀ list ∈ lists.newest, list.first + list.count ≤ lists.next
+
+/-- What an offer leaves was held before, or is the new list. -/
+theorem offered_holds_old_or_new (lists : Lists Value) (offer : Nat × Value)
+    (list : Offered Value) (held : list ∈ (offered lists offer).newest) :
+    list ∈ lists.newest ∨ list = added lists offer := by
+  simpa using List.mem_of_mem_drop held
+
+/-- Numbers are only given out once, whatever is offered. -/
+theorem run_keeps_given (later : List (Nat × Value)) (lists : Lists Value)
+    (given : Given lists) : Given (run lists later) := by
+  induction later generalizing lists with
+  | nil => exact given
+  | cons offer rest ih =>
+    refine ih _ fun list held => ?_
+    rcases offered_holds_old_or_new lists offer list held with old | rfl
+    · exact Nat.le_trans (given list old) (Nat.le_add_right _ _)
+    · exact Nat.le_refl _
+
+/-- Only `own` has the item `number`, among the lists held and those still to come. -/
+def Owned (lists : Lists Value) (number : Nat) (own : Offered Value) : Prop :=
+  number < lists.next ∧ ∀ list ∈ lists.newest, list.has number = true → list = own
+
+/-- A new list owns its numbers. -/
+theorem offer_owns_its_numbers (lists : Lists Value) (given : Given lists)
+    (offer : Nat × Value) (number : Nat) (has : (added lists offer).has number = true) :
+    Owned (offered lists offer) number (added lists offer) := by
+  simp only [Offered.has, added, Bool.and_eq_true, decide_eq_true_eq] at has
+  refine ⟨has.2, fun list held hasToo => ?_⟩
+  rcases offered_holds_old_or_new lists offer list held with old | new
+  · have before := given list old
+    simp only [Offered.has, Bool.and_eq_true, decide_eq_true_eq] at hasToo
+    omega
+  · exact new
+
+/-- It goes on owning them, whatever is offered later. -/
+theorem run_keeps_owned (later : List (Nat × Value)) (lists : Lists Value) (number : Nat)
+    (own : Offered Value) (owned : Owned lists number own) : Owned (run lists later) number own := by
+  induction later generalizing lists with
+  | nil => exact owned
+  | cons offer rest ih =>
+    refine ih _ ⟨Nat.lt_of_lt_of_le owned.1 (Nat.le_add_right _ _), fun list held has => ?_⟩
+    rcases offered_holds_old_or_new lists offer list held with old | rfl
+    · exact owned.2 list old has
+    · simp only [Offered.has, added, Bool.and_eq_true, decide_eq_true_eq] at has
+      exact absurd owned.1 (Nat.not_lt.mpr has.1)
+
+/-- The defect of #756 cannot happen: whatever was offered before and after a list, an item
+of that list is answered from it or not at all, never from another list. -/
+theorem never_answered_from_another_list (before later : List (Nat × Value))
+    (offer : Nat × Value) (number : Nat)
+    (has : (added (run start before) offer).has number = true) (answer : Offered Value)
+    (found : holding (run (offered (run start before) offer) later) number = some answer) :
+    answer = added (run start before) offer := by
+  have given : Given (run (start : Lists Value) before) := by
+    refine run_keeps_given before start fun list held => ?_
+    simp [start] at held
+  unfold holding at found
+  exact (run_keeps_owned later _ number _ (offer_owns_its_numbers _ given offer number has)).2
+    answer (List.mem_of_find?_eq_some found) (by simpa using List.find?_some found)
+
+/-- Fewer than `kept` later lists leave a list held. -/
+theorem run_keeps_recent (later : List (Nat × Value)) (lists : Lists Value)
+    (old newer : List (Offered Value)) (own : Offered Value)
+    (shape : lists.newest = old ++ own :: newer) (recent : newer.length + later.length < kept) :
+    own ∈ (run lists later).newest := by
+  induction later generalizing lists old newer with
+  | nil => simp [run, shape]
+  | cons offer rest ih =>
+    simp only [List.length_cons] at recent
+    have few : lists.newest.length + 1 - kept ≤ old.length := by
+      simp only [shape, List.length_append, List.length_cons]; omega
+    refine ih (offered lists offer) (old.drop (lists.newest.length + 1 - kept))
+      (newer ++ [added lists offer]) ?_ ?_
+    · simp only [offered]
+      generalize lists.newest.length + 1 - kept = gone at few
+      simp [shape, List.drop_append_of_le_length few]
+    · simp only [List.length_append, List.length_cons, List.length_nil]
+      omega
+
+/-- An item is answered from its own list while fewer than `kept` lists followed it. -/
+theorem recent_item_is_answered (before later : List (Nat × Value)) (offer : Nat × Value)
+    (number : Nat) (has : (added (run start before) offer).has number = true)
+    (recent : later.length < kept) :
+    holding (run (offered (run start before) offer) later) number =
+      some (added (run start before) offer) := by
+  let lists := run (start : Lists Value) before
+  have few : lists.newest.length + 1 - kept ≤ lists.newest.length := by unfold kept; omega
+  have held : added lists offer ∈ (run (offered lists offer) later).newest :=
+    run_keeps_recent later _ (lists.newest.drop (lists.newest.length + 1 - kept)) [] _
+      (by simp only [offered]; rw [List.drop_append_of_le_length few]) (by simpa using recent)
+  cases found : holding (run (offered lists offer) later) number with
+  | none => exact absurd has (by simpa using List.find?_eq_none.mp found _ held)
+  | some answer =>
+    exact congrArg some
+      (never_answered_from_another_list before later offer number has answer found)
+
+/-- Never more than `kept` lists are held, so what they keep alive is bounded. -/
+theorem holds_at_most_kept (lists : Lists Value) (offer : Nat × Value) :
+    (offered lists offer).newest.length ≤ kept := by
+  simp only [offered, List.length_drop, List.length_append, List.length_cons, List.length_nil]
+  omega
+
+end Offers
+
 /-! ## The answers the C# must give -/
 
 section Tables
 
-open Framing Paths
+open Framing Paths Offers
 
 private def quoted (text : Text) : String := (text.foldl String.push "").quote
 
@@ -390,6 +541,19 @@ private def verbatimPaths : List Text :=
     "\\\\?\\UNCLE\\a", "\\\\?\\", "\\\\?", "\\\\host\\share", "/home/a", "a\\\\?\\b",
     "\\\\?\\UNC\\"].map (·.toList)
 
+/-- Every way to offer `more` lists of up to two items. -/
+private def sizes : Nat → List (List Nat)
+  | 0 => [[]]
+  | more + 1 => (sizes more).flatMap fun counts => [0, 1, 2].map (counts ++ [·])
+
+/-- Lists of these sizes, each valued by its place, and the place and first number of the
+list every number given out, and the one after them, is answered from. -/
+private def offerRow (counts : List Nat) : String :=
+  let lists := run start counts.zipIdx
+  let answers := (List.range (lists.next + 1)).map fun number =>
+    (holding lists number).elim "null" fun list => s!"[{list.value}, {list.first}]"
+  s!"\{\"counts\": {counts}, \"answers\": [{", ".intercalate answers}]}"
+
 private def table (name : String) (rows : List String) : String :=
   s!"  \"{name}\": [\n    " ++ ",\n    ".intercalate rows ++ "\n  ]"
 
@@ -399,7 +563,8 @@ def printTables : IO Unit :=
     [ table "reads" (wires.map readRow),
       table "paths" ((texts ['.', '/', '\\', 'a'] 4).map pathRow),
       table "names" ((texts ['<', '>', ':', ',', ' ', '_', '/', 'a'] 2).map nameRow),
-      table "verbatim" (verbatimPaths.map verbatimRow) ] ++ "\n}"
+      table "verbatim" (verbatimPaths.map verbatimRow),
+      table "offers" (([0, 1, 5, 6].flatMap sizes).map offerRow) ] ++ "\n}"
 
 end Tables
 

@@ -14,7 +14,7 @@ type CompletionItemResult =
       [<Key(1)>] Kind: string
       [<Key(2)>] Detail: string | null
       [<Key(3)>] InsertText: string
-      [<Key(4)>] Index: int
+      [<Key(4)>] Index: int64
       /// Edit that REPLACES the identifier span at the caret so acceptance does
       /// not append the member name to the trigger text (GitHub #178).
       [<Key(5)>] TextEdit: TextEditResult }
@@ -23,7 +23,7 @@ type CompletionItemResult =
 [<NoComparison; NoEquality>]
 type CompletionResolveRequest =
     { [<Key(0)>] FilePath: string
-      [<Key(1)>] Index: int }
+      [<Key(1)>] Index: int64 }
 
 [<MessagePackObject(AllowPrivate = true)>]
 [<NoComparison; NoEquality>]

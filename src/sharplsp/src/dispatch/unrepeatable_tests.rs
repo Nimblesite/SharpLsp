@@ -209,16 +209,22 @@ fn document() -> Result<String> {
     Ok(crate::paths::path_to_lsp_uri(&path.to_string_lossy())?.to_string())
 }
 
-/// A compiler that answers a completion item's resolve from the last list it
-/// offered, as the shipped ones do: list `n` needs `using List<n>`.
-fn answering_from_the_last_list() -> Answers {
+/// A compiler that numbers completion items through all its lists, as the
+/// shipped ones do: item `n` needs `using Item<n>`.
+fn answering_by_number() -> Answers {
     std::sync::Arc::new(|method, heard| {
-        if method != RESOLVES_ITEM {
+        let asked = heard.iter().rev().find(|(name, _)| name == RESOLVES_ITEM);
+        let (RESOLVES_ITEM, Some((_, payload))) = (method, asked) else {
             return empty();
-        }
-        let offered = |(name, _): &&(String, Vec<u8>)| name == OFFERS;
-        let list = heard.iter().filter(offered).count();
-        let using = (0_u32, 0_u32, 0_u32, 0_u32, format!("using List{list};\n"));
+        };
+        let item: (String, i64) = rmp_serde::from_slice(payload).unwrap_or_default();
+        let using = (
+            0_u32,
+            0_u32,
+            0_u32,
+            0_u32,
+            format!("using Item{};\n", item.1),
+        );
         rmp_serde::to_vec(&(vec![using],)).unwrap_or_default()
     })
 }
@@ -230,9 +236,10 @@ fn answering_from_the_last_list() -> Answers {
 )]
 fn a_chosen_completion_is_resolved_from_the_list_it_came_from_whatever_reloads() -> Result<()> {
     let (faults, began, release) = holding(RESOLVES_ITEM);
-    let session = Session::start(answering_from_the_last_list(), faults)?;
+    let session = Session::start(answering_by_number(), faults)?;
     let at = json!({"textDocument": {"uri": document()?}, "position": {"line": 0, "character": 0}});
-    let item = json!({"label": "Console", "data": {"file_path": "/work/Program.cs", "index": 3}});
+    // A session that listed for days is past what 32 bits hold.
+    let item = json!({"label": "Console", "data": {"file_path": "/work/Program.cs", "index": 3_000_000_000_i64}});
 
     // The user takes an item of the first list, and the compiler is on it.
     assert!(session.hand_over(1, OFFERS, at.clone())?);
@@ -248,12 +255,13 @@ fn a_chosen_completion_is_resolved_from_the_list_it_came_from_whatever_reloads()
     assert!(session.quiet(), "the resolve was neither ended nor passed");
     release.send(())?;
 
-    // The item still gets the `using` of the list the user chose it from.
+    // The compiler was asked for the very item the user chose.
     let resolved = session.answer()?;
     assert_eq!(resolved.id, 2.into(), "the resolve answers first");
     let range = json!({"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}});
     let mut expected = item;
-    expected["additionalTextEdits"] = json!([{"range": range, "newText": "using List1;\n"}]);
+    expected["additionalTextEdits"] =
+        json!([{"range": range, "newText": "using Item3000000000;\n"}]);
     assert_eq!(resolved.response_result.ok(), Some(expected));
     assert_eq!(session.answer()?.id, 3.into(), "then the second list");
     let asked = session.fake.since(0, RESOLVES_ITEM)?;
