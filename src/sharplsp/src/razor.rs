@@ -71,7 +71,7 @@ pub fn handle_folding_ranges(
 /// lists the document. Implements [RAZOR-ARCHITECTURE-HTML].
 pub fn handle_html_projection(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let params: HtmlProjectionParams = serde_json::from_value(req.params)?;
@@ -80,7 +80,7 @@ pub fn handle_html_projection(
         file.file_path,
         params.position.map(|at| (at.line, at.character)),
     );
-    let projection: Option<(String,)> = fetch(runtime.into(), sidecar, HTML_PROJECTION, &request)?;
+    let projection: Option<(String,)> = fetch(caller, sidecar, HTML_PROJECTION, &request)?;
     Ok(projection_answer(projection))
 }
 
@@ -292,7 +292,7 @@ mod tests {
             serde_json::json!({ "textDocument": { "uri": "file:///a/Board.razor" } }),
         );
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
-        let error = handle_html_projection(req, &runtime, None).expect_err("no sidecar");
+        let error = handle_html_projection(req, (&runtime).into(), None).expect_err("no sidecar");
         assert!(error.to_string().contains(HTML_PROJECTION), "{error}");
     }
 

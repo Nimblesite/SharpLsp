@@ -107,11 +107,11 @@ fn refreshes_supported(capabilities: &ClientCapabilities) -> Vec<&'static str> {
 /// `sharplsp/targetFramework`: the project's active framework and every one it targets.
 pub fn handle_get(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: crate::utils::Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let params: FrameworkParams = serde_json::from_value(req.params)?;
-    let context = forward(runtime, sidecar, "workspace/targetFramework", &params)?;
+    let context = forward(caller, sidecar, "workspace/targetFramework", &params)?;
     Ok(serde_json::to_value(context)?)
 }
 
@@ -148,7 +148,12 @@ pub fn handle_set(
         .target_framework
         .as_deref()
         .context("sharplsp/setTargetFramework requires targetFramework")?;
-    let context = forward(runtime, sidecar, "workspace/setTargetFramework", &params)?;
+    let context = forward(
+        runtime.into(),
+        sidecar,
+        "workspace/setTargetFramework",
+        &params,
+    )?;
     info!(uri = %params.text_document.uri.as_str(), framework, "Target framework switched");
     Ok(Switched {
         document: params.text_document,
@@ -158,7 +163,7 @@ pub fn handle_set(
 
 /// Ask the sidecar that owns the document.
 fn forward(
-    runtime: &tokio::runtime::Runtime,
+    caller: crate::utils::Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
     method: &str,
     params: &FrameworkParams,
@@ -169,8 +174,9 @@ fn forward(
         target_framework: params.target_framework.clone(),
     };
     let payload = rmp_serde::to_vec(&request).context("serialize target framework request")?;
-    let bytes = runtime
-        .block_on(sidecar.request(method, payload))
+    let bytes = caller
+        .runtime
+        .block_on(sidecar.request_cancellable(method, payload, caller.cancel))
         .with_context(|| format!("sidecar {method}"))?;
     rmp_serde::from_slice(&bytes).context("decode target framework result")
 }

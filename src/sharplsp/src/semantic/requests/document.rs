@@ -20,7 +20,9 @@ use serde_json::Value;
 use crate::host_state::Host;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::Caller;
-use crate::{code_actions, document_symbols, razor, semantic};
+use crate::{
+    code_actions, document_symbols, hot_reload, project_sources, razor, semantic, target_framework,
+};
 
 /// The syntax queries: the input loop answers them from its own tree where
 /// the document's language has a grammar, and a compiler answers the rest.
@@ -38,20 +40,36 @@ const STEPS: [&str; 3] = [
     CodeActionResolveRequest::METHOD,
 ];
 
+/// The editor extension's own requests that only ask a compiler: the status
+/// bar's framework on every editor switch, a Razor document's HTML on every
+/// completion, an F# project's compile order and a hot reload.
+const EXTENSION: [&str; 4] = [
+    "sharplsp/targetFramework",
+    razor::HTML_PROJECTION,
+    "sharplsp/hotReload",
+    "sharplsp/project/compileItems",
+];
+
 /// Whether `method` is answered here.
 pub(crate) fn owns(method: &str) -> bool {
-    SYNTAX.contains(&method) || STEPS.contains(&method)
+    SYNTAX.contains(&method) || STEPS.contains(&method) || EXTENSION.contains(&method)
 }
 
 /// Answer one of the queries [`owns`] names through the compiler that owns
-/// its document.
+/// its document, the first of `engines`, or the C# or F# one that follows it.
 pub(super) fn answer(
     host: &Host,
     req: Request,
     caller: Caller<'_>,
-    sidecar: Option<&Arc<SidecarManager>>,
+    [sidecar, csharp, fsharp]: [Option<&Arc<SidecarManager>>; 3],
 ) -> Result<Value> {
     match req.method.as_str() {
+        "sharplsp/targetFramework" => target_framework::handle_get(req, caller, sidecar),
+        razor::HTML_PROJECTION => razor::handle_html_projection(req, caller, csharp),
+        "sharplsp/hotReload" => hot_reload::handle(req, caller, csharp),
+        "sharplsp/project/compileItems" => {
+            project_sources::handle_compile_items(req, caller, fsharp)
+        }
         DocumentSymbolRequest::METHOD => document_symbols::handle_via_sidecar(req, caller, sidecar),
         FoldingRangeRequest::METHOD => razor::handle_folding_ranges(req, caller, sidecar),
         SelectionRangeRequest::METHOD => razor::handle_selection_ranges(req, caller, sidecar),

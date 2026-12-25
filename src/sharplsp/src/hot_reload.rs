@@ -67,14 +67,16 @@ struct HotReloadResponse {
 /// Forward `sharplsp/hotReload` to the C# sidecar without changing its payload.
 pub fn handle(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: crate::utils::Caller<'_>,
     csharp_sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let sidecar = csharp_sidecar.context("sharplsp/hotReload requires the C# sidecar")?;
     let params: HotReloadParams = serde_json::from_value(req.params)?;
     let payload = rmp_serde::to_vec(&params).context("serialize hot reload request")?;
-    let bytes = runtime
-        .block_on(sidecar.request("debug/hotReload", payload))
+    let exchange = sidecar.request_cancellable("debug/hotReload", payload, caller.cancel);
+    let bytes = caller
+        .runtime
+        .block_on(exchange)
         .context("C# sidecar hot reload request")?;
     let response: HotReloadResponse =
         rmp_serde::from_slice(&bytes).context("decode hot reload response")?;

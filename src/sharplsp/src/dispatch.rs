@@ -129,7 +129,6 @@ fn workspace_route(
         WorkspaceSymbolRequest::METHOD => {
             workspace_symbol_query::handle(host, req, parsers, runtime, fsharp)
         }
-        "sharplsp/targetFramework" => target_framework::handle_get(req, runtime, sidecar),
         "sharplsp/setTargetFramework" => target_framework::handle_set(req, runtime, sidecar)
             .and_then(|switched| {
                 host.memo.invalidate();

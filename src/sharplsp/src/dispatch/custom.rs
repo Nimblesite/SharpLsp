@@ -6,10 +6,7 @@ use tracing::warn;
 
 use crate::host_state::Host;
 use crate::tree_sitter_parse::TsParsers;
-use crate::{
-    hot_reload, import_command, nuget, project_edit, project_sources, proof_origin, razor,
-    sort_members, statement_stop,
-};
+use crate::{import_command, nuget, project_edit, proof_origin, sort_members, statement_stop};
 
 use super::RequestContext;
 
@@ -37,8 +34,6 @@ pub(super) fn handle_custom_request(
         "sharplsp/adjacentMember" => {
             crate::member_navigation::handle(req, parsers, host, runtime, engines)
         }
-        "sharplsp/hotReload" => hot_reload::handle(req, runtime, csharp_sidecar),
-        razor::HTML_PROJECTION => razor::handle_html_projection(req, runtime, csharp_sidecar),
         // NuGet package management
         "sharplsp/nuget/targets" => nuget::handlers::handle_targets(req),
         "sharplsp/nuget/search" => nuget::handlers::handle_search(host, req, runtime),
@@ -72,9 +67,6 @@ pub(super) fn handle_custom_request(
         // MSBuild compile-order editing (GitHub #493, [SE-ADD-FILE-REQUEST])
         method if project_edit::edit_for(method).is_some() => {
             project_edit::handle(host, req, runtime, csharp_sidecar)
-        }
-        "sharplsp/project/compileItems" => {
-            project_sources::handle_compile_items(req, runtime, fsharp_sidecar)
         }
         _ => {
             warn!("Unhandled request: {}", req.method);

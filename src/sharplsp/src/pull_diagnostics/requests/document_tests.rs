@@ -22,6 +22,9 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// How long the client stream is watched for an answer that must not arrive.
 const QUIET: Duration = Duration::from_millis(150);
 
+/// The compiler requests the extension's own queries make.
+const HELD: [&str; 2] = ["workspace/targetFramework", "project/compileItems"];
+
 /// The release of a held compiler: one message lets one answer go.
 type Release = mpsc::Sender<()>;
 
@@ -48,6 +51,10 @@ fn wire(method: &str) -> Vec<u8> {
         "completionItem/resolve" => {
             rmp_serde::to_vec(&(vec![(0_u32, 0_u32, 0_u32, 0_u32, "using System;\n")],))
         }
+        "workspace/targetFramework" => {
+            rmp_serde::to_vec(&(Some("net10.0"), vec!["net10.0", "net472"], Some("App")))
+        }
+        "project/compileItems" => rmp_serde::to_vec(&vec!["/x/First.fs", "/x/Last.fs"]),
         "textDocument/linkedEditingRange" => rmp_serde::to_vec(&(Vec::<u8>::new(),)),
         _ => return empty(),
     };
@@ -60,7 +67,7 @@ fn held() -> (Answers, Release) {
     let (release, released) = mpsc::channel::<()>();
     let released = Mutex::new(released);
     let answers: Answers = Arc::new(move |method, _| {
-        if crate::semantic::requests::document::owns(method) {
+        if crate::semantic::requests::document::owns(method) || HELD.contains(&method) {
             let _released = released
                 .lock()
                 .map(|gate| gate.recv_timeout(PATIENCE).is_ok());
@@ -78,7 +85,7 @@ fn document(name: &str) -> Result<String> {
         .to_owned())
 }
 
-/// The seven document queries, each with the answer the client must receive.
+/// The document queries, each with the answer the client must receive.
 fn queries() -> Result<Vec<(Request, Value)>> {
     let (fsharp, razor, csharp) = (
         document("Library.fs")?,
@@ -132,6 +139,22 @@ fn queries() -> Result<Vec<(Request, Value)>> {
             json!({"range": range(7, 4, 7, 9), "placeholder": "total"}),
         ),
         (request(6, "completionItem/resolve", item), resolved),
+        (
+            request(
+                7,
+                "sharplsp/targetFramework",
+                json!({"textDocument": {"uri": csharp}}),
+            ),
+            json!({"active": "net10.0", "available": ["net10.0", "net472"], "project": "App"}),
+        ),
+        (
+            request(
+                8,
+                "sharplsp/project/compileItems",
+                json!({"projectPath": "/x/App.fsproj"}),
+            ),
+            json!({"items": ["/x/First.fs", "/x/Last.fs"]}),
+        ),
     ])
 }
 

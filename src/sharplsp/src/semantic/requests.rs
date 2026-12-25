@@ -221,7 +221,12 @@ pub fn answer(
     }
     let uri = crate::dispatch::request_document_uri(&request.params);
     let value = if editor_query {
-        editor::answer(host, request, route.caller(), route.primary.as_ref())?
+        editor::answer(
+            host,
+            request,
+            route.caller(),
+            [route.primary.as_ref(), csharp, fsharp],
+        )?
     } else {
         navigation(host, request, route, fsharp, uri.as_ref())?
     };

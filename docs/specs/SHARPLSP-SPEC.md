@@ -197,7 +197,8 @@ No request waits on a compiler from the input loop ([#237](https://github.com/Ni
 
 - the outline of a Razor document, and of an F# document once its workspace has loaded (the loop draws it from the tree while it loads);
 - a Razor document's folds, selection ranges and linked tags;
-- `completionItem/resolve`, `textDocument/prepareRename` and `codeAction/resolve`.
+- `completionItem/resolve`, `textDocument/prepareRename` and `codeAction/resolve`;
+- the extension's own compiler requests: `sharplsp/targetFramework`, `sharplsp/razor/htmlProjection`, `sharplsp/project/compileItems` and `sharplsp/hotReload`.
 
 An edit or a close never waits for a busy compiler either: while a compiler works on a request or opens a workspace, the host keeps the changed path, and the next request to that compiler hands over the latest buffer (or the closed file's disk text) before it is answered. A compiler busy with one of them therefore never delays the next message: an edit, a cancellation, or a request for the other language. These queries are cancelled by `$/cancelRequest` and asked again after a reload like the rest, but a change of their own document does not end them: clients ask a syntax query again after an edit, and a resolve belongs to the item the user chose. A failure answers as the request's own error with its reason.
 
