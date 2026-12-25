@@ -26,8 +26,13 @@ Proves:
 5. A busy compiler hears nothing of an edit until the next request.
 6. A hand-over that fails part way loses nothing: every path it did not
    deliver is still pending.
+7. Opening a workspace sends every buffer it lists (`replay_overlays`). An edit
+   that lands while they are on their way reaches the compiler before the next
+   answer, because what was owed is settled before the buffers are read;
+   settling it afterwards loses the edit.
 
-Tied to the shipped code: `printTables` below is replayed on `SidecarManager`.
+Tied to the shipped code: `printTables` below is replayed on `SidecarManager`,
+and `busy_edit_tests.rs` lands edits in the middle of a replay.
 -/
 
 namespace SharpLsp.EditorHandOver
@@ -210,6 +215,49 @@ theorem onlyTheLatestTextIsHandedOver (state : State Path Text) (inStep : InStep
   simp only [step]
   rw [current.1]
   exact editIsKept _ path last
+
+/-! ## Opening a workspace while the user types -/
+
+/-- `replay_overlays`: the paths `listed` by the workspace stop being pending,
+    then their buffers are read and sent, owed or not, by a compiler that is
+    busy from there on. -/
+def replay (state : State Path Text) (listed : Path → Bool) : State Path Text :=
+  { state with
+    compiler := fun path => if listed path then state.host path else state.compiler path,
+    pending := fun path => state.pending path && !listed path,
+    busy := true }
+
+omit [DecidableEq Path] in
+/-- A replay keeps the paths that are not pending in step: what it settled, it
+    sent. -/
+theorem replayKeepsInStep (state : State Path Text) (inStep : InStep state)
+    (listed : Path → Bool) : InStep (replay state listed) := by
+  intro path settled
+  cases sent : listed path with
+  | true => simp [replay, sent]
+  | false =>
+    simp [replay, sent] at settled ⊢
+    exact inStep path settled
+
+/-- Whatever the user types while a workspace opens, the next request is
+    answered from it. -/
+theorem editsDuringAReplayReachTheCompiler (state : State Path Text)
+    (inStep : InStep state) (listed : Path → Bool) (typed : List (Step Path Text))
+    (path : Path) :
+    let asked := step (run (replay state listed) typed) .ask
+    asked.compiler path = asked.host path :=
+  (everyRequestSeesTheLatestText typed _ (replayKeepsInStep state inStep listed) path).1
+
+/-- The order matters: a replay that settles the paths it sent only once they
+    have arrived forgets an edit that landed meanwhile, and the next request is
+    answered from the text the user replaced. -/
+theorem settlingAfterwardsLosesAnEdit :
+    let opened : State Nat Nat :=
+      { host := fun _ => 0, compiler := fun _ => 0, pending := fun _ => false, busy := false }
+    let typed := run (replay opened fun _ => true) [.edit 0 1]
+    let asked := step { typed with pending := fun _ => false } .ask
+    asked.host 0 = 1 ∧ asked.compiler 0 = 0 := by
+  decide
 
 /-! ## The table the shipped hand-over is replayed against
 

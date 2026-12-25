@@ -1,6 +1,6 @@
 //! A fake compiler on an in-memory stream: answers each request from a
 //! closure and records what it received, for host tests of the sidecar session.
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use anyhow::Result;
 
@@ -158,4 +158,25 @@ pub(crate) fn answering(graph: Vec<u8>) -> Answers {
         "workspace/diagnostics/documents" => graph.clone(),
         _ => empty(),
     })
+}
+
+/// How long a held request waits for its release.
+const HOLD: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// A compiler that holds each `held` request until released, one message a
+/// request, and says when it began.
+pub(crate) fn holding(held: &'static str) -> (Faults, mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (started, began) = mpsc::channel::<()>();
+    let (release, released) = mpsc::channel::<()>();
+    let gate = Mutex::new((started, released));
+    let faults: Faults = Arc::new(move |method, _| {
+        if method == held
+            && let Ok(gate) = gate.lock()
+        {
+            let _told = gate.0.send(());
+            let _released = gate.1.recv_timeout(HOLD);
+        }
+        None
+    });
+    (faults, began, release)
 }

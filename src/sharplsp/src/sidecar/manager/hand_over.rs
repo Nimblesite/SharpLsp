@@ -6,6 +6,8 @@
 //! Modelled in `src/proofs/EditorHandOver.lean`, whose table
 //! `hand_over_model_tests.rs` replays on this code.
 //! [SHARPLSP-ARCHITECTURE-ROUTING] [PERF-PROGRESSIVE-LOAD]
+use std::collections::BTreeSet;
+
 use anyhow::Result;
 
 use super::SidecarManager;
@@ -21,6 +23,14 @@ impl SessionInputs {
         self.pending_editor_paths
             .lock()
             .map(|mut paths| paths.pop_first())
+            .map_err(|error| anyhow::anyhow!("pending editor paths poisoned: {error}"))
+    }
+
+    /// Take every owed path, before a replay reads the buffers it sends.
+    pub(super) fn take_editor_paths(&self) -> Result<BTreeSet<String>> {
+        self.pending_editor_paths
+            .lock()
+            .map(|mut paths| std::mem::take(&mut *paths))
             .map_err(|error| anyhow::anyhow!("pending editor paths poisoned: {error}"))
     }
 }
@@ -78,6 +88,13 @@ impl SidecarManager {
             })
     }
 
+    /// Owe the compiler every one of `paths`, which it was not told.
+    pub(super) fn owe(&self, paths: &[String]) {
+        for path in paths {
+            let _owed = self.defer_editor_update(path);
+        }
+    }
+
     /// Whether `path` has a deferred editor update not yet flushed to this compiler.
     pub(crate) fn has_deferred_editor_update(&self, path: &str) -> bool {
         self.session.pending_editor_paths.lock().is_ok_and(|paths| {
@@ -109,9 +126,7 @@ impl SidecarManager {
                 }
             }
         }
-        for path in &unread {
-            let _owed = self.defer_editor_update(path);
-        }
+        self.owe(&unread);
         handed
     }
 

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::take;
 use crate::host_state::Host;
-use crate::sidecar::fake_compiler::{Fake, answering, empty};
+use crate::sidecar::fake_compiler::{Fake, answering, empty, holding};
 use crate::tree_sitter_parse::LangId;
 
 /// How long `take` may hold the loop.
@@ -285,27 +285,6 @@ fn switching() -> crate::sidecar::fake_compiler::Answers {
     })
 }
 
-/// A compiler that holds [`SLOW`] until released, and says when it began.
-fn holding() -> (
-    crate::sidecar::fake_compiler::Faults,
-    std::sync::mpsc::Receiver<()>,
-    std::sync::mpsc::Sender<()>,
-) {
-    let (started, began) = std::sync::mpsc::channel::<()>();
-    let (release, released) = std::sync::mpsc::channel::<()>();
-    let gate = std::sync::Mutex::new((started, released));
-    let faults: crate::sidecar::fake_compiler::Faults = std::sync::Arc::new(move |method, _| {
-        if method == SLOW
-            && let Ok(gate) = gate.lock()
-        {
-            let _told = gate.0.send(());
-            let _released = gate.1.recv_timeout(PATIENCE);
-        }
-        None
-    });
-    (faults, began, release)
-}
-
 /// What the editor hears for one switch to `framework`, answered under `id`:
 /// the change, then the refresh it accepts, then the answer.
 fn heard_switch(client: &crossbeam_channel::Receiver<Message>, document: &str) -> Result<Value> {
@@ -340,7 +319,7 @@ fn a_framework_switch_never_holds_the_loop_and_switches_apply_in_the_order_asked
     let host = Host::default();
     let runtime = tokio::runtime::Runtime::new()?;
     let (sender, client) = crossbeam_channel::unbounded();
-    let (faults, began, release) = holding();
+    let (faults, began, release) = holding(SLOW);
     let fake = Fake::connect_faulting(&host, &runtime, LangId::CSharp, switching(), faults);
     let capabilities = json!({"workspace": {"codeLens": {"refreshSupport": true}}});
     crate::target_framework::remember_client(&host, &serde_json::from_value(capabilities)?);
