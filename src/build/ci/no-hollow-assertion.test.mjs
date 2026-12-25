@@ -1,5 +1,5 @@
 // The extension's hollow assertion gate, run against what it must refuse and must
-// not ([VERIFY-PROOF-GUARD]).
+// not ([PROOF-GUARD]).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

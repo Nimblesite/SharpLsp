@@ -213,14 +213,44 @@ fails "a claim in the name of a prover" "README.md:3:Lean proves"
 fresh; line README.md 'The model proves the parser total, checked by Z3.'
 fails "a claim with the prover named after it" "README.md:3:The model proves"
 
-fresh; line README.md 'A running frame proves the backend draws.'
-passes "an everyday use of the word"
+for claim in 'The index is verified by Kani.' 'Kani verifies the index.' 'The index is Kani-verified.'; do
+  fresh; line README.md "$claim"
+  fails "a claim that a prover verified something: $claim" "README.md:3:$claim"
+done
+
+fresh; line README.md 'A running frame proves the backend draws.'; line README.md 'The kernel verifies each signature.'; line README.md 'Set verify.lean to the path of Lean (VERIFY-LEAN).'
+passes "an everyday use of the words"
 
 fresh; line README.md 'Halving is the inverse of doubling: the theorem is in MathProofs.lean.'
 passes "a claim that names its tied proof file"
 
 fresh; line README.md 'Adding never overflows, proved in crates/core/src/proofs.rs.'
 passes "a claim that names a file of harnesses Kani finished"
+
+# Two files share a name, and Kani has finished the harnesses of only one of them.
+twins() {
+  fresh; put crates/core/src/index/proofs.rs <<< '#[kani::proof] fn index_is_sound() {}'
+  line guard/manifest.txt 'crates/core/src/index/proofs.rs | unfinished | crates/core/Cargo.toml | kani'
+}
+twins; line README.md "The index is formally verified: \`crates/core/src/index/proofs.rs\`."
+fails "a claim that cites an unfinished file with a finished one's name" "names crates/core/src/index/proofs.rs, which proves nothing"
+twins; line README.md 'The index is formally verified in index/proofs.rs.'
+fails "the same claim with the end of the path" "names crates/core/src/index/proofs.rs, which proves nothing"
+twins; line README.md 'The index is formally verified in proofs.rs.'
+fails "a claim that cites a name two files share" "names proofs.rs, which is not the path of one file"
+twins; line README.md 'Adding is proved in crates/core/src/proofs.rs, and so is the index in index/proofs.rs.'
+fails "a claim that cites an unfinished file beside a finished one" "names crates/core/src/index/proofs.rs, which proves nothing"
+twins; line README.md 'The index is formally verified in proofs.rs, like MathProofs.lean.'
+fails "a shared name beside a tied file" "names proofs.rs, which is not the path of one file"
+twins; line README.md 'Adding never overflows, proved in [the harnesses](../crates/core/src/proofs.rs#L2).'
+passes "a claim that links to the finished file of the two"
+twins; line README.md 'Adding never overflows, proved in https://github.com/nimblesite/core/blob/main/crates/core/src/proofs.rs.'
+passes "a claim that links to its page on the host"
+
+fresh; line README.md 'The parser is formally verified in crates/parser/src/proofs.rs.'
+fails "a claim that cites a file that does not exist" "README.md:3:The parser"
+fresh; line README.md 'Halving is proved in NotMathProofs.lean.'
+fails "a claim that cites a longer name than the tied file's" "README.md:3:Halving"
 
 # The list of explained lines cannot switch the check off.
 fresh; line README.md 'The approach is proven in production.'; line guard/allow.txt 'README.md | proven in production | about experience, not a proof'

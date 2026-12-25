@@ -454,13 +454,13 @@ After Coq, two more .NET bridges, each arriving with its working backend:
 
    It emits `docs/models/sidecar-common-conformance.json`, which `ProofConformanceTests.cs` replays on the shipped code.
 
-### No fake proofs `[VERIFY-PROOF-GUARD]`
+### No fake proofs `[PROOF-GUARD]`
 
 A proof about a copy of the code says nothing about the code. CI fails on one, on a document that leans on one, and on a test that cannot fail:
 
 | Check | Fails the build on | Runs in |
 |---|---|---|
-| `src/build/ci/proof-guard.sh` | a proof file (Lean, Muro, SMT and others, or a Rust file with a Kani harness) that has no line in `proof-guard/manifest.txt`, or whose line does not hold; a condemned model past its date; a sentence in a document that claims a proof and names no tied proof file | `make _check-proof-guard`, part of `_lint-vsix` |
+| `src/build/ci/proof-guard.sh` | a proof file (Lean, Muro, SMT and others, or a Rust file with a Kani harness) that has no line in `proof-guard/manifest.txt`, or whose line does not hold; a condemned model past its date; a sentence in a document that claims a proof and names no tied proof file, or names a condemned one. A file counts as named by its path, or by an end of its path that no other file shares | `make _check-proof-guard`, part of `_lint-vsix`; the `proof-claims` job when only documents changed |
 | `src/build/ci/proof-guard/Audit.lean` | a theorem that rests on `sorry`, on an axiom beyond Lean's three or on an unchecked kernel step, that would hold for any code, that is about nothing in the table the model prints, or that speaks of a function the table never runs | `make _proofs-lean` |
 | `cargo kani list` | a harness file the manifest leaves out, or a listed one without a harness | `make _proofs-kani` |
 | ESLint rule `no-hollow-assertion` | an assertion in the extension's tests that looks at nothing the code under test computed. It reads the syntax tree | `npm run lint:eslint` |

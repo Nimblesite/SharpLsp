@@ -59,6 +59,15 @@ test("the terminal CI gate depends on every declared upstream job", () => {
     assert.ok(Object.values(jobs).every((job) => job["continue-on-error"] !== true));
 });
 
+test("a change to documents alone still runs the proof guard, and the gate requires it", () => {
+    const guard = jobs["proof-claims"];
+    assert.equal(guard.if, "${{ needs.detect-changes.outputs.code_changed == 'false' }}");
+    assert.deepEqual(guard.steps.flatMap((step) => step.run ?? []), ["make _check-proof-guard"]);
+    const required = jobs.ci.steps.find((step) => step.name.includes("only documents changed"));
+    assert.match(required.if, /code_changed == 'false'\s+&& needs\.proof-claims\.result != 'success'/);
+    assert.match(required.run, /exit 1/);
+});
+
 test("product CI runs only on pull requests, never after merge", () => {
     assert.deepEqual(Object.keys(workflow.on), ["pull_request"]);
     assert.deepEqual(workflow.on.pull_request.branches, ["main"]);

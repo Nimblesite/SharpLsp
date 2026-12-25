@@ -4,6 +4,7 @@
 //! two), so a model that changes without the hand-over, or a hand-over without
 //! the model, fails here. [SHARPLSP-ARCHITECTURE-ROUTING]
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -14,13 +15,13 @@ use tokio::task::JoinHandle;
 
 use crate::host_state::Host;
 use crate::paths;
-use crate::sidecar::fake_compiler::{Fake, Fault, Faults, answering, empty};
+use crate::sidecar::fake_compiler::{Fake, Fault, Faults, answering};
 use crate::tree_sitter_parse::LangId;
 
 /// The proved table: each script is a list of acts.
 const PROVED: &str = include_str!("../../../../../docs/models/editor-hand-over-conformance.json");
-/// How many scripts of a request and four more acts there are.
-const SCRIPTS: usize = 105;
+/// How many scripts of a request or a workspace open and four more acts there are.
+const SCRIPTS: usize = 286;
 /// The model's numbered paths, in the order a hand-over takes them.
 const FILES: [&str; 2] = ["/model/A.cs", "/model/B.cs"];
 /// How long the held request may take to start, and waits for its release.
@@ -28,11 +29,15 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// The request the compiler holds, and the one whose hand-over it dies in.
 const HELD: &str = "textDocument/references";
 const FAILED: &str = "textDocument/hover";
+/// The workspace that opens, and the requests its open and replay are made of.
+const WORKSPACE: &str = "/model/Model.sln";
+const OPENS: &str = "workspace/open";
+const REPLAYED: &str = "textDocument/didChange";
 
 /// One act of a script, and the state the model says it leaves.
 #[derive(Deserialize, Debug)]
 struct Act {
-    /// `edit`, `ask`, `answered` or `died`.
+    /// `edit`, `ask`, `opens`, `answered` or `died`.
     #[serde(rename = "act")]
     name: String,
     /// The path the act is about.
@@ -43,7 +48,7 @@ struct Act {
     compiler: Vec<i32>,
     /// The paths the compiler is owed.
     owed: Vec<usize>,
-    /// Whether a request holds the compiler.
+    /// Whether a request or a workspace open holds the compiler.
     busy: bool,
 }
 
@@ -53,11 +58,30 @@ struct Compiler {
     texts: Mutex<BTreeMap<String, String>>,
     /// The file whose buffer kills it.
     fatal: Mutex<Option<String>>,
+    /// Whether a workspace opened whose buffer has not arrived yet.
+    opening: AtomicBool,
     /// Says the held request began, then waits for its release.
     gate: Mutex<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
 }
 
 impl Compiler {
+    /// Follow the script: a workspace open is held at the buffer it replays.
+    fn asked(&self, method: &str, payload: &[u8]) -> Option<Fault> {
+        match method {
+            OPENS => {
+                self.opening.store(true, Ordering::Release);
+                None
+            }
+            REPLAYED => {
+                let died = self.told(payload);
+                let replayed = self.opening.swap(false, Ordering::AcqRel);
+                if replayed { self.hold() } else { died }
+            }
+            HELD => self.hold(),
+            _ => None,
+        }
+    }
+
     /// Take a buffer, or die on it.
     fn told(&self, payload: &[u8]) -> Option<Fault> {
         let (file, text) = rmp_serde::from_slice::<(String, String)>(payload).ok()?;
@@ -91,7 +115,7 @@ struct Stage<'a> {
     begun: mpsc::Receiver<()>,
     /// Releases it.
     release: mpsc::Sender<()>,
-    /// The held request.
+    /// What the compiler holds: a request or a workspace open.
     asking: Option<JoinHandle<Result<Vec<u8>>>>,
 }
 
@@ -104,15 +128,13 @@ impl<'a> Stage<'a> {
         let compiler = Arc::new(Compiler {
             texts: Mutex::default(),
             fatal: Mutex::default(),
+            opening: AtomicBool::default(),
             gate: Mutex::new((started, released)),
         });
         let side = Arc::clone(&compiler);
-        let faults: Faults = Arc::new(move |method, payload| match method {
-            "textDocument/didChange" => side.told(payload),
-            HELD => side.hold(),
-            _ => None,
-        });
-        let answers = answering(empty());
+        let faults: Faults = Arc::new(move |method, payload| side.asked(method, payload));
+        // The workspace lists the first file only.
+        let answers = answering(rmp_serde::to_vec(&[(FILES[0], "Model", "Model.csproj")])?);
         let fake = Fake::connect_faulting(&host, runtime, LangId::CSharp, answers, faults);
         let stage = Self {
             runtime,
@@ -141,7 +163,8 @@ impl<'a> Stage<'a> {
         let file = act.path.and_then(|path| FILES.get(path)).copied();
         match act.name.as_str() {
             "edit" => self.edit(file.context("the edited file")?, act.text),
-            "ask" => self.ask(),
+            "ask" => self.ask(HELD, Vec::new()),
+            "opens" => self.ask(OPENS, rmp_serde::to_vec(WORKSPACE)?),
             "answered" => self.answered(),
             "died" => self.died(file.context("the fatal file")?),
             other => anyhow::bail!("an act the test does not know: {other}"),
@@ -157,9 +180,9 @@ impl<'a> Stage<'a> {
     }
 
     /// A request takes the compiler, which holds it.
-    fn ask(&mut self) -> Result<()> {
+    fn ask(&mut self, method: &'static str, payload: Vec<u8>) -> Result<()> {
         let manager = Arc::clone(&self.fake.manager);
-        let asking = async move { manager.request(HELD, Vec::new()).await };
+        let asking = async move { manager.request(method, payload).await };
         self.asking = Some(self.runtime.spawn(asking));
         self.begun.recv_timeout(PATIENCE).context("it began")
     }

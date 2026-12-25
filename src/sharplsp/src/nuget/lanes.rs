@@ -42,9 +42,9 @@ pub fn lane(host: &Host, target: &str) -> Result<Lane> {
 pub type Turn = tokio::sync::oneshot::Receiver<()>;
 
 /// A place in the one queue of project-file writes (package installs,
-/// compile-item edits, added references). The input loop takes it in arrival
-/// order before the write leaves the loop, so two edits of one project reach
-/// the compiler in the order the user made them. Modelled in
+/// compile-item edits, added references) and hot reload steps. The input loop
+/// takes it in arrival order before the write leaves the loop, so two edits of
+/// one project reach the compiler in the order the user made them. Modelled in
 /// `src/proofs/WriteQueue.lean` (`writesRunInArrivalOrder`, `oneWriteAtATime`,
 /// `neverStalls`, `arrivingNeverWaits`). [SHARPLSP-ARCHITECTURE-ROUTING]
 pub struct WriteTurn {

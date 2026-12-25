@@ -1,5 +1,5 @@
 /**
- * Refuses an assertion that no code can fail ([VERIFY-PROOF-GUARD]).
+ * Refuses an assertion that no code can fail ([PROOF-GUARD]).
  *
  * `assert.ok(true, 'did not crash')` reads as a check in a review and in a
  * report, and checks nothing. So does comparing a list the test typed with the

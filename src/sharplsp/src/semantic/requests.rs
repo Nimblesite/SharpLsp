@@ -49,9 +49,10 @@ const CONTENT_MODIFIED: i32 = -32801;
 const SUPERSEDED: i32 = -32802;
 
 /// How long a request superseded by something other than its own document's
-/// change keeps being asked again before it answers `ContentModified`. A reload re-arms the file watcher, and a watcher under load reports
-/// lost events many times a second; each report ends the attempt in flight at
-/// once, so the bound is time, never a number of attempts.
+/// change keeps being asked again before it answers `ContentModified`. A reload
+/// re-arms the file watcher, and a watcher under load reports lost events many
+/// times a second; each report ends the attempt in flight at once, so the bound
+/// is time, never a number of attempts.
 pub const RETRY_BUDGET: Duration = Duration::from_secs(30);
 
 /// The pause before a request is asked again, which lets a reload begin
@@ -125,11 +126,15 @@ pub fn finished(host: &Host, request: &Request) {
 
 /// Whether a superseded request is asked again: its document has not changed
 /// since the request arrived, so what superseded it was a lost watcher event
-/// or a reload, which every request shares, never an edit of its own.
+/// or a reload, which every request shares, never an edit of its own. No edit
+/// ends a [`document`] query, so whatever superseded one was such an event.
 pub fn asks_again(host: &Host, request: &Request, result: &HandlerResult) -> bool {
     let superseded = matches!(result, HandlerResult::Err(error) if error.code == SUPERSEDED);
     if !superseded || !user_request(&request.method) {
         return false;
+    }
+    if document::owns(&request.method) {
+        return true;
     }
     host.requests.order.read(|order| {
         let arrival = order.arrived.get(&request.id.to_string());
@@ -230,7 +235,10 @@ pub fn answer(
     } else {
         navigation(host, request, route, fsharp, uri.as_ref())?
     };
-    // Before the answer is sent: see `dispatch::handle_request`. [DIAG-PUSH-GATE]
+    // Before the answer is sent: a semantic answer computed from an upgraded
+    // tier-1 compilation must never reach the editor while the published
+    // diagnostics still show the tier-2 placeholder.
+    // [SCRIPT-FILEBASED-REFERENCES-FALLBACK], [DIAG-PUSH-GATE]
     crate::diagnostic_publish::converge_provisional_publication(
         host,
         uri.as_ref(),

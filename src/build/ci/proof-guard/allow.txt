@@ -29,6 +29,7 @@ src/website/src/blog/microsoft-testing-platform-mtp-dotnet-test-csharp-fsharp.md
 # True, and tied: Kani runs the shipped functions of src/load-state (make _proofs-kani).
 docs/specs/SHARPLSP-SPEC.md | #### Formal verification `[PERF-PROGRESSIVE-LOAD-PROOFS]` | its table names each Kani file
 docs/specs/SHARPLSP-SPEC.md | job "Formal verification" | the name of the CI job
+docs/specs/SHARPLSP-SPEC.md | Kani verifies the production functions themselves | the table above it names each Kani file
 docs/specs/SHARPLSP-SPEC.md | Nothing else in progressive load is formally verified | says the opposite of a claim
 docs/specs/SHARPLSP-SPEC.md | so a theorem there says nothing about what ships | says the opposite of a claim
 docs/plans/CI-FLAKES-PLAN.md | Formal verification | the name of the CI job
@@ -39,8 +40,8 @@ src/website/src/docs/commands.md | ## Testing & Formal Verification | the name o
 src/website/tools/video/README.md | 3 lines | the name of a film, of a page and of a sound
 src/website/tools/video/films/formal-verification/film.html | <title>Formal verification</title> | the name of a film
 docs/designs/verification/README.md | 5 lines | what the verification UI shows for a user's proof
-docs/plans/FORMAL-VERIFICATION-PLAN.md | 6 lines | the plan of the verification feature; it says that VerificationState.lean ties to nothing
-docs/specs/FORMAL-VERIFICATION-SPEC.md | 36 lines | the spec of the verification feature, and [VERIFY-PROOFS], which names each model and its replay
+docs/plans/FORMAL-VERIFICATION-PLAN.md | 7 lines | the plan of the verification feature; it says that VerificationState.lean ties to nothing
+docs/specs/FORMAL-VERIFICATION-SPEC.md | 40 lines | the spec of the verification feature, and [VERIFY-PROOFS], which names each model and its replay
 src/website/src/docs/formal-verification.md | 15 lines | teaches the feature, with a user's own rule as the example
 src/website/src/ja/docs/formal-verification.md | 7 lines | the same page in Japanese
 src/website/src/zh/docs/formal-verification.md | 7 lines | the same page in Chinese

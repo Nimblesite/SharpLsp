@@ -4,15 +4,15 @@
 //!
 //! These drive the real entry points (`didChange`, `didClose`) and closed
 //! files; `hand_over_model_tests.rs` replays the proved table.
+use std::sync::Arc;
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 
 use crate::host_state::Host;
 use crate::paths;
-use crate::sidecar::fake_compiler::{Fake, Fault, Faults, answering, empty};
+use crate::sidecar::fake_compiler::{Fake, Fault, Faults, answering, empty, holding};
 use crate::tree_sitter_parse::LangId;
 
 /// How long the held compiler waits for its release.
@@ -21,23 +21,6 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const PROMPT: Duration = Duration::from_secs(5);
 /// The request the compiler holds.
 const SLOW: &str = "textDocument/references";
-
-/// A compiler that answers [`SLOW`] only once released, and says when it began.
-fn held() -> (Faults, mpsc::Receiver<()>, mpsc::Sender<()>) {
-    let (started, begun) = mpsc::channel::<()>();
-    let (release, released) = mpsc::channel::<()>();
-    let gate = Mutex::new((started, released));
-    let holding: Faults = Arc::new(move |method, _| {
-        if method == SLOW
-            && let Ok(gate) = gate.lock()
-        {
-            let _told = gate.0.send(());
-            let _released = gate.1.recv_timeout(PATIENCE);
-        }
-        None
-    });
-    (holding, begun, release)
-}
 
 /// The buffer hand-overs and hovers the compiler received after `mark`, in
 /// order, with each buffer's text.
@@ -86,8 +69,8 @@ fn edits_and_closes_return_at_once_while_the_compiler_is_busy_and_reach_it_befor
         edited.to_string_lossy().into_owned(),
         closed.to_string_lossy().into_owned(),
     );
-    let (holding, begun, release) = held();
-    let fake = Fake::connect_faulting(&host, &runtime, LangId::CSharp, answering(empty()), holding);
+    let (faults, begun, release) = holding(SLOW);
+    let fake = Fake::connect_faulting(&host, &runtime, LangId::CSharp, answering(empty()), faults);
     let manager = Arc::clone(&fake.manager);
     let uri = paths::path_to_lsp_uri(&edited)?;
     host.vfs.open(uri.clone(), 1, "class First {}".to_owned());
@@ -331,5 +314,60 @@ fn closing_a_document_whose_file_is_gone_still_drops_the_compilers_buffer() -> R
         assert!(manager.has_deferred_editor_update(&unreadable));
         assert_eq!(fake.since(mark, "textDocument/hover")?.len(), 1);
     }
+    Ok(())
+}
+
+/// Opening a workspace replays every open buffer it lists. An edit that lands
+/// while the buffer's older text is on its way must still reach the compiler,
+/// or every later answer is about text the user has replaced.
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn an_edit_that_lands_during_a_workspace_opens_replay_still_reaches_the_compiler() -> Result<()> {
+    let host = Host::default();
+    let runtime = tokio::runtime::Runtime::new()?;
+    let path = std::env::temp_dir().join("Replayed.cs");
+    let path = path.to_string_lossy().into_owned();
+    let uri = paths::path_to_lsp_uri(&path)?;
+    let (faults, begun, release) = holding("textDocument/didChange");
+    let listed = rmp_serde::to_vec(&[(&path, "App", "App.csproj")])?;
+    let fake = Fake::connect_faulting(&host, &runtime, LangId::CSharp, answering(listed), faults);
+    let manager = Arc::clone(&fake.manager);
+    let edit = |version, text: &'static str| {
+        host.vfs.change(&uri, version, text.to_owned());
+        let told = manager.editor_update("textDocument/didChange", &path, || Ok(text.to_owned()));
+        runtime.block_on(told)
+    };
+
+    // The buffer is owed when the open starts: its replay settles that.
+    host.vfs.open(uri.clone(), 1, "class First {}".to_owned());
+    assert!(manager.defer_editor_update(&path));
+    let (opening, target) = (Arc::clone(&manager), rmp_serde::to_vec("/work/App.sln")?);
+    let opening = runtime.spawn(async move { opening.request("workspace/open", target).await });
+    begun.recv_timeout(PATIENCE).context("the replay began")?;
+
+    // The compiler is still taking the first text when the user types two more.
+    edit(2, "class Second {}")?;
+    edit(3, "class Third {}")?;
+    release.send(())?;
+    release.send(())?;
+    let _opened = runtime.block_on(opening)??;
+    let _hovered = runtime.block_on(manager.request("textDocument/hover", Vec::new()))?;
+    let change = |text: &str| ("textDocument/didChange".to_owned(), Some(text.to_owned()));
+    assert_eq!(
+        received(&fake, 0)?,
+        [
+            change("class First {}"),
+            change("class Third {}"),
+            ("textDocument/hover".to_owned(), None)
+        ],
+        "the compiler has the latest text, once, before it answers"
+    );
+    assert!(
+        !manager.has_deferred_editor_update(&path),
+        "nothing is owed"
+    );
     Ok(())
 }

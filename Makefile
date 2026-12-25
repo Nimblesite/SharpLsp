@@ -909,7 +909,7 @@ _test-website:
 ## `--wfail`: plain `lean` exits 0 on `sorry`, which is only a warning. AxiomAudit
 ## then fails on any non-standard axiom (sorryAx included) or unimported model.
 ## The proof guard then asks Kani and Lean whether each proof in its manifest is
-## one, and whether it is about shipped code ([VERIFY-PROOF-GUARD]).
+## one, and whether it is about shipped code ([PROOF-GUARD]).
 KANI_VERSION = 0.68.0
 _proofs: _proofs-kani _proofs-lean
 
@@ -983,7 +983,7 @@ _check-no-favoured-verifier:
 	node src/build/ci/no-favoured-verifier.mjs
 
 # Every proof file is tied to shipped code or condemned with a date, and no
-# document claims a proof without naming a tied one ([VERIFY-PROOF-GUARD]).
+# document claims a proof without naming a tied one ([PROOF-GUARD]).
 _check-proof-guard:
 	bash src/build/ci/proof-guard.test.sh
 	bash src/build/ci/proof-guard.sh

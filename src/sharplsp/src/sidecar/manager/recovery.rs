@@ -259,18 +259,33 @@ impl SidecarManager {
         } else {
             None
         };
+        // Taken before the buffers are read, so an edit that lands while they
+        // are on their way owes its path again (`replayKeepsInStep`).
+        let owed = self.session.take_editor_paths()?;
         let overlays = self.replayed_overlays(scope.as_ref());
+        let (settled, kept): (Vec<_>, Vec<_>) = owed.into_iter().partition(|path| {
+            overlays
+                .iter()
+                .any(|replayed| paths::native_paths_equal(path, &replayed.file_path))
+        });
+        self.owe(&kept);
+        let replayed = self.send_overlays(connection, &overlays).await;
+        if replayed.is_err() {
+            self.owe(&settled);
+        }
+        replayed
+    }
+
+    /// Send each buffer in turn; the first a dead compiler misses ends it.
+    async fn send_overlays(
+        &self,
+        connection: &mut Option<FramedTransport>,
+        overlays: &[SidecarDidChangeReq],
+    ) -> Result<()> {
         debug!(sidecar = %self.name, documents = overlays.len(), "Replaying compiler overlays");
-        for overlay in &overlays {
+        for overlay in overlays {
             self.replay_overlay(connection, "textDocument/didChange", overlay)
                 .await?;
-        }
-        if let Ok(mut pending) = self.session.pending_editor_paths.lock() {
-            pending.retain(|path| {
-                !overlays
-                    .iter()
-                    .any(|replayed| paths::native_paths_equal(path, &replayed.file_path))
-            });
         }
         Ok(())
     }

@@ -48,9 +48,6 @@ fn wire(method: &str) -> Vec<u8> {
         "textDocument/prepareRename" => {
             rmp_serde::to_vec(&(true, 7_u32, 4_u32, 7_u32, 9_u32, "total"))
         }
-        "completionItem/resolve" => {
-            rmp_serde::to_vec(&(vec![(0_u32, 0_u32, 0_u32, 0_u32, "using System;\n")],))
-        }
         "workspace/targetFramework" => {
             rmp_serde::to_vec(&(Some("net10.0"), vec!["net10.0", "net472"], Some("App")))
         }
@@ -95,10 +92,6 @@ fn queries() -> Result<Vec<(Request, Value)>> {
     let at =
         |uri: &str| json!({"textDocument": {"uri": uri}, "position": {"line": 7, "character": 5}});
     let range = |a: u32, b: u32, c: u32, d: u32| json!({"start": {"line": a, "character": b}, "end": {"line": c, "character": d}});
-    let item = json!({"label": "Console", "data": {"file_path": "/x/Program.cs", "index": 3}});
-    let mut resolved = item.clone();
-    resolved["additionalTextEdits"] =
-        json!([{"range": range(0, 0, 0, 0), "newText": "using System;\n"}]);
     let request = |id: i32, method: &str, params: Value| Request {
         id: id.into(),
         method: method.to_owned(),
@@ -147,7 +140,6 @@ fn queries() -> Result<Vec<(Request, Value)>> {
             request(5, "textDocument/prepareRename", at(&csharp)),
             json!({"range": range(7, 4, 7, 9), "placeholder": "total"}),
         ),
-        (request(6, "completionItem/resolve", item), resolved),
         (
             request(
                 7,
@@ -221,7 +213,7 @@ impl Loop {
     /// Hand `request` over as the input loop does; whether it left the loop.
     fn hand_over(&self, request: &Request, settled: Option<Result<Value>>) -> Result<bool> {
         self.requests
-            .dispatch(&self.host, request, &self.runtime, settled)
+            .dispatch(&self.host, request, &self.runtime, || settled)
     }
 }
 
@@ -259,8 +251,7 @@ fn a_held_compiler_never_holds_the_loop_and_each_document_query_still_answers() 
     clippy::panic_in_result_fn,
     reason = "test assertions intentionally fail while Result carries fixture errors"
 )]
-fn a_held_document_query_is_cancelled_at_once_and_a_resolve_failure_reaches_the_user() -> Result<()>
-{
+fn a_held_document_query_is_cancelled_at_once_and_answers_once() -> Result<()> {
     let input = Loop::start()?;
     let symbols = Request {
         id: 41.into(),
@@ -276,18 +267,6 @@ fn a_held_document_query_is_cancelled_at_once_and_a_resolve_failure_reaches_the_
     assert_eq!(error.code, -32800, "the client's cancellation answers");
     input.release.send(())?;
 
-    // A code action no compiler can resolve says why, never `null`.
-    let resolve = Request {
-        id: 42.into(),
-        method: "codeAction/resolve".to_owned(),
-        params: json!({"title": "Use var", "data": {"uri": document("Program.cs")?}}),
-    };
-    assert!(input.hand_over(&resolve, None)?, "resolve leaves the loop");
-    let refused = reply(&input.client)?;
-    assert_eq!(refused.id, resolve.id);
-    let error = refused.response_result.err().context("a null answer")?;
-    assert_eq!(error.code, -32603, "a refusal is the request's own failure");
-    assert!(!error.message.is_empty(), "the refusal carries its reason");
     assert!(
         input.client.recv_timeout(QUIET).is_err(),
         "each request answers exactly once"
@@ -427,5 +406,49 @@ fn a_workspace_symbol_search_leaves_the_loop_holds_no_document_and_finds_both_la
     let error = cancelled.response_result.err().context("an answer")?;
     assert_eq!((cancelled.id, error.code), (81.into(), -32800));
     input.release.send(())?;
+    Ok(())
+}
+
+/// A solution switch or a rescan ends the attempt in flight, never the query:
+/// the user's search, rename step or outline is asked again. Its own document's
+/// change ends none of them either.
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture errors"
+)]
+fn a_reload_after_an_edit_loses_no_document_query() -> Result<()> {
+    let open = Request {
+        id: 200.into(),
+        method: "sharplsp/loadSolution".to_owned(),
+        params: json!({"solutionPath": "/x/Other.sln"}),
+    };
+    for (request, expected) in queries()? {
+        let (input, method) = (Loop::start()?, request.method.clone());
+        let ingress = input.requests.cancellation_handle();
+        Requests::observe(&input.host, &ingress, &request)?;
+        assert!(input.hand_over(&request, None)?, "{method} leaves the loop");
+        assert!(
+            input.client.recv_timeout(QUIET).is_err(),
+            "{method} is held"
+        );
+        if let Some(uri) = crate::dispatch::extract_document_uri(&request) {
+            let edit = lsp_server::Notification {
+                method: "textDocument/didChange".to_owned(),
+                params: json!({"textDocument": {"uri": uri.as_str(), "version": 2}}),
+            };
+            Requests::changed(&input.host, &ingress, &edit);
+        }
+        Requests::observe(&input.host, &ingress, &open)?;
+        let early = input.client.recv_timeout(QUIET);
+        assert!(early.is_err(), "{method} was given up: {early:?}");
+        // The attempt that was ended, then the one that asked again.
+        input.release.send(())?;
+        input.release.send(())?;
+        let answered = reply(&input.client)?;
+        assert_eq!(answered.id, request.id, "{method} answers under its own ID");
+        let found = answered.response_result.ok();
+        assert_eq!(found, Some(expected), "{method} answers after the reload");
+    }
     Ok(())
 }

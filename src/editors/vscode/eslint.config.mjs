@@ -183,7 +183,7 @@ export default tseslint.config(
     files: ['src/test/**/*.ts'],
     plugins: { sharplsp: { rules: { 'no-hollow-assertion': noHollowAssertion } } },
     rules: {
-      // A check nothing can fail only looks like one ([VERIFY-PROOF-GUARD]).
+      // A check nothing can fail only looks like one ([PROOF-GUARD]).
       'sharplsp/no-hollow-assertion': 'error',
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',

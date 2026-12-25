@@ -21,11 +21,14 @@ type DefinitionLocation =
       EndLine: int
       EndCharacter: int }
 
-/// The namespace each item of a file's last completion must open, by item index, and
-/// the 0-based line the completion was asked on: what resolving an item turns into
-/// its `open`. [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
+/// The namespace each item of a file's completion must open, if any, and the 0-based
+/// line the completion was asked on: what resolving an item turns into its `open`.
+/// [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
 [<NoComparison; NoEquality>]
-type PendingOpens = { Line: int; Namespaces: Map<int, string> }
+type PendingOpens =
+    { FilePath: string
+      Line: int
+      Namespaces: string option array }
 
 /// The limits, in bytes, on the memory the sidecar holds. [SIDECAR-PROCESS-MEMORY]
 type MemoryBudget = { SoftBytes: int64; HardBytes: int64 }
@@ -109,8 +112,8 @@ type FSharpWorkspaceState() =
     /// The documentation files hovers have read. [HOVER-FSHARP-RENDERING]
     member val XmlDocs = Hover.FSharpXmlDocFiles.XmlDocs()
 
-    /// The last completion's pending opens, by file.
-    member val PendingOpens = SidecarState.ByPath<PendingOpens>()
+    /// The pending opens of the completions last listed.
+    member val PendingOpens = Signal(OfferedLists<PendingOpens>(0L, System.Collections.Immutable.ImmutableArray.Empty))
 
     /// The edits behind the code actions last offered.
     member val PendingEdits = FSharpPendingEdits.PendingEdits()

@@ -4,7 +4,7 @@ using SharpLsp.Sidecar.Common.Ipc;
 namespace SharpLsp.Sidecar.Common.Tests;
 
 /// <summary>
-/// [VERIFY-PROOFS]: the shipped framing and path rules answer every input as the models
+/// [VERIFY-PROOFS]: the shipped framing, path and offered-list rules answer every input as the models
 /// proved in <c>SharpLsp.Sidecar.Common.lean</c> do. The table is written by those models.
 /// </summary>
 public sealed class ProofConformanceTests
@@ -108,6 +108,34 @@ public sealed class ProofConformanceTests
         Assert.All(Rows("verbatim"), row =>
             Assert.Equal(Text(row, "stripped"), NativePaths.StripVerbatim(Text(row, "path")))
         );
+    }
+
+    [Fact]
+    public void EveryNumberIsAnsweredFromItsOwnListAsProved()
+    {
+        Assert.All(Rows("offers"), row =>
+        {
+            var lists = new Signal<OfferedLists<int>>(new(0, []));
+            var next = 0L;
+            foreach (var (place, count) in row.GetProperty("counts").EnumerateArray().Index())
+            {
+                Assert.Equal(next, lists.Offer(count.GetInt32(), place));
+                next += count.GetInt32();
+            }
+            var answers = row.GetProperty("answers").EnumerateArray().ToArray();
+            Assert.Equal(next + 1, answers.Length);
+            Assert.Null(lists.Value.Holding(-1));
+            Assert.All(answers.Index(), answer =>
+            {
+                var list = lists.Value.Holding(answer.Index);
+                long[] held = list is null ? [] : [list.Value, list.First];
+                long[] proved =
+                    answer.Item.ValueKind == JsonValueKind.Null
+                        ? []
+                        : [answer.Item[0].GetInt64(), answer.Item[1].GetInt64()];
+                Assert.Equal(proved, held);
+            });
+        });
     }
 
     private static JsonElement[] Rows(string table)

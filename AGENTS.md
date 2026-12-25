@@ -71,7 +71,7 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 - Ignore a test *only* for entirely missing functionality, with an issue filed
 - Test against **real** .sln/.csproj/.fsproj files, not mocks
 
-## 🧯 No fake proofs, no overfitting [VERIFY-PROOF-GUARD]
+## 🧯 No fake proofs, no overfitting [PROOF-GUARD]
 
 - 📐 **A proof covers shipped code or it is deleted.** What is shown about a hand-written copy or model counts for nothing until a test replays the model's printed cases on the shipped function. ❌ relabel a fake ("a model", "a sketch"): delete it and every claim that rests on it
 - 🧪 ❌ a test that cannot fail: `assert.ok(true)`, a swallowed error, an expected value computed by the code under test

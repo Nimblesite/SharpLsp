@@ -5,6 +5,7 @@ module SharpLsp.Sidecar.FSharp.FSharpCompletion
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.EditorServices
 open Serilog
+open SharpLsp.Sidecar.Common
 
 /// A completion item in the sidecar's neutral domain shape. The handler maps
 /// this to the MessagePack wire type (see FSharpSidecar.CompletionItemResult),
@@ -14,7 +15,7 @@ type CompletionEntry =
       Kind: string
       Detail: string option
       InsertText: string
-      Index: int
+      Index: int64
       /// 0-based line/character span the accepted item REPLACES, so it is not
       /// appended to the identifier at the caret (`product.PricePrice`). #178.
       EditStartLine: int
@@ -76,7 +77,7 @@ let private editSpanFor (lineText: string) (line: int) (character: int) (partial
 /// shared replacement span so acceptance replaces (not appends) the identifier.
 let private toEntry
     (spanLine: int, spanStart: int, spanEndLine: int, spanEnd: int)
-    (index: int)
+    (index: int64)
     (item: DeclarationListItem)
     : CompletionEntry =
     { Label = item.NameInList
@@ -89,22 +90,6 @@ let private toEntry
       EditEndLine = spanEndLine
       EditEndCharacter = spanEnd }
 
-/// Maximum files whose pending completion opens stay cached (#713).
-[<Literal>]
-let private MaxPendingOpenFiles = 64
-
-let private recordPendingOpens (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: string) (entry: FSharpWorkspace.PendingOpens) =
-    state.PendingOpens.Update(fun held ->
-        let kept = if held.Count >= MaxPendingOpenFiles && not (held.ContainsKey filePath) then held.Clear() else held
-        kept.SetItem(filePath, entry))
-    |> ignore
-
-/// The namespace each listed item from an unopened namespace needs, by its index.
-let private namespacesToOpen (listed: (int * DeclarationListItem) array) : Map<int, string> =
-    listed
-    |> Array.choose (fun (index, item) -> item.NamespaceToOpen |> Option.map (fun ns -> index, ns))
-    |> Map.ofArray
-
 /// Whether completion keeps `item`: every item in scope, and one from a namespace the
 /// file has not opened only once a prefix is typed and its name starts with it. The
 /// project's references hold thousands of such names, so the list stays the size
@@ -114,27 +99,29 @@ let private keeps (prefix: string) (item: DeclarationListItem) =
     || (prefix <> "" && item.NameInList.StartsWith(prefix, System.StringComparison.OrdinalIgnoreCase))
 
 /// Build completion entries from a completed FCS check, with the entities of the
-/// namespaces the file has not opened, and the namespace each such entry needs.
+/// namespaces the file has not opened, and hold the namespace each such entry needs.
 /// Kept synchronous and out of the `task` state machine in `getCompletions` so
 /// that block stays statically compilable (FS3511) as the mapping logic grows.
 let private buildEntries
     (state: FSharpWorkspace.FSharpWorkspaceState)
     (parseResults: FSharpParseFileResults)
     (checkResults: FSharpCheckFileResults)
-    (source: string)
+    (filePath: string, source: string)
     (line: int)
     (character: int)
-    : CompletionEntry list * Map<int, string> =
+    : CompletionEntry list =
     let lines = source.Split('\n')
     if line >= lines.Length then
-        [], Map.empty
+        []
     else
         let lineText = lines[line]
         let entities = FSharpEntityIndex.named state checkResults
         let partialName, items = FSharpLocalAnalysis.declarationsAt parseResults checkResults entities lineText line character
         let span = editSpanFor lineText line character partialName.PartialIdent
-        let kept = items |> Array.indexed |> Array.filter (snd >> keeps partialName.PartialIdent)
-        (kept |> Array.map (fun (index, item) -> toEntry span index item) |> Array.toList), namespacesToOpen kept
+        let kept = items |> Array.filter (keeps partialName.PartialIdent)
+        let namespaces = kept |> Array.map _.NamespaceToOpen
+        let first = state.PendingOpens.Offer(kept.Length, { FilePath = filePath; Line = line; Namespaces = namespaces })
+        kept |> Array.mapi (fun place item -> toEntry span (first + int64 place) item) |> Array.toList
 
 /// Get completion items at a 0-based position in an F# file, remembering the
 /// namespace each one from an unopened namespace must open.
@@ -152,36 +139,42 @@ let getCompletions
             match checkData with
             | None -> return []
             | Some(parseResults, checkResults, source) ->
-                let entries, namespaces = buildEntries state parseResults checkResults source line character
+                let entries = buildEntries state parseResults checkResults (filePath, source) line character
                 Log.Debug(
                     "[F# Completion] {Count} items: check {CheckMs} ms, list {ListMs} ms",
                     entries.Length,
                     checkedAt.TotalMilliseconds,
                     (System.Diagnostics.Stopwatch.GetElapsedTime started - checkedAt).TotalMilliseconds
                 )
-                recordPendingOpens state filePath { Line = line; Namespaces = namespaces }
                 return entries
         with ex ->
             Log.Debug(ex, "[F# Completion] failed")
             return []
     }
 
-/// The `open` that item `index` of `filePath`'s last completion needs, placed where
-/// FCS puts an `open` serving the completion's line: none when the item's
-/// namespace is already open, or that completion is gone.
-/// [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
-let resolve (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: string) (index: int) =
+/// The namespace item `index` of `filePath` must open, and the line it was listed for:
+/// none when the item's namespace is already open, or its completion is gone.
+let private pendingOpen (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: string) (index: int64) =
+    state.PendingOpens.Value.Holding index
+    |> Option.ofObj
+    |> Option.filter (fun list -> NativePaths.AreEqual(list.Value.FilePath, filePath))
+    |> Option.bind (fun list ->
+        list.Value.Namespaces[int (index - list.First)]
+        |> Option.map (fun namespaceName -> namespaceName, list.Value.Line))
+
+/// The `open` that item `index` of `filePath` needs, placed where FCS puts an `open`
+/// serving the completion's line. [SHARPLSP-FEATURES-INTELLIGENCE-COMPLETION-OPEN]
+let resolve (state: FSharpWorkspace.FSharpWorkspaceState) (filePath: string) (index: int64) =
     task {
-        match state.PendingOpens.Value.TryGetValue filePath with
-        | true, last when last.Namespaces.ContainsKey index ->
-            let namespaceName = last.Namespaces[index]
+        match pendingOpen state filePath index with
+        | Some(namespaceName, asked) ->
             let! checkData = FSharpWorkspace.checkFileWithParse state filePath
             return
                 checkData
                 |> Option.map (fun (parseResults, _, source) ->
                     let line = FSharpLocalAnalysis.lineGetter source
-                    let at = FSharpQuickFix.openPosition parseResults line (last.Line + 1) (namespaceName.Split '.')
+                    let at = FSharpQuickFix.openPosition parseResults line (asked + 1) (namespaceName.Split '.')
                     [ FSharpQuickFix.lineInsertion filePath at $"open {namespaceName}" ])
                 |> Option.defaultValue []
-        | _ -> return []
+        | None -> return []
     }
