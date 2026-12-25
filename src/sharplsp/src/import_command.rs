@@ -13,7 +13,7 @@ use crossbeam_channel::Sender;
 use lsp_server::{Message, Request};
 use lsp_types::Command;
 use serde_json::{Value, json};
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 use tracing::{info, warn};
 
 use crate::nuget::{edit, handlers, search};
@@ -77,7 +77,7 @@ pub fn is_import_command(req: &Request) -> bool {
 /// Run the command: add the reference its action names, and say what changed.
 pub fn handle(
     req: &Request,
-    runtime: &Runtime,
+    runtime: &Handle,
     sender: Sender<Message>,
     csharp: Option<&Arc<SidecarManager>>,
 ) -> Result<Value> {
@@ -107,7 +107,7 @@ fn arguments(params: &Value) -> Result<ImportArguments> {
 /// Add the project or package reference; the message says what changed.
 fn add_reference(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     sender: Sender<Message>,
     reference: &SidecarReferenceImport,
 ) -> Result<String> {
@@ -124,12 +124,12 @@ fn add_reference(
 /// Reference another project of the solution.
 fn add_project(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     reference: &SidecarReferenceImport,
 ) -> Result<String> {
     let outcome = edit::add_project_reference(
         sidecar,
-        runtime.handle(),
+        runtime,
         &reference.project_path,
         &reference.reference,
     )?;
@@ -139,12 +139,12 @@ fn add_project(
 /// Move the Compile item above the one that needs it. [REFACTOR-FSHARP-FILE-ORDER]
 fn move_compile_item(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     reference: &SidecarReferenceImport,
 ) -> Result<String> {
     let outcome = edit::compile_item_edit(
         sidecar,
-        runtime.handle(),
+        runtime,
         edit::CompileEdit::Reorder,
         &reference.project_path,
         &reference.reference,
@@ -157,7 +157,7 @@ fn move_compile_item(
 /// Install the package at its version, or at the latest stable one.
 fn add_package(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     sender: Sender<Message>,
     reference: &SidecarReferenceImport,
 ) -> Result<String> {
@@ -168,7 +168,7 @@ fn add_package(
     };
     let response = handlers::install_into_project(
         sidecar,
-        runtime.handle(),
+        runtime,
         sender,
         &reference.project_path,
         &reference.reference,

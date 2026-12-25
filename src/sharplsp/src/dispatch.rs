@@ -24,6 +24,7 @@ use crate::tree_sitter_parse::{LangId, Trees, TsParsers};
 use crate::{code_actions, handlers, nuget, semantic, solution_load, target_framework};
 
 mod custom;
+mod off_loop;
 
 use custom::handle_custom_request;
 
@@ -79,7 +80,7 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
         return Ok(());
     }
     // The network, the `dotnet` CLI and a restore never hold the loop (#237).
-    let Some(req) = nuget::off_loop::take(host, req, runtime.handle(), sender, sidecars) else {
+    let Some(req) = off_loop::take(host, req, runtime.handle(), sender, sidecars) else {
         return Ok(());
     };
     let (id, method) = (req.id.clone(), req.method.clone());

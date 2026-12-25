@@ -49,7 +49,7 @@ fn a_nuget_request_leaves_the_loop_at_once_and_still_answers_or_fails_under_its_
 
     // Any other request is handed back untouched, and nothing is answered.
     for method in [
-        "sharplsp/nuget/targets",
+        "sharplsp/sortMembers",
         "textDocument/hover",
         "sharplsp/loadSolution",
     ] {
@@ -75,23 +75,22 @@ fn a_nuget_request_leaves_the_loop_at_once_and_still_answers_or_fails_under_its_
     assert!(started.elapsed() < PROMPT, "and the loop is free at once");
     assert!(client.recv_timeout(QUIET).is_err(), "it waits for the lane");
 
-    // Meanwhile the loop serves others: a cached version list answers at once.
-    host.nuget.feeds.versions.insert(
-        "serilog".to_owned(),
-        vec!["4.0.0".to_owned(), "3.1.1".to_owned()],
-    );
-    let versions = request(
-        3,
-        "sharplsp/nuget/versions",
-        json!({"packageId": "Serilog"}),
-    );
-    assert!(hand_over(versions).is_none());
+    // Meanwhile the loop serves others: the folder's targets answer at once.
+    std::fs::write(&project, "<Project Sdk=\"Microsoft.NET.Sdk\" />")?;
+    let root = dir.path().to_string_lossy();
+    let targets = request(3, "sharplsp/nuget/targets", json!({"workspaceRoot": root}));
+    assert!(hand_over(targets).is_none());
     let answered = reply(&client)?;
     assert_eq!(answered.id, 3.into(), "the held listing delays no one");
-    assert_eq!(
-        answered.response_result.ok(),
-        Some(json!({"versions": ["4.0.0", "3.1.1"]}))
-    );
+    let found = answered.response_result.ok().context("the targets")?;
+    let paths: Vec<&str> = found
+        .pointer("/targets")
+        .and_then(Value::as_array)
+        .context("a list of targets")?
+        .iter()
+        .filter_map(|target| target.get("path")?.as_str())
+        .collect();
+    assert_eq!(paths, [project.as_str()], "the project is the only target");
 
     // A request that cannot be read fails as its own error, with the reason.
     assert!(hand_over(request(4, "sharplsp/nuget/search", json!({"query": 7}))).is_none());
@@ -103,6 +102,21 @@ fn a_nuget_request_leaves_the_loop_at_once_and_still_answers_or_fails_under_its_
         error.message,
         "invalid type: integer `7`, expected a string"
     );
+
+    // A compile-item edit and an import's reference leave the loop as well,
+    // and say why nothing can edit the project when no C# service runs.
+    let edit = json!({"projectPath": project, "include": "New.fs"});
+    assert!(hand_over(request(5, "sharplsp/project/addCompileItem", edit)).is_none());
+    assert_eq!(reply(&client)?.id, 5.into());
+    let import = json!({"command": crate::import_command::COMMAND, "arguments": []});
+    assert!(hand_over(request(6, "workspace/executeCommand", import)).is_none());
+    let refused = reply(&client)?;
+    assert_eq!(refused.id, 6.into());
+    let error = refused.response_result.err().context("an import answer")?;
+    assert_eq!(error.code, -32603);
+    let other = json!({"command": "sharplsp.somethingElse", "arguments": []});
+    let back = hand_over(request(7, "workspace/executeCommand", other));
+    assert!(back.is_some(), "another command stays with its own route");
 
     // The restore ends: the listing takes the lane and answers under its ID.
     drop(restoring);

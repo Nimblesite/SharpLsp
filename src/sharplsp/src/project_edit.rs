@@ -17,7 +17,7 @@ use std::time::Instant;
 use anyhow::Result;
 use lsp_server::Request;
 use serde_json::Value;
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 use tracing::{error, info, warn};
 
 use crate::host_state::Host;
@@ -68,7 +68,7 @@ pub fn edit_for(method: &str) -> Option<CompileEdit> {
 pub fn handle(
     host: &Host,
     req: Request,
-    runtime: &Runtime,
+    runtime: &Handle,
     csharp: Option<&Arc<SidecarManager>>,
 ) -> Result<Value> {
     let kind = edit_for(&req.method).ok_or_else(|| anyhow::anyhow!("method not found"))?;
@@ -90,7 +90,7 @@ pub fn handle(
             || {
                 edit::compile_item_edit(
                     sidecar,
-                    runtime.handle(),
+                    runtime,
                     kind,
                     &params.project_path,
                     &params.include,

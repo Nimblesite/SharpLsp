@@ -107,6 +107,15 @@ fn queries() -> Result<Vec<(Request, Value)>> {
     Ok(vec![
         (
             request(
+                9,
+                "sharplsp/adjacentMember",
+                json!({"textDocument": {"uri": fsharp}, "position": {"line": 0, "character": 0},
+                    "direction": "next"}),
+            ),
+            json!({"position": {"line": 2, "character": 4}}),
+        ),
+        (
+            request(
                 1,
                 "textDocument/documentSymbol",
                 json!({"textDocument": {"uri": fsharp}}),

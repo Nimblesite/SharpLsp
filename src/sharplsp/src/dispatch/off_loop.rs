@@ -1,6 +1,7 @@
-//! `NuGet` requests answer from their own task: they wait on nuget.org, the
-//! `dotnet` CLI, a project's restore lane or an `MSBuild` edit, and the input
-//! loop must keep reading meanwhile (#237). [SHARPLSP-ARCHITECTURE-ROUTING]
+//! `NuGet` and project-file requests answer from their own task: they wait on
+//! nuget.org, the `dotnet` CLI, a project's restore lane or an `MSBuild` edit,
+//! and the input loop must keep reading meanwhile (#237).
+//! [SHARPLSP-ARCHITECTURE-ROUTING]
 
 use std::sync::Arc;
 
@@ -11,12 +12,14 @@ use serde_json::Value;
 use tokio::runtime::Handle;
 use tracing::warn;
 
-use super::{handlers, update};
 use crate::host_state::Host;
+use crate::nuget::{handlers, update};
 use crate::sidecar::manager::SidecarManager;
+use crate::{import_command, project_edit};
 
-/// The requests answered here.
-const METHODS: [&str; 8] = [
+/// The `NuGet` requests answered here.
+const METHODS: [&str; 9] = [
+    "sharplsp/nuget/targets",
     "sharplsp/nuget/search",
     "sharplsp/nuget/versions",
     "sharplsp/nuget/installed",
@@ -27,7 +30,16 @@ const METHODS: [&str; 8] = [
     "sharplsp/nuget/consolidate",
 ];
 
-/// Take a `NuGet` request off the input loop and answer it when its work is
+/// Whether `req` is answered here: a `NuGet` request, a compile-item edit
+/// (#493, [SE-ADD-FILE-REQUEST]) or the reference behind an import quick fix
+/// ([REFACTOR-IMPORT-REFERENCE]).
+fn owns(req: &Request) -> bool {
+    METHODS.contains(&req.method.as_str())
+        || project_edit::edit_for(&req.method).is_some()
+        || import_command::is_import_command(req)
+}
+
+/// Take such a request off the input loop and answer it when its work is
 /// done; any other request is handed back. `engines` is C#, then F#.
 pub(crate) fn take(
     host: &Host,
@@ -36,7 +48,7 @@ pub(crate) fn take(
     sender: &Sender<Message>,
     engines: [Option<&Arc<SidecarManager>>; 2],
 ) -> Option<Request> {
-    if !METHODS.contains(&req.method.as_str()) {
+    if !owns(&req) {
         return Some(req);
     }
     let (host, sender, handle) = (host.clone(), sender.clone(), runtime.clone());
@@ -69,6 +81,11 @@ fn route(
 ) -> Result<Value> {
     let [csharp, fsharp] = engines;
     match req.method.as_str() {
+        "workspace/executeCommand" => import_command::handle(&req, runtime, sender.clone(), csharp),
+        method if project_edit::edit_for(method).is_some() => {
+            project_edit::handle(host, req, runtime, csharp)
+        }
+        "sharplsp/nuget/targets" => handlers::handle_targets(req),
         "sharplsp/nuget/search" => handlers::handle_search(host, req, runtime),
         "sharplsp/nuget/versions" => handlers::handle_versions(host, req, runtime),
         "sharplsp/nuget/installed" => handlers::handle_installed(host, req, runtime),

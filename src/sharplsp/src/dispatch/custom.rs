@@ -1,4 +1,4 @@
-//! Custom `sharplsp/*`, `NuGet`, project-edit and command requests.
+//! Custom `sharplsp/*` requests that need no compiler, network or project edit.
 
 use anyhow::Result;
 use lsp_server::Request;
@@ -6,44 +6,22 @@ use tracing::warn;
 
 use crate::host_state::Host;
 use crate::tree_sitter_parse::TsParsers;
-use crate::{import_command, nuget, project_edit, proof_origin, sort_members, statement_stop};
+use crate::{proof_origin, sort_members, statement_stop};
 
 use super::RequestContext;
 
-/// Route custom and profiler requests.
+/// Route the custom requests the loop answers itself: pure syntax and files.
 pub(super) fn handle_custom_request(
     req: Request,
     ctx: RequestContext<'_>,
 ) -> Result<serde_json::Value> {
-    let host = ctx.host;
-    let RequestContext {
-        parsers,
-        connection,
-        runtime,
-        csharp: csharp_sidecar,
-        fsharp: fsharp_sidecar,
-        ..
-    } = ctx;
-    let engines = [csharp_sidecar, fsharp_sidecar];
+    let (host, parsers) = (ctx.host, ctx.parsers);
     match req.method.as_str() {
         "sharplsp/sortMembers" => handle_sort_members(host, req, parsers),
         "sharplsp/statementStop" => handle_statement_stop(host, req, parsers),
         "sharplsp/proofOrigin" => proof_origin::handle_request(host, req, parsers),
         crate::verify_add::METHOD => crate::verify_add::handle_request(host, req),
         "sharplsp/relatedFiles" => crate::related_files::handle(req),
-        "sharplsp/adjacentMember" => {
-            crate::member_navigation::handle(req, parsers, host, runtime, engines)
-        }
-        // NuGet package management
-        "sharplsp/nuget/targets" => nuget::handlers::handle_targets(req),
-        // The reference behind an import quick fix ([REFACTOR-IMPORT-REFERENCE])
-        "workspace/executeCommand" if import_command::is_import_command(&req) => {
-            import_command::handle(&req, runtime, connection.sender.clone(), csharp_sidecar)
-        }
-        // MSBuild compile-order editing (GitHub #493, [SE-ADD-FILE-REQUEST])
-        method if project_edit::edit_for(method).is_some() => {
-            project_edit::handle(host, req, runtime, csharp_sidecar)
-        }
         _ => {
             warn!("Unhandled request: {}", req.method);
             Err(anyhow::anyhow!("method not found"))
