@@ -268,3 +268,69 @@ fn an_edit_an_idle_compiler_cannot_take_stays_owed() -> Result<()> {
     );
     Ok(())
 }
+
+/// The closes the compiler received after `mark`: each path with its text.
+fn closes(fake: &Fake, mark: usize) -> Result<Vec<(String, String)>> {
+    let closes = fake.since(mark, "textDocument/didClose")?;
+    closes
+        .iter()
+        .map(|payload| Ok(rmp_serde::from_slice(payload)?))
+        .collect()
+}
+
+/// A closed document whose file is gone still hands the file back: the
+/// compiler is told it holds no text, on the direct and the deferred path,
+/// for C# and F#. A file that exists but cannot be read stays owed and blanks
+/// nothing. (#753) [HOVER-FSHARP-OVERLAY] [SHARPLSP-ARCHITECTURE-ROUTING]
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn closing_a_document_whose_file_is_gone_still_drops_the_compilers_buffer() -> Result<()> {
+    for (language, extension) in [(LangId::CSharp, "cs"), (LangId::FSharp, "fs")] {
+        let host = Host::default();
+        let runtime = Arc::new(tokio::runtime::Runtime::new()?);
+        let dir = tempfile::tempdir()?;
+        let path = |name: &str| {
+            let file = dir.path().join(format!("{name}.{extension}"));
+            file.to_string_lossy().into_owned()
+        };
+        let (gone, unreadable, moved) = (path("Gone"), path("Unreadable"), path("Moved"));
+        std::fs::create_dir(&unreadable)?;
+        let fake = Fake::connect_as(&host, &runtime, language, answering(empty()));
+        let manager = Arc::clone(&fake.manager);
+        let engines = match language {
+            LangId::FSharp => [None, Some(&manager)],
+            _ => [Some(&manager), None],
+        };
+        let close = |file: &str| {
+            let uri = paths::path_to_lsp_uri(file)?;
+            crate::pull_diagnostics::changes::closed(&host, &uri, &runtime, engines)
+        };
+
+        // Direct: an idle compiler is told at once that the file holds nothing.
+        let mark = fake.mark()?;
+        close(&gone)?;
+        assert_eq!(closes(&fake, mark)?, [(gone.clone(), String::new())]);
+        assert!(!manager.has_deferred_editor_update(&gone), "{extension}");
+
+        // A file that exists but cannot be read reports it, tells the compiler
+        // nothing, and stays owed.
+        let mark = fake.mark()?;
+        assert!(close(&unreadable).is_err(), "{extension}: the read failure");
+        assert_eq!(closes(&fake, mark)?, [], "{extension}: nothing is blanked");
+        assert!(manager.has_deferred_editor_update(&unreadable));
+
+        // Deferred: the next request hands the gone file over as empty, still
+        // answers, and keeps owing the unreadable one.
+        assert!(manager.defer_editor_update(&moved), "{extension}");
+        let mark = fake.mark()?;
+        let _hover = runtime.block_on(manager.request("textDocument/hover", Vec::new()))?;
+        assert_eq!(closes(&fake, mark)?, [(moved.clone(), String::new())]);
+        assert!(!manager.has_deferred_editor_update(&moved), "{extension}");
+        assert!(manager.has_deferred_editor_update(&unreadable));
+        assert_eq!(fake.since(mark, "textDocument/hover")?.len(), 1);
+    }
+    Ok(())
+}

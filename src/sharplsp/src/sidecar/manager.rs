@@ -20,6 +20,7 @@ mod connect;
 mod exchange;
 pub(crate) use exchange::CompilerRefusal;
 mod hand_over;
+pub(crate) use hand_over::closed_text;
 mod health;
 mod launch;
 #[cfg(test)]

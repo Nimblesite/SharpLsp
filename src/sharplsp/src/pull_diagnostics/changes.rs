@@ -306,7 +306,7 @@ pub fn closed(
         return Ok(());
     };
     let told = compiler.editor_update("textDocument/didClose", &path, || {
-        Ok(std::fs::read_to_string(&path)?)
+        Ok(crate::sidecar::manager::closed_text(&path)?)
     });
     runtime.block_on(told)
 }

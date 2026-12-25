@@ -93,37 +93,61 @@ impl SidecarManager {
 
     /// Hand the owed buffers over under the transport lock before semantic
     /// work, one path at a time: a path whose hand-over fails stays owed, and
-    /// so does every path not yet reached (`handOver`, `failedHandOver`).
+    /// so does every path not yet reached (`handOver`, `failedHandOver`). A
+    /// closed file that exists but cannot be read stays owed too.
     pub(super) async fn reconcile_editor_updates(
         &self,
         connection: &mut Option<FramedTransport>,
     ) -> Result<()> {
-        while let Some(path) = self.session.next_editor_path()? {
-            if let Err(error) = self.reconcile_editor_path(connection, path.clone()).await {
-                let _owed = self.defer_editor_update(&path);
-                return Err(error);
+        let mut unread = Vec::new();
+        let mut handed = Ok(());
+        while handed.is_ok()
+            && let Some(path) = self.session.next_editor_path()?
+        {
+            match self.reconcile_editor_path(connection, path.clone()).await {
+                Ok(true) => {}
+                Ok(false) => unread.push(path),
+                Err(error) => {
+                    unread.push(path);
+                    handed = Err(error);
+                }
             }
         }
-        Ok(())
+        for path in &unread {
+            let _owed = self.defer_editor_update(path);
+        }
+        handed
     }
 
-    /// Apply the latest buffer, or drop the overlay if the document was closed.
+    /// Apply the latest buffer, or hand a closed document back to disk. False
+    /// when the closed file's text cannot be read now.
     async fn reconcile_editor_path(
         &self,
         connection: &mut Option<FramedTransport>,
         file_path: String,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let (method, text) = match self.host.vfs.get_content_for_path_canonical(&file_path) {
             Some(text) => ("textDocument/didChange", Ok(text)),
-            None => ("textDocument/didClose", std::fs::read_to_string(&file_path)),
+            None => ("textDocument/didClose", closed_text(&file_path)),
         };
-        let Ok(new_text) = text else { return Ok(()) };
+        let Ok(new_text) = text else { return Ok(false) };
         let overlay = SidecarDidChangeReq {
             file_path,
             new_text,
         };
         self.replay_overlay(connection, method, &overlay).await?;
         self.buffer_handed_over();
-        Ok(())
+        Ok(true)
+    }
+}
+
+/// The text a closed document hands back to disk. A file that is gone holds
+/// none, and the compiler must still drop the buffer it kept for it (#753);
+/// any other failure is the caller's to report, so nothing is blanked by a
+/// file that is only locked.
+pub(crate) fn closed_text(path: &str) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        read => read,
     }
 }
