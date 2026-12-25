@@ -90,7 +90,7 @@ pub fn handle(
             || {
                 edit::compile_item_edit(
                     sidecar,
-                    runtime,
+                    runtime.handle(),
                     kind,
                     &params.project_path,
                     &params.include,

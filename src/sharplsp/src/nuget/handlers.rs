@@ -7,7 +7,7 @@ use crossbeam_channel::Sender;
 use lsp_server::{Message, Request};
 use std::path::Path;
 use std::sync::Arc;
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 use tracing::{debug, info};
 
 use crate::host_state::Host;
@@ -30,11 +30,7 @@ pub fn handle_targets(req: Request) -> Result<serde_json::Value> {
 }
 
 /// Handle `sharplsp/nuget/search`.
-pub fn handle_search(
-    host: &Host,
-    req: Request,
-    runtime: &tokio::runtime::Runtime,
-) -> Result<serde_json::Value> {
+pub fn handle_search(host: &Host, req: Request, runtime: &Handle) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/search");
     let params: types::SearchParams = serde_json::from_value(req.params)?;
     let target = params.target;
@@ -66,11 +62,7 @@ pub fn handle_search(
 }
 
 /// Handle `sharplsp/nuget/versions`.
-pub fn handle_versions(
-    host: &Host,
-    req: Request,
-    runtime: &tokio::runtime::Runtime,
-) -> Result<serde_json::Value> {
+pub fn handle_versions(host: &Host, req: Request, runtime: &Handle) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/versions");
     let params: types::VersionsParams = serde_json::from_value(req.params)?;
     let versions = runtime.block_on(search::fetch_versions(host, &params.package_id))?;
@@ -79,11 +71,7 @@ pub fn handle_versions(
 }
 
 /// Handle `sharplsp/nuget/installed`.
-pub fn handle_installed(
-    host: &Host,
-    req: Request,
-    runtime: &tokio::runtime::Runtime,
-) -> Result<serde_json::Value> {
+pub fn handle_installed(host: &Host, req: Request, runtime: &Handle) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/installed");
     let params: types::InstalledParams = serde_json::from_value(req.params)?;
     let target = params.target;
@@ -101,19 +89,13 @@ pub fn handle_installed(
 pub fn handle_install(
     host: &Host,
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &Handle,
     sender: Sender<Message>,
     engines: Engines<'_>,
 ) -> Result<serde_json::Value> {
     debug!("Handling sharplsp/nuget/install");
     let params: types::InstallParams = serde_json::from_value(req.params)?;
-    runtime.block_on(install_async(
-        host,
-        params,
-        runtime.handle(),
-        sender,
-        engines,
-    ))
+    runtime.block_on(install_async(host, params, runtime, sender, engines))
 }
 
 /// Async form of [`handle_install`] for off-loop tasks (#651).
@@ -181,7 +163,7 @@ pub(super) async fn pin_centrally_async(
 /// `sharplsp/nuget/install` does. [REFACTOR-IMPORT-REFERENCE]
 pub fn install_into_project(
     sidecar: &Arc<SidecarManager>,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &Handle,
     sender: Sender<Message>,
     project_path: &str,
     package_id: &str,
@@ -193,7 +175,7 @@ pub fn install_into_project(
     restore_if_modified(
         host,
         &response,
-        runtime.handle(),
+        runtime,
         sender,
         &target,
         [Some(sidecar), None],
@@ -206,7 +188,7 @@ pub fn install_into_project(
 pub fn handle_uninstall(
     host: &Host,
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &Handle,
     sender: Sender<Message>,
     [csharp, fsharp]: Engines<'_>,
 ) -> Result<serde_json::Value> {
@@ -219,14 +201,7 @@ pub fn handle_uninstall(
     };
     let response = apply_uninstall(sidecar, runtime, &target, &params.package_id)?;
 
-    finish_with_restore(
-        host,
-        response,
-        runtime.handle(),
-        sender,
-        &target,
-        [csharp, fsharp],
-    )
+    finish_with_restore(host, response, runtime, sender, &target, [csharp, fsharp])
 }
 
 /// Message returned when no C# sidecar is available to perform an `MSBuild`
@@ -257,7 +232,7 @@ fn failed_edit(message: String) -> types::PackageEditResponse {
 /// project's *direct* references happen here.
 pub fn handle_unused(
     req: Request,
-    runtime: &Runtime,
+    runtime: &Handle,
     csharp: Option<&Arc<SidecarManager>>,
     fsharp: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
@@ -282,7 +257,7 @@ fn read_direct_refs(project_path: &str) -> Result<Vec<parse::PackageItem>> {
 /// Query the language-appropriate sidecar for a project's reference usage.
 fn query_reference_usage(
     project_path: &str,
-    runtime: &Runtime,
+    runtime: &Handle,
     csharp: Option<&Arc<SidecarManager>>,
     fsharp: Option<&Arc<SidecarManager>>,
 ) -> Result<unused::ReferenceUsage> {
@@ -313,7 +288,7 @@ fn pick_package_sidecar<'a>(
 pub fn handle_consolidate(
     host: &Host,
     req: Request,
-    runtime: &Runtime,
+    runtime: &Handle,
     sender: Sender<Message>,
     [csharp, fsharp]: Engines<'_>,
 ) -> Result<serde_json::Value> {
@@ -325,7 +300,7 @@ pub fn handle_consolidate(
         let target = types::NuGetTarget::from_project_path(&params.solution_path);
         spawn_restore(
             host,
-            runtime.handle(),
+            runtime,
             sender,
             &target,
             response.modified_files.clone(),
@@ -433,7 +408,7 @@ fn modified_target(modified: bool, target: &types::NuGetTarget) -> Vec<String> {
 /// Apply uninstall by delegating the XML mutation to the C# sidecar.
 fn apply_uninstall(
     sidecar: &Arc<SidecarManager>,
-    runtime: &Runtime,
+    runtime: &Handle,
     target: &types::NuGetTarget,
     package_id: &str,
 ) -> Result<types::PackageEditResponse> {

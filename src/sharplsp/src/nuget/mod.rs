@@ -12,6 +12,7 @@ pub mod edit;
 pub mod handlers;
 mod installed;
 pub mod lanes;
+pub(crate) mod off_loop;
 pub mod parse;
 mod restore_job;
 pub mod search;

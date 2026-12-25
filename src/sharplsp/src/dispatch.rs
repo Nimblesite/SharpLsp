@@ -81,6 +81,10 @@ fn handle_request(req: Request, ctx: RequestContext<'_>) -> Result<()> {
     if ctx.explorer.take(&req) {
         return Ok(());
     }
+    // The network, the `dotnet` CLI and a restore never hold the loop (#237).
+    let Some(req) = nuget::off_loop::take(host, req, runtime.handle(), sender, sidecars) else {
+        return Ok(());
+    };
     let (id, method) = (req.id.clone(), req.method.clone());
     let document_uri = request_document_uri(&req.params);
     let result = route(req, ctx);
@@ -143,7 +147,7 @@ fn workspace_route(
 }
 
 /// Build the shared success/error response for foreground and background requests.
-fn request_response(
+pub(crate) fn request_response(
     id: lsp_server::RequestId,
     method: &str,
     result: Result<serde_json::Value>,

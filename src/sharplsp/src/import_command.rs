@@ -129,7 +129,7 @@ fn add_project(
 ) -> Result<String> {
     let outcome = edit::add_project_reference(
         sidecar,
-        runtime,
+        runtime.handle(),
         &reference.project_path,
         &reference.reference,
     )?;
@@ -144,7 +144,7 @@ fn move_compile_item(
 ) -> Result<String> {
     let outcome = edit::compile_item_edit(
         sidecar,
-        runtime,
+        runtime.handle(),
         edit::CompileEdit::Reorder,
         &reference.project_path,
         &reference.reference,
@@ -168,7 +168,7 @@ fn add_package(
     };
     let response = handlers::install_into_project(
         sidecar,
-        runtime,
+        runtime.handle(),
         sender,
         &reference.project_path,
         &reference.reference,

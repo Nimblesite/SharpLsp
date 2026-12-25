@@ -36,30 +36,6 @@ pub(super) fn handle_custom_request(
         }
         // NuGet package management
         "sharplsp/nuget/targets" => nuget::handlers::handle_targets(req),
-        "sharplsp/nuget/search" => nuget::handlers::handle_search(host, req, runtime),
-        "sharplsp/nuget/versions" => nuget::handlers::handle_versions(host, req, runtime),
-        "sharplsp/nuget/installed" => nuget::handlers::handle_installed(host, req, runtime),
-        "sharplsp/nuget/updatePreview" => nuget::update::handle_preview(host, req, runtime),
-        "sharplsp/nuget/install" => {
-            nuget::handlers::handle_install(host, req, runtime, connection.sender.clone(), engines)
-        }
-        "sharplsp/nuget/uninstall" => nuget::handlers::handle_uninstall(
-            host,
-            req,
-            runtime,
-            connection.sender.clone(),
-            engines,
-        ),
-        "sharplsp/nuget/unused" => {
-            nuget::handlers::handle_unused(req, runtime, csharp_sidecar, fsharp_sidecar)
-        }
-        "sharplsp/nuget/consolidate" => nuget::handlers::handle_consolidate(
-            host,
-            req,
-            runtime,
-            connection.sender.clone(),
-            engines,
-        ),
         // The reference behind an import quick fix ([REFACTOR-IMPORT-REFERENCE])
         "workspace/executeCommand" if import_command::is_import_command(&req) => {
             import_command::handle(&req, runtime, connection.sender.clone(), csharp_sidecar)
