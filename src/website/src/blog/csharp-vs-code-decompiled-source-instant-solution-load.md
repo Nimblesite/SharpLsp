@@ -84,9 +84,9 @@ The file watcher also got fixes ([#694](https://github.com/Nimblesite/SharpLsp/i
 - **Template files.** A template language whose source generator writes `#line` directives can get C# hover, completion, Go to Definition, references, rename and diagnostics inside its own files, as Razor does ([#619](https://github.com/Nimblesite/SharpLsp/issues/619)). Set `sharplsp.templates.extensions`; see [Configuration](/docs/configuration/).
 - **Japanese and Simplified Chinese.** 29 more command titles, debugger labels and settings are translated; the strings still in English are tracked in [#715](https://github.com/Nimblesite/SharpLsp/issues/715).
 
-## Proofs, not just tests
+## Tested end to end
 
-Part of the load logic behind these changes is formally verified in CI: Kani proves the shipped Rust code that tracks pending read-ahead and merges requests. The rest is covered by end-to-end tests that run against real `.sln`, `.slnx`, `.csproj` and `.fsproj` files.
+These changes are covered by end-to-end tests that run against real `.sln`, `.slnx`, `.csproj` and `.fsproj` files.
 
 ## New docs: Blazor WebAssembly, dotnet watch and .NET Hot Reload
 

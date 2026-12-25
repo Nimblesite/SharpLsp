@@ -85,9 +85,9 @@ SharpLsp 0.41 反编译已安装运行时自己的程序集，因此你读到的
 - **模板文件。** 源生成器输出 `#line` 指令的模板语言，可以像 Razor 一样在自己的文件中获得 C# 悬停、补全、转到定义、引用、重命名和诊断（[#619](https://github.com/Nimblesite/SharpLsp/issues/619)）。设置 `sharplsp.templates.extensions`，请参阅[配置](/zh/docs/configuration/)。
 - **日语和简体中文。** 新翻译了 29 项命令标题、调试器标签和设置；仍为英文的字符串在 [#715](https://github.com/Nimblesite/SharpLsp/issues/715) 中跟踪。
 
-## 不只是测试，还有证明
+## 端到端测试
 
-这些改动背后的加载逻辑有一部分在 CI 中经过形式化验证：Kani 证明了已发布的、负责跟踪待处理预读数量和合并请求的 Rust 代码。其余部分由在真实 `.sln`、`.slnx`、`.csproj` 和 `.fsproj` 文件上运行的端到端测试覆盖。
+这些改动由在真实 `.sln`、`.slnx`、`.csproj` 和 `.fsproj` 文件上运行的端到端测试覆盖。
 
 ## 新文档：Blazor WebAssembly、dotnet watch 与 .NET 热重载
 

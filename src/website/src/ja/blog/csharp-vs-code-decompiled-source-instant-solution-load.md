@@ -85,9 +85,9 @@ SharpLsp 自身のリポジトリでの 50 分間のセッションで、ホス�
 - **テンプレート ファイル。** ソース ジェネレーターが `#line` ディレクティブを書き出すテンプレート言語では、Razor と同じように自身のファイル内で C# のホバー、補完、定義へ移動、参照、名前変更、診断を使えます（[#619](https://github.com/Nimblesite/SharpLsp/issues/619)）。`sharplsp.templates.extensions` を設定してください。[構成](/ja/docs/configuration/)を参照してください。
 - **日本語と簡体字中国語。** コマンド名、デバッガーのラベル、設定の 29 項目を新たに翻訳しました。まだ英語の文字列は [#715](https://github.com/Nimblesite/SharpLsp/issues/715) で追跡しています。
 
-## テストだけでなく証明も
+## エンドツーエンドでテスト
 
-これらの変更を支える読み込みロジックの一部は CI で形式検証されています。Kani は先読みの保留数を追跡し要求をまとめる出荷済みの Rust コードを証明します。それ以外は、実際の `.sln`、`.slnx`、`.csproj`、`.fsproj` ファイルで実行するエンドツーエンド テストで確認しています。
+これらの変更は、実際の `.sln`、`.slnx`、`.csproj`、`.fsproj` ファイルで実行するエンドツーエンド テストで確認しています。
 
 ## 新しいドキュメント：Blazor WebAssembly、dotnet watch、.NET ホット リロード
 
