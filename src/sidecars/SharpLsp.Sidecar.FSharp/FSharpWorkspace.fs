@@ -113,7 +113,7 @@ type FSharpWorkspaceState() =
     member val XmlDocs = Hover.FSharpXmlDocFiles.XmlDocs()
 
     /// The pending opens of the completions last listed.
-    member val PendingOpens = Signal(OfferedLists<PendingOpens>(0L, System.Collections.Immutable.ImmutableArray.Empty))
+    member val PendingOpens = Signal(OfferedLists<PendingOpens>(0L, ImmutableArray.Empty))
 
     /// The edits behind the code actions last offered.
     member val PendingEdits = FSharpPendingEdits.PendingEdits()
