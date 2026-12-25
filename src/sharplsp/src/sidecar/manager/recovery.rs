@@ -98,7 +98,8 @@ pub(super) fn workspace_independent(method: &str) -> bool {
 impl SidecarManager {
     /// Let the host parse and accept edits while the compiler opens a workspace
     /// or works on another request: the input loop never waits for it (#237).
-    /// The next compiler request reconciles the path from the VFS.
+    /// The next compiler request reconciles the path from the VFS. Modelled by
+    /// `edit` and `handOver` in `src/proofs/EditorHandOver.lean`.
     /// [PERF-PROGRESSIVE-LOAD] [SHARPLSP-ARCHITECTURE-ROUTING]
     pub(crate) fn defer_editor_update(&self, path: &str) -> bool {
         if !self.loading_workspace() && self.transport.try_lock().is_ok() {
