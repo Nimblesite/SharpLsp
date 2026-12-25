@@ -36,6 +36,7 @@ use request::request_budget;
 mod shutdown;
 mod slow;
 mod warm_up;
+pub(crate) use warm_up::SETTLE as WARM_UP_SETTLE;
 
 #[cfg(test)]
 mod arrival_order_tests;

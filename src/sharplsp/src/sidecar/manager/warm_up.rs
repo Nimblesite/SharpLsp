@@ -32,7 +32,7 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(8);
 
 /// How long the edits must rest before the walk warms the workspace again:
 /// long enough that typing never starts a walk it would abandon at once.
-const SETTLE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+pub(crate) const SETTLE: Duration = Duration::from_secs(5);
 
 /// What the compiler's checks must answer for: a walk serves exactly one.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -75,25 +75,26 @@ impl SidecarManager {
 
     /// Warm each opened workspace's projects in the background, once per
     /// manager and only for the F# compiler; any other call returns at once.
-    /// A walk that follows an edit ends by asking the editor for its lenses
-    /// again: their counts may have come from readers not yet checked.
-    pub async fn start_warm_up(self: Arc<Self>) {
+    /// Edits must rest for `settle` before a walk follows them. A finished
+    /// walk asks the editor for its lenses again when a buffer was handed
+    /// over since the last time it asked, whichever walk that edit landed
+    /// in: their counts may have come from readers not yet checked.
+    pub async fn start_warm_up(self: Arc<Self>, settle: Duration) {
         if self.language != Some(LangId::FSharp)
             || self.warm_up.running.swap(true, Ordering::AcqRel)
         {
             return;
         }
         let mut wanted = self.warm_up.wanted.subscribe();
-        let mut warm = Wanted::default();
+        let mut refreshed = 0;
         loop {
             let walk = *wanted.borrow_and_update();
-            if walk.opened > 0 && self.warm(&wanted, walk).await {
-                if walk.opened == warm.opened && walk.edited != warm.edited {
-                    self.lenses_stale();
-                }
-                warm = walk;
+            let warm = walk.opened > 0 && self.warm(&wanted, walk).await;
+            if warm && walk.edited != refreshed {
+                self.lenses_stale();
+                refreshed = walk.edited;
             }
-            if !settled(&mut wanted, walk).await {
+            if !settled(&mut wanted, walk, settle).await {
                 return;
             }
         }
@@ -142,14 +143,14 @@ impl SidecarManager {
 }
 
 /// Wait until what the compiler holds differs from `walk`, then, unless a new
-/// workspace opened, until the edits have rested for [`SETTLE`]. False once
+/// workspace opened, until the edits have rested for `settle`. False once
 /// the manager is gone.
-async fn settled(wanted: &mut watch::Receiver<Wanted>, walk: Wanted) -> bool {
+async fn settled(wanted: &mut watch::Receiver<Wanted>, walk: Wanted, settle: Duration) -> bool {
     if *wanted.borrow() == walk && wanted.changed().await.is_err() {
         return false;
     }
     while wanted.borrow_and_update().opened == walk.opened {
-        match tokio::time::timeout(SETTLE, wanted.changed()).await {
+        match tokio::time::timeout(settle, wanted.changed()).await {
             Ok(Ok(())) => {}
             Ok(Err(_closed)) => return false,
             Err(_rested) => return true,

@@ -85,7 +85,9 @@ fn selection_generation(host: &Host, target: &str) -> Option<u64> {
 /// After a successful open: warm the compiler and monitor its health. Each
 /// runs at most once per sidecar, so every successful open asks for both.
 pub(crate) async fn watch(sidecar: Arc<SidecarManager>) {
-    drop(tokio::spawn(Arc::clone(&sidecar).start_warm_up()));
+    drop(tokio::spawn(
+        Arc::clone(&sidecar).start_warm_up(crate::sidecar::manager::WARM_UP_SETTLE),
+    ));
     sidecar.start_health_monitor().await;
 }
 

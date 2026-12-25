@@ -16,10 +16,13 @@ use super::{CompilerEvent, SidecarManager};
 use crate::sidecar::protocol::Envelope;
 use crate::tree_sitter_parse::LangId;
 
+/// How long these tests let edits rest: the shipped rule on a shorter clock.
+const SETTLE: Duration = Duration::from_secs(1);
+
 /// `language`'s compiler, whose manager runs the warm-up, after one open.
 async fn opened(language: LangId) -> Result<(Arc<SidecarManager>, Compiler)> {
     let (manager, compiler) = Compiler::attach(Some(language)).await?;
-    drop(tokio::spawn(Arc::clone(&manager).start_warm_up()));
+    drop(tokio::spawn(Arc::clone(&manager).start_warm_up(SETTLE)));
     manager.workspace_opened();
     Ok((manager, compiler))
 }
@@ -209,5 +212,47 @@ async fn an_edit_warms_the_workspace_again_once_it_settles_and_then_refreshes_th
     let (csharp, mut roslyn) = opened(LangId::CSharp).await?;
     csharp.buffer_handed_over();
     ensure!(roslyn.stays_quiet().await, "only the F# compiler warms");
+    Ok(())
+}
+
+/// An edit that lands while the open's own walk still runs is the usual case
+/// on a large solution: the walk starts over once the edit settles, and its
+/// end refreshes the lenses although no walk had finished before it (#314).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_edit_during_the_opens_walk_refreshes_the_lenses_when_the_walk_finishes() -> Result<()> {
+    let (manager, mut compiler) = opened(LangId::FSharp).await?;
+    let mut events = manager
+        .take_notification_receiver()
+        .context("the event channel")?;
+
+    // 1. The open's walk is on its first project when the edit lands: that
+    //    walk is abandoned and refreshes nothing.
+    let first = expect_warm(&mut compiler, 0).await?;
+    manager.buffer_handed_over();
+    warmed(&mut compiler, &first, 2).await?;
+    ensure!(compiler.stays_quiet().await, "the edit settles first");
+    ensure!(
+        events.try_recv().is_err(),
+        "an abandoned walk refreshes nothing"
+    );
+
+    // 2. The walk that follows the edit finishes: the lenses are refreshed, once.
+    warms(&mut compiler, 0, 2).await?;
+    finishes(&mut compiler, 1, 2).await?;
+    let refreshed = next_event(&mut events).await?;
+    ensure!(
+        matches!(refreshed, CompilerEvent::Warm),
+        "the lenses are refreshed after the first finished walk"
+    );
+    ensure!(events.try_recv().is_err(), "once per finished walk");
+
+    // 3. A newer open with no edit since: its walk refreshes nothing.
+    manager.workspace_opened();
+    warms(&mut compiler, 0, 2).await?;
+    finishes(&mut compiler, 1, 2).await?;
+    ensure!(
+        events.try_recv().is_err(),
+        "an open's walk with no edit since refreshes nothing"
+    );
     Ok(())
 }
