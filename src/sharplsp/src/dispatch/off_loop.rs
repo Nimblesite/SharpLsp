@@ -1,6 +1,7 @@
 //! `NuGet` and project-file requests answer from their own task: they wait on
 //! nuget.org, the `dotnet` CLI, a project's restore lane or an `MSBuild` edit,
-//! and the input loop must keep reading meanwhile (#237).
+//! and the input loop must keep reading meanwhile (#237). The ones that write
+//! a project file still run one at a time, in arrival order.
 //! [SHARPLSP-ARCHITECTURE-ROUTING]
 
 use std::sync::Arc;
@@ -39,6 +40,19 @@ fn owns(req: &Request) -> bool {
         || import_command::is_import_command(req)
 }
 
+/// The requests that write a project file: they run one at a time, in the
+/// order they arrived.
+const WRITES: [&str; 3] = [
+    "sharplsp/nuget/install",
+    "sharplsp/nuget/uninstall",
+    "sharplsp/nuget/consolidate",
+];
+
+/// Whether `req` writes a project file.
+fn writes(req: &Request) -> bool {
+    !METHODS.contains(&req.method.as_str()) || WRITES.contains(&req.method.as_str())
+}
+
 /// Take such a request off the input loop and answer it when its work is
 /// done; any other request is handed back. `engines` is C#, then F#.
 pub(crate) fn take(
@@ -51,6 +65,7 @@ pub(crate) fn take(
     if !owns(&req) {
         return Some(req);
     }
+    let turn = writes(&req).then(|| crate::nuget::lanes::queue_write(host));
     let (host, sender, handle) = (host.clone(), sender.clone(), runtime.clone());
     let engines = engines.map(Option::<&Arc<SidecarManager>>::cloned);
     drop(runtime.spawn_blocking(move || {
@@ -60,6 +75,7 @@ pub(crate) fn take(
             std::time::Instant::now(),
         );
         let engines = engines.each_ref().map(Option::as_ref);
+        let _writing = turn.map(crate::nuget::lanes::WriteTurn::wait);
         let result = crate::telemetry::request_span(&host, &method)
             .in_scope(|| route(&host, req, &handle, &sender, engines));
         crate::telemetry::record_request(&host, &method, started.elapsed(), result.is_ok());

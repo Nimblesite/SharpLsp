@@ -35,6 +35,8 @@ pub(crate) struct Packages {
     feeds: cache::Feeds,
     /// The lane each directory's restores take in turn.
     lanes: Signal<HashMap<String, lanes::Lane>>,
+    /// The turn of the last project-file write that left the input loop.
+    writes: Signal<Option<lanes::Turn>>,
     /// Workspace opens may restore concurrently. A restore after a package edit
     /// waits for those opens so their older inputs cannot replace its assets.
     /// [PKG-VULN-DIAG]
@@ -43,4 +45,13 @@ pub(crate) struct Packages {
     scans: Signal<HashMap<String, vulnerability::ScanState>>,
     /// The live severity mapping ([PKG-VULN-SEVERITY]).
     severities: Signal<VulnerabilityConfig>,
+}
+
+#[cfg(test)]
+impl Packages {
+    /// Seed the feed cache with `package`'s version list.
+    pub(crate) fn remember_versions(&self, package: &str, versions: &[&str]) {
+        let versions = versions.iter().map(|&version| version.to_owned()).collect();
+        self.feeds.versions.insert(package.to_owned(), versions);
+    }
 }

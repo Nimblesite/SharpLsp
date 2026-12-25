@@ -11,13 +11,16 @@ use serde_json::{Value, json};
 
 use super::take;
 use crate::host_state::Host;
+use crate::sidecar::fake_compiler::{Fake, answering, empty};
 
 /// How long `take` may hold the loop.
 const PROMPT: Duration = Duration::from_secs(2);
 /// How long the client stream is watched for an answer that must not arrive.
 const QUIET: Duration = Duration::from_millis(200);
-/// How long an answer may take once nothing holds it: a `dotnet` listing runs.
-const PATIENCE: Duration = Duration::from_secs(180);
+/// How long an answer may take once nothing holds it.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// How many edits arrive back to back.
+const EDITS: i32 = 40;
 
 /// A request as the editor sends it.
 fn request(id: i32, method: &str, params: Value) -> Request {
@@ -62,20 +65,40 @@ fn a_nuget_request_leaves_the_loop_at_once_and_still_answers_or_fails_under_its_
     }
     assert!(client.recv_timeout(QUIET).is_err(), "nothing was answered");
 
-    // A listing waits for its project's restore lane, which a restore holds.
+    // A listing waits for its directory's restore lane, which a restore holds.
     let dir = tempfile::tempdir()?;
     let project = dir.path().join("App.csproj").to_string_lossy().into_owned();
+    let props = dir.path().join("Directory.Packages.props");
+    std::fs::write(
+        &props,
+        "<Project><ItemGroup><PackageVersion Include=\"Serilog\" Version=\"4.0.0\" /></ItemGroup></Project>",
+    )?;
+    let props = props.to_string_lossy().into_owned();
     let lane = crate::nuget::lanes::lane(&host, &project)?;
     let restoring = runtime.block_on(lane.lock());
-    let target =
-        json!({"id": project, "kind": "project", "displayName": "App.csproj", "path": project});
+    let target = json!({"id": props, "kind": "buildProps", "displayName": "Directory.Packages.props", "path": props});
     let started = Instant::now();
     let listing = request(2, "sharplsp/nuget/installed", json!({"target": target}));
     assert!(hand_over(listing).is_none(), "the listing leaves the loop");
     assert!(started.elapsed() < PROMPT, "and the loop is free at once");
     assert!(client.recv_timeout(QUIET).is_err(), "it waits for the lane");
 
-    // Meanwhile the loop serves others: the folder's targets answer at once.
+    // Meanwhile the loop serves others: a cached version list answers at once,
+    host.nuget.remember_versions("serilog", &["4.0.0", "3.1.1"]);
+    let versions = request(
+        8,
+        "sharplsp/nuget/versions",
+        json!({"packageId": "Serilog"}),
+    );
+    assert!(hand_over(versions).is_none());
+    let answered = reply(&client)?;
+    assert_eq!(answered.id, 8.into(), "the held listing delays no one");
+    assert_eq!(
+        answered.response_result.ok(),
+        Some(json!({"versions": ["4.0.0", "3.1.1"]}))
+    );
+
+    // and so do the folder's targets.
     std::fs::write(&project, "<Project Sdk=\"Microsoft.NET.Sdk\" />")?;
     let root = dir.path().to_string_lossy();
     let targets = request(3, "sharplsp/nuget/targets", json!({"workspaceRoot": root}));
@@ -90,7 +113,11 @@ fn a_nuget_request_leaves_the_loop_at_once_and_still_answers_or_fails_under_its_
         .iter()
         .filter_map(|target| target.get("path")?.as_str())
         .collect();
-    assert_eq!(paths, [project.as_str()], "the project is the only target");
+    assert_eq!(
+        paths,
+        [project.as_str(), props.as_str()],
+        "the project and its props file are the targets"
+    );
 
     // A request that cannot be read fails as its own error, with the reason.
     assert!(hand_over(request(4, "sharplsp/nuget/search", json!({"query": 7}))).is_none());
@@ -107,13 +134,27 @@ fn a_nuget_request_leaves_the_loop_at_once_and_still_answers_or_fails_under_its_
     // and say why nothing can edit the project when no C# service runs.
     let edit = json!({"projectPath": project, "include": "New.fs"});
     assert!(hand_over(request(5, "sharplsp/project/addCompileItem", edit)).is_none());
-    assert_eq!(reply(&client)?.id, 5.into());
+    let unedited = reply(&client)?;
+    assert_eq!(unedited.id, 5.into());
+    assert_eq!(
+        unedited.response_result.ok(),
+        Some(json!({
+            "success": false,
+            "message": crate::nuget::handlers::EDITOR_UNAVAILABLE,
+            "modified": false
+        })),
+        "the edit says no project editor runs"
+    );
     let import = json!({"command": crate::import_command::COMMAND, "arguments": []});
     assert!(hand_over(request(6, "workspace/executeCommand", import)).is_none());
     let refused = reply(&client)?;
     assert_eq!(refused.id, 6.into());
     let error = refused.response_result.err().context("an import answer")?;
     assert_eq!(error.code, -32603);
+    assert_eq!(
+        error.message,
+        "sharplsp.addReferenceAndImport needs one argument: { title, reference }"
+    );
     let other = json!({"command": "sharplsp.somethingElse", "arguments": []});
     let back = hand_over(request(7, "workspace/executeCommand", other));
     assert!(back.is_some(), "another command stays with its own route");
@@ -122,13 +163,87 @@ fn a_nuget_request_leaves_the_loop_at_once_and_still_answers_or_fails_under_its_
     drop(restoring);
     let listed = reply(&client)?;
     assert_eq!(
-        listed.id,
-        2.into(),
-        "the listing answers once the lane is free"
+        (listed.id, listed.response_result.ok()),
+        (
+            2.into(),
+            Some(json!({"packages": [
+                {"id": "Serilog", "requestedVersion": "4.0.0", "resolvedVersion": "4.0.0"}
+            ]}))
+        ),
+        "the listing answers with the props file's packages once the lane is free"
     );
     assert!(
         client.recv_timeout(QUIET).is_err(),
         "each request answers once"
+    );
+    Ok(())
+}
+
+/// The compile items the compiler was asked to edit after `mark`, in order.
+fn edited(fake: &Fake, mark: usize) -> Result<Vec<(String, String)>> {
+    let edits = fake.after(mark)?.into_iter();
+    edits
+        .filter(|(method, _)| method.starts_with("project/"))
+        .map(|(method, payload)| {
+            let wire: (String, String, String, String) = rmp_serde::from_slice(&payload)?;
+            Ok((method, wire.1))
+        })
+        .collect()
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn project_file_writes_reach_the_compiler_in_the_order_they_arrived() -> Result<()> {
+    let host = Host::default();
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (sender, client) = crossbeam_channel::unbounded();
+    let fake = Fake::connect(&host, &runtime, answering(empty()));
+    let engines = [Some(&fake.manager), None];
+    let hand_over = |req: Request| take(&host, req, runtime.handle(), &sender, engines);
+    let mark = fake.mark()?;
+
+    // A write already under way holds the queue: nothing overtakes it.
+    let under_way = crate::nuget::lanes::queue_write(&host).wait();
+    let kinds = ["addCompileItem", "reorderCompileItems", "removeCompileItem"];
+    let sent: Vec<(String, String)> = (0..EDITS)
+        .zip(kinds.iter().cycle())
+        .map(|(turn, kind)| (format!("project/{kind}"), format!("File{turn}.fs")))
+        .collect();
+    for (id, (method, include)) in (0..EDITS).zip(&sent) {
+        let params = json!({"projectPath": "/work/App.fsproj", "include": include});
+        let edit = request(id, &format!("sharplsp/{method}"), params);
+        assert!(hand_over(edit).is_none(), "{include} leaves the loop");
+    }
+    assert!(
+        client.recv_timeout(QUIET).is_err(),
+        "every edit waits its turn"
+    );
+    assert_eq!(edited(&fake, mark)?, [], "and the compiler heard none");
+
+    // A read is no write: it answers while the writes wait.
+    let read = request(100, "sharplsp/nuget/search", json!({"query": 7}));
+    assert!(hand_over(read).is_none());
+    assert_eq!(reply(&client)?.id, 100.into(), "a read never queues");
+
+    // The first write ends: the rest run one at a time, in arrival order.
+    drop(under_way);
+    let answered: Vec<_> = (0..EDITS)
+        .map(|_| reply(&client).map(|reply| reply.id))
+        .collect();
+    let answered = answered.into_iter().collect::<Result<Vec<_>>>()?;
+    let ids: Vec<lsp_server::RequestId> = (0..EDITS).map(Into::into).collect();
+    assert_eq!(answered, ids, "each edit answers in the order it arrived");
+    assert_eq!(
+        edited(&fake, mark)?,
+        sent,
+        "the compiler edits in that order"
+    );
+    assert!(
+        client.recv_timeout(QUIET).is_err(),
+        "each edit answers once"
     );
     Ok(())
 }

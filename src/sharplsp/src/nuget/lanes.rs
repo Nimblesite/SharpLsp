@@ -38,6 +38,39 @@ pub fn lane(host: &Host, target: &str) -> Result<Lane> {
     }))
 }
 
+/// The end of one project-file write: it resolves when that write is done.
+pub type Turn = tokio::sync::oneshot::Receiver<()>;
+
+/// A place in the one queue of project-file writes (package installs,
+/// compile-item edits, added references). The input loop takes it in arrival
+/// order before the write leaves the loop, so two edits of one project reach
+/// the compiler in the order the user made them. [SHARPLSP-ARCHITECTURE-ROUTING]
+pub struct WriteTurn {
+    /// The write queued before this one, if any still runs.
+    before: Option<Turn>,
+    /// Dropped when this write is done, which starts the next.
+    done: tokio::sync::oneshot::Sender<()>,
+}
+
+/// Queue a project-file write behind every write queued before it.
+pub fn queue_write(host: &Host) -> WriteTurn {
+    let (done, next) = tokio::sync::oneshot::channel();
+    let before = host.nuget.writes.update(|last| last.replace(next));
+    WriteTurn { before, done }
+}
+
+impl WriteTurn {
+    /// Wait on a worker thread for the write queued before this one; the
+    /// returned hold starts the next write when dropped.
+    pub fn wait(self) -> tokio::sync::oneshot::Sender<()> {
+        if let Some(before) = self.before {
+            // A write that ended without a word still ended.
+            let _ended = before.blocking_recv();
+        }
+        self.done
+    }
+}
+
 #[cfg(test)]
 #[path = "lanes_tests.rs"]
 mod tests;
