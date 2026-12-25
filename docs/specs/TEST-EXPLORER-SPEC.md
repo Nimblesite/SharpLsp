@@ -712,7 +712,7 @@ Testing view is opened. The LSP also monitors compiler outputs and MSBuild file 
 the discovery targets with the shared lspkit native watcher. It coalesces output writes and
 sends `sharplsp/buildCompleted` once per project build: 500 ms after MSBuild's file list, the last file a
 build writes, or 2 s after the last assembly when an incremental build leaves the list unchanged.
-A pause between the outputs of one build never announces it twice (`src/proofs/BuildSettling.lean`). The client updates its
+A pause between the outputs of one build never announces it twice. The client updates its
 shared build-completion signal; discovery publishes one atomic signal snapshot containing
 the tree and its matching runner plans. Neither path requires a click or manual refresh.
 

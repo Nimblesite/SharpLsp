@@ -86,7 +86,7 @@ The file watcher also got fixes ([#694](https://github.com/Nimblesite/SharpLsp/i
 
 ## Proofs, not just tests
 
-The load logic behind these changes is formally verified in CI. Kani proves the shipped Rust code that tracks pending read-ahead and merges requests, and Lean models prove progress ordering, solution selection, memory bounds, process-group ownership, watcher rescans, the F# reader cache and the Test Explorer backoff. The fixes ship with end-to-end tests that run against real `.sln`, `.slnx`, `.csproj` and `.fsproj` files.
+Part of the load logic behind these changes is formally verified in CI: Kani proves the shipped Rust code that tracks pending read-ahead and merges requests. The rest is covered by end-to-end tests that run against real `.sln`, `.slnx`, `.csproj` and `.fsproj` files.
 
 ## New docs: Blazor WebAssembly, dotnet watch and .NET Hot Reload
 

@@ -83,7 +83,7 @@ A heap snapshot is the whole live heap or nothing ([PROF-DOTNET-HEAP-CAPTURE]). 
 
 A fixed 1024 MB buffer refused any heap past about fourteen million objects, so a long-running language server could not be snapshotted and the dashboard stayed empty.
 
-Tests: `HeapBufferTests.cs` (sizes, the quiet walk, raw stream block tracking), `SessionRunTests.cs` (abandoning a waiting session), `profiler/dotnet/e2e/heap_buffer.rs` (the real engine growing, refusing, capturing once, and growing an idle F# heap), `profiler-sidecar-memory-e2e.test.ts` (both SharpLsp sidecars snapshotted from the editor). Proof: `src/proofs/HeapBufferWalk.lean`.
+Tests: `HeapBufferTests.cs` (sizes, the quiet walk, raw stream block tracking), `SessionRunTests.cs` (abandoning a waiting session), `profiler/dotnet/e2e/heap_buffer.rs` (the real engine growing, refusing, capturing once, and growing an idle F# heap), `profiler-sidecar-memory-e2e.test.ts` (both SharpLsp sidecars snapshotted from the editor).
 
 ### [PROFILER-SHARED-LIBRARY-ENGINE-WEIGHT] CPU tick weight
 
