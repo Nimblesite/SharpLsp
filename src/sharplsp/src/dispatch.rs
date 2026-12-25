@@ -330,3 +330,7 @@ fn nested_uri(params: &serde_json::Value, outer: &str) -> Option<Uri> {
         .and_then(|value| value.as_str())
         .and_then(|raw| raw.parse::<Uri>().ok())
 }
+
+#[cfg(test)]
+#[path = "dispatch/syntax_tests.rs"]
+mod syntax_tests;

@@ -130,35 +130,6 @@ fn a_nuget_request_leaves_the_loop_at_once_and_still_answers_or_fails_under_its_
         "invalid type: integer `7`, expected a string"
     );
 
-    // A compile-item edit and an import's reference leave the loop as well,
-    // and say why nothing can edit the project when no C# service runs.
-    let edit = json!({"projectPath": project, "include": "New.fs"});
-    assert!(hand_over(request(5, "sharplsp/project/addCompileItem", edit)).is_none());
-    let unedited = reply(&client)?;
-    assert_eq!(unedited.id, 5.into());
-    assert_eq!(
-        unedited.response_result.ok(),
-        Some(json!({
-            "success": false,
-            "message": crate::nuget::handlers::EDITOR_UNAVAILABLE,
-            "modified": false
-        })),
-        "the edit says no project editor runs"
-    );
-    let import = json!({"command": crate::import_command::COMMAND, "arguments": []});
-    assert!(hand_over(request(6, "workspace/executeCommand", import)).is_none());
-    let refused = reply(&client)?;
-    assert_eq!(refused.id, 6.into());
-    let error = refused.response_result.err().context("an import answer")?;
-    assert_eq!(error.code, -32603);
-    assert_eq!(
-        error.message,
-        "sharplsp.addReferenceAndImport needs one argument: { title, reference }"
-    );
-    let other = json!({"command": "sharplsp.somethingElse", "arguments": []});
-    let back = hand_over(request(7, "workspace/executeCommand", other));
-    assert!(back.is_some(), "another command stays with its own route");
-
     // The restore ends: the listing takes the lane and answers under its ID.
     drop(restoring);
     let listed = reply(&client)?;
@@ -245,5 +216,48 @@ fn project_file_writes_reach_the_compiler_in_the_order_they_arrived() -> Result<
         client.recv_timeout(QUIET).is_err(),
         "each edit answers once"
     );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture I/O errors"
+)]
+fn an_edit_and_an_import_leave_the_loop_and_say_why_no_project_can_be_edited() -> Result<()> {
+    let host = Host::default();
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (sender, client) = crossbeam_channel::unbounded();
+    let hand_over = |req: Request| take(&host, req, runtime.handle(), &sender, [None, None]);
+
+    // A compile-item edit and an import's reference leave the loop as well,
+    // and say why nothing can edit the project when no C# service runs.
+    let edit = json!({"projectPath": "/work/App.fsproj", "include": "New.fs"});
+    assert!(hand_over(request(5, "sharplsp/project/addCompileItem", edit)).is_none());
+    let unedited = reply(&client)?;
+    assert_eq!(unedited.id, 5.into());
+    assert_eq!(
+        unedited.response_result.ok(),
+        Some(json!({
+            "success": false,
+            "message": crate::nuget::handlers::EDITOR_UNAVAILABLE,
+            "modified": false
+        })),
+        "the edit says no project editor runs"
+    );
+    let import = json!({"command": crate::import_command::COMMAND, "arguments": []});
+    assert!(hand_over(request(6, "workspace/executeCommand", import)).is_none());
+    let refused = reply(&client)?;
+    assert_eq!(refused.id, 6.into());
+    let error = refused.response_result.err().context("an import answer")?;
+    assert_eq!(error.code, -32603);
+    assert_eq!(
+        error.message,
+        "sharplsp.addReferenceAndImport needs one argument: { title, reference }"
+    );
+    let other = json!({"command": "sharplsp.somethingElse", "arguments": []});
+    let back = hand_over(request(7, "workspace/executeCommand", other));
+    assert!(back.is_some(), "another command stays with its own route");
+    assert!(client.recv_timeout(QUIET).is_err(), "each answers once");
     Ok(())
 }
