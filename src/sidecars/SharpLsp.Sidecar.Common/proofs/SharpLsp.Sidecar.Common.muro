@@ -1,8 +1,0 @@
--- Replace `keep` with a model of the code you want a guarantee about.
-
--- Returns what it was given.
-def keep : run Π (%1 value : Nat) → Nat :=
-  λ (%1 value : Nat) → value
-
--- `keep` changes nothing.
-def keep-unchanged : evidence {keep 1 ≡ 1 : Nat} := refl
