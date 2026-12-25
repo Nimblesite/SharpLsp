@@ -132,11 +132,13 @@ fn closed(uri: Uri, ctx: &mut DocumentContext<'_>) {
     ctx.host.vfs.close(&uri);
     drop(ctx.trees.remove(&uri));
     semantic_tokens::forget(host, uri.as_str());
+    // A close hands the file back to disk whatever way the client takes its
+    // diagnostics: the compiler must not keep answering from text nobody
+    // edits any more. [HOVER-FSHARP-OVERLAY] (#753)
+    if let Err(error) = pull_diagnostics::changes::closed(host, &uri, ctx.runtime, ctx.sidecars) {
+        warn!(%error, "Closed document could not reload disk text");
+    }
     if pull_diagnostics::state::is_pull(host) {
-        if let Err(error) = pull_diagnostics::changes::closed(host, &uri, ctx.runtime, ctx.sidecars)
-        {
-            warn!(%error, "Closed document could not reload disk text");
-        }
         trigger(&uri, ctx);
     } else if let Err(err) = diagnostics::clear(host, &ctx.connection.sender, uri) {
         warn!("Failed to clear diagnostics: {err:#}");

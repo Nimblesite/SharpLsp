@@ -334,3 +334,108 @@ fn test_malformed_did_close_params() {
     client.shutdown_and_exit();
     client.wait_with_timeout();
 }
+
+/// Where `Ghost` stands in `Caller.cs`: `    public int Call() => Ghost.Haunt();`.
+const GHOST_USE: (u32, u32) = (4, 26);
+
+/// A project whose `Caller.cs` uses the class `Ghost.cs` declares.
+fn create_ghost_workspace() -> (tempfile::TempDir, String, String, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("Haunted");
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework><OutputType>Library</OutputType></PropertyGroup></Project>";
+    std::fs::write(dir.join("Haunted.csproj"), project).unwrap();
+    let caller = "namespace Haunted;\n\npublic class Caller\n{\n    public int Call() => Ghost.Haunt();\n}\n";
+    std::fs::write(dir.join("Caller.cs"), caller).unwrap();
+    let ghost = dir.join("Ghost.cs");
+    std::fs::write(
+        &ghost,
+        "namespace Haunted;\n\npublic class Ghost\n{\n    public static int Haunt() => 1;\n}\n",
+    )
+    .unwrap();
+    let uri = |path: &std::path::Path| format!("file://{}", path.display());
+    (tmp, uri(&dir), uri(&dir.join("Caller.cs")), ghost)
+}
+
+/// Poll until `Ghost` in `Caller.cs` resolves to something `settled` accepts.
+fn ghost_resolves(
+    client: &mut LspClient,
+    caller: &str,
+    settled: impl Fn(&Value) -> bool,
+) -> Result<Value, Value> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(90);
+    loop {
+        let resp = definition(client, caller, GHOST_USE.0, GHOST_USE.1);
+        let location = first_location(&resp["result"]);
+        if resp.get("error").is_none() && settled(&location) {
+            return Ok(location);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(resp);
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Closing a document hands its file back to disk, for a client that takes
+/// pushed diagnostics too: the compiler drops the unsaved text, so it answers
+/// from the disk text again; and once the file is deleted and the document
+/// closed, nothing in that file answers any more. (#753) [HOVER-FSHARP-OVERLAY]
+#[test]
+fn test_full_stack_closing_a_document_hands_it_back_to_disk_even_when_the_file_is_gone() {
+    require_dotnet();
+    let (_tmp, root, caller, ghost) = create_ghost_workspace();
+    let ghost_uri = format!("file://{}", ghost.display());
+    let on_disk = std::fs::read_to_string(&ghost).unwrap();
+    let declared_at = |line: u64| {
+        let ghost_uri = ghost_uri.clone();
+        move |location: &Value| {
+            location["uri"] == json!(ghost_uri) && location["range"]["start"]["line"] == json!(line)
+        }
+    };
+    let mut client = LspClient::start_verbose();
+    drop(client.initialize_with_root(json!(root)));
+    let caller_text = std::fs::read_to_string(caller.trim_start_matches("file://")).unwrap();
+    client.open_document(&caller, &caller_text);
+
+    // 1. `Ghost` resolves to line 2 of its file, as on disk.
+    let declared = ghost_resolves(&mut client, &caller, declared_at(2));
+    assert!(
+        declared.is_ok(),
+        "Ghost is declared in Ghost.cs: {declared:?}"
+    );
+
+    // 2. An unsaved edit moves the class two lines down: the compiler answers
+    //    from the buffer.
+    let unsaved = on_disk.replacen("\n\n", "\n\n\n\n", 1);
+    client.open_document(&ghost_uri, &on_disk);
+    client.change_document(&ghost_uri, 2, &unsaved);
+    let moved = ghost_resolves(&mut client, &caller, declared_at(4));
+    assert!(moved.is_ok(), "the unsaved text answers: {moved:?}");
+
+    // 3. The document is closed unsaved: the disk text answers again.
+    client.close_document(&ghost_uri);
+    let back = ghost_resolves(&mut client, &caller, declared_at(2));
+    assert!(
+        back.is_ok(),
+        "a closed document answers from disk: {back:?}"
+    );
+
+    // 4. Edited again, deleted on disk, then closed: nothing in that file
+    //    declares `Ghost` any more.
+    client.open_document(&ghost_uri, &on_disk);
+    client.change_document(&ghost_uri, 2, &unsaved);
+    assert!(ghost_resolves(&mut client, &caller, declared_at(4)).is_ok());
+    std::fs::remove_file(&ghost).unwrap();
+    client.close_document(&ghost_uri);
+    let gone = ghost_resolves(&mut client, &caller, |location| {
+        location["uri"] != json!(ghost_uri)
+    });
+    assert!(
+        gone.is_ok(),
+        "the deleted file's unsaved text still answers: {gone:?}"
+    );
+
+    client.shutdown_and_exit();
+    client.wait_with_timeout();
+}
