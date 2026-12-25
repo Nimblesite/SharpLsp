@@ -9,6 +9,7 @@
 #      replays        a model whose cases a test runs on the shipped function. Evidence: `table;test`: the table the model
 #                     prints and the test that reads it. A make, shell or workflow file must name the table too (the diff).
 #      kani           a file of Kani harnesses inside a shipped crate. Evidence: that crate's Cargo.toml.
+#      unfinished     like `kani`, but Kani has not finished one harness in it. No document may cite it as a proof.
 #      tool           a Lean program or build file. It holds no theorem.
 #      fixture        test input, not a proof about this repository. Evidence: the test that names it or its folder.
 #      condemned      tied to nothing and waiting for deletion. Evidence: why it still exists. Runner: the date (YYYY-MM-DD)
@@ -53,8 +54,9 @@ kani() {
   while IFS= read -r crate; do
     [ -n "$crate" ] || continue
     rm -f "$work/kani-list.json"
-    # It writes its list, with paths from the root of the cargo workspace, to the folder it runs in.
-    if ! (cd "$work" && cargo kani --manifest-path "$root/$crate" list --format json) > "$work/kani.log" 2>&1 || [ ! -f "$work/kani-list.json" ]; then
+    # It writes its list, with paths from the root of the cargo workspace, to the folder it runs in. Kani's own compiler may
+    # not know a lint the crate turns on, and a list needs none.
+    if ! (cd "$work" && RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cap-lints=warn" cargo kani --manifest-path "$root/$crate" list --format json) > "$work/kani.log" 2>&1 || [ ! -f "$work/kani-list.json" ]; then
       cat "$work/kani.log"; echo "proof-guard: Kani could not list the harnesses of $crate"; return 1
     fi
     while IFS= read -r found; do
@@ -66,7 +68,7 @@ kani() {
     else echo "proof-guard: $file holds no Kani harness"; failed=1; fi
   done < <(printf '%s' "$2")
   while IFS= read -r file; do
-    [ "$(kind_of "$file")" = kani ] || { echo "proof-guard: $file holds Kani harnesses and has no 'kani' line in $lists/manifest.txt"; failed=1; }
+    case "$(kind_of "$file")" in kani | unfinished) ;; *) echo "proof-guard: $file holds Kani harnesses and has no 'kani' line in $lists/manifest.txt"; failed=1 ;; esac
   done < <(LC_ALL=C sort -u "$work/harnesses")
   return "$failed"
 }
@@ -80,8 +82,10 @@ audit() {
       proves-source) jobs+=("proves:$(module "$path"):$(module "$evidence")"); sources="$sources$evidence"$'\n' ;;
       proves-ir) jobs+=("proves:$(module "$path"):$(IFS=,; echo "$*")") ;;
       replays) jobs+=("replays:$(module "$path"):") ;;
-      tool) lean --root="$(dirname "$root/$path")" -o "$work/$(basename "$path" .lean).olean" "$root/$path"; jobs+=("tool:$(module "$path"):") ;;
-      kani) crates="$crates$evidence"$'\n'; harnessed="$harnessed$path"$'\n' ;;
+      tool) jobs+=("tool:$(module "$path"):")
+        # What the program prints is its own business; what the compiler says matters when it fails.
+        lean --root="$(dirname "$root/$path")" -o "$work/$(basename "$path" .lean).olean" "$root/$path" > "$work/tool.log" 2>&1 || { cat "$work/tool.log"; return 1; } ;;
+      kani | unfinished) crates="$crates$evidence"$'\n'; harnessed="$harnessed$path"$'\n' ;;
     esac
   done < "$entries"
   while IFS= read -r evidence; do
@@ -143,9 +147,9 @@ condemned=$work/condemned
 while IFS='|' read -r path kind evidence runner; do
   if ! grep -qxF -- "$path" "$files" || [ ! -f "$path" ]; then say "$lists/manifest.txt names $path, which is not a tracked file"; continue; fi
   case "$kind:$path" in
-    source:*.lean | proves-source:*.lean | proves-ir:*.lean | replays:*.lean | tool:*.lean | kani:*.rs | fixture:* | condemned:*) ;;
-    source:* | proves-source:* | proves-ir:* | replays:* | tool:* | kani:*) say "$path: '$kind' is for Lean files (and 'kani' for Rust): nothing here can question any other proof"; continue ;;
-    *) say "$path: unknown kind '$kind' (source, proves-source, proves-ir, replays, kani, tool, fixture, condemned)"; continue ;;
+    source:*.lean | proves-source:*.lean | proves-ir:*.lean | replays:*.lean | tool:*.lean | kani:*.rs | unfinished:*.rs | fixture:* | condemned:*) ;;
+    source:* | proves-source:* | proves-ir:* | replays:* | tool:* | kani:* | unfinished:*) say "$path: '$kind' is for Lean files (and 'kani' or 'unfinished' for Rust): nothing here can question any other proof"; continue ;;
+    *) say "$path: unknown kind '$kind' (source, proves-source, proves-ir, replays, kani, unfinished, tool, fixture, condemned)"; continue ;;
   esac
   case "$kind" in
     source) names "$evidence" "$(basename "$path" .lean)" || say "$path: '$evidence' never uses this file, so nothing shows it is shipped code" ;;
@@ -157,7 +161,7 @@ while IFS='|' read -r path kind evidence runner; do
       names "$replay" "$(basename "$table")" || say "$path: $replay never reads $table, so nothing replays the model on the shipped code"
       some_file "$(literal "$(basename "$table")")" "$replay" "${makefiles[@]}" '*.sh' '.github/workflows/*' \
         || say "$path: no make, shell or workflow file regenerates $table from the model, so the table can drift from it" ;;
-    kani)
+    kani | unfinished)
       crate=$(dirname "$evidence")
       case "$evidence" in */Cargo.toml | Cargo.toml) [ -f "$evidence" ] || say "$path: $evidence does not exist" ;; *) say "$path: evidence must be the Cargo.toml of the shipped crate (got '$evidence')" ;; esac
       case "$path" in "$crate"/*) ;; *) [ "$crate" = . ] || say "$path is not inside the crate of $evidence" ;; esac ;;
@@ -170,10 +174,10 @@ while IFS='|' read -r path kind evidence runner; do
   esac
   case "$kind" in proves-source | proves-ir | replays | kani) echo "$path" >> "$tied" ;; esac
   case "$kind" in
-    proves-source | proves-ir | replays | kani | tool)
+    proves-source | proves-ir | replays | kani | unfinished | tool)
       problem=$(runner_problem "$runner")
       [ -z "$problem" ] || say "$path: CI never questions it: $problem"
-      [ -f "$config/Audit.lean" ] || [ "$kind" = kani ] || say "$path: $lists/Audit.lean is missing: copy it from another Nimblesite repository" ;;
+      [ -f "$config/Audit.lean" ] || [ "${path##*.}" = rs ] || say "$path: $lists/Audit.lean is missing: copy it from another Nimblesite repository" ;;
   esac
 done < "$entries"
 

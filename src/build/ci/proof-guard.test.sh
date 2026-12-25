@@ -193,6 +193,9 @@ if run --audit nothing; then bad "an audit of a runner with no proofs: the guard
 fresh; line README.md 'The parser is formally verified.'
 fails "a document that claims a proof nobody wrote" "README.md:3:The parser is formally verified. <- claims a proof and names no tied proof file"
 
+fresh; edit guard/manifest.txt 's#proofs.rs | kani#proofs.rs | unfinished#'; line README.md 'Adding never overflows, proved in crates/core/src/proofs.rs.'
+fails "a claim that rests on a harness Kani has not finished" "README.md:3:Adding never overflows"
+
 fresh; put site/index.html <<'EOF'
 <p>Every route is PROVED correct by Lean.</p>
 EOF
@@ -215,6 +218,9 @@ passes "an everyday use of the word"
 
 fresh; line README.md 'Halving is the inverse of doubling: the theorem is in MathProofs.lean.'
 passes "a claim that names its tied proof file"
+
+fresh; line README.md 'Adding never overflows, proved in crates/core/src/proofs.rs.'
+passes "a claim that names a file of harnesses Kani finished"
 
 # The list of explained lines cannot switch the check off.
 fresh; line README.md 'The approach is proven in production.'; line guard/allow.txt 'README.md | proven in production | about experience, not a proof'
