@@ -47,6 +47,7 @@ pub mod session_helpers;
 // ── Test sub-modules ──────────────────────────────────────────────
 pub mod build_monitor;
 pub mod call_hierarchy_tests;
+pub mod close_hands_back;
 pub mod code_action_never_silent;
 pub mod code_action_watched_reload;
 pub mod code_actions_tests;
