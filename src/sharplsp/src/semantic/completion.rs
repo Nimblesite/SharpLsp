@@ -101,7 +101,7 @@ fn lsp_item(item: SidecarCompletionItem, uri: &Uri, file_path: &str) -> Completi
 /// Handle `completionItem/resolve` — fetches additional text edits (e.g. using directives).
 pub fn handle_completion_resolve(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let Some(sidecar) = sidecar else {
@@ -112,7 +112,7 @@ pub fn handle_completion_resolve(
         return Ok(serde_json::to_value(item)?);
     };
     let result = request_sidecar::<SidecarCompletionResolveResult, _>(
-        runtime,
+        caller,
         sidecar,
         "completionItem/resolve",
         &request,

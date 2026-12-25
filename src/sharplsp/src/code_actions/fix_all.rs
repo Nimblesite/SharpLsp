@@ -39,7 +39,7 @@ pub(super) fn fix_all_data(action: &CodeAction) -> Option<FixAllData> {
 /// reason — never a silent no-op. [FIXALL-LSP] [REFACTOR-NEVER-SILENT]
 pub(super) fn resolve_fix_all(
     request_id: &lsp_server::RequestId,
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     sidecar: &SidecarManager,
     action: &CodeAction,
     fix_all: &FixAllData,

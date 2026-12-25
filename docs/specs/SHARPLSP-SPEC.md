@@ -193,6 +193,14 @@ Hover, definition, type definition, declaration, implementation, references and 
 - **Asked again.** Clients do not retry these requests, so nothing but the request's own document may fail one. A solution switch or a lost-watcher-event rescan cancels the compiler exchange in flight, and the host asks again itself after a short pause, for up to thirty seconds. The bound is time, never a number of attempts: a reload re-arms the watcher, and a watcher under load reports lost events many times a second, each ending the attempt in flight at once. Each attempt stays cancellable, and an edit of the document during the wait still ends the request.
 - **Cancelled.** `$/cancelRequest` ends the compiler exchange and answers `RequestCancelled` (`-32800`).
 
+No request waits on a compiler from the input loop ([#237](https://github.com/Nimblesite/SharpLsp/issues/237)). The loop answers a syntax query (`documentSymbol`, `foldingRange`, `selectionRange`, `linkedEditingRange`) from its own tree where the language has a grammar, and hands every other document query to the same cancellable background lane as hover and navigation:
+
+- the outline of a Razor document, and of an F# document once its workspace has loaded (the loop draws it from the tree while it loads);
+- a Razor document's folds, selection ranges and linked tags;
+- `completionItem/resolve`, `textDocument/prepareRename` and `codeAction/resolve`.
+
+A compiler busy with one of them therefore never delays the next message: an edit, a cancellation, or a request for the other language. These queries are cancelled by `$/cancelRequest` and asked again after a reload like the rest, but a change of their own document does not end them: clients ask a syntax query again after an edit, and a resolve belongs to the item the user chose. A failure answers as the request's own error with its reason.
+
 ### [SHARPLSP-ARCHITECTURE-SIDECARS] Sidecar Lifecycle Management
 
 The normative state machine and platform contract are in [SIDECAR-LIFECYCLE-SPEC.md](SIDECAR-LIFECYCLE-SPEC.md).

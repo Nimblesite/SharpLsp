@@ -15,7 +15,7 @@ use tracing::{info, warn};
 use crate::code_actions::{SidecarDocumentEdit, SidecarWorkspaceEdit};
 use crate::paths::uri_to_path;
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::SidecarPositionReq;
+use crate::utils::{Caller, SidecarPositionReq};
 
 // Implements [RENAME-PREPARE]
 
@@ -44,7 +44,7 @@ fn available_sidecar<'a>(
 /// Handle `textDocument/prepareRename` via the sidecar.
 pub fn handle_prepare_rename(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     let started = Instant::now();
@@ -65,8 +65,11 @@ pub fn handle_prepare_rename(
         character: params.position.character,
     };
     let payload = rmp_serde::to_vec(&request)?;
-    let response_bytes = runtime
-        .block_on(sidecar.request("textDocument/prepareRename", payload))
+    let exchange =
+        sidecar.request_cancellable("textDocument/prepareRename", payload, caller.cancel);
+    let response_bytes = caller
+        .runtime
+        .block_on(exchange)
         .inspect_err(|error| warn!(error = %error, "Rename prepare sidecar failed"))?;
     let result: SidecarPrepareRenameResult = rmp_serde::from_slice(&response_bytes)?;
 

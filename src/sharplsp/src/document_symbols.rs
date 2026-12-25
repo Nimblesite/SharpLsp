@@ -15,13 +15,13 @@ use lsp_types::{DocumentSymbol, DocumentSymbolParams, DocumentSymbolResponse, Ra
 use tracing::warn;
 
 use crate::sidecar::manager::SidecarManager;
-use crate::utils::SidecarFileReq;
+use crate::utils::{Caller, SidecarFileReq};
 
 /// Handle `textDocument/documentSymbol` for an F# or Razor file via the sidecar
 /// that owns it. `[FS-DOCSYMBOL]` `[RAZOR-ARCHITECTURE-ROUTING]`
 pub fn handle_via_sidecar(
     req: Request,
-    runtime: &tokio::runtime::Runtime,
+    caller: Caller<'_>,
     sidecar: Option<&Arc<SidecarManager>>,
 ) -> Result<serde_json::Value> {
     // F# and Razor have no host tree-sitter grammar; symbols are only available
@@ -36,7 +36,7 @@ pub fn handle_via_sidecar(
 
     // A sidecar/parse failure yields an empty outline rather than a hard error —
     // a transient outline gap is preferable to a failed request. [SE-FSHARP-SYMBOLS]
-    let symbols = sidecar_symbols(runtime, sidecar, file_path).unwrap_or_else(|err| {
+    let symbols = sidecar_symbols(caller, sidecar, file_path).unwrap_or_else(|err| {
         warn!("Sidecar documentSymbol unavailable: {err:#}");
         Vec::new()
     });
@@ -47,12 +47,12 @@ pub fn handle_via_sidecar(
 
 /// A sidecar's symbol tree of an F# or Razor file, as nested LSP symbols.
 /// `[SE-FSHARP-SYMBOLS]` `[RAZOR-FEATURES-STRUCTURE]`
-pub(crate) fn sidecar_symbols(
-    runtime: &tokio::runtime::Runtime,
+pub(crate) fn sidecar_symbols<'a>(
+    caller: impl Into<Caller<'a>>,
     sidecar: &Arc<SidecarManager>,
     file_path: String,
 ) -> Result<Vec<DocumentSymbol>> {
-    let items = fetch_fsharp_document_symbols(runtime, sidecar, file_path)?;
+    let items = fetch_fsharp_document_symbols(caller, sidecar, file_path)?;
     Ok(items.iter().map(map_symbol).collect())
 }
 
@@ -62,15 +62,17 @@ pub(crate) fn sidecar_symbols(
 /// Explorer's `sharplsp/workspaceSymbols` tree, so F# files contribute the same
 /// FCS-sourced symbols in both — the host has no F# tree-sitter grammar.
 /// `[SE-FSHARP-SYMBOLS]`
-pub(crate) fn fetch_fsharp_document_symbols(
-    runtime: &tokio::runtime::Runtime,
+pub(crate) fn fetch_fsharp_document_symbols<'a>(
+    caller: impl Into<Caller<'a>>,
     sidecar: &Arc<SidecarManager>,
     file_path: String,
 ) -> Result<Vec<SidecarDocumentSymbol>> {
     let request = SidecarFileReq { file_path };
     let payload = rmp_serde::to_vec(&request)?;
-    let response_bytes =
-        runtime.block_on(sidecar.request("textDocument/documentSymbol", payload))?;
+    let caller = caller.into();
+    let exchange =
+        sidecar.request_cancellable("textDocument/documentSymbol", payload, caller.cancel);
+    let response_bytes = caller.runtime.block_on(exchange)?;
     Ok(rmp_serde::from_slice(&response_bytes)?)
 }
 
@@ -326,6 +328,6 @@ mod tests {
         };
         let runtime = tokio::runtime::Runtime::new().unwrap();
         // No sidecar → F# or Razor symbols cannot be computed → error (not empty).
-        assert!(handle_via_sidecar(req, &runtime, None).is_err());
+        assert!(handle_via_sidecar(req, (&runtime).into(), None).is_err());
     }
 }

@@ -1,0 +1,315 @@
+//! Every compiler-backed document query leaves the input loop: while a
+//! compiler holds one of them, the loop keeps reading, and the answer, a
+//! cancellation or the loop's own syntax answer still reaches the client under
+//! the request's ID. [SHARPLSP-ARCHITECTURE-ROUTING] (#237)
+
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use lsp_server::{Message, Request, Response};
+use serde_json::{Value, json};
+
+use super::Requests;
+use crate::config::DiagnosticsConfig;
+use crate::host_state::Host;
+use crate::sidecar::fake_compiler::{Answers, Fake, empty};
+use crate::tree_sitter_parse::LangId;
+
+/// How long a held compiler waits for its release, and a reply for its request.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// How long the client stream is watched for an answer that must not arrive.
+const QUIET: Duration = Duration::from_millis(150);
+
+/// The release of a held compiler: one message lets one answer go.
+type Release = mpsc::Sender<()>;
+
+/// The compiler's wire answer to each document query.
+fn wire(method: &str) -> Vec<u8> {
+    let symbol = (
+        ("render", "Function", 2_u32, 0_u32, 4_u32, 9_u32),
+        (2_u32, 4_u32, 2_u32, 10_u32),
+        Vec::<u8>::new(),
+    );
+    let flat = (
+        symbol.0.0, symbol.0.1, symbol.0.2, symbol.0.3, symbol.0.4, symbol.0.5, symbol.1.0,
+        symbol.1.1, symbol.1.2, symbol.1.3, symbol.2,
+    );
+    let encoded = match method {
+        "textDocument/documentSymbol" => rmp_serde::to_vec(&vec![flat]),
+        "textDocument/foldingRange" => rmp_serde::to_vec(&vec![(1_u32, 3_u32), (5, 8)]),
+        "textDocument/selectionRange" => {
+            rmp_serde::to_vec(&vec![(vec![(0_u32, 4_u32, 0_u32, 9_u32), (0, 0, 2, 0)],)])
+        }
+        "textDocument/prepareRename" => {
+            rmp_serde::to_vec(&(true, 7_u32, 4_u32, 7_u32, 9_u32, "total"))
+        }
+        "completionItem/resolve" => {
+            rmp_serde::to_vec(&(vec![(0_u32, 0_u32, 0_u32, 0_u32, "using System;\n")],))
+        }
+        "textDocument/linkedEditingRange" => rmp_serde::to_vec(&(Vec::<u8>::new(),)),
+        _ => return empty(),
+    };
+    encoded.unwrap_or_default()
+}
+
+/// A compiler that answers every document query from [`wire`], each only once
+/// its release arrives.
+fn held() -> (Answers, Release) {
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let answers: Answers = Arc::new(move |method, _| {
+        if crate::semantic::requests::document::owns(method) {
+            let _released = released
+                .lock()
+                .map(|gate| gate.recv_timeout(PATIENCE).is_ok());
+        }
+        wire(method)
+    });
+    (answers, release)
+}
+
+/// A document of this test, by its file name.
+fn document(name: &str) -> Result<String> {
+    let path = std::env::temp_dir().join("sharplsp-loop-free").join(name);
+    Ok(crate::paths::path_to_lsp_uri(&path.to_string_lossy())?
+        .as_str()
+        .to_owned())
+}
+
+/// The seven document queries, each with the answer the client must receive.
+fn queries() -> Result<Vec<(Request, Value)>> {
+    let (fsharp, razor, csharp) = (
+        document("Library.fs")?,
+        document("Page.razor")?,
+        document("Program.cs")?,
+    );
+    let at =
+        |uri: &str| json!({"textDocument": {"uri": uri}, "position": {"line": 7, "character": 5}});
+    let range = |a: u32, b: u32, c: u32, d: u32| json!({"start": {"line": a, "character": b}, "end": {"line": c, "character": d}});
+    let item = json!({"label": "Console", "data": {"file_path": "/x/Program.cs", "index": 3}});
+    let mut resolved = item.clone();
+    resolved["additionalTextEdits"] =
+        json!([{"range": range(0, 0, 0, 0), "newText": "using System;\n"}]);
+    let request = |id: i32, method: &str, params: Value| Request {
+        id: id.into(),
+        method: method.to_owned(),
+        params,
+    };
+    Ok(vec![
+        (
+            request(
+                1,
+                "textDocument/documentSymbol",
+                json!({"textDocument": {"uri": fsharp}}),
+            ),
+            json!([{"name": "render", "kind": 12, "range": range(2, 0, 4, 9),
+                "selectionRange": range(2, 4, 2, 10), "children": []}]),
+        ),
+        (
+            request(
+                2,
+                "textDocument/foldingRange",
+                json!({"textDocument": {"uri": razor}}),
+            ),
+            json!([{"startLine": 1, "endLine": 3}, {"startLine": 5, "endLine": 8}]),
+        ),
+        (
+            request(
+                3,
+                "textDocument/selectionRange",
+                json!({"textDocument": {"uri": razor}, "positions": [{"line": 0, "character": 5}]}),
+            ),
+            json!([{"range": range(0, 4, 0, 9), "parent": {"range": range(0, 0, 2, 0)}}]),
+        ),
+        (
+            request(4, "textDocument/linkedEditingRange", at(&razor)),
+            Value::Null,
+        ),
+        (
+            request(5, "textDocument/prepareRename", at(&csharp)),
+            json!({"range": range(7, 4, 7, 9), "placeholder": "total"}),
+        ),
+        (request(6, "completionItem/resolve", item), resolved),
+    ])
+}
+
+/// The next message on the client stream, as a response.
+fn reply(client: &crossbeam_channel::Receiver<Message>) -> Result<Response> {
+    match client.recv_timeout(PATIENCE).context("no reply arrived")? {
+        Message::Response(response) => Ok(response),
+        other => anyhow::bail!("expected a response, got {other:?}"),
+    }
+}
+
+/// A host with a diagnostics session, its held C# and F# compilers and the
+/// dispatcher the input loop hands requests to.
+struct Loop {
+    host: Host,
+    runtime: tokio::runtime::Runtime,
+    requests: Requests,
+    client: crossbeam_channel::Receiver<Message>,
+    release: Release,
+    /// The compilers stay connected for the test's length.
+    compilers: [Fake; 2],
+}
+
+impl Loop {
+    fn start() -> Result<Self> {
+        let host = Host::default();
+        let runtime = tokio::runtime::Runtime::new()?;
+        let (answers, release) = held();
+        let csharp = Fake::connect(&host, &runtime, Arc::clone(&answers));
+        let fsharp = Fake::connect_as(&host, &runtime, LangId::FSharp, answers);
+        let capabilities = serde_json::from_value(json!({"textDocument": {"diagnostic": {}}}))?;
+        let (sender, client) = crossbeam_channel::unbounded();
+        let engines = [Some(&csharp.manager), Some(&fsharp.manager)];
+        let config = DiagnosticsConfig::default();
+        crate::pull_diagnostics::state::initialize(
+            &host,
+            &capabilities,
+            &config,
+            &runtime,
+            engines,
+            sender.clone(),
+        )?;
+        let engines = [Some(&fsharp.manager), Some(&csharp.manager)];
+        let requests = Requests::new(&host, &runtime, engines, sender);
+        Ok(Self {
+            host,
+            runtime,
+            requests,
+            client,
+            release,
+            compilers: [csharp, fsharp],
+        })
+    }
+
+    /// Hand `request` over as the input loop does; whether it left the loop.
+    fn hand_over(&self, request: &Request, settled: Option<Result<Value>>) -> Result<bool> {
+        self.requests
+            .dispatch(&self.host, request, &self.runtime, settled)
+    }
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture errors"
+)]
+fn a_held_compiler_never_holds_the_loop_and_each_document_query_still_answers() -> Result<()> {
+    let input = Loop::start()?;
+    for (request, expected) in queries()? {
+        let method = request.method.clone();
+        assert!(
+            input.hand_over(&request, None)?,
+            "{method} leaves the input loop"
+        );
+        assert!(
+            input.client.recv_timeout(QUIET).is_err(),
+            "{method} has no answer while its compiler is held"
+        );
+        input.release.send(())?;
+        let answered = reply(&input.client)?;
+        assert_eq!(answered.id, request.id, "{method} answers under its own ID");
+        assert_eq!(
+            answered.response_result.ok(),
+            Some(expected),
+            "{method} answers what its compiler found"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture errors"
+)]
+fn a_held_document_query_is_cancelled_at_once_and_a_resolve_failure_reaches_the_user() -> Result<()>
+{
+    let input = Loop::start()?;
+    let symbols = Request {
+        id: 41.into(),
+        method: "textDocument/documentSymbol".to_owned(),
+        params: json!({"textDocument": {"uri": document("Held.fs")?}}),
+    };
+    assert!(input.hand_over(&symbols, None)?);
+    assert!(input.client.recv_timeout(QUIET).is_err(), "still held");
+    input.requests.cancel(&json!({"id": 41}));
+    let cancelled = reply(&input.client)?;
+    assert_eq!(cancelled.id, symbols.id);
+    let error = cancelled.response_result.err().context("an answer")?;
+    assert_eq!(error.code, -32800, "the client's cancellation answers");
+    input.release.send(())?;
+
+    // A code action no compiler can resolve says why, never `null`.
+    let resolve = Request {
+        id: 42.into(),
+        method: "codeAction/resolve".to_owned(),
+        params: json!({"title": "Use var", "data": {"uri": document("Program.cs")?}}),
+    };
+    assert!(input.hand_over(&resolve, None)?, "resolve leaves the loop");
+    let refused = reply(&input.client)?;
+    assert_eq!(refused.id, resolve.id);
+    let error = refused.response_result.err().context("a null answer")?;
+    assert_eq!(error.code, -32603, "a refusal is the request's own failure");
+    assert!(!error.message.is_empty(), "the refusal carries its reason");
+    assert!(
+        input.client.recv_timeout(QUIET).is_err(),
+        "each request answers exactly once"
+    );
+    Ok(())
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture errors"
+)]
+fn the_loops_own_syntax_answer_and_failure_reply_without_asking_a_compiler() -> Result<()> {
+    let input = Loop::start()?;
+    let methods = [
+        "textDocument/documentSymbol",
+        "textDocument/foldingRange",
+        "textDocument/selectionRange",
+        "textDocument/linkedEditingRange",
+    ];
+    let mark = input.compilers.each_ref().map(Fake::mark);
+    for (id, method) in (60_i32..).zip(methods) {
+        let request = Request {
+            id: id.into(),
+            method: method.to_owned(),
+            params: json!({"textDocument": {"uri": document("Program.cs")?}}),
+        };
+        let outline = json!([{"from": method}]);
+        assert!(input.hand_over(&request, Some(Ok(outline.clone())))?);
+        let answered = reply(&input.client)?;
+        assert_eq!(answered.id, request.id, "{method}");
+        assert_eq!(answered.response_result.ok(), Some(outline), "{method}");
+
+        let failing = Request {
+            id: (id + 100).into(),
+            ..request
+        };
+        let failure = anyhow::anyhow!("document not open").context("no syntax tree");
+        assert!(input.hand_over(&failing, Some(Err(failure)))?);
+        let failed = reply(&input.client)?;
+        assert_eq!(failed.id, failing.id, "{method}");
+        let error = failed.response_result.err().context("an answer")?;
+        assert_eq!(error.code, -32603, "{method} fails as an internal error");
+        assert_eq!(error.message, "no syntax tree: document not open");
+    }
+    for (compiler, mark) in input.compilers.iter().zip(mark) {
+        let asked = methods
+            .iter()
+            .map(|method| compiler.since(mark.as_ref().map_or(0, |mark| *mark), method))
+            .collect::<Result<Vec<_>>>()?;
+        assert!(
+            asked.iter().all(Vec::is_empty),
+            "a settled answer asks no compiler"
+        );
+    }
+    Ok(())
+}

@@ -129,7 +129,7 @@ pub fn request_sidecar<'a, T: serde::de::DeserializeOwned, R: serde::Serialize>(
 /// For requests whose failure must reach the user instead of degrading to an
 /// empty answer. [REFACTOR-NEVER-SILENT]
 pub fn request_sidecar_strict<T: serde::de::DeserializeOwned, R: serde::Serialize>(
-    runtime: &tokio::runtime::Runtime,
+    runtime: &tokio::runtime::Handle,
     sidecar: &SidecarManager,
     method: &str,
     request: &R,

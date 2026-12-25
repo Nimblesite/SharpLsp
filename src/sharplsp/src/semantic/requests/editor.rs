@@ -51,6 +51,9 @@ pub(super) fn answer(
             semantic_tokens::handle_delta(req, caller, sidecar)
         }
         SignatureHelpRequest::METHOD => signature_help::handle(req, caller, sidecar),
+        method if super::document::owns(method) => {
+            super::document::answer(host, req, caller, sidecar)
+        }
         _ => hierarchy::answer(req, caller, sidecar),
     }
 }
