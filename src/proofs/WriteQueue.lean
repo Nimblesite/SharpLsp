@@ -200,4 +200,83 @@ theorem arrivingNeverWaits (state : State) :
       (step state .arrive).ended = state.ended :=
   ⟨trivial, rfl, rfl⟩
 
+/-! ## The table the shipped queue is replayed against
+
+`printTables` prints every state of up to three writes with the writes that may
+start and end there. `docs/models/write-queue-conformance.json` holds it
+(`make _proofs-lean` diffs the two), and a Rust test brings the shipped queue
+(`nuget::lanes::queue_write`, `WriteTurn::wait`) to each state and checks that
+exactly those writes start, and that the rest then run in arrival order. -/
+
+/-- Whether a step may be taken, decided: what the table prints. -/
+def allowed (state : State) : Step → Bool
+  | .arrive => true
+  | .start write =>
+    decide (write < state.arrived) && !state.started write &&
+      (decide (write = 0) || state.ended (write - 1))
+  | .finish write => state.started write && !state.ended write
+
+/-- `allowed` decides exactly `Enabled`, the relation the theorems are about. -/
+theorem allowedIffEnabled (state : State) (next : Step) :
+    allowed state next = true ↔ Enabled state next := by
+  cases next with
+  | arrive => simp [allowed, Enabled]
+  | start write => simp [allowed, Enabled, MayStart, and_assoc]
+  | finish write => simp [allowed, Enabled, MayFinish]
+
+/-- Take a step when the model allows it. -/
+def take (state : State) (next : Step) : Option State :=
+  if allowed state next then some (step state next) else none
+
+/-- Take the steps in order from `state`; `none` once the model forbids one. -/
+def run (state : State) : List Step → Option State
+  | [] => some state
+  | next :: rest => (take state next).bind fun after => run after rest
+
+/-- A state `run` ends in is reachable, so every theorem above holds there. -/
+theorem runReachable (steps : List Step) : ∀ (state final : State),
+    Reachable state → run state steps = some final → Reachable final := by
+  induction steps with
+  | nil =>
+    intro state final reachable ran
+    simp only [run, Option.some.injEq] at ran
+    exact ran ▸ reachable
+  | cons next rest ih =>
+    intro state final reachable ran
+    by_cases may : allowed state next = true
+    · simp only [run, take, may, if_true, Option.bind_some] at ran
+      exact ih (step state next) final
+        (Reachable.step state next reachable ((allowedIffEnabled state next).mp may)) ran
+    · simp [run, take, may] at ran
+
+/-- The steps to the state where `arrived` writes arrived, the first `started`
+    started and the first `ended` ended. -/
+def path (arrived started ended : Nat) : List Step :=
+  List.replicate arrived .arrive ++
+    (List.range started).flatMap fun write =>
+      if write < ended then [.start write, .finish write] else [.start write]
+
+/-- The writes below `arrived` that `may`. -/
+def those (arrived : Nat) (may : Nat → Bool) : List Nat :=
+  (List.range arrived).filter may
+
+/-- One state's row, when the model reaches it. -/
+def row (arrived started ended : Nat) : Option String :=
+  (run idle (path arrived started ended)).map fun state =>
+    s!"\{\"arrived\": {arrived}, \"started\": {started}, \"ended\": {ended}, " ++
+    s!"\"mayStart\": {those arrived fun write => allowed state (.start write)}, " ++
+    s!"\"mayFinish\": {those arrived fun write => allowed state (.finish write)}}"
+
+/-- Every shape of up to `bound` writes: the started lead the ended by at most one. -/
+def shapes (bound : Nat) : List (Nat × Nat × Nat) :=
+  (List.range (bound + 1)).flatMap fun arrived =>
+    (List.range (arrived + 1)).flatMap fun started =>
+      (List.range (started + 1)).filterMap fun ended =>
+        if started ≤ ended + 1 then some (arrived, started, ended) else none
+
+/-- Print the table (`make _proofs-lean`). -/
+def printTables : IO Unit :=
+  IO.println ("[\n  " ++ ",\n  ".intercalate
+    ((shapes 3).filterMap fun (arrived, started, ended) => row arrived started ended) ++ "\n]")
+
 end SharpLsp.WriteQueue
