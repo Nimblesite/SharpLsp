@@ -512,12 +512,23 @@ private def sample (length : Nat) : List Byte :=
 
 /-- Whole frames, every way to cut one short, two frames together, and lengths at the cap. -/
 private def wires : List (List Byte) :=
-  let whole := [0, 1, 2, 5, 255, 256, 257, 300].map fun length =>
-    prefixOf length ++ sample length
-  let cut := (List.range 9).map ((prefixOf 5 ++ sample 5).take ·)
-  let joined := prefixOf 3 ++ sample 3 ++ prefixOf 2 ++ sample 2
+  let whole := [0, 1, 2, 5, 255, 256, 257, 300].filterMap fun length => write (sample length)
+  let cut := (write (sample 5)).toList.flatMap fun wire => (List.range wire.length).map wire.take
+  let joined := (writeAll [sample 3, sample 2]).toList
   let atCap := [maxFrameLength, maxFrameLength + 1, 4294967295].map (prefixOf · ++ sample 2)
-  whole ++ cut ++ [joined] ++ atCap
+  whole ++ cut ++ joined ++ atCap
+
+/-- Messages written one after another, the bytes on the wire, and the messages read back. -/
+private def talkRow (lengths : List Nat) : Option String := do
+  let sent := lengths.map sample
+  let wire ← writeAll sent
+  let read ← readMany sent.length wire
+  return s!"\{\"sent\": {sent.map bytes}, \"wire\": {bytes wire}, \"read\": {read.map bytes}}"
+
+private def talks : List (List Nat) :=
+  let lengths := [0, 1, 4]
+  [] :: lengths.flatMap fun first => [first] :: lengths.flatMap fun second =>
+    [first, second] :: lengths.map fun third => [first, second, third]
 
 /-- Every text of up to `length` characters from `letters`. -/
 private def texts (letters : List Char) : Nat → List Text
@@ -537,9 +548,10 @@ private def verbatimRow (path : Text) : String :=
   s!"\{\"path\": {quoted path}, \"stripped\": {quoted (stripVerbatim path)}}"
 
 private def verbatimPaths : List Text :=
-  ["", "C:\\a", "\\\\?\\C:\\a", "\\\\?\\UNC\\host\\share", "\\\\?\\UNC", "\\\\?\\unc\\host",
-    "\\\\?\\UNCLE\\a", "\\\\?\\", "\\\\?", "\\\\host\\share", "/home/a", "a\\\\?\\b",
-    "\\\\?\\UNC\\"].map (·.toList)
+  let ordinary := ["", "C:\\a", "\\\\?", "\\\\host\\share", "/home/a", "a\\\\?\\b"].map (·.toList)
+  let extended := ["", "C:\\a", "UNC", "unc\\host", "UNCLE\\a"].map (verbatim ++ ·.toList)
+  let shared := ["", "host\\share"].map (verbatim ++ share ++ ·.toList)
+  ordinary ++ extended ++ shared
 
 /-- Every way to offer `more` lists of up to two items. -/
 private def sizes : Nat → List (List Nat)
@@ -561,6 +573,7 @@ private def table (name : String) (rows : List String) : String :=
 def printTables : IO Unit :=
   IO.println <| "{\n" ++ ",\n".intercalate
     [ table "reads" (wires.map readRow),
+      table "talks" (talks.filterMap talkRow),
       table "paths" ((texts ['.', '/', '\\', 'a'] 4).map pathRow),
       table "names" ((texts ['<', '>', ':', ',', ' ', '_', '/', 'a'] 2).map nameRow),
       table "verbatim" (verbatimPaths.map verbatimRow),

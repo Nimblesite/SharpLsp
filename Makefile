@@ -162,7 +162,7 @@ KOVER_PERCENT = $(if $(COVERAGE_TOOLS_PREBUILT),$(DOTNET) target/coverage-tools/
         _test-rust _prepare-rust-tests _build-rust-fixtures _archive-rust-fixtures _test-rust-shard \
         _test-zed _test-rider \
         _gate-rust-coverage _test-vsix _run-vsix-suite _test-vsix-shard \
-        _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations _check-no-favoured-verifier \
+        _gate-vsix-coverage _build-vsix-suite _check-vsix-chunks _check-spec-citations _check-no-favoured-verifier _check-proof-guard \
         _verify-vsix-payload _verify-staged-vsix-payload _rebuild-vsix-binaries _copy-vsix-binaries \
         _test-dotnet _test-dotnet-shard _gate-dotnet-coverage _test-dotnet-win-transport _test-tooling _test-website \
         _lint-rust _lint-zed _lint-vsix _lint-dotnet _check-workspace-diagnostics \
@@ -908,12 +908,16 @@ _test-website:
 ## bookkeeping, Lean checks the models in src/proofs ([PERF-PROGRESSIVE-LOAD]).
 ## `--wfail`: plain `lean` exits 0 on `sorry`, which is only a warning. AxiomAudit
 ## then fails on any non-standard axiom (sorryAx included) or unimported model.
+## The proof guard then asks Kani and Lean whether each proof in its manifest is
+## one, and whether it is about shipped code ([PROOF-GUARD]).
 KANI_VERSION = 0.68.0
 _proofs: _proofs-kani _proofs-lean
 
 _proofs-kani:
 	@command -v cargo-kani >/dev/null || cargo install --locked kani-verifier --version $(KANI_VERSION)
 	cargo kani -p sharplsp-load-state --output-format=terse
+	bash src/build/ci/proof-guard/kani.test.sh
+	bash src/build/ci/proof-guard.sh --audit _proofs-kani
 
 _proofs-lean:
 	cd src/proofs && lake build --wfail && lake env lean AxiomAudit.lean
@@ -924,6 +928,8 @@ _proofs-lean:
 	(cd src/proofs && printf 'import EditorHandOver\n#eval SharpLsp.EditorHandOver.printTables\n' | lake env lean --stdin) | diff -u docs/models/editor-hand-over-conformance.json -
 	(cd src/proofs && printf 'import GeneratedTests\n#eval GeneratedTests.printTables\n' | lake env lean --stdin) | diff -u docs/models/generated-tests-conformance.json -
 	(cd src/proofs && printf 'import «SharpLsp.Sidecar.Common»\n#eval SharpLsp.Sidecar.Common.printTables\n' | lake env lean --stdin) | diff -u docs/models/sidecar-common-conformance.json -
+	cd src/proofs && bash $(CURDIR)/src/build/ci/proof-guard/audit.test.sh
+	cd src/proofs && lake env bash $(CURDIR)/src/build/ci/proof-guard.sh --audit _proofs-lean
 
 lint: build _lint-rust _lint-zed _lint-vsix _lint-dotnet
 	@echo "==> All lints passed."
@@ -936,7 +942,7 @@ _lint-zed:
 	cargo fmt --manifest-path $(ZED_DIR)/Cargo.toml --check
 	cargo clippy --manifest-path $(ZED_DIR)/Cargo.toml --all-targets -- -D warnings
 
-_lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-structured-writes _check-memory-invariants _check-no-favoured-verifier
+_lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-structured-writes _check-memory-invariants _check-no-favoured-verifier _check-proof-guard
 	# The profiler contributions ([PROFILER-SHARED-LIBRARY-VSCODE]) and the tutorial's types
 	# ([TUTORIAL-MODEL]) are generated; the test checks both committed models on this
 	# platform, here where the extension's dependencies are installed.
@@ -944,7 +950,7 @@ _lint-vsix: _check-vsix-chunks _check-sdk-pin _check-spec-citations _check-struc
 	node --test src/build/ci/security-gates.test.mjs src/build/ci/changed-files.test.mjs src/build/ci/vsix-coverage.test.mjs \
 		src/build/ci/spec-citations.test.mjs src/build/ci/test-host-download.test.mjs src/build/vsix/signals-bundle.test.mjs \
 		src/build/vsix/profiler-webview-bundle.test.mjs \
-		src/build/ci/structured-file-writes.test.mjs src/build/ci/no-module-state.test.mjs src/build/ci/no-favoured-verifier.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
+		src/build/ci/structured-file-writes.test.mjs src/build/ci/no-module-state.test.mjs src/build/ci/no-hollow-assertion.test.mjs src/build/ci/no-favoured-verifier.test.mjs src/build/ci/memory-invariants.test.mjs src/build/ci/workspace-diagnostics.test.mjs \
 		src/build/debug/fix-diagnostics.test.mjs
 	npm run lint:eslint --prefix $(VSCODE_DIR)
 	npm run typecheck --prefix $(VSCODE_DIR)
@@ -966,8 +972,8 @@ _check-spec-citations:
 _check-structured-writes:
 	node src/build/ci/structured-file-writes.mjs
 
-# Formal Lean 4 memory-bounds proof and sidecar refinement invariants
-# ([SIDECAR-PROCESS-MEMORY]).
+# Both sidecars run under the garbage collector setting that keeps their memory
+# down ([SIDECAR-PROCESS-MEMORY]).
 _check-memory-invariants:
 	node src/build/ci/memory-invariants.mjs
 
@@ -975,6 +981,12 @@ _check-memory-invariants:
 # ([VERIFY-GENERIC-NO-IDS]).
 _check-no-favoured-verifier:
 	node src/build/ci/no-favoured-verifier.mjs
+
+# Every proof file is tied to shipped code or condemned with a date, and no
+# document claims a proof without naming a tied one ([PROOF-GUARD]).
+_check-proof-guard:
+	bash src/build/ci/proof-guard.test.sh
+	bash src/build/ci/proof-guard.sh
 
 # Dash-form MSBuild switches only: Git Bash (MSYS) mangles slash-form switches
 # like `/p:...` on Windows (strips the `/`, MSBuild then reads it as a project

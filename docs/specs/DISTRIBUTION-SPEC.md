@@ -1,6 +1,6 @@
 # [DIST-SPEC] Distribution Specification
 
-> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, must have its assertions, input permutations and tied proofs before it goes in. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
 
 This is the normative specification for SharpLsp distribution: the components every
 install carries, how each editor finds them, how a release is cut and published, and
@@ -840,6 +840,8 @@ Phase invariants:
 
 The PR workflow MUST successfully retrieve every page of changed files before deciding which checks can skip. An API error, including failure after partial output, or an empty response MUST fail `detect-changes` without publishing classification outputs. The terminal `CI` job MUST depend on every upstream job and fail on any failure or cancellation. The active main-branch ruleset MUST require this exact GitHub Actions check with no bypass actors; build/test failures and pending checks cannot be merged.
 
+A change to documents or the website alone skips every product check, but MUST still run the proof guard ([PROOF-GUARD]), because documents are what makes claims: the `proof-claims` job does, and the `CI` gate fails if it was skipped.
+
 Product tests MUST run on pull requests only, not on a push or merge to main. `src/build/ci/changed-files.test.mjs` executes the workflow's actual Bash classifier, covering failed, partial, empty, docs-only, code and manifest responses, and guards the terminal dependency list and PR-only trigger. It MUST run through `make _lint-vsix` in CI.
 
 ### [DIST-CI-ARTIFACT-TESTS] Build Once, Then Test the Cached Artifacts
@@ -903,7 +905,8 @@ inheriting a skip:
 
 1. Any upstream job that FAILED or was CANCELLED fails `CI`, and with it the merge.
 2. A SKIPPED upstream job satisfies it only when no code changed. That is how a
-   docs-only PR (every job skipped by [DIST-CI-CLASSIFICATION]) passes. When code
+   docs-only PR (every job but `proof-claims` skipped by
+   [DIST-CI-CLASSIFICATION]) passes. When code
    changed, `build`, every test leg and `coverage` MUST have succeeded; a skip
    among them fails `CI` (#365). A Dependabot PR, whose whole pipeline skipped
    ([DIST-CI-DEPENDABOT]), always fails `CI`: it ran nothing.

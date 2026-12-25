@@ -1,0 +1,36 @@
+# [PROOF-GUARD] path | kind | evidence | runner (the kinds are described in src/build/ci/proof-guard.sh).
+src/proofs/ToolInstall.lean | replays | docs/models/tool-install-conformance.json;src/sharplsp/src/verifiers/install/tests.rs | _proofs-lean
+src/proofs/VerifierVerdicts.lean | replays | docs/models/verifier-verdicts-conformance.json;src/sharplsp/src/verifiers/mod.rs | _proofs-lean
+src/proofs/GeneratedTests.lean | replays | docs/models/generated-tests-conformance.json;src/sharplsp/src/verifiers/generated_tests_tests.rs | _proofs-lean
+src/proofs/WriteQueue.lean | replays | docs/models/write-queue-conformance.json;src/sharplsp/src/nuget/lanes_model_tests.rs | _proofs-lean
+src/proofs/EditorHandOver.lean | replays | docs/models/editor-hand-over-conformance.json;src/sharplsp/src/sidecar/manager/hand_over_model_tests.rs | _proofs-lean
+src/sidecars/SharpLsp.Sidecar.Common/proofs/SharpLsp.Sidecar.Common.lean | replays | docs/models/sidecar-common-conformance.json;src/sidecars/SharpLsp.Sidecar.Common.Tests/ProofConformanceTests.cs | _proofs-lean
+src/load-state/src/coalesce_proofs.rs | kani | src/load-state/Cargo.toml | _proofs-kani
+src/load-state/src/pending_proofs.rs | kani | src/load-state/Cargo.toml | _proofs-kani
+src/load-state/src/fresh.rs | kani | src/load-state/Cargo.toml | _proofs-kani
+src/proofs/AxiomAudit.lean | tool | reads the axioms of every model, the condemned ones too | _proofs-lean
+src/build/ci/proof-guard/Audit.lean | tool | asks Lean what the proofs above rest on and are about | _proofs-lean
+src/editors/vscode/test-fixtures/workspace/Ledger.muro | fixture | src/editors/vscode/src/test/suite/muro-language.test.ts
+src/website/tools/video/demos/refunds/formal/Laws.lean | fixture | src/website/tools/video/demos/refunds/formal/laws-manifest.json
+# Tied to nothing: written by hand from the code, and no test replays them on it. They wait for the owner's decision to
+# delete them. No document may cite one as a proof, and the build fails once the date has passed.
+src/proofs/ActiveProjectLoadOrder.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/BuildSettling.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/ExplorerReadAhead.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/FSharpReaderCache.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/FixAllBatching.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/HeapBufferWalk.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/LoadProgressOrdering.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/LoggingModes.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/MemoryBounds.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/ProcessGroupOwnership.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/ProgressiveExplorer.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/ProjectWatchOwnership.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/RestoreFailureClosure.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/SidecarProtocol.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/SolutionSelection.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/TestDiscoveryBackoff.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/VerificationState.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/VerifyUiState.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/proofs/WatcherRescan.lean | condemned | no test replays it on the shipped code | 2027-01-08
+src/sidecars/SharpLsp.Sidecar.Common/proofs/SharpLsp.Sidecar.Common.muro | condemned | the untouched starter file: it proves that a function of its own returns 1 | 2027-01-08

@@ -61,7 +61,7 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 - ⛔️ **No half-baked features** [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED]: a feature is finished and proven, or it is **not in the PR**. No stub, no dead button, no setting that does nothing, no "follow-up". This binds **new features and the UI exactly as it binds the core**. For **every workflow** the feature has, before it is committed:
   - 🎂 **Caked in assertions**: every step asserts all visible state (result, UI text, icons, enablement, files on disk, diagnostics, messages sent), not one happy-path check
   - 🔀 **Caked in input permutations**: every input and setting, F# and C#, valid, empty, malformed, missing tool, untrusted workspace, cancelled, stale, repeated, symlinked and non-ASCII paths, each OS
-  - 📐 **Formally verified**: its state machines, ordering, bounds and parsing rules are modelled and proved in `src/proofs`, with tests that tie the shipped code to the model. **UI state counts**: what a view shows for each state is a function, so prove it
+  - 📐 **Formally verified**: its state machines, ordering, bounds and parsing rules are proved, by Kani on the shipped Rust or by a model in `src/proofs` whose printed table a test replays on the shipped code. **UI state counts**: what a view shows for each state is a function, so prove it
   - 🖥️ **UI is driven end to end** as a user drives it, in a real editor: every command, menu, button, prompt, dismissal and error path
 - ⛔️ **Never delete failing tests or weaken assertions** to pass
 - **100% coverage** and a high mutation score
@@ -70,6 +70,14 @@ If you ***can*** use formal verification, you ***must*** use formal verification
 - **Add failing tests** for broken or missing functionality
 - Ignore a test *only* for entirely missing functionality, with an issue filed
 - Test against **real** .sln/.csproj/.fsproj files, not mocks
+
+## 🧯 No fake proofs, no overfitting [PROOF-GUARD]
+
+- 📐 **A proof covers shipped code or it is deleted.** What is shown about a hand-written copy or model counts for nothing until a test replays the model's printed cases on the shipped function. ❌ relabel a fake ("a model", "a sketch"): delete it and every claim that rests on it
+- 🧪 ❌ a test that cannot fail: `assert.ok(true)`, a swallowed error, an expected value computed by the code under test
+- 🥇 ❌ a golden recorded from our own output and presented as upstream truth (Roslyn's, FCS's, MSBuild's): say where each expected value comes from
+- 🎯 ❌ behaviour keyed on a name, a literal or a test input to make a check pass: fix the rule, not the case
+- 🚦 **CI fails on each**: `src/build/ci/proof-guard.sh` (a proof file nothing ties to shipped code, a document that claims a proof and names no proof file), `proof-guard/Audit.lean` and `cargo kani list` (what each proof rests on and whether it is about the code), and the ESLint rule `no-hollow-assertion`. ❌ a line in `src/build/ci/proof-guard/allow.txt` to keep a real claim. A fake got through → plant it in the guard's test first
 
 ## 🐛 Bug Fix Process
 

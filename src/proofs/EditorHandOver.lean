@@ -264,10 +264,10 @@ inductive Act where
 /-- The state an act leaves. Paths are handed over in order, so a compiler
     that dies on a path was handed exactly the pending paths before it. -/
 def after (state : State Nat Nat) (text : Nat) : Act → State Nat Nat
-  | .edit path => step state (.edit path text)
-  | .ask => step state .ask
-  | .opens => step state (.opens (· == 0))
-  | .answered => step state .answered
+  | .edit path => run state [.edit path text]
+  | .ask => run state [.ask]
+  | .opens => run state [.opens (· == 0)]
+  | .answered => run state [.answered]
   | .died path => failedHandOver state fun other => decide (other < path)
 
 /-- Every act the host can go on from: one request holds the compiler at a time. -/

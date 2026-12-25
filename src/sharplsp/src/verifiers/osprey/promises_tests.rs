@@ -8,6 +8,18 @@ fn named(text: &str, types: Option<&str>) -> Option<String> {
     split(text, types).1.discipline
 }
 
+/// The shipped function is the one `VerifierVerdicts.agreed_is_what_ran` is proved about.
+/// Tests [VERIFY-PROOFS].
+#[test]
+fn a_checker_is_named_when_it_is_proved_to_have_run() -> anyhow::Result<()> {
+    let rows = crate::verifiers::proved("agreed", 9)?;
+    for row in rows {
+        let (current, exact) = (row["current"].as_str(), row["exact"].as_str());
+        anyhow::ensure!(row["agreed"].as_str() == agreed(current, exact), "{row}");
+    }
+    Ok(())
+}
+
 /// Osprey 0.51.2 reads every one of these; earlier versions read only the exact spellings.
 #[test]
 fn a_header_counts_when_every_osprey_version_reads_it_the_same_way() {

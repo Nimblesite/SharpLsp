@@ -38,7 +38,7 @@ async fn request_times_out_and_poisons_the_transport() {
 /// A compiler can die after its process was seen running and before the request is
 /// written. It never received that request, so the request goes to a new compiler,
 /// once; one it did receive may have been acted on, and is never sent again.
-/// Models `retryStep` in `src/proofs/SidecarProtocol.lean`. Tests [SIDECAR-RECOVERY-EXITED].
+/// Tests [SIDECAR-RECOVERY-EXITED].
 #[tokio::test]
 async fn only_a_request_the_dead_compiler_never_received_goes_to_a_new_one() {
     let host = &Host::default();

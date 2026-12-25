@@ -140,7 +140,8 @@ fn rejected_settings_change_keeps_previous_layer() -> anyhow::Result<()> {
 }
 
 /// Off in any layer stays off: a repository's file, above the user's own, cannot turn
-/// installing on again. Tests [VERIFY-INSTALL-RULES].
+/// installing on again. Every row `ToolInstall.off_stands` and `on_unless_off` are proved
+/// about. Tests [VERIFY-INSTALL-RULES], [VERIFY-PROOFS].
 #[test]
 fn whoever_turns_installing_off_is_not_overruled() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
@@ -152,22 +153,20 @@ fn whoever_turns_installing_off_is_not_overruled() -> anyhow::Result<()> {
         let set = value.map(|value| format!("install_tools = {value}\n"));
         format!("[verify]\n{}", set.unwrap_or_default())
     };
-    let settings = [None, Some(true), Some(false)];
-    for mine in settings {
-        for theirs in settings {
-            for editor in settings {
-                std::fs::write(own, line(mine))?;
-                std::fs::write(&repository, line(theirs))?;
-                let client = editor.map(|value| json!({ "verify": { "install_tools": value } }));
-                let client = client.unwrap_or_else(|| json!({}));
-                let value = crate::configuration::resolve(&shop, Some(own), &client, json!({}))?;
-                let off = [mine, theirs, editor].contains(&Some(false));
-                anyhow::ensure!(
-                    value["verify"]["install_tools"] == json!(!off),
-                    "{mine:?} {theirs:?} {editor:?}"
-                );
-            }
-        }
+    for row in crate::verifiers::install::tests::proved("layers", 27)? {
+        let layers: Vec<Option<bool>> = serde_json::from_value(row["layers"].clone())?;
+        let [mine, theirs, editor] = layers.as_slice() else {
+            anyhow::bail!("{row} is not three layers");
+        };
+        std::fs::write(own, line(*mine))?;
+        std::fs::write(&repository, line(*theirs))?;
+        let client = editor.map(|value| json!({ "verify": { "install_tools": value } }));
+        let client = client.unwrap_or_else(|| json!({}));
+        let value = crate::configuration::resolve(&shop, Some(own), &client, json!({}))?;
+        anyhow::ensure!(
+            value["verify"]["install_tools"] == row["allowed"],
+            "{row}: {value}"
+        );
     }
     std::fs::write(
         &repository,

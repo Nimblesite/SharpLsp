@@ -23,8 +23,7 @@ enum Output {
 }
 
 impl Output {
-    /// How long the outputs stay quiet after this one before the build counts as over: `quiet`
-    /// in `src/proofs/BuildSettling.lean`.
+    /// How long the outputs stay quiet after this one before the build counts as over.
     const fn quiet(self) -> Duration {
         match self {
             Self::Assembly => Duration::from_secs(2),

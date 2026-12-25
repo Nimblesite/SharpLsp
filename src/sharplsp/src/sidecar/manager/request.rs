@@ -106,7 +106,6 @@ impl SidecarManager {
 
     /// Ask the held compiler, or a new one when the held one died before the request
     /// reached it: its process may exit after [`Self::discard_exited`] saw it running.
-    /// Modelled by `retryStep` in `src/proofs/SidecarProtocol.lean`.
     async fn deliver(
         &self,
         connection: &mut Option<FramedTransport>,

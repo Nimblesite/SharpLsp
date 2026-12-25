@@ -1,6 +1,6 @@
 # Formal Verification in SharpLsp `[VERIFY]`
 
-> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, must have its assertions, input permutations and tied proofs before it goes in. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
 
 **Status:** active · **Issues:** #717, [lspkit#82](https://github.com/Nimblesite/lspkit/issues/82) · **Plan:** [FORMAL-VERIFICATION-PLAN.md](../plans/FORMAL-VERIFICATION-PLAN.md) · **Upstream core spec:** `lspkit` `LSP-VERIFY-SPEC.md` (`[LSP-VERIFY]`) · **Design gallery & rulings:** [docs/designs/verification/README.md](../designs/verification/README.md), [RULINGS.md](../designs/verification/RULINGS.md) · **.NET bridge proof:** [VerificationState.lean](../../src/proofs/VerificationState.lean)
 
@@ -453,6 +453,23 @@ After Coq, two more .NET bridges, each arriving with its working backend:
    - a Razor path has one spelling (`razor_path_is_stable`), a module path is never rooted (`app_relative_is_never_rooted`), a safe file name holds no unsafe character (`safe_name_is_safe`), and Windows' extended-length prefix is only another spelling (`verbatim_path_is_an_alias`).
 
    It emits `docs/models/sidecar-common-conformance.json`, which `ProofConformanceTests.cs` replays on the shipped code.
+
+### No fake proofs `[PROOF-GUARD]`
+
+A proof about a copy of the code says nothing about the code. CI fails on one, on a document that leans on one, and on a test that cannot fail:
+
+| Check | Fails the build on | Runs in |
+|---|---|---|
+| `src/build/ci/proof-guard.sh` | a proof file (Lean, Muro, SMT and others, or a Rust file with a Kani harness) that has no line in `proof-guard/manifest.txt`, or whose line does not hold; a condemned model past its date; a sentence in a document that claims a proof and names no tied proof file, or names a condemned one. A file counts as named by its path, or by an end of its path that no other file shares | `make _check-proof-guard`, part of `_lint-vsix`; the `proof-claims` job when only documents changed |
+| `src/build/ci/proof-guard/Audit.lean` | a theorem that rests on `sorry`, on an axiom beyond Lean's three or on an unchecked kernel step, that would hold for any code, that is about nothing in the table the model prints, or that speaks of a function the table never runs | `make _proofs-lean` |
+| `cargo kani list` | a harness file the manifest leaves out, or a listed one without a harness | `make _proofs-kani` |
+| ESLint rule `no-hollow-assertion` | an assertion in the extension's tests that looks at nothing the code under test computed. It reads the syntax tree | `npm run lint:eslint` |
+
+Each manifest line says how a file is tied. `replays` means that the model prints a table and a test replays it on the shipped code. `kani` means that the harness calls the shipped function itself. `condemned` means that nothing ties the model to the code, so no document may cite it as a proof, and the build fails once its date has passed: by then it is tied or deleted. `proof-guard/allow.txt` explains the sentences that use such words and claim nothing. One phrase explains its own words, on one line.
+
+`proof-guard.test.sh`, `proof-guard/audit.test.sh`, `proof-guard/kani.test.sh` and `no-hollow-assertion.test.mjs` plant each fake and require the check to refuse it.
+
+A green guard does not make a sentence true. Three things still need a reader: a sentence that names a tied proof file is taken at its word; in a document the list counts by lines, such as this one, an edit to a counted line goes unnoticed; and hollow tests in C#, F# and Rust are left to review, except that clippy refuses `assert!(true)`.
 
 ---
 

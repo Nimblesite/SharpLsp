@@ -1,6 +1,6 @@
 # [SHARPLSP-SPEC] SHARPLSP
 
-> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, is caked in assertions and input permutations and formally verified. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
+> 🔥 **Config yes, feature flags never.** Configuration that lets a user turn something **off** is fine. A flag that keeps **backwards compatibility or legacy behaviour** alive is burned with max prejudice, together with the code it guards: there is no backwards compatibility. **Legacy code is illegal, and so is building on it:** replace or delete it first. **"Experimental" is banned:** a feature works, or it does not go into the PR. **No half-baked features:** every workflow, UI included, must have its assertions, input permutations and tied proofs before it goes in. ([SHARPLSP-ARCHITECTURE-NO-FEATURE-FLAGS], [SHARPLSP-ARCHITECTURE-NO-EXPERIMENTAL], [SHARPLSP-ARCHITECTURE-NO-HALF-BAKED])
 
 **TECHNICAL SPECIFICATION v0.1**
 
@@ -122,7 +122,7 @@ Every workflow of a feature needs all of these before it merges:
 |---|---|
 | Assertions | Each step of the workflow asserts all of its visible state: results, UI text, icons, enablement, files on disk, diagnostics and messages sent |
 | Input permutations | Every input and setting is exercised in F# and C#: valid, empty, malformed, missing tool, untrusted workspace, cancelled, stale, repeated, symlinked and non-ASCII paths, on every OS |
-| Formal verification | State machines, ordering, bounds and parsing rules are modelled and proved in `src/proofs`, and tests tie the shipped code to the model. What a view shows for each state is a function, so UI state is proved too |
+| Proofs | State machines, ordering, bounds and parsing rules have a proof about the shipped code: Kani on the Rust itself, or a model in `src/proofs` whose printed table a test replays on the code. A model that nothing replays does not count ([PROOF-GUARD]). What a view shows for each state is a function, so UI state counts too |
 | End-to-end UI | Every command, menu, button, prompt, dismissal and error path is driven in a real editor, as a user drives it |
 
 ### [SHARPLSP-ARCHITECTURE-NO-NEW-PACKAGES] No new packages

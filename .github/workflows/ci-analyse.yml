@@ -147,5 +147,5 @@ jobs:
           lake-package-directory: src/proofs
           build: "false"
           auto-config: "false"
-      - name: Prove (make _proofs)
-        run: make _proofs
+      - name: Prove, and question each proof
+        run: make _proofs-kani _proofs-lean

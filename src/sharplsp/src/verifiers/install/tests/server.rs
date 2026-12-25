@@ -24,6 +24,8 @@ pub(crate) enum Answer {
     Stall,
     /// With everything, although only the rest was asked for.
     Restart,
+    /// With as many bytes as were asked for, and not one of them right.
+    Other,
 }
 
 /// The server. It answers in turn as its script says, and in full after that.
@@ -91,6 +93,7 @@ fn serve(
     asked.update(|asked| asked.push(start));
     let from = if answer == Answer::Restart { 0 } else { start };
     let rest = body.get(from..).unwrap_or_default();
+    let wrong: Vec<u8> = rest.iter().map(|byte| !byte).collect();
     let status = match answer {
         Answer::Status(status) => status,
         _ if from > 0 => 206,
@@ -98,6 +101,7 @@ fn serve(
     };
     let sent = match answer {
         Answer::Whole | Answer::Restart => rest,
+        Answer::Other => &wrong,
         Answer::Cut(bytes) => rest.get(..usize::from(bytes)).unwrap_or(rest),
         Answer::Status(_) | Answer::Stall => &[],
     };

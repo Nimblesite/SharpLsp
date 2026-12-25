@@ -114,6 +114,21 @@ jobs:
     secrets: inherit
     if: ${{ needs.detect-changes.outputs.code_changed == 'true' }}
 
+  # A change to documents or the website alone skips `analyse`, and with it the
+  # proof guard, which is the one check that reads what they claim. It needs bash
+  # and git and nothing else. [DIST-CI-CLASSIFICATION] [PROOF-GUARD]
+  proof-claims:
+    name: Proof claims in documents
+    runs-on: ${{ vars.UBUNTU_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    needs:
+      - detect-changes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Proof guard
+        run: make _check-proof-guard
+    if: ${{ needs.detect-changes.outputs.code_changed == 'false' }}
+
   security:
     name: Dependency Review
     runs-on: ${{ vars.UBUNTU_RUNNER || 'ubuntu-latest' }}
@@ -293,7 +308,7 @@ jobs:
   # into one fixed context, "CI", which is what branch protection pins.
   #
   # `always()` so it reports a real conclusion rather than inheriting a skip:
-  # on a docs-only PR every upstream job skips and this passes; on a Dependabot
+  # on a docs-only PR every upstream job but `proof-claims` skips; on a Dependabot
   # PR the whole pipeline skips and this FAILS, since it ran nothing; any
   # failure or cancellation anywhere upstream fails it, and so does a skipped
   # build or test job when code changed. Either way the merge is blocked.
@@ -303,6 +318,7 @@ jobs:
     needs:
       - detect-changes
       - analyse
+      - proof-claims
       - security
       - audit
       - validate-manifest
@@ -348,6 +364,14 @@ jobs:
         shell: bash
         run: |-
           echo "::error::Code changed but a build or test job was skipped. Check its if: condition."
+          exit 1
+      - name: Fail if only documents changed but their claims were not checked
+        if: >-
+          ${{ needs.detect-changes.outputs.code_changed == 'false'
+              && needs.proof-claims.result != 'success' }}
+        shell: bash
+        run: |-
+          echo "::error::Only documents changed but the proof guard was skipped. Check its if: condition."
           exit 1
       # The whole pipeline skipped this Dependabot PR, so a pass would be a
       # pass of nothing. Its bump reaches `main` only through the tested

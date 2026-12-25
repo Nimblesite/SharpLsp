@@ -1,5 +1,5 @@
-// Implements [SIDECAR-PROCESS-MEMORY]: formal verification and sidecar
-// refinement gate tests (runs over synthetic repos and over this repository).
+// Implements [SIDECAR-PROCESS-MEMORY]: the sidecar memory setting gate, over
+// synthetic repos and over this repository.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -22,18 +22,19 @@ function makeRepo(t, files) {
     return root;
 }
 
-test("rejects unproven sorry in Lean proof and missing sidecar invariants", (t) => {
-    const root = makeRepo(t, {
-        "src/proofs/MemoryBounds.lean": "theorem bad : True := by sorry\n",
-        "src/sidecars/SharpLsp.Sidecar.CSharp/SharpLsp.Sidecar.CSharp.csproj": "<Project />\n",
-    });
-    const found = violations(root);
-    assert.ok(found.some((v) => v.includes("sorry")), String(found));
-    assert.ok(found.some((v) => v.includes("System.GC.ConserveMemory")), String(found));
+test("rejects a sidecar without the conserve-memory setting, and names it", (t) => {
+    const csharp = "src/sidecars/SharpLsp.Sidecar.CSharp/SharpLsp.Sidecar.CSharp.csproj";
+    const fsharp = "src/sidecars/SharpLsp.Sidecar.FSharp/SharpLsp.Sidecar.FSharp.fsproj";
+    const set = '<Project><ItemGroup><RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" /></ItemGroup></Project>\n';
+    const found = violations(makeRepo(t, { [csharp]: "<Project />\n", [fsharp]: set }));
+    assert.equal(found.length, 1, String(found));
+    assert.ok(found[0].startsWith(csharp), String(found));
+    assert.ok(found[0].includes("System.GC.ConserveMemory"), String(found));
+    assert.deepEqual(violations(makeRepo(t, { [csharp]: set, [fsharp]: set })), []);
 });
 
-test("CLI passes on this repository (Lean 4 proof + all sidecar refinement invariants)", () => {
+test("CLI passes on this repository", () => {
     const own = spawnSync(process.execPath, [GATE], { encoding: "utf8" });
     assert.equal(own.status, 0, own.stderr || own.stdout);
-    assert.match(own.stdout, /verified/);
+    assert.match(own.stdout, /System\.GC\.ConserveMemory/);
 });
