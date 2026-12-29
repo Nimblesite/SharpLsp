@@ -18,7 +18,7 @@ dead_code = "deny"
 unused_variables = "deny"
 
 [dependencies]
-quick-xml = "0.42"
+quick-xml = "0.43"
 zed_extension_api = "0.7"
 
 [dev-dependencies]
