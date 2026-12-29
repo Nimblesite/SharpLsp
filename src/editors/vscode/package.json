@@ -1265,7 +1265,7 @@
   "dependencies": {
     "@nimblesite/shipwright-vscode": "^0.11.0",
     "d3-force": "^3.0.1",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "vscode-languageclient": "^12.0.0"
   },
   "devDependencies": {
@@ -1274,19 +1274,19 @@
     "@types/mocha": "^10.0.6",
     "@types/node": "^26.6.12",
     "@types/vscode": "^1.105.0",
-    "@typescript-eslint/eslint-plugin": "^8.76.0",
-    "@typescript-eslint/parser": "^8.76.0",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "@vscode/test-cli": "^0.0.16",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
-    "glob": "^15.0.9",
+    "glob": "^15.0.15",
     "mocha": "^12.0.3",
     "playwright": "^1.66.1",
     "prettier": "3.10.3",
     "typescript": "~7.1.2",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   },
   "files": [
     "bin/",
