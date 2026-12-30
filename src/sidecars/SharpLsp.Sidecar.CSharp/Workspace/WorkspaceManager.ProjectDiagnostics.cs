@@ -19,6 +19,14 @@ internal sealed partial class WorkspaceManager
     {
         try
         {
+            if (
+                _state.RestoreFailures.Value?.TryGetValue(projectPath, out var restoreError) == true
+            )
+            {
+                return new DiagnosticsResult.Ok<List<DiagnosticResult>, string>([
+                    RestoreFailureDiagnostic(projectPath, restoreError),
+                ]);
+            }
             var project = _state.Solution.Value is { } solution
                 ? SolutionPaths.FindProject(_state.Paths, solution, projectPath)
                 : null;
@@ -35,6 +43,23 @@ internal sealed partial class WorkspaceManager
         {
             return DiagnosticsResult.Failure(ex.Message);
         }
+    }
+
+    // Implements [DIAG-RESTORE]: surface a failed project restore on that project file only.
+    private static DiagnosticResult RestoreFailureDiagnostic(string projectPath, string reason)
+    {
+        return new DiagnosticResult(
+            projectPath,
+            0,
+            0,
+            0,
+            0,
+            reason,
+            "Error",
+            "SLSPC0001",
+            string.Empty,
+            []
+        );
     }
 
     // Implements [DIAG-CATEGORIES-COMPILER]: source diagnostics keep their existing owner.

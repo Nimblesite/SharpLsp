@@ -75,7 +75,43 @@ internal sealed partial class WorkspaceManager
             }
         }
 
+        if (projectsOnly && _state.RestoreFailures.Value is { Count: > 0 } failures)
+        {
+            AddFailedRestoreProjects(documents, seen, failures);
+        }
+
         return new DocumentsResult.Ok<List<DiagnosticDocument>, string>(documents);
+    }
+
+    /// <summary>
+    /// Failed-restore C#/VB projects remain enumerable so project diagnostics surface their
+    /// restore error on the project file only ([DIAG-RESTORE]).
+    /// </summary>
+    private static void AddFailedRestoreProjects(
+        List<DiagnosticDocument> documents,
+        HashSet<string> seen,
+        IReadOnlyDictionary<string, string> failures
+    )
+    {
+        foreach (var path in failures.Keys)
+        {
+            if (
+                (
+                    NativePaths.HasExtension(path, ".csproj")
+                    || NativePaths.HasExtension(path, ".vbproj")
+                ) && seen.Add(path)
+            )
+            {
+                documents.Add(
+                    new DiagnosticDocument
+                    {
+                        FilePath = path,
+                        ProjectName = NativePaths.StemOf(path),
+                        ProjectPath = path,
+                    }
+                );
+            }
+        }
     }
 
     /// <summary>The source-only contract remains distinct from project metadata.</summary>

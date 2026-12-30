@@ -92,17 +92,40 @@ let private logResults (paths: PathIdentity) (options: FSharp.Compiler.CodeAnaly
     Log.Debug("Project compiler check completed with {DiagnosticCount} diagnostics and {OptionCount} options",
         diagnostics.Length, options.OtherOptions.Length)
 
+/// Surface a failed project restore as a project-file diagnostic only ([DIAG-RESTORE]).
+let private restoreFailure (state: FSharpWorkspace.FSharpWorkspaceState) (projectPath: string) =
+    match state.RestoreFailures.Value with
+    | null -> None
+    | failures ->
+        match failures.TryGetValue projectPath with
+        | true, reason ->
+            Some
+                [| { FilePath = projectPath
+                     StartLine = 0
+                     StartCharacter = 0
+                     EndLine = 0
+                     EndCharacter = 0
+                     Message = reason
+                     Severity = "Error"
+                     Code = "SLSPF0001"
+                     HelpLink = ""
+                     Tags = Array.empty } |]
+        | _ -> None
+
 /// Compile only the requested current project; unresolved owners remain errors.
 let getDiagnostics (state: FSharpWorkspace.FSharpWorkspaceState) projectPath (ct: CancellationToken) =
     task {
-        match FSharpDiagnosticInputs.project state projectPath with
-        | Error reason -> return Error reason
-        | Ok options ->
-            let! diagnostics = checkProject state options ct
-            logResults state.Paths options diagnostics
-            return diagnostics
-                   |> Array.filter (belongsToProject state.Paths options)
-                   |> canonicalReferences options
-                   |> Array.map (compilerDiagnostic options.ProjectFileName true)
-                   |> Ok
+        match restoreFailure state projectPath with
+        | Some diagnostics -> return Ok diagnostics
+        | None ->
+            match FSharpDiagnosticInputs.project state projectPath with
+            | Error reason -> return Error reason
+            | Ok options ->
+                let! diagnostics = checkProject state options ct
+                logResults state.Paths options diagnostics
+                return diagnostics
+                       |> Array.filter (belongsToProject state.Paths options)
+                       |> canonicalReferences options
+                       |> Array.map (compilerDiagnostic options.ProjectFileName true)
+                       |> Ok
     }

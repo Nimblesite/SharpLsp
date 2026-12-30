@@ -109,7 +109,12 @@ let private scriptSnapshot (state: FSharpWorkspace.FSharpWorkspaceState) filePat
 /// [DIAG-TRUTH-GUARANTEES]: an unavailable check never becomes a clean snapshot.
 let private projectSnapshot (state: FSharpWorkspace.FSharpWorkspaceState) filePath ct =
     task {
-        let failure = FSharpWorkspace.optionsFor state filePath |> Option.bind (FSharpDiagnosticInputs.failure state)
+        let options = FSharpWorkspace.optionsFor state filePath
+        let failure =
+            options
+            |> Option.bind (FSharpDiagnosticInputs.failure state)
+            |> Option.orElseWith (fun () ->
+                if options.IsNone then FSharpWorkspace.restoreFailureForFile state filePath else None)
         match failure with
         | Some reason -> return Error reason
         | None ->

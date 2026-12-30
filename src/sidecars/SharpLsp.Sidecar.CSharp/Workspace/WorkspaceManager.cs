@@ -16,6 +16,10 @@ using CompletionsResult = Outcome.Result<
     string
 >;
 using ResolveResult = Outcome.Result<SharpLsp.Sidecar.CSharp.WorkspaceEditResult, string>;
+using RestoreFailures = Outcome.Result<
+    System.Collections.Generic.IReadOnlyDictionary<string, string>,
+    string
+>;
 using VoidResult = Outcome.Result<Outcome.Unit, string>;
 
 namespace SharpLsp.Sidecar.CSharp.Workspace;
@@ -374,8 +378,9 @@ internal sealed partial class WorkspaceManager : IDisposable
             var restored = await RestoreOwnedAsync(target, standalone, ct).ConfigureAwait(false);
             if (restored.IsError)
             {
-                return restored;
+                return VoidResult.Failure(!restored ?? "Could not restore the workspace.");
             }
+            failures = +restored;
         }
 
         var properties = new Dictionary<string, string>
@@ -446,17 +451,16 @@ internal sealed partial class WorkspaceManager : IDisposable
     /// never restored on open: the tree may hold projects mid-build or mid-delete, and
     /// restoring one of those stalled the whole open for the restore timeout. [DIAG-RESTORE]
     /// </summary>
-    private async Task<VoidResult> RestoreOwnedAsync(
+    private async Task<RestoreFailures> RestoreOwnedAsync(
         string target,
         string[] standalone,
         CancellationToken ct
     )
     {
-        return standalone.Length is 0
-            ? await WorkspaceRestore.EnsureTargetAsync(_state, target, ct).ConfigureAwait(false)
-            : await WorkspaceRestore
-                .EnsureProjectsAsync(_state, standalone, ct)
-                .ConfigureAwait(false);
+        IReadOnlyList<string> roots = standalone.Length is 0 ? [target] : standalone;
+        return await WorkspaceRestore
+            .RestoreRootsAsync(_state, roots, [], ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
