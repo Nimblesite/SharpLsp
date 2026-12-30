@@ -51,29 +51,28 @@ struct Outcome {
 /// whether that result is settled.
 type Ask = Box<dyn FnOnce() -> Result<(Value, bool)> + Send>;
 
-/// The execution context of the query in flight; never a second result store.
+/// The execution context of the query being stored in Salsa; cleared as soon as
+/// `answer` returns and never a second result store.
 #[derive(Default)]
 struct Flight {
-    /// The round trip, taken by the query on a miss and left in place by a hit.
-    ask: Option<Ask>,
-    /// The round trip's own failure, returned to the caller instead of memoized.
-    failure: Option<anyhow::Error>,
+    /// The settled answer handed into Salsa for this miss.
+    pending: Option<Value>,
 }
 
 #[salsa::db]
-/// The database surface a query needs: run the round trip in flight.
+/// The database surface a query needs: take the settled answer being stored.
 trait SemanticDb: salsa::Database {
-    /// Run the round trip of the question being answered.
+    /// Take the settled answer of the query being stored, or mark unanswered.
     fn ask(&self) -> Outcome;
 }
 
 #[salsa::db]
 #[derive(Clone)]
-/// Owns the memo storage and the round trip of the query in flight.
+/// Owns the memo storage and the single answer hand-off into Salsa.
 struct Database {
     /// Salsa's memo storage; no parallel map of answers exists.
     storage: salsa::Storage<Self>,
-    /// The query in flight.
+    /// The answer hand-off for a store in flight.
     flight: Arc<Mutex<Flight>>,
 }
 
@@ -83,21 +82,16 @@ impl salsa::Database for Database {}
 #[salsa::db]
 impl SemanticDb for Database {
     fn ask(&self) -> Outcome {
-        let mut flight = self.flight.lock().unwrap_or_else(PoisonError::into_inner);
-        let asked = flight.ask.take().map(|ask| ask());
-        let outcome = match asked {
-            Some(Ok((value, settled))) => Outcome {
-                keep: settled && !is_empty(&value),
-                value: Arc::new(value),
-            },
-            Some(Err(error)) => {
-                flight.failure = Some(error);
-                unanswered()
-            }
-            None => unanswered(),
-        };
-        drop(flight);
-        outcome
+        let pending = self
+            .flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pending
+            .take();
+        pending.map_or_else(unanswered, |value| Outcome {
+            keep: !is_empty(&value),
+            value: Arc::new(value),
+        })
     }
 }
 
@@ -174,30 +168,48 @@ impl State {
         question
     }
 
-    /// Answer `key`, running `ask` only on a miss. The flag is whether the memo
-    /// answered without it.
-    fn answer(
-        &mut self,
-        key: &Key,
-        version: i32,
-        generation: u64,
-        ask: Ask,
-    ) -> Result<(Value, bool)> {
-        let question = self.sync(key, version, generation);
-        self.flight().ask = Some(ask);
-        let outcome = answer(&self.database, question, self.workspace);
-        let (unused, failure) = {
-            let mut flight = self.flight();
-            (flight.ask.take(), flight.failure.take())
-        };
-        if !outcome.keep {
-            let next = question.retry(&self.database).wrapping_add(1);
-            let _previous = question.set_retry(&mut self.database).to(next);
+    /// Return the memoized answer when `key` already has one at `version` and
+    /// `generation`, without asking a compiler. Replaces a full input table.
+    fn lookup(&mut self, key: &Key, version: i32, generation: u64) -> Option<Value> {
+        if self.questions.len() >= QUESTION_LIMIT {
+            *self = Self::new(generation);
+            return None;
         }
-        failure.map_or_else(|| Ok((Value::clone(&outcome.value), unused.is_some())), Err)
+        if *self.workspace.generation(&self.database) != generation {
+            return None;
+        }
+        let question = *self.questions.get(key)?;
+        if *question.version(&self.database) != version {
+            return None;
+        }
+        let outcome = answer(&self.database, question, self.workspace);
+        if outcome.keep {
+            return Some(Value::clone(&outcome.value));
+        }
+        let next = question.retry(&self.database).wrapping_add(1);
+        let _previous = question.set_retry(&mut self.database).to(next);
+        None
     }
 
-    /// The query in flight; a poisoned lock still holds a usable context.
+    /// Record a settled non-empty `value` for `key` at `(version, generation)`
+    /// inside Salsa. Never overwrites a newer document version.
+    fn store(&mut self, key: &Key, version: i32, generation: u64, value: Value) {
+        if self
+            .questions
+            .get(key)
+            .is_some_and(|existing| *existing.version(&self.database) > version)
+        {
+            return;
+        }
+        let question = self.sync(key, version, generation);
+        let next = question.retry(&self.database).wrapping_add(1);
+        let _previous = question.set_retry(&mut self.database).to(next);
+        self.flight().pending = Some(value);
+        let _outcome = answer(&self.database, question, self.workspace);
+        let _unused = self.flight().pending.take();
+    }
+
+    /// The answer hand-off in flight; a poisoned lock still holds a usable context.
     fn flight(&self) -> std::sync::MutexGuard<'_, Flight> {
         self.database
             .flight
@@ -208,7 +220,8 @@ impl State {
 
 /// The memo of one connection.
 pub struct Memo {
-    /// The database; one question is answered at a time.
+    /// The Salsa database; locked only for brief lookups and stores, never
+    /// across a compiler round trip (#237).
     state: Signal<State>,
     /// Bumped without waiting for the database; applied by the next question.
     generation: Signal<u64>,
@@ -241,19 +254,39 @@ impl Memo {
         drop(self.state.set(State::new(self.generation())));
     }
 
-    /// Answer `key` at the document's `version`, running `ask` only when the
-    /// memo has no current answer. The flag is whether the memo answered.
+    /// Answer `key` at the document's `version`, running `ask` without holding
+    /// the memo lock so concurrent requests to another compiler never stall
+    /// (#237). The flag is whether the memo answered.
     ///
     /// # Errors
     /// The round trip's own failure, which is never memoized.
     pub fn answer(&self, key: &Key, version: i32, ask: Ask) -> Result<(Value, bool)> {
+        let generation = self.generation();
+        if let Some(value) = self
+            .state
+            .update(|state| state.lookup(key, version, generation))
+        {
+            return Ok((value, true));
+        }
+        let (value, settled) = ask()?;
+        if settled && !is_empty(&value) {
+            self.remember(key, version, generation, &value);
+        }
+        Ok((value, false))
+    }
+
+    /// Memoize a settled answer only when no invalidation occurred while `ask`
+    /// was in flight.
+    fn remember(&self, key: &Key, version: i32, generation: u64, value: &Value) {
         self.state.update(|state| {
-            let generation = self.generation();
+            if self.generation() != generation {
+                return;
+            }
             if state.questions.len() >= QUESTION_LIMIT {
                 *state = State::new(generation);
             }
-            state.answer(key, version, generation, ask)
-        })
+            state.store(key, version, generation, value.clone());
+        });
     }
 
     /// How many questions the memo holds answers or inputs for.

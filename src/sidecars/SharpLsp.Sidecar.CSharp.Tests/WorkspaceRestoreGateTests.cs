@@ -86,6 +86,70 @@ public sealed class WorkspaceRestoreGateTests : IDisposable
         await AssertLoadedAsync(solution, healthy, broken, dependent);
     }
 
+    [Fact]
+    public async Task A_failed_restore_in_a_folder_only_excludes_its_project_and_reports_a_project_diagnostic()
+    {
+        await WriteLocalFeedAsync();
+        var broken = await WriteProjectAsync("Broken", ProjectXml(MissingPackage));
+        var healthy = await WriteProjectAsync("Healthy", ProjectXml(null));
+        var dependent = await WriteProjectAsync(
+            "Dependent",
+            ProjectXml(null, "../Broken/Broken.csproj")
+        );
+
+        // Interaction 1 — folder open without a solution isolates Broken + Dependent and loads Healthy.
+        await AssertLoadedAsync(_root, healthy, null, null);
+        var projects = await _manager.GetProjectsAsync(CancellationToken.None);
+        var listed = projects.Match(
+            items => items.Select(item => item.FilePath).ToArray(),
+            error => throw new InvalidOperationException(error)
+        );
+        Assert.Contains(healthy, listed, NativePaths.Comparer);
+        Assert.Contains(broken, listed, NativePaths.Comparer);
+        Assert.Contains(dependent, listed, NativePaths.Comparer);
+
+        var brokenDiagnostics = await ProjectDiagnosticsOfAsync(broken);
+        var brokenFinding = Assert.Single(brokenDiagnostics);
+        Assert.Equal("SLSPC0001", brokenFinding.Code);
+        Assert.Equal("Error", brokenFinding.Severity);
+        Assert.Contains(MissingPackage, brokenFinding.Message, StringComparison.Ordinal);
+
+        var dependentDiagnostics = await ProjectDiagnosticsOfAsync(dependent);
+        var dependentFinding = Assert.Single(dependentDiagnostics);
+        Assert.Equal("SLSPC0001", dependentFinding.Code);
+        Assert.Equal("Error", dependentFinding.Severity);
+        Assert.True(
+            dependentFinding.Message.Contains(broken, StringComparison.Ordinal)
+                || dependentFinding.Message.Contains(MissingPackage, StringComparison.Ordinal),
+            dependentFinding.Message
+        );
+
+        var healthyDiagnostics = await ProjectDiagnosticsOfAsync(healthy);
+        Assert.Empty(healthyDiagnostics);
+
+        // Interaction 2 — editing a file in Dependent still surfaces the failed restore.
+        var edit = await _manager.UpdateDocumentTextAsync(
+            NativePaths.Join(_root, "Dependent", "Dependent.cs"),
+            "public class Dependent { }"
+        );
+        var reason = FailureOf(edit, "opening a file in a folder cannot bypass a failed restore");
+        Assert.Contains(dependent, reason, StringComparison.Ordinal);
+
+        // Interaction 3 — repairing Broken and reopening loads all three and clears SLSPC0001.
+        await File.WriteAllTextAsync(broken, ProjectXml(null));
+        await AssertLoadedAsync(_root, healthy, broken, dependent);
+        Assert.Empty(await ProjectDiagnosticsOfAsync(broken));
+        Assert.Empty(await ProjectDiagnosticsOfAsync(dependent));
+    }
+
+    private async Task<List<DiagnosticResult>> ProjectDiagnosticsOfAsync(string project)
+    {
+        var result = await _manager
+            .GetProjectDiagnosticsAsync(project, CancellationToken.None)
+            .ConfigureAwait(false);
+        return result.Match(items => items, error => throw new InvalidOperationException(error));
+    }
+
     private static string FailureOf(VoidResult result, string expected)
     {
         Assert.True(result.IsError, expected);

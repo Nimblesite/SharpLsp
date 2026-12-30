@@ -452,3 +452,193 @@ fn a_reload_after_an_edit_loses_no_document_query() -> Result<()> {
     }
     Ok(())
 }
+
+/// Answers for the responsive compiler in the busy-compiler isolation test.
+fn responsive_answers(free_path: String) -> Answers {
+    Arc::new(move |method, payload| match method {
+        "textDocument/hover" => rmp_serde::to_vec(&Some((
+            "val answer: int",
+            Some(1_u32),
+            Some(4_u32),
+            Some(1_u32),
+            Some(10_u32),
+        )))
+        .unwrap_or_default(),
+        "textDocument/definition" => {
+            // Line 9 tests an empty primary answer so fallback never stalls on the held engine.
+            let last_payload = payload
+                .last()
+                .map_or(&[][..], |(_, bytes)| bytes.as_slice());
+            let req: Result<(String, u32, u32), _> = rmp_serde::from_slice(last_payload);
+            if req.is_ok_and(|(_, line, _)| line == 9) {
+                rmp_serde::to_vec(&(Vec::<(String, u32, u32, u32, u32)>::new(),))
+                    .unwrap_or_default()
+            } else {
+                rmp_serde::to_vec(&(vec![(free_path.clone(), 1_u32, 4_u32, 1_u32, 10_u32)],))
+                    .unwrap_or_default()
+            }
+        }
+        "workspace/csharpBuffers" => rmp_serde::to_vec("ok").unwrap_or_default(),
+        _ => empty(),
+    })
+}
+
+/// Probe hover, hit definition, and empty definition on `free_uri` while the
+/// other compiler stays held; unblocks `release_tx` on timeout so nothing hangs.
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture errors"
+)]
+fn assert_prompt_answers(
+    host: &Host,
+    requests: &Requests,
+    runtime: &tokio::runtime::Runtime,
+    client: &crossbeam_channel::Receiver<Message>,
+    release_tx: &mpsc::Sender<()>,
+    free_uri: &str,
+    hold_csharp: bool,
+) -> Result<()> {
+    for (id, method, line) in [
+        (501, "textDocument/hover", 1),
+        (502, "textDocument/definition", 1),
+        (503, "textDocument/definition", 9),
+    ] {
+        let req = Request {
+            id: id.into(),
+            method: method.to_owned(),
+            params: json!({
+                "textDocument": { "uri": free_uri },
+                "position": { "line": line, "character": 4 }
+            }),
+        };
+        assert!(requests.dispatch(host, &req, runtime, || None)?);
+        let received = client.recv_timeout(Duration::from_secs(2));
+        if received.is_err() {
+            let _unblocked = release_tx.send(());
+        }
+        let Message::Response(resp) = received.with_context(|| {
+            format!("{method} (line {line}) stalled while other compiler was held (hold_csharp={hold_csharp})")
+        })?
+        else {
+            anyhow::bail!("expected response for {method}");
+        };
+        assert_eq!(resp.id, id.into(), "{method} answered under its own ID");
+        let val = resp.response_result.ok().context("expected ok result")?;
+        if method == "textDocument/hover" {
+            assert!(val.to_string().contains("val answer: int"), "hover: {val}");
+        } else if line == 1 {
+            assert!(val.as_array().is_some_and(|a| !a.is_empty()), "def: {val}");
+        } else {
+            assert!(
+                val.is_null(),
+                "empty def must stay null without stalling: {val}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Verify hover, hit definition, and empty definition on `free_uri` all answer
+/// promptly while the other compiler is held inside `textDocument/references`.
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test assertions intentionally fail while Result carries fixture errors"
+)]
+fn assert_other_language_responsive(
+    hold_csharp: bool,
+    held_uri: &str,
+    free_uri: &str,
+    free_path: &str,
+) -> Result<()> {
+    let host = Host::default();
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Mutex::new(release_rx);
+    let entered_tx = Mutex::new(entered_tx);
+    let held_answers: Answers = Arc::new(move |method, _| {
+        if method == "textDocument/references" {
+            drop(entered_tx.lock().map(|tx| tx.send(())));
+            drop(release_rx.lock().map(|rx| rx.recv_timeout(PATIENCE)));
+            return rmp_serde::to_vec(&(Vec::<(String, u32, u32, u32, u32)>::new(),))
+                .unwrap_or_default();
+        }
+        empty()
+    });
+    let free_answers = responsive_answers(free_path.to_owned());
+
+    let (csharp, fsharp) = if hold_csharp {
+        (
+            Fake::connect(&host, &runtime, held_answers),
+            Fake::connect_as(&host, &runtime, LangId::FSharp, free_answers),
+        )
+    } else {
+        (
+            Fake::connect(&host, &runtime, free_answers),
+            Fake::connect_as(&host, &runtime, LangId::FSharp, held_answers),
+        )
+    };
+    drop(csharp.manager.begin_workspace_open(None));
+    csharp.manager.mark_workspace_open_finished();
+    drop(fsharp.manager.begin_workspace_open(None));
+    fsharp.manager.mark_workspace_open_finished();
+    let (sender, client) = crossbeam_channel::unbounded();
+    let capabilities = serde_json::from_value(json!({"textDocument": {"diagnostic": {}}}))?;
+    crate::pull_diagnostics::state::initialize(
+        &host,
+        &capabilities,
+        &DiagnosticsConfig::default(),
+        &runtime,
+        [Some(&csharp.manager), Some(&fsharp.manager)],
+        sender.clone(),
+    )?;
+    let requests = Requests::new(
+        &host,
+        &runtime,
+        [Some(&fsharp.manager), Some(&csharp.manager)],
+        sender,
+    );
+
+    let refs = Request {
+        id: 500.into(),
+        method: "textDocument/references".to_owned(),
+        params: json!({
+            "textDocument": { "uri": held_uri },
+            "position": { "line": 2, "character": 4 },
+            "context": { "includeDeclaration": true }
+        }),
+    };
+    assert!(requests.dispatch(&host, &refs, &runtime, || None)?);
+    assert!(
+        entered_rx.recv_timeout(Duration::from_secs(3)).is_ok(),
+        "held compiler received references (hold_csharp={hold_csharp})"
+    );
+
+    assert_prompt_answers(
+        &host,
+        &requests,
+        &runtime,
+        &client,
+        &release_tx,
+        free_uri,
+        hold_csharp,
+    )?;
+    let _unblocked = release_tx.send(());
+    assert_eq!(reply(&client)?.id, 500.into());
+    drop((csharp, fsharp));
+    Ok(())
+}
+
+/// While one compiler is held inside `textDocument/references`, the other
+/// language's hover and definition (both hit and empty) must answer promptly,
+/// in both directions (C# held → F# answers; F# held → C# answers) (#237).
+#[test]
+fn a_busy_compiler_never_blocks_the_other_languages_hover_or_definition() -> Result<()> {
+    let fsharp_uri = document("Library.fs")?;
+    let csharp_uri = document("Program.cs")?;
+    let fsharp_path = crate::paths::uri_to_path(&fsharp_uri)?;
+    let csharp_path = crate::paths::uri_to_path(&csharp_uri)?;
+    assert_other_language_responsive(true, &csharp_uri, &fsharp_uri, &fsharp_path)?;
+    assert_other_language_responsive(false, &fsharp_uri, &csharp_uri, &csharp_path)?;
+    Ok(())
+}

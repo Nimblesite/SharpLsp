@@ -26,8 +26,6 @@ internal sealed class CSharpState : SidecarState
     /// <summary>The only authority on what is loaded; changed under the solution lock.</summary>
     public Signal<Solution?> Solution { get; } = new(null);
 
-    public Signal<IReadOnlyDictionary<string, string>?> RestoreFailures { get; } = new(null);
-
     /// <summary>
     /// Distinct workspace-load failure summaries already logged: MSBuild reports the same
     /// type-load failure once per project (issue #78).

@@ -104,8 +104,8 @@ internal static class RoslynProjectLoading
     {
         if (!SolutionFileReader.IsSolutionFile(target))
         {
-            return await LoadAsync(state, workspace, target, ct, walked.Count > 0 ? walked : null)
-                .ConfigureAwait(false);
+            var loadable = LoadableProjects(target, walked, restoreFailures);
+            return await LoadAsync(state, workspace, target, ct, loadable).ConfigureAwait(false);
         }
         var listed = await EntriesAsync(target, ct).ConfigureAwait(false);
         var allowed = restoreFailures is { Count: > 0 }
@@ -120,6 +120,23 @@ internal static class RoslynProjectLoading
             ? solution
             : await LoadUnlistedAsync(state, workspace, solution, unlisted, ct)
                 .ConfigureAwait(false);
+    }
+
+    private static IReadOnlyList<string>? LoadableProjects(
+        string target,
+        IReadOnlyList<string> walked,
+        IReadOnlyDictionary<string, string>? restoreFailures
+    )
+    {
+        return restoreFailures is { Count: > 0 }
+                ?
+                [
+                    .. (walked.Count > 0 ? walked : [target]).Where(project =>
+                        !restoreFailures.ContainsKey(project)
+                    ),
+                ]
+            : walked.Count > 0 ? walked
+            : null;
     }
 
     /// <summary>

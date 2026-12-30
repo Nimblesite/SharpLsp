@@ -982,9 +982,11 @@ _check-memory-invariants:
 _check-no-favoured-verifier:
 	node src/build/ci/no-favoured-verifier.mjs
 
+# A manual start tags only a new version of a green commit on main ([RELEASE-DISPATCH]).
 # Every proof file is tied to shipped code or condemned with a date, and no
 # document claims a proof without naming a tied one ([PROOF-GUARD]).
 _check-proof-guard:
+	bash src/build/ci/tag-release.test.sh
 	bash src/build/ci/proof-guard.test.sh
 	bash src/build/ci/proof-guard.sh
 

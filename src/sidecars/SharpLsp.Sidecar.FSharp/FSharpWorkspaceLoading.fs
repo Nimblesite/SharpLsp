@@ -4,6 +4,7 @@
 module SharpLsp.Sidecar.FSharp.FSharpWorkspaceLoading
 
 open System
+open System.Collections.Generic
 open System.IO
 open System.Threading
 open System.Threading.Tasks
@@ -50,6 +51,7 @@ let private clearWorkspace (state: FSharpWorkspaceState) =
     state.LastLoadWasEmpty.Value <- true
     state.ProjectOptions.Value <- None
     state.IsLoaded.Value <- false
+    state.RestoreFailures.Value <- null
     state.Projects.Clear()
     state.References.Clear()
     state.CompileSources.Clear()
@@ -80,7 +82,13 @@ let private evaluateProjects (state: FSharpWorkspaceState) (files: string array)
     }
 
 /// Load every project, retaining declaration order for the primary project.
-let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string array) autoRestore ct =
+let private loadProjects
+    (state: FSharpWorkspaceState)
+    (fsprojFiles: string array)
+    (failures: IReadOnlyDictionary<string, string> option)
+    autoRestore
+    ct
+    =
     task {
         if fsprojFiles.Length = 0 then
             // A folder with no F# project is a valid workspace: each script in it
@@ -93,6 +101,7 @@ let private loadProjects (state: FSharpWorkspaceState) (fsprojFiles: string arra
                 let! entries = evaluateProjects state fsprojFiles autoRestore ct
                 clearWorkspace state
                 state.LastLoadWasEmpty.Value <- false
+                state.RestoreFailures.Value <- Option.toObj failures
 
                 for entry in entries do
                     let key = NativePaths.NormalizeFullPath entry.Path
@@ -127,7 +136,13 @@ let private loadScript (state: FSharpWorkspaceState) scriptPath ct =
         return Ok()
     }
 
-let private loadDiscoveredProject (state: FSharpWorkspaceState) (discovered: Result<string array, string>) autoRestore ct =
+let private loadDiscoveredProject
+    (state: FSharpWorkspaceState)
+    (discovered: Result<string array, string>)
+    (failures: IReadOnlyDictionary<string, string> option)
+    autoRestore
+    ct
+    =
     task {
         match discovered with
         | Error message ->
@@ -135,7 +150,7 @@ let private loadDiscoveredProject (state: FSharpWorkspaceState) (discovered: Res
             return Error message
         | Ok projectFiles ->
             let ordered = ProjectLoadOrder.Order(projectFiles, state.ActiveDocument.Value)
-            match! loadProjects state ordered autoRestore ct with
+            match! loadProjects state ordered failures autoRestore ct with
             | Ok() -> return Ok()
             | Error message ->
                 Log.Debug("F# workspace load failed: {Message}", message)
@@ -159,7 +174,7 @@ let loadProjectWithCancellation (state: FSharpWorkspaceState) (path: string) (ct
             else
                 do! recordCrossLanguageReferences state path ct
                 let! discovered = FSharpProjectLoading.discoverFsprojFiles path ct
-                return! loadDiscoveredProject state discovered true ct
+                return! loadDiscoveredProject state discovered None true ct
         with ex ->
             Log.Debug(ex, "F# workspace load failed")
             return Error ex.Message
@@ -168,15 +183,21 @@ let loadProjectWithCancellation (state: FSharpWorkspaceState) (path: string) (ct
 let loadProject (state: FSharpWorkspaceState) (path: string) =
     loadProjectWithCancellation state path CancellationToken.None
 
-let private restoreWorkspaceInputs (state: FSharpWorkspaceState) projects autoRestore ct =
+let private restoreWorkspaceInputs (state: FSharpWorkspaceState) (projects: string array) autoRestore ct =
     task {
-        if not autoRestore then return Ok()
+        if not autoRestore then return Ok None
         else
-            let! result = WorkspaceRestore.EnsureProjectsAsync(state, projects, ct)
-            return result.Match((fun _ -> Ok()), Error)
+            let! result = WorkspaceRestore.RestoreRootsAsync(state, projects, Array.empty, ct)
+            return result.Match((fun failures -> Ok(if failures.Count > 0 then Some failures else None)), Error)
     }
 
-/// Explicit workspace opens restore stale SDK inputs before compiler creation. [DIAG-RESTORE]
+let private isRestored (failures: IReadOnlyDictionary<string, string> option) (project: string) =
+    match failures with
+    | Some failed -> not (failed.ContainsKey project)
+    | None -> true
+
+/// Explicit workspace opens restore stale SDK inputs before compiler creation, isolating
+/// projects whose restore failed so healthy projects still load. [DIAG-RESTORE]
 let loadWorkspaceWithCancellation (state: FSharpWorkspaceState) path autoRestore ct =
     task {
         beginReplacement state
@@ -191,5 +212,7 @@ let loadWorkspaceWithCancellation (state: FSharpWorkspaceState) path autoRestore
                 let ordered = ProjectLoadOrder.Order(projects, state.ActiveDocument.Value)
                 match! restoreWorkspaceInputs state ordered autoRestore ct with
                 | Error message -> return Error message
-                | Ok () -> return! loadDiscoveredProject state (Ok ordered) autoRestore ct
+                | Ok failures ->
+                    let healthy = ordered |> Array.filter (isRestored failures)
+                    return! loadDiscoveredProject state (Ok healthy) failures autoRestore ct
     }

@@ -27,6 +27,12 @@ public class SidecarState
         ByPath<ImmutableArray<string>>();
 
     /// <summary>
+    /// Projects whose restore failed (and their transitive dependents), mapped to the failure
+    /// reason, when the rest of the workspace still loaded. [DIAG-RESTORE]
+    /// </summary>
+    public Signal<IReadOnlyDictionary<string, string>?> RestoreFailures { get; } = new(null);
+
+    /// <summary>
     /// The workspace's projects in this language that the other one references: their callers
     /// there are invisible here, so their public symbols are never reported unused (#617).
     /// [ANALYZERS-TRUTH]

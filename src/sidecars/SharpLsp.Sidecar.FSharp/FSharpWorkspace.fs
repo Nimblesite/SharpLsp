@@ -202,16 +202,34 @@ let rec internal prepareReferencedBuilds
             | _ -> ()
     }
 
+/// The restore failure of a failed-restore F# project whose folder contains `filePath`,
+/// when no loaded project compiles it. [DIAG-RESTORE]
+let internal restoreFailureForFile (state: FSharpWorkspaceState) (filePath: string) =
+    match state.RestoreFailures.Value with
+    | null -> None
+    | failures ->
+        failures
+        |> Seq.tryPick (fun pair ->
+            if NativePaths.HasExtension(pair.Key, ".fsproj")
+               && NativePaths.IsWithin(NativePaths.DirectoryOf pair.Key, filePath) then
+                Some pair.Value
+            else
+                None)
+
 /// The options that compile `filePath`: the workspace's when they do, which keeps them
-/// authoritative for the primary project; else the owning project's; else the workspace's.
+/// authoritative for the primary project; else the owning project's; else the workspace's
+/// (never when `filePath` sits under a project whose restore failed).
 let internal optionsFor (state: FSharpWorkspaceState) (filePath: string) =
     let compiles (options: FSharpProjectOptions) =
         (FSharpWorkspaceRuntime.tryProjectSourcePath state.Paths options filePath).IsSome
 
+    let fallback primary =
+        if (restoreFailureForFile state filePath).IsSome then None else primary
+
     let own =
         match state.ProjectOptions.Value with
         | Some primary when compiles primary -> Some primary
-        | primary -> projectOf state filePath |> Option.map _.Options |> Option.orElse primary
+        | primary -> projectOf state filePath |> Option.map _.Options |> Option.orElseWith (fun () -> fallback primary)
 
     own |> Option.map (wired state)
 
@@ -394,10 +412,11 @@ let internal checkFileWithParseWithCancellation (state: FSharpWorkspaceState) (f
         else
             let projectPath = projectFilePath state filePath
 
-            let options = (optionsFor state projectPath).Value
-            let! parseResults, checkAnswer, source = parseAndCheckOnceWithCancellation state projectPath options ct
-
-            return interpretAnswer parseResults checkAnswer source
+            match optionsFor state projectPath with
+            | None -> return None
+            | Some options ->
+                let! parseResults, checkAnswer, source = parseAndCheckOnceWithCancellation state projectPath options ct
+                return interpretAnswer parseResults checkAnswer source
     }
 
 let internal checkFileWithParse state filePath =
@@ -414,12 +433,13 @@ let internal checkFileWithSource state filePath source (ct: CancellationToken) =
             return None
         else
             let projectPath = projectFilePath state filePath
-            let options = (optionsFor state projectPath).Value
 
-            let! parseResults, checkAnswer =
-                FSharpCompilerCall.run state.Checker options (state.Checker.ParseAndCheckFileInProject(projectPath, 0, SourceText.ofString source, options)) ct
-
-            return interpretAnswer parseResults checkAnswer source
+            match optionsFor state projectPath with
+            | None -> return None
+            | Some options ->
+                let! parseResults, checkAnswer =
+                    FSharpCompilerCall.run state.Checker options (state.Checker.ParseAndCheckFileInProject(projectPath, 0, SourceText.ofString source, options)) ct
+                return interpretAnswer parseResults checkAnswer source
     }
 
 let internal checkFileWithCancellation (state: FSharpWorkspaceState) (filePath: string) ct =

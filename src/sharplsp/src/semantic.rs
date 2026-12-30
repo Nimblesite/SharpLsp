@@ -11,7 +11,7 @@ mod navigation;
 pub(crate) mod rename;
 pub(crate) mod requests;
 
-use navigation::{NavRoute, locations_with_fallback, memoized, or_fallback};
+use navigation::{NavRoute, locations, memoized};
 
 use rename::SidecarRenameIdentityResult;
 
@@ -75,7 +75,7 @@ pub fn handle(host: &Host, req: Request, route: Route) -> Result<serde_json::Val
         GotoDeclaration::METHOD => located(host, req, route, GotoDeclaration::METHOD, false),
         GotoImplementation::METHOD => {
             let method = GotoImplementation::METHOD;
-            locations_with_fallback(req, &route, method, true).map(|(value, _)| value)
+            locations(req, route.caller(), route.nav(), method, true).map(|(value, _)| value)
         }
         References::METHOD => handle_references(host, req, route),
         DocumentHighlightRequest::METHOD => {
@@ -89,7 +89,8 @@ pub fn handle(host: &Host, req: Request, route: Route) -> Result<serde_json::Val
     }
 }
 
-/// Memoized locations with cross-language fallback (C# ↔ F#).
+/// Memoized locations routed to the document's owning compiler; C# decompiled
+/// locations carrying an F# symbol identity are placed by the F# compiler.
 fn located(
     host: &Host,
     req: Request,
@@ -98,12 +99,13 @@ fn located(
     multi: bool,
 ) -> Result<serde_json::Value> {
     memoized(host, req, method, move |req| {
-        locations_with_fallback(req, &route, method, multi)
+        locations(req, route.caller(), route.nav(), method, multi)
     })
 }
 
-/// Memoized `textDocument/references` with cross-language fallback; with and
-/// without the declaration are separate questions. [REFERENCES-ROUTING]
+/// Memoized `textDocument/references`; with and without the declaration are
+/// separate questions. Cross-language references are merged by symbol identity
+/// inside [`handle_references_nav`]. [REFERENCES-ROUTING]
 fn handle_references(host: &Host, req: Request, route: Route) -> Result<serde_json::Value> {
     let params: ReferenceParams = serde_json::from_value(req.params.clone())?;
     let question = if params.context.include_declaration {
@@ -112,16 +114,7 @@ fn handle_references(host: &Host, req: Request, route: Route) -> Result<serde_js
         "textDocument/references:nodecl"
     };
     memoized(host, req, question, move |req| {
-        let (caller, fallback) = (route.caller(), route.fallback.as_ref());
-        let own = handle_references_nav(req.clone(), caller, route.nav())?;
-        Ok(or_fallback(
-            (own, true),
-            fallback,
-            References::METHOD,
-            |other| {
-                handle_references_nav(req, caller, (Some(other), None)).map(|value| (value, true))
-            },
-        ))
+        handle_references_nav(req, route.caller(), route.nav()).map(|value| (value, true))
     })
 }
 

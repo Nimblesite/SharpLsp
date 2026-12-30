@@ -93,7 +93,13 @@ let private adoptNow
             state.OwningLoads.Remove key
     }
 
+let private hasFailedRestore (state: FSharpWorkspaceState) (project: string) =
+    match state.RestoreFailures.Value with
+    | null -> false
+    | failures -> failures.ContainsKey project
+
 /// Load the project owning `filePath` in the background, when no loaded project compiles it.
+/// Never adopts a project whose restore failed ([DIAG-RESTORE]).
 let adoptOwner (state: FSharpWorkspaceState) (filePath: string) : Task<Task option> =
     task {
         let path = NativePaths.NormalizeFullPath filePath
@@ -102,6 +108,7 @@ let adoptOwner (state: FSharpWorkspaceState) (filePath: string) : Task<Task opti
         if needsOwner state path then
             match! tryOwningProject state path with
             | None -> return None
+            | Some owner when hasFailedRestore state owner -> return None
             | Some owner ->
                 let key = $"{owner}|{epoch}"
                 let adoption = lazy (Task.Run(fun () -> adoptNow state key epoch owner path))

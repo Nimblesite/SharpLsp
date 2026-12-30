@@ -28,11 +28,27 @@ let private distinctDocuments (documents: DiagnosticDocument seq) =
     )
     |> Array.ofSeq
 
-/// Real loaded projects, without compiling them or changing the source-only RPC.
-/// Implements [DIAG-CATEGORIES-COMPILER].
+let private failedRestoreProjects (state: FSharpWorkspace.FSharpWorkspaceState) =
+    match state.RestoreFailures.Value with
+    | null -> Seq.empty
+    | failures ->
+        failures.Keys
+        |> Seq.filter (fun path -> NativePaths.HasExtension(path, ".fsproj"))
+        |> Seq.map (fun path ->
+            let normalized = NativePaths.NormalizeFullPath path
+            DiagnosticDocument(
+                FilePath = normalized,
+                ProjectName = NativePaths.StemOf normalized,
+                ProjectPath = normalized
+            ))
+
+/// Real loaded projects plus failed-restore projects so project diagnostics surface their
+/// restore error on the project file only. Implements [DIAG-CATEGORIES-COMPILER] [DIAG-RESTORE].
 let projectDocuments (state: FSharpWorkspace.FSharpWorkspaceState) : DiagnosticDocument array =
-    state.Projects.Value.Values
-    |> Seq.map (fun entry -> documentOf entry.Options entry.Options.ProjectFileName)
+    let loaded =
+        state.Projects.Value.Values
+        |> Seq.map (fun entry -> documentOf entry.Options entry.Options.ProjectFileName)
+    Seq.append loaded (failedRestoreProjects state)
     |> distinctDocuments
 
 /// Every source document of every loaded project, the workspace's first, each once —

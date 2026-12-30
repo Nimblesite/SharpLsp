@@ -38,20 +38,31 @@ public static class WorkspaceRestore
         {
             return RestoreFailures.Failure(!read ?? "Could not read the selected solution.");
         }
-        var roots = ProjectLoadOrder.Order(
-            [
-                .. (+read)
-                    .Projects.Select(project => project.Path)
-                    .Where(path =>
-                        NativePaths.HasExtension(path, ".csproj")
-                        || NativePaths.HasExtension(path, ".vbproj")
-                    ),
-            ],
-            state.ActiveDocument.Value
-        );
-        var outcomes = await RestoreOutcomesAsync(state, roots, ct).ConfigureAwait(false);
+        var roots = (+read)
+            .Projects.Select(project => project.Path)
+            .Where(path =>
+                NativePaths.HasExtension(path, ".csproj")
+                || NativePaths.HasExtension(path, ".vbproj")
+            )
+            .ToArray();
+        return await RestoreRootsAsync(state, roots, discovered, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Restore <paramref name="roots"/> and identify only the projects blocked by failed restores;
+    /// fails the open only when every root failed. [DIAG-RESTORE]
+    /// </summary>
+    public static async Task<RestoreFailures> RestoreRootsAsync(
+        SidecarState state,
+        IReadOnlyList<string> roots,
+        IReadOnlyList<string> discovered,
+        CancellationToken ct
+    )
+    {
+        var ordered = ProjectLoadOrder.Order(roots, state.ActiveDocument.Value);
+        var outcomes = await RestoreOutcomesAsync(state, ordered, ct).ConfigureAwait(false);
         return outcomes.Match(
-            failures => WithDiscoveredFailures(roots, discovered, failures),
+            failures => WithDiscoveredFailures(ordered, discovered, failures),
             RestoreFailures.Failure
         );
     }
