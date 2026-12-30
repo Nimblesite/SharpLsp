@@ -4,6 +4,12 @@ name: Release
   push:
     tags:
       - v*
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The new tag, such as v1.2.3, for the commit this run starts on
+        required: true
+        type: string
 
 # Least-privilege default: every job is read-only unless it explicitly
 # escalates (the GitHub Release job needs contents: write; deploy-pages needs
@@ -17,11 +23,33 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  # [RELEASE-DISPATCH] A manual start on main tags its commit, then starts this workflow on the tag, where every other
+  # job runs exactly as it does for a tag that somebody pushes. src/build/ci/tag-release.sh says how, and what it refuses.
+  tag:
+    name: Tag the commit and start its release
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+    runs-on: ${{ vars.UBUNTU_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check, tag and start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: bash src/build/ci/tag-release.sh
+
   # Tag → release. The tagged SHA is built verbatim: NO branch detection, NO
   # commit, NO push. Stamping happens runner-local in each build job.
   # [DIST-RELEASE] [DIST-VERSION-INVARIANT]
   version:
     name: Prepare release version
+    if: github.ref_type == 'tag'
     runs-on: ${{ vars.UBUNTU_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     outputs:
@@ -55,6 +83,7 @@ jobs:
   # workflow_call (DRY — no duplicated matrix). [DIST-CI-SECURITY] [DIST-RELEASE]
   codeql:
     name: CodeQL release gate
+    if: github.ref_type == 'tag'
     permissions:
       security-events: write
       actions: read
@@ -71,6 +100,7 @@ jobs:
   # [DIST-CI-AUDIT] [DIST-RELEASE]
   audit:
     name: Dependency audit release gate
+    if: github.ref_type == 'tag'
     uses: ./.github/workflows/ci-audit.yml
     secrets: inherit
 

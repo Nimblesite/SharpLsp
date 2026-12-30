@@ -41,7 +41,7 @@ trap 'rm -rf "$work"' EXIT
 trim() { printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
 # Tabs between fields, no spaces around them, no comments.
 entries=$work/entries
-awk -F'|' '/^[ \t]*(#|$)/ { next } { for (i = 1; i <= 4; i++) { f = $i; gsub(/^[ \t]+|[ \t]+$/, "", f); printf "%s%s", f, i < 4 ? "|" : "\n" } }' "$manifest" > "$entries"
+awk -F'|' '/^[ \t]*(#|$)/ { next } { for (i = 1; i <= 4; i++) { f = $i; gsub(/^[ \t]+|[ \t]+$/, "", f); printf "%s%s", f, (i < 4 ? "|" : "\n") } }' "$manifest" > "$entries"
 kind_of() { awk -F'|' -v want="$1" '$1 == want { print $2; exit }' "$entries"; }
 # The Lean name of a file's module.
 module() {
