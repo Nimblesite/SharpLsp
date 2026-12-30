@@ -247,8 +247,8 @@ test("vulnerability findings block the release and both VSIX marketplaces", () =
     );
     assert.equal(
         release.jobs.audit.if,
-        undefined,
-        "every tagged release must be audited",
+        "github.ref_type == 'tag'",
+        "every tagged release must be audited, and a manual start only tags [RELEASE-DISPATCH]",
     );
     for (const name of ["publish-marketplace", "publish-openvsx"]) {
         assert.ok(

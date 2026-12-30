@@ -586,7 +586,11 @@ architecture error instead of a 404 mid-download.
 
 ## [DIST-RELEASE] Release Workflow
 
-Tag-triggered (`v*`). Jobs:
+Tag-triggered (`v*`). A manual start on `main` with a new tag refuses a tag that
+exists, checks that the commit is on `main` with green CI, tags it and starts the
+same release on that tag ([RELEASE-DISPATCH], `src/build/ci/tag-release.sh`). A
+release that failed after its tag was there is started by hand with that tag as
+its ref. Jobs:
 
 1. **`version`** — extracts the version from the tag and validates the Shipwright
    manifests. The tagged SHA is built verbatim; stamping is runner-local per job

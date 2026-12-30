@@ -52,6 +52,16 @@ run_cmd liftCoreM do
   addDecl (.thmDecl { name := `kernelSkipped, levelParams := [], type := mkApp3 (mkConst ``Eq [1]) (mkConst ``Nat) (mkApp (mkConst ``double) (mkNatLit 1)) (mkNatLit 5), value := mkConst ``True.intro })
 theorem restsOnSkipped : double 1 = 5 := kernelSkipped
 EOF
+# Added by a program, so Lean records no place where it was written.
+cat > Smuggled.lean <<'EOF'
+import Lean
+import Shipped
+open Lean Elab Command
+theorem honest (n : Nat) : double n = 2 * n := by unfold double; omega
+run_cmd liftCoreM do
+  let type := mkApp3 (mkConst ``Eq [1]) (mkConst ``Nat) (mkApp (mkConst ``double) (mkNatLit 1)) (mkNatLit 5)
+  addDecl (.thmDecl { name := `unplaced, levelParams := [], type, value := mkApp2 (mkConst ``sorryAx [0]) type (mkConst ``false) })
+EOF
 cat > Unimported.lean <<'EOF'
 def double (n : Nat) : Nat := n + n
 theorem double_even (n : Nat) : double n % 2 = 0 := by unfold double; omega
@@ -96,7 +106,7 @@ EOF
 export LEAN_PATH=$work
 compile() { lean -o "$1.olean" "$1.lean" > "$1.log" 2>&1 || { cat "$1.log"; echo "audit.test: $1.lean does not compile"; exit 1; }; }
 compile Shipped
-for module in Honest Fakes Unchecked Unimported Model ModelFakes NoTable Empty OneOnly Tool; do compile "$module"; done
+for module in Honest Fakes Unchecked Smuggled Unimported Model ModelFakes NoTable Empty OneOnly Tool; do compile "$module"; done
 # One process for each job, as in proof-guard.sh. Fails when any of them does.
 audit() {
   local job failed=0
@@ -114,7 +124,7 @@ done
 cases=$((cases + 1))
 if audit proves:Fakes:Shipped; then bad "the fakes passed"; fi
 cp out fakes
-for job in proves:Unchecked:Shipped proves:Unimported:Shipped replays:ModelFakes: replays:NoTable: proves:Empty:Shipped covers:Shipped:OneOnly tool:Tool: proves:Honest:; do
+for job in proves:Unchecked:Shipped proves:Smuggled:Shipped proves:Unimported:Shipped replays:ModelFakes: replays:NoTable: proves:Empty:Shipped covers:Shipped:OneOnly tool:Tool: proves:Honest:; do
   cases=$((cases + 1))
   if audit "$job"; then bad "$job passed"; fi
   cat out >> fakes
@@ -129,7 +139,7 @@ refused() {
     grep -E -- ": $name .*$reason" out > /dev/null || { bad "$name was not refused with '$reason'"; grep -F -- "$name" out || true; }
   done
 }
-refused 'rests on .*, not only on Lean.s own axioms' byNativeDecide byDecideNative byBvDecide bySorry byAdmit byAxiom cheat
+refused 'rests on .*, not only on Lean.s own axioms' byNativeDecide byDecideNative byBvDecide bySorry byAdmit byAxiom cheat unplaced
 refused 'is about nothing in \[Shipped\]' copyOfTheCode saysTrue hiddenTrue
 refused 'says nothing about the code' sameBothSides trueOfAnyCode
 refused 'is about nothing in the table it prints' notInTheTable arithmetic
