@@ -586,11 +586,7 @@ architecture error instead of a 404 mid-download.
 
 ## [DIST-RELEASE] Release Workflow
 
-Tag-triggered (`v*`). A manual start on `main` with a new tag refuses a tag that
-exists, checks that the commit is on `main` with green CI, tags it and starts the
-same release on that tag ([RELEASE-DISPATCH], `src/build/ci/tag-release.sh`). A
-release that failed after its tag was there is started by hand with that tag as
-its ref. Jobs:
+Tag-triggered (`v*`), or started by hand ([RELEASE-DISPATCH]). Jobs:
 
 1. **`version`** — extracts the version from the tag and validates the Shipwright
    manifests. The tagged SHA is built verbatim; stamping is runner-local per job
@@ -626,6 +622,13 @@ its ref. Jobs:
 9. **`publish-homebrew`** / **`publish-scoop`** — push the rendered formula and
    manifest to the tap and bucket ([DIST-PATH-PUBLISH]). Skipped for prerelease
    tags.
+
+### [RELEASE-DISPATCH] Starting a release by hand
+
+A manual start of `release.yml` on `main` with a new tag refuses a tag that exists,
+checks that the commit is on `main` with green CI, tags it and starts the same
+release on that tag (`src/build/ci/tag-release.sh`). A release that failed after its
+tag was there is started by hand with that tag as its ref.
 
 ## [DIST-RIDER-RELEASE] Rider Plugin Release
 
