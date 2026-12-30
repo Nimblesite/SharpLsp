@@ -1,8 +1,9 @@
 //! The shared navigation pipeline behind definition, type definition,
 //! declaration, implementation and references: dispatch to the routed sidecar,
-//! memoize in the semantic memo, and fall back to the other language's sidecar
-//! for cross-language symbols. Implements [DEFINITION-ROUTING],
-//! [DEFINITION-CACHE], [DEFINITION-CROSSLANG-IDENTITY].
+//! memoize in the semantic memo, and place cross-language symbols by identity
+//! without forwarding a document to a compiler that does not own its language.
+//! Implements [DEFINITION-ROUTING], [DEFINITION-CACHE],
+//! [DEFINITION-CROSSLANG-IDENTITY].
 
 use std::sync::Arc;
 
@@ -13,9 +14,9 @@ use lsp_types::{
 };
 use tracing::debug;
 
-use super::{Route, SidecarLocationListResult, sidecar_location_to_lsp};
+use super::{SidecarLocationListResult, sidecar_location_to_lsp};
 use crate::host_state::Host;
-use crate::semantic_memo::{Key, is_empty};
+use crate::semantic_memo::Key;
 use crate::sidecar::manager::SidecarManager;
 use crate::utils::{Caller, SidecarPositionReq, request_sidecar};
 
@@ -78,48 +79,6 @@ pub(super) fn locations(
         found.next().map(GotoDefinitionResponse::Scalar)
     };
     Ok((serde_json::to_value(response)?, settled))
-}
-
-/// Locations from the primary sidecar, else from the cross-language fallback
-/// (C# ↔ F#) when the primary found none.
-pub(super) fn locations_with_fallback(
-    req: Request,
-    route: &Route,
-    method: &str,
-    multi: bool,
-) -> Result<Answer> {
-    let caller = route.caller();
-    let fallback = route.fallback.as_ref();
-    let answer = locations(req.clone(), caller, route.nav(), method, multi)?;
-    Ok(or_fallback(answer, fallback, method, |other| {
-        locations(req, caller, (Some(other), None), method, multi)
-    }))
-}
-
-/// `answer`, unless it is empty and the cross-language `fallback` sidecar
-/// (C# ↔ F#) answers instead. A fallback that fails or answers empty leaves
-/// `answer` standing: it never blocks the primary answer.
-pub(super) fn or_fallback(
-    answer: Answer,
-    fallback: Option<&Arc<SidecarManager>>,
-    method: &str,
-    ask: impl FnOnce(&Arc<SidecarManager>) -> Result<Answer>,
-) -> Answer {
-    let Some(other) = fallback.filter(|_| is_empty(&answer.0)) else {
-        return answer;
-    };
-    debug!(method, "cross-language fallback");
-    match ask(other) {
-        Ok(found) if !is_empty(&found.0) => found,
-        Ok(_) => {
-            debug!(method, "cross-language fallback returned empty");
-            answer
-        }
-        Err(err) => {
-            debug!(method, error = %format_args!("{err:#}"), "cross-language fallback failed");
-            answer
-        }
-    }
 }
 
 /// Answer `req` from the semantic memo when the document's version, the

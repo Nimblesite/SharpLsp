@@ -195,3 +195,136 @@ fn a_memo_hit_answers_in_under_a_millisecond() {
     );
     assert_eq!(asked.load(Ordering::SeqCst), 1, "one compiler round trip");
 }
+
+/// A slow or frozen compiler answering one question must never hold the memo
+/// lock and block another language's hover, definition, memo hits or release (#237).
+#[test]
+fn concurrent_questions_do_not_block_each_other_while_asking_compilers() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let memo = Arc::new(Memo::default());
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+
+    // Thread 1 simulates a frozen C# find-references waiting on Roslyn.
+    let csharp_memo = Arc::clone(&memo);
+    let cs_key = Key {
+        uri: "file:///memo/Program.cs".to_owned(),
+        method: "textDocument/references:decl",
+        line: 5,
+        character: 4,
+    };
+    let cs_thread = std::thread::spawn(move || {
+        csharp_memo.answer(
+            &cs_key,
+            1,
+            Box::new(move || {
+                let _entered = entered_tx.send(());
+                let _released = release_rx.recv_timeout(Duration::from_secs(5));
+                Ok((json!([{"uri": "file:///memo/Program.cs"}]), true))
+            }),
+        )
+    });
+
+    assert!(
+        entered_rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+        "C# request entered its compiler round trip"
+    );
+
+    // While C# is blocked in its compiler, F# hover and definition must answer promptly.
+    let fs_hover = Key {
+        uri: "file:///memo/Library.fs".to_owned(),
+        method: "textDocument/hover",
+        line: 2,
+        character: 4,
+    };
+    let fs_def = Key {
+        uri: "file:///memo/Library.fs".to_owned(),
+        method: "textDocument/definition",
+        line: 2,
+        character: 4,
+    };
+    let (done_tx, done_rx) = mpsc::channel();
+    let fsharp_memo = Arc::clone(&memo);
+    let fs_thread = std::thread::spawn(move || {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let hover1 = ask(
+            &fsharp_memo,
+            &fs_hover,
+            1,
+            &asked,
+            json!({"contents": "int"}),
+            true,
+        );
+        let hover2 = ask(&fsharp_memo, &fs_hover, 1, &asked, json!("unused"), true);
+        let def1 = ask(&fsharp_memo, &fs_def, 1, &asked, json!([{"line": 2}]), true);
+        drop(done_tx.send((hover1, hover2, def1, asked.load(Ordering::SeqCst))));
+    });
+
+    let fs_result = done_rx.recv_timeout(Duration::from_secs(2));
+    // Always unblock C# before asserting so the test never hangs on failure.
+    let _unblocked = release_tx.send(());
+    let cs_result = cs_thread.join().expect("C# thread joined");
+    drop(fs_thread.join());
+
+    let (hover1, hover2, def1, calls) =
+        fs_result.expect("F# hover/definition must not wait on a busy C# compiler (#237)");
+    assert_eq!(hover1, (json!({"contents": "int"}), false));
+    assert_eq!(
+        hover2,
+        (json!({"contents": "int"}), true),
+        "memo hit while C# busy"
+    );
+    assert_eq!(def1, (json!([{"line": 2}]), false));
+    assert_eq!(calls, 2, "two misses and one hit");
+    assert!(
+        cs_result.is_ok(),
+        "C# request still completed: {cs_result:?}"
+    );
+}
+
+/// An invalidation while a compiler call is in flight must prevent that stale
+/// answer from being stored under the newer generation (#237).
+#[test]
+fn in_flight_answer_is_not_memoized_after_invalidation() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let memo = Arc::new(Memo::default());
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let k = key("textDocument/hover", 3);
+
+    let memo_bg = Arc::clone(&memo);
+    let k_bg = k.clone();
+    let bg = std::thread::spawn(move || {
+        memo_bg.answer(
+            &k_bg,
+            1,
+            Box::new(move || {
+                let _entered = entered_tx.send(());
+                let _released = release_rx.recv_timeout(Duration::from_secs(5));
+                Ok((json!("stale"), true))
+            }),
+        )
+    });
+
+    assert!(entered_rx.recv_timeout(Duration::from_secs(2)).is_ok());
+    memo.invalidate();
+    let _unblocked = release_tx.send(());
+    let stale = bg
+        .join()
+        .expect("bg joined")
+        .expect("stale answer returned");
+    assert_eq!(stale, (json!("stale"), false));
+
+    let asked = Arc::new(AtomicUsize::new(0));
+    let fresh = ask(&memo, &k, 1, &asked, json!("fresh"), true);
+    assert_eq!(
+        fresh,
+        (json!("fresh"), false),
+        "stale answer was not memoized"
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
